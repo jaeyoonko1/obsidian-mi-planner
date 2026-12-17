@@ -1,4 +1,4 @@
-# MI-Planner 0.5.4
+# MI-Planner 0.5.5
 
 이 브랜치는 자동 생성됩니다. 소스는 [main](https://github.com/jaeyoonko1/obsidian-mi-planner/tree/main) 브랜치에 있습니다.
 This branch is generated automatically. See the main branch for source code.
