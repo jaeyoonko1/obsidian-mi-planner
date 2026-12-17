@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-17 · WP-33 · 링크 추천 순서 변경 (Task 1)
+
+- 한 일 — `[[` 후보를 노트 → 일지 → Task 순으로 정렬한다. 같은 종류에서는 최근순, 일치 품질, 이름순을 적용한다. 한 번 순회하며 최대 8개를 유지한다.
+- 변경 — `plugin/src/editor/links.ts`, `plugin/test/editor-links.test.ts`, `plugin/manifest.json`·`plugin/package.json`(0.5.1), `docs/CURRENT.md`, `docs/WORKLOG.md`.
+- 검증 — 수정 전 `npm test`에서 추가한 2개만 실패했다. 수정 후 `MI_PRODUCT_BROWSER_TEST=1`로 203개 전부 통과하고 `npx tsc --noEmit` 오류 0건. 합성 데이터로 빈 검색과 노트가 일치하지 않을 때의 일지 우선순위도 확인했다.
+- 미실행·남은 일 — 실제 Obsidian 확인과 스크린샷, 배포는 Task 2에서 진행한다. 커밋은 담당자가 맡는다.
+
 ## 2026-12-17 · WP-32 · Git 설치와 업데이트
 
 - 한 일 — 0.5.0 빌드에서 배포 파일 9개를 만들고 한영 설치 안내를 Git 중심으로 바꿨다. ZIP·PowerShell·수동 설치와 기존 그림은 접힌 안내에 유지했다. 플러그인은 레이아웃 준비 후 번들 테마만 비동기로 설치한다. 선택한 테마는 유지하고 교체 전 파일은 보관한다.

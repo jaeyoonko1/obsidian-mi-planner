@@ -31,6 +31,23 @@ async function fixture(t: TestContext, files: { path: string; stat: { mtime: num
     targets: (query: string) => linkCandidates(ctx, query).map(item => item.target) };
 }
 
+test('Notes come before newer tasks and journals for a short keyword', async t => {
+  const tasks = Array.from({ length: 8 }, (_, i) => ({ path: `MI/이슈/T-${2000 + i}.md`, stat: { mtime: 100 + i },
+    frontmatter: { mi_type: 'issue', mi_id: `T-${2000 + i}`, title: 'HBM 측정 ' + i, level: 'issue', status: 'todo' } }));
+  const { targets } = await fixture(t, [...tasks, note('오늘 평가 hbm', 1, 1), note('HBM 정리', 2, 2)]);
+  assert.deepEqual(targets('hbm').slice(0, 2), ['HBM 정리', '오늘 평가 hbm']);
+  assert.equal(targets('hbm').length, 8);
+  assert.deepEqual(targets('평가 HBM'), ['오늘 평가 hbm']);
+  assert.ok(targets('측정').every(target => target.startsWith('T-')));
+});
+
+test('More than eight matching notes leave no room for tasks', async t => {
+  const task = { path: 'MI/이슈/T-3000.md', stat: { mtime: 999 },
+    frontmatter: { mi_type: 'issue', mi_id: 'T-3000', title: 'hbm 작업', level: 'issue', status: 'todo' } };
+  const { targets } = await fixture(t, [task, ...Array.from({ length: 9 }, (_, i) => note('hbm ' + i, i, i))]);
+  assert.deepEqual(targets('hbm'), ['hbm 8', 'hbm 7', 'hbm 6', 'hbm 5', 'hbm 4', 'hbm 3', 'hbm 2', 'hbm 1']);
+});
+
 test('Recent opens and edits outrank eight prefix hits, including for an empty query', async t => {
   const files = Array.from({ length: 8 }, (_, i) => note('HBM ' + i, i));
   const last = note('오늘 평가 hbm', 8, 10);

@@ -26,11 +26,16 @@ function matchQuality(title: string, word: string): number {
 }
 
 export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
-  const results: (LinkCandidate & { recent: number; quality: number })[] = [];
+  type Ranked = LinkCandidate & { rank: number; recent: number; quality: number };
+  const results: Ranked[] = [];
   const words = normalize(query).split(/\s+/).filter(Boolean);
-  function consider(path: string, target: string, label: string): void {
+  function compare(a: Ranked | Pick<Ranked, 'rank' | 'recent'>, b: Ranked): number {
+    return a.rank - b.rank || b.recent - a.recent ||
+      ('quality' in a ? b.quality - a.quality || collator.compare(a.target, b.target) : 0);
+  }
+  function consider(path: string, target: string, label: string, rank: number): void {
     const info = ctx.data.linkInfo(path);
-    if (!info || (results.length === limit && info.recent < results[limit - 1].recent)) return;
+    if (!info || (results.length === limit && compare({ rank, recent: info.recent }, results[limit - 1]) > 0)) return;
     let quality = 0;
     for (const word of words) {
       if (!info.search.includes(word)) return;
@@ -39,19 +44,16 @@ export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
     if (info.duplicate) target = path.replace(/\.md$/i, '');
     if (/[\[\]\\|\r\n]/.test(target)) return;
     // Keep only the visible choices, even when an empty query matches the whole vault.
+    const match = { target, label, rank, recent: info.recent, quality };
     let index = results.length;
-    while (index > 0) {
-      const prev = results[index - 1];
-      if ((prev.recent - info.recent || prev.quality - quality || collator.compare(target, prev.target)) >= 0) break;
-      index--;
-    }
+    while (index > 0 && compare(match, results[index - 1]) < 0) index--;
     if (index === limit) return;
-    results.splice(index, 0, { target, label, recent: info.recent, quality });
+    results.splice(index, 0, match);
     if (results.length > limit) results.pop();
   }
-  for (const issue of ctx.data.issues.values()) consider(issue.path, issue.id, issue.title);
-  for (const note of ctx.data.notes.values()) consider(note.path, note.title, note.title);
-  for (const [date, path] of ctx.data.journals) consider(path, path.replace(/\.md$/i, ''), date);
+  for (const issue of ctx.data.issues.values()) consider(issue.path, issue.id, issue.title, 2);
+  for (const note of ctx.data.notes.values()) consider(note.path, note.title, note.title, 0);
+  for (const [date, path] of ctx.data.journals) consider(path, path.replace(/\.md$/i, ''), date, 1);
   return results.map(({ target, label }) => ({ target, label }));
 }
 

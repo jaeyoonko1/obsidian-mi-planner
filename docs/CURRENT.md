@@ -1,5 +1,11 @@
 # 현재 상태
 
+## 2026-12-17 · WP-33 · 0.5.1 링크 추천 (Task 1)
+
+`[[` 검색에서 노트 → 일지 → Task 순으로 최대 8개를 추천한다. 브라우저 포함 테스트 203개 통과, 타입 오류 0건. [검증 기록](WORKLOG.md)
+
+막힌 사항은 없다. 다음은 [Task 2](superpowers/plans/2026-12-17-link-suggest-notes-first.md)의 격리 Obsidian 확인과 0.5.1 배포다. 커밋과 배포는 담당자가 진행한다.
+
 ## 2026-12-17 · WP-32 · Git 설치와 업데이트 로컬 검증
 
 [배포 절차](RELEASE-PROCESS.md) · [한국어 설치](../README.md#설치) · [영어 설치](../README.en.md#install) · [검증 기록](WORKLOG.md)

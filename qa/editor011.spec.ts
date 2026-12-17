@@ -1288,6 +1288,19 @@ test('WP25-8 · 노트 열림 순서 변경과 빈 입력·역순 단어·별칭
   }, 'dark', linkFixture);
 });
 
+test('WP33 · 키워드 추천은 노트를 Task보다 먼저 보여 준다', async ({}, info) => {
+  await desktop(info, async p => {
+    const options = await openLinkNotes(p, []);
+    await p.keyboard.type('hbm');
+    await expect.poll(async () => (await options.allTextContents()).slice(0, 3).sort()).toEqual([...linkNotes.slice(0, 3)].sort());
+    const texts = await options.allTextContents();
+    const firstTask = texts.findIndex(text => /^T-\d+$/.test(text));
+    if (firstTask >= 0) expect(texts.slice(firstTask).every(text => /^T-\d+$/.test(text))).toBe(true);
+    await p.keyboard.type(' 평가');
+    await expect(options).toHaveText([linkNotes[2]]);
+  }, 'dark', linkFixture);
+});
+
 test('WP25-8 · 열지 않고 수정한 노트와 일지 링크 이동', async ({}, info) => {
   await desktop(info, async p => {
     await p.evaluate(async title => {
