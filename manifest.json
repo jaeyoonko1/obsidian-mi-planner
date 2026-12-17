@@ -1,0 +1,9 @@
+{
+  "id": "mi-planner",
+  "name": "MI-Planner",
+  "version": "0.5.0",
+  "minAppVersion": "1.7.2",
+  "description": "Obsidian에서 일지, 이슈, 노트와 Plan을 관리합니다.",
+  "author": "MI-Planner",
+  "isDesktopOnly": true
+}
