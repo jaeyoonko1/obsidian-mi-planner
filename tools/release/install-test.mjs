@@ -176,9 +176,35 @@ test('a numbered registry choice installs only in the selected vault and removes
   writeFileSync(list, '\uFEFF["mi-planner","another-plugin","mi-planner"]');
   const output = success(run('powershell.exe', [...ps, '-File', script, '-Source', source],
     { cwd: dir, env, input: '2\r\n' }));
-  assert.match(output, /2\. .*시험 볼트/);
+  assert.ok(output.includes('  2) 시험 볼트 [1]  (' + vault + ')'), output);
   assert.equal(read(list), '["mi-planner","another-plugin"]');
   assert.deepEqual(snapshot(other), { '.obsidian': {} });
+});
+
+test('CMD in Downloads lists vaults by name and installs only in the chosen vault', t => {
+  const { dir, source, env, appData, vault, config, list } = fixture(t);
+  const downloads = join(dir, 'Downloads');
+  const other = join(dir, 'My Notes');
+  mkdirSync(downloads);
+  mkdirSync(join(other, '.obsidian'), { recursive: true });
+  writeFileSync(join(appData, 'obsidian/obsidian.json'), JSON.stringify({
+    vaults: { a: { path: other }, b: { path: vault } },
+  }));
+  // Keep the test offline while exercising the packaged batch launcher.
+  for (const name of ['install.cmd', 'install.ps1']) copyFileSync(join(source, name), join(downloads, name));
+  const before = snapshot(downloads);
+  const output = success(run('cmd.exe', ['/d', '/c', '.\\install.cmd'], {
+    cwd: downloads, input: '2\r\n\r\n', env: { ...env, MI_SOURCE: source },
+  }));
+  assert.deepEqual(snapshot(downloads), before);
+  assert.deepEqual(snapshot(other), { '.obsidian': {} });
+  assert.deepEqual(JSON.parse(read(list)), ['another-plugin', 'mi-planner']);
+  assert.equal(digest(join(config, 'plugins/mi-planner/main.js')), digest(join(source, 'main.js')));
+  assert.ok(output.includes('  1) My Notes  (' + other + ')'), output);
+  assert.ok(output.includes('  2) 시험 볼트 [1]  (' + vault + ')'), output);
+  assert.match(output, /볼트 번호.*\r?\nEnter the vault number/);
+  assert.match(output, /설치 완료.*\r?\n.*Installation complete/);
+  assert.match(output, /아무 키나 누르면 창이 닫힙니다.*\r?\nPress any key to close/);
 });
 
 test('CMD uses its own vault and local script even when started elsewhere', t => {

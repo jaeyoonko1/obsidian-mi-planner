@@ -46,38 +46,86 @@
 
 ## 설치
 
-> [!IMPORTANT]
-> **Windows · Obsidian 데스크톱 1.7.2 이상** — Obsidian에서 볼트를 한 번 연 뒤 앱을 닫으세요. 아래 방법 중 **하나만** 선택하세요. 명령은 `.obsidian`이 들어 있는 볼트 폴더에서 실행합니다.
+Windows에서 [Obsidian](https://obsidian.md)을 열어 볼트(노트를 담는 폴더)를 하나 만들거나 기존 볼트를 연 뒤, Obsidian을 닫으세요.
 
-### 1. PowerShell
+### 1. [install.cmd 받기](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.cmd)
+
+브라우저에 “흔히 다운로드되지 않는 파일”이라고 뜨면 위 링크에서 받은 `install.cmd`인지 확인하고 **유지**를 누르세요.
+
+### 2. 받은 파일 더블클릭하기
+
+**다운로드** 폴더에서 **install.cmd**를 더블클릭하세요. 파란색 **Windows의 PC 보호** 창이 뜨면 **추가 정보 → 실행**을 누르세요.
+
+### 3. 노트를 담을 볼트 고르기
+
+검은 창에 목록이 나오면 원하는 볼트 앞의 **번호**를 입력하고 **Enter**를 누르세요. **설치 완료**가 보이면 아무 키나 눌러 창을 닫으세요.
+
+### 4. MI-Planner 켜기
+
+Obsidian에서 같은 볼트를 다시 열고 **설정 → 커뮤니티 플러그인 → 커뮤니티 플러그인 켜기**(또는 **제한 모드 종료**)를 누르세요. **MI-Planner** 옆 스위치가 꺼져 있으면 켜세요.
+
+**업데이트할 때도** Obsidian을 닫고 위 네 단계를 그대로 따라 하세요.
+
+<details>
+<summary>그림으로 자세히 보기</summary>
+
+**시작하기 전에** · [Obsidian](https://obsidian.md)을 Windows PC에 먼저 설치하세요(1.7.2 이상). 볼트는 Obsidian에서 노트를 모아 두는 폴더로, 한국어 화면에서는 **보관함**이라고도 합니다. 처음이라면 새 보관함을 만들고 이름과 저장할 곳을 정하세요. 한 번 열었으면 Obsidian을 닫으세요.
+
+**1. 설치 파일을 받으세요.** 위 링크를 누르면 바로 다운로드됩니다. [GitHub 다운로드 페이지](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)를 열었다면 **Assets** 아래 빨간 테두리 안의 **install.cmd**만 누르세요.
+
+![GitHub의 Assets 목록에서 빨간 테두리로 표시한 install.cmd](docs/assets/install/release-page.png)
+
+**2. 다운로드 폴더에서 더블클릭하세요.** 파일이 안 보이면 브라우저에서 **Ctrl+J**를 누르고 `install.cmd` 옆의 **폴더에 표시**를 누르세요. 파일을 더블클릭하면 아래처럼 검은 창이 열립니다.
+
+![설치 파일을 열면 보이는 My Notes와 School 볼트 목록](docs/assets/install/console-pick.png)
+
+**3. 번호를 입력하세요.** 위 화면에서 **My Notes**에 설치하려면 `1`을 입력하고 **Enter**를 누르세요. 아래처럼 **설치 완료**가 나오면 아무 키나 눌러 닫으세요.
+
+![1을 선택한 뒤 설치 완료와 창 닫기 안내가 나온 모습](docs/assets/install/console-done.png)
+
+**4. Obsidian에서 켜세요.** 같은 볼트를 다시 여세요. 작성자를 신뢰하는지 묻는다면 직접 만든 볼트이고 설치한 플러그인을 신뢰할 때만 **작성자를 신뢰하고 플러그인 사용하기**를 누르세요.
+
+왼쪽 아래 톱니바퀴(**설정**) → **커뮤니티 플러그인**을 여세요. **제한 모드 종료**가 보이면 누르세요. 설치된 플러그인 목록이 이미 보이면 바로 다음 그림으로 넘어가세요.
+
+![커뮤니티 플러그인 설정에서 제한 모드 종료 버튼을 강조한 화면](docs/assets/install/obsidian-restricted-ko.png)
+
+**설치된 플러그인**에서 **MI-Planner**를 찾으세요. 빨간 테두리 안의 스위치가 그림처럼 오른쪽에 있으면 이미 켜져 있습니다.
+
+![설치된 플러그인 목록에서 MI-Planner 스위치가 켜진 모습](docs/assets/install/obsidian-enable-ko.png)
+
+**자주 생기는 문제**
+
+- **목록이 안 나와요.** Obsidian에서 원하는 볼트를 한 번 열고 앱을 닫으세요. `install.cmd`를 볼트 안에 두면 그곳에 바로 설치되므로, 목록에서 고르려면 다운로드 폴더에서 실행하세요.
+- **번호를 잘못 입력했어요.** Enter를 누르기 전이면 Backspace로 지우세요. 목록에 없는 번호를 입력했다면 창을 닫고 다시 실행하세요. 다른 볼트에 설치됐다면 그 볼트에서 MI-Planner를 끄고 원하는 볼트에 다시 설치하세요.
+- **Obsidian이 켜져 있었어요.** 모든 Obsidian 창을 닫으세요. 설치가 끝났다면 같은 볼트를 다시 열고, 오류가 났다면 설치 파일을 다시 실행하세요.
+- **회사 PC에서 막혀요.** 보안 설정을 바꾸지 말고 회사 IT 담당자에게 설치가 허용되는지 확인하세요.
+
+</details>
+
+<details>
+<summary>다른 설치 방법 (PowerShell · 수동)</summary>
+
+Obsidian을 닫고 아래 방법 중 하나를 고르세요. 명령을 쓸 때는 `.obsidian`이 있는 볼트 폴더에서 실행하세요. 설치 후에는 위의 4번 안내에 따라 MI-Planner를 켜세요.
+
+**PowerShell**
 
 ```powershell
 irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex
 ```
 
-### 2. 명령 프롬프트(cmd)
+**명령 프롬프트(cmd)**
 
 ```cmd
 powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex"
 ```
 
-### 3. 더블클릭으로 설치
+**수동 설치** · [같은 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 받으세요. 볼트 안에 `.obsidian/plugins/mi-planner/` 폴더를 만들고 세 파일을 그 안에 바로 넣으세요.
 
-[Releases](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)에서 [**install.cmd**](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.cmd)를 받아 볼트 폴더에 넣고 더블클릭하세요. 다른 폴더에서 실행하면 볼트를 선택하는 창이 열립니다.
+**스크립트가 하는 일** · 두 명령은 인터넷에서 받은 [install.ps1](install.ps1)을 실행합니다. [install.cmd](install.cmd)는 같은 폴더에 `install.ps1`이 있으면 그 파일을 사용합니다. 출처를 확인한 파일만 실행하세요.
 
-**플러그인 켜기** — Obsidian 다시 열기 → 설정 › 커뮤니티 플러그인 → 제한 모드 끄기 → **MI-Planner** 켜기.
-
-<details>
-<summary>스크립트 없이 수동 설치하기</summary>
-
-[같은 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 받으세요. 볼트 안에 `.obsidian/plugins/mi-planner/`를 만들고 세 파일을 그 안에 바로 넣으세요. 위 순서대로 플러그인을 켜세요.
+스크립트는 GitHub 최신 릴리스에서 플러그인과 MI Aurora 테마 파일을 받아 `checksums.txt`의 SHA-256 체크섬과 대조한 뒤 설치합니다. 이 검사는 설치 스크립트 자체의 출처까지 보증하지는 않습니다. 업데이트 시 이전 플러그인과 테마는 `.obsidian/plugins/.mi-planner-backup-*`에 보관하고 플러그인 설정은 유지합니다.
 
 </details>
-
-**업데이트** — Obsidian을 닫고 같은 명령이나 설치 파일을 다시 실행하세요. 설치 프로그램이 이전 플러그인 버전을 `.obsidian/plugins/.mi-planner-backup-*`에 보관합니다.
-
-> [!NOTE]
-> 위 명령은 내려받은 스크립트를 실행합니다. 실행 전에 [install.ps1 원문](https://github.com/jaeyoonko1/obsidian-mi-planner/blob/main/install.ps1)을 확인하세요. 설치 프로그램은 GitHub에서 최신 릴리스를 받아 배포 파일의 체크섬을 대조한 뒤 볼트에 플러그인을 설치합니다. 이 검사는 스크립트 자체의 출처까지 보증하지는 않습니다.
 
 ## 처음 5분
 

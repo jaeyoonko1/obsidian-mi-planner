@@ -10,21 +10,21 @@
     $utf8 = [Text.UTF8Encoding]::new($false, $true)
     # The release packager escapes these messages for charset-less HTTP responses.
     $msg = ConvertFrom-StringData @'
-NoVault = 사용 가능한 볼트가 없습니다. Obsidian에서 볼트를 한 번 연 뒤 .obsidian이 있는 폴더에서 다시 실행하세요.
-Prompt = 설치할 볼트 번호를 입력하세요
-InvalidChoice = 목록에 없는 번호입니다. 다시 실행해 표시된 번호를 입력하세요.
-InvalidChecksums = checksums.txt 형식이 올바르지 않습니다. 릴리스 파일을 다시 받으세요.
-Mismatch = {0} SHA-256 검증에 실패했습니다. 같은 릴리스의 파일을 다시 받으세요.
-Manifest = 플러그인 또는 테마 정보가 다릅니다. MI-Planner 릴리스를 확인하세요.
-InvalidList = community-plugins.json을 플러그인 ID 배열로 복구한 뒤 다시 실행하세요.
-Link = {0} 경로가 링크입니다. 실제 폴더와 파일을 확인하세요.
-Conflict = community-plugins.json이 변경됐습니다. Obsidian을 닫고 다시 실행하세요.
-Recovery = 복원이 중단됐습니다. {0} 경로를 확인하세요. {1} / {2}
-Rollback = 설치 변경을 되돌렸습니다. Obsidian을 닫고 community-plugins.json과 폴더 권한을 확인하세요. {0}
-Restart = Obsidian을 다시 열고 제한 모드를 끈 뒤 MI-Planner를 켜세요.
-Open = Obsidian에서 볼트를 열고 제한 모드를 끈 뒤 MI-Planner를 켜세요.
-Complete = MI-Planner {0} 설치 완료 · {1}
-Error = MI-Planner 설치 오류입니다. 볼트와 릴리스 파일을 확인하세요. {0}
+NoVault = 볼트가 없습니다. Obsidian에서 볼트를 만들거나 한 번 연 뒤 다시 실행하세요.\nNo vaults found. Create or open a vault in Obsidian, then run the installer again.
+Prompt = 설치할 볼트 번호를 입력하고 Enter를 누르세요.\nEnter the vault number and press Enter
+InvalidChoice = 목록에 없는 번호입니다. 다시 실행해 목록에 있는 번호를 입력하세요.\nThat number is not on the list. Run the installer again and enter a number from the list.
+InvalidChecksums = checksums.txt 형식이 올바르지 않습니다. 설치 파일을 다시 받으세요.\nInvalid checksums.txt format. Download the release files again.
+Mismatch = {0} SHA-256 검증에 실패했습니다. 같은 릴리스의 파일을 다시 받으세요.\n{0} failed the SHA-256 check. Download the files from the same release again.
+Manifest = 플러그인 또는 테마 정보가 다릅니다. MI-Planner 릴리스를 확인하세요.\nThe plugin or theme details do not match. Check the MI-Planner release.
+InvalidList = community-plugins.json 형식이 잘못됐습니다. 플러그인 ID 배열로 복구한 뒤 다시 실행하세요.\nInvalid community-plugins.json. Restore the array of plugin IDs and run the installer again.
+Link = {0} 경로가 링크입니다. 실제 폴더와 파일을 확인하세요.\n{0} is a link. Check the original folders and files.
+Conflict = community-plugins.json이 변경됐습니다. Obsidian을 닫고 다시 실행하세요.\ncommunity-plugins.json changed. Close Obsidian and run the installer again.
+Recovery = 복원이 중단됐습니다. {0} 경로를 확인하세요.\nRecovery stopped. Check {0}.\n{1} / {2}
+Rollback = 설치 변경을 되돌렸습니다. Obsidian을 닫고 community-plugins.json과 폴더 권한을 확인하세요.\nInstallation changes were undone. Close Obsidian and check community-plugins.json and folder permissions.\n{0}
+Restart = Obsidian을 다시 열고 커뮤니티 플러그인과 MI-Planner를 켜세요.\nReopen Obsidian and turn on community plugins and MI-Planner.
+Open = Obsidian에서 볼트를 열고 커뮤니티 플러그인과 MI-Planner를 켜세요.\nOpen your vault in Obsidian and turn on community plugins and MI-Planner.
+Complete = MI-Planner {0} 설치 완료\nInstallation complete for MI-Planner {0}\n{1}
+Error = MI-Planner 설치 오류입니다. 볼트와 설치 파일을 확인하세요.\nMI-Planner installation failed. Check your vault and the installation files.\n{0}
 '@
     if (-not $Source) {
         $Source = 'https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/'
@@ -55,10 +55,12 @@ Error = MI-Planner 설치 오류입니다. 볼트와 릴리스 파일을 확인�
             throw $msg.NoVault
         }
         for ($i = 0; $i -lt $choices.Count; $i++) {
-            Write-Host ("{0}. {1}" -f ($i + 1), $choices[$i])
+            $name = Split-Path -Leaf $choices[$i]
+            Write-Host ("  {0}) {1}  ({2})" -f ($i + 1), $name, $choices[$i])
         }
         $number = 0
-        $answer = Read-Host $msg.Prompt
+        Write-Host ($msg.Prompt + ": ") -NoNewline
+        $answer = Read-Host
         if (-not [int]::TryParse($answer, [ref]$number) -or $number -lt 1 -or $number -gt $choices.Count) {
             throw $msg.InvalidChoice
         }

@@ -1,5 +1,13 @@
 # 현재 상태
 
+## 2026-12-17 · WP-29 · Windows 설치 안내와 0.4.5 설치 파일
+
+[한국어 설치 안내](../README.ko.md#설치) · [영어 설치 안내](../README.md#install) · [화면 7장](assets/install/) · [검증 기록](WORKLOG.md)
+
+다운로드 폴더에서 볼트를 골라 설치하는 흐름을 확인했다. 설치 테스트 12개 통과, 플러그인 단위 197개 통과·2개 건너뜀. 한영 안내가 들어간 배포 파일은 로컬 release/github/0.4.5/에 있다. 공개 릴리스에는 이전 설치 파일이 남아 있다.
+
+다음 WP는 미지정이다. 공개 반영은 이번 작업 범위 밖이다. 격리 Obsidian의 Windows 사용자 조회 오류와 캡처 방법은 작업 기록에 남겼다.
+
 ## 2026-12-17 · WP-26 · 0.4.5 색인 캐시 시각·크기 (O-35)
 
 [0.4.5 ZIP](../release/MI-Planner-0.4.5.zip) · [SHA-256](../release/MI-Planner-0.4.5.zip.sha256) · [계획](superpowers/plans/2026-12-17-index-cache-0.4.5.md) · [결정 O-35](decisions.md)

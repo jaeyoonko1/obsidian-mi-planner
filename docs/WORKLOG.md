@@ -1,5 +1,13 @@
 # 작업 기록
 
+## 2026-12-17 · WP-29 · 초보자용 Windows 설치 안내
+
+- 한 일 — 한영 README에 네 단계와 접힌 그림·문제 해결·다른 설치 방법을 정리했다. 설치 안내는 한국어와 영어를 한 줄씩 표시하고 볼트 이름을 경로 앞에 둔다. 다운로드 폴더에서 실행 시 기존 볼트 목록 선택 동작을 확인했다.
+- 변경 — README.md, README.ko.md, install.cmd, install.ps1, tools/release/install-test.mjs, docs/assets/install/ PNG 7장, docs/WORKLOG.md, docs/CURRENT.md. node tools/release/github-assets.mjs로 release/github/0.4.5/를 다시 만들었다.
+- 검증 — node --test tools/release/install-test.mjs 12/12, plugin에서 npm test 197 통과·실패 0·건너뜀 2. 배포용 PowerShell을 로컬에서 파이프로 실행해 잘못된 번호의 설치 차단과 정상 번호의 설치를 확인했다. SHA-256 7개 일치, README별 상대 경로 19개와 문서 내 링크 4개 정상.
+- 화면 — Edge에서 공개 릴리스 Assets, conhost에서 가상 볼트 2개와 로컬 배포 파일로 실제 설치, Obsidian 1.13.7 격리 프로필에서 한영 설정을 캡처했다. Windows 사용자 조회 오류(uv_os_get_passwd ENOMEM)로 임시 런타임 복사본의 CLI 파이프 사용자 이름만 가상 값으로 대체하고 --in-process-gpu로 실행했다. 화면 7장 모두 직접 열어 개인 정보가 없음을 확인했다.
+- 미실행·남은 것 — 브라우저 다운로드 경고와 SmartScreen 재현, 회사 PC 설치, 기본 단위 검사에서 제외된 Chromium 2건, 변경된 파일의 공개 배포와 공개 경로를 통한 설치. 공개 v0.4.5의 기존 설치 파일은 유지했다.
+
 ## 2026-12-17 · WP-26 · 0.4.3 성능·정리
 
 - Codex 3갈래 병렬(perf gpt-6.3-astra high, clean gpt-6.3-astra medium, split gpt-6.2-sol high), 각 워크트리에서 작업 후 `wp/26-perf-cleanup`에 병합. 충돌 없음.
