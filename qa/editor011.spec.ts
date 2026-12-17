@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test';
 import { repo } from '../tools/vault-fixtures.mjs';
@@ -1286,6 +1286,30 @@ test('WP25-8 · 노트 열림 순서 변경과 빈 입력·역순 단어·별칭
     await p.keyboard.insertText(' 합성별명1');
     await expect(reopened).toHaveText([linkNotes[1]]);
   }, 'dark', linkFixture);
+});
+
+test('WP36 · 한글 조합 중 링크 추천 즉시 갱신', async ({}, info) => {
+  await desktop(info, async p => {
+    const options = await openLinkNotes(p, []);
+    const editor = view(p, 'note').locator('.le').first();
+    const compose = (type: string, data = '') => editor.evaluate((el, { type, data }) =>
+      el.dispatchEvent(new CompositionEvent(type, { bubbles: true, data })), { type, data });
+    await compose('compositionstart');
+    await compose('compositionupdate', '평');
+    await expect(options).toHaveText([linkNotes[2]]);
+    await options.first().click();
+    await expect(editor.locator('.le-t').first()).toHaveText('합성 기록[[');
+    await compose('compositionupdate', '평가');
+    await expect(options).toHaveText([linkNotes[2]]);
+    await compose('compositionend', '평가');
+    await expect(options).toHaveText([linkNotes[2]]);
+    await expect(editor.locator('.le-t').first()).toHaveText('합성 기록[[평가');
+  }, 'dark', async vault => {
+    await linkFixture(vault);
+    // Keep other sample paths and aliases matching '평' outside the MI index.
+    await rename(join(vault, 'MI/노트/MI 공정업무/설비사 평가'), join(vault, '설비사 평가'));
+    await rename(join(vault, 'MI/이슈/T-0512.md'), join(vault, 'T-0512.md'));
+  });
 });
 
 test('WP33 · 키워드 추천은 노트를 Task보다 먼저 보여 준다', async ({}, info) => {

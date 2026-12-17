@@ -1,5 +1,9 @@
 # 현재 상태
 
+## 2026-12-17 · WP-37 · 0.5.5 한글 조합 중 링크 추천과 찾기
+
+[계획](superpowers/plans/2026-12-17-ime-live-suggest.md) 1~3을 구현했다. 한글 조합 중에도 `[[` 후보와 Ctrl+F 결과가 갱신된다. 단위 205개 통과, 격리 Obsidian editor011 WP36·WP33·WP25-8 6개 통과(간헐적 렌더러 `illegal access`는 재실행 통과). 물리 한글 IME는 미실행. 다음 WP 미지정.
+
 ## 2026-12-17 · WP-34 · 0.5.4 로컬 배포 준비
 
 찾기 팔레트·메뉴·팝오버의 열기와 닫기 모션, 밀도와 독립적인 줄 간격 설정을 통합했다. 기본 줄 간격은 촘촘이다. [릴리스 노트](RELEASE-NOTES.md) · [검증 기록](WORKLOG.md) · [README 화면](../design/screens/)

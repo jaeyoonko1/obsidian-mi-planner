@@ -37,7 +37,7 @@ for(const file of ['manifest.json','styles.css','main.js']){
  assert.deepEqual(await readFile(join(saved,file)),installed.files.get(plugin+'/'+file))
 }
 const common='Pilot.Common.ps1'
-const aurora=['0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.5.0','0.5.1','0.5.2','0.5.3','0.5.4'].includes(versionOf(next))
+const aurora=['0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.5.0','0.5.1','0.5.2','0.5.3','0.5.4','0.5.5'].includes(versionOf(next))
 const appearance='MI-Vault/.obsidian/appearance.json'
 const changePrefs=aurora && JSON.parse(installed.files.get(appearance)).cssTheme==='MI Graphite'
 if(aurora){

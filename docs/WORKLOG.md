@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-17 · WP-37 · 0.5.5 한글 조합 중 링크 추천과 찾기
+
+- 한 일 — `[[` 뒤 조합 글자를 검색에만 반영하고(compositionupdate) 확정 후 다시 계산한다. IME가 커서를 옮겨도 후보를 유지하고, 조합 중 클릭으로 링크가 삽입되지 않게 했다. Ctrl+F는 찾기 막대 안의 입력만 조합 중에 처리한다. Plan·Structure 검색은 입력칸을 다시 그릴 수 있어 범위에서 뺐다.
+- 변경 — plugin/src/editor/LineEditor.ts, plugin/src/editor/findBar.ts, qa/editor011.spec.ts, 버전 파일, docs.
+- 검증 — npm run build, npm test 205 통과. 실제 Obsidian editor011 WP36·WP33·WP25-8 6개 통과(Visual QA 1건은 기존 간헐 `illegal access`로 1회 실패 후 재실행 통과).
+- 미실행 — 물리 한글 IME 키보드 입력.
+
 ## 2026-12-17 · WP-34 · 0.5.4 로컬 배포 준비
 
 - 한 일 — 팝업 모션과 줄 간격을 통합한 플러그인 0.5.4의 GitHub 자산 10개와 파일럿 ZIP을 만들었다. 테마 변경은 없다. 파일럿에 필요한 기존 이미지 4장은 기본 작업 트리의 같은 경로에서 qa/screens/040/으로 복사했다.

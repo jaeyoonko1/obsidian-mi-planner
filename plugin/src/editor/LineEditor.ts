@@ -302,11 +302,12 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (rect) position(choices, rect);
   }
 
-  function refreshCompletion(selection: EditorSelection): void {
+  function refreshCompletion(selection: EditorSelection, pending = ''): void {
     if (!enabled() || !samePoint(selection.start, selection.end)) { hideCompletion(); return; }
     const { index, offset } = selection.start;
     const row = model.rows[index];
-    const query = editable(row) && row.text.includes('[') ? completionQuery(plainText(row.text), offset) : null;
+    const text = editable(row) && row.text.includes('[') ? plainText(row.text) : '';
+    const query = text ? completionQuery(pending ? text.slice(0, offset) + pending : text, offset + pending.length) : null;
     const selectionDom = document.getSelection();
     if (!query || !selectionDom?.rangeCount) { hideCompletion(); return; }
     const entries = linkCandidates(ctx, query.query);
@@ -316,7 +317,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function chooseLink(index: number): void {
-    if (!completion || !completion.entries[index]) return;
+    if (composing || composingRelease || !completion || !completion.entries[index]) return;
     const { start, end, index: rowIndex, entries } = completion;
     const target = entries[index].target;
     const row = model.rows[rowIndex];
@@ -669,6 +670,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     composition = enabled() ? getSelection() : null;
     composing = true;
   }, bind);
+  root.addEventListener('compositionupdate', event => {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    if (composition && samePoint(composition.start, composition.end)) refreshCompletion(composition, event.data ?? '');
+  }, bind);
   root.addEventListener('compositionend', event => {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
     composing = false;
@@ -681,6 +686,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (event.data) insertText(selection, event.data);
       else draw(selection);
       void save.changedOutside();
+      const current = getSelection();
+      if (current) refreshCompletion(current);
     });
   }, bind);
   root.addEventListener('blur', () => {
@@ -1245,7 +1252,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const domSelection = document.getSelection();
     if (!selection || !domSelection?.rangeCount || samePoint(selection.start, selection.end)) {
       hideWithMotion(toolbar);
-      if (completion && (!selection || selection.start.index !== completion.index ||
+      // The IME moves the DOM caret ahead of the committed offset.
+      if (!composing && completion && (!selection || selection.start.index !== completion.index ||
         selection.start.offset !== completion.end)) hideCompletion();
       return;
     }

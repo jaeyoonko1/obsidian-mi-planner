@@ -50,8 +50,11 @@ export class FindController {
         release = true;
         win.setTimeout(()=>{release=false; this.bars.get(doc)?.input();},0);
       },capture);
-      win.addEventListener('input',()=>{
-        if (!composing && !release) this.bars.get(doc)?.input();
+      win.addEventListener('input',event=>{
+        const bar = this.bars.get(doc);
+        if (!bar || release) return;
+        const target = event.target as Element | null;
+        if (!composing || (target?.tagName==='INPUT' && bar.root.contains(target))) bar.input();
       },capture);
       const keydown = (event:KeyboardEvent)=>{
         if (!this.ready()) return;
