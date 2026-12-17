@@ -1,5 +1,14 @@
 # 작업 기록
 
+## 2026-12-17 · WP-32 · Git 설치와 업데이트
+
+- 한 일 — 0.5.0 빌드에서 배포 파일 9개를 만들고 한영 설치 안내를 Git 중심으로 바꿨다. ZIP·PowerShell·수동 설치와 기존 그림은 접힌 안내에 유지했다. 플러그인은 레이아웃 준비 후 번들 테마만 비동기로 설치한다. 선택한 테마는 유지하고 교체 전 파일은 보관한다.
+- 변경 — `tools/release/dist-tree.mjs`, `dist-tree.test.mjs`, `update.cmd`, `Update-Pilot.cmd`, `package.mjs`와 `plugin/src/main.ts`, `settings.ts`, `core/themes.ts`, `setup/themes.ts`, `plugin/test/themes.test.ts`, `qa/git-dist.spec.ts`, `README.md`, `README.en.md`, `docs/RELEASE-PROCESS.md`, 결정·현재 상태·작업 기록. Windows의 대소문자 충돌 때문에 기존 ZIP 실행기 원본을 분리했다. ZIP 안의 이름은 `Update.cmd` 그대로다. API·DB·환경 변수·CI 변경 없음.
+- 검증 — 빌드 성공. 단위 199 통과·2 건너뜀, `MI_PRODUCT_BROWSER_TEST=1` 재실행 201/201. dist 생성 2/2, 설치 15/15, 기존 ZIP self-test 통과. 한영 README 상대 링크와 앵커 각각 23개 확인. 임시 워크트리의 .git 파일과 임시 저장소의 .git 디렉터리가 유지됐다. 버전 불일치 시 기존 출력도 유지됐다.
+- Git — 임시 bare 저장소에서 빈 합성 볼트로 dist 브랜치를 복제하고 파일 9개를 대조했다. 합성 버전 0.5.0 → 0.5.1은 `pull --ff-only`, 0.5.1 → 0.5.2는 `update.cmd`로 확인했다. 설정 파일 유지, Git 미설치·로컬 변경 충돌 시 실패 안내와 종료 코드 1을 확인했다.
+- 실앱 — 기본 기동은 레이아웃 대기 중 종료됐다. 시험에만 `--disable-gpu --in-process-gpu`를 추가한 격리 Obsidian 1.13.7에서 새 Aurora 복사, Graphite 교체·백업, 다시 켤 때 동일 버전 CSS 보존과 선택 유지 확인. 외부 요청 0건.
+- 미실행·남은 것 — 회사망, 원격 dist 게시와 공개 릴리스, 전체 실앱 회귀 및 시각 검사는 미실행. 작업 저장소의 커밋과 push는 배포 담당자에게 인계한다.
+
 ## 2026-12-17 · WP-30 · 0.5.0 UI 정리와 로컬 배포 준비
 
 - 한 일 — 승인된 UI 변경을 0.5.0으로 패키징했다. Aurora 검증 대상에 추가하고 이전 버전을 0.4.5로 지정했다. README 두 언어판이 공유하는 사진 5장을 격리된 Obsidian 1.13.7에서 DEMO-* 합성 볼트로 다시 찍었다. 기존 1440×900 크기와 파일명을 유지했다.

@@ -1,4 +1,5 @@
 import { Modal, PluginSettingTab, Setting, type Plugin } from 'obsidian';
+import { MI_THEMES } from './core/themes';
 
 export type Density = 'compact' | 'normal' | 'cozy';
 type Start = 'today' | 'plan';
@@ -81,7 +82,7 @@ export class MiSettingTab extends PluginSettingTab {
     };
     const css = (this.app as unknown as {customCss?:{theme:string; setTheme?(name:string):void}}).customCss;
     if (typeof css?.setTheme === 'function') {
-      segment('테마',{'MI Aurora':'MI Aurora','MI Graphite':'MI Graphite'},css.theme,async name => {
+      segment('테마',MI_THEMES,css.theme,async name => {
         if (!await this.app.vault.adapter.exists(this.app.vault.configDir+'/themes/'+name+'/theme.css')) {
           throw new Error('Missing installed theme '+name);
         }

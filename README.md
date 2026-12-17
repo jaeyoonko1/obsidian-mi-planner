@@ -46,7 +46,32 @@
 
 ## 설치
 
-Windows에서 [Obsidian](https://obsidian.md)을 열어 볼트(노트를 담는 폴더)를 하나 만들거나 기존 볼트를 연 뒤, Obsidian을 닫으세요.
+Windows에서 Git으로 설치합니다. Git이 없으면 [Git for Windows](https://git-scm.com/download/win)를 설치하거나 아래 **Git이 없을 때**를 펼치세요.
+
+1. [Obsidian](https://obsidian.md)에서 볼트(노트를 담는 폴더)를 만들거나 기존 볼트를 연 뒤 Obsidian을 닫으세요.
+2. 파일 탐색기에서 **볼트 폴더**를 열고 주소창에 `cmd`를 입력한 뒤 **Enter**를 누르세요. 그 폴더에서 명령 프롬프트가 열립니다.
+3. 아래 한 줄을 붙여넣고 **Enter**를 누르세요.
+
+   ```cmd
+   git clone -b dist https://github.com/jaeyoonko1/obsidian-mi-planner .obsidian/plugins/mi-planner
+   ```
+
+4. 같은 볼트를 다시 열고 **설정 → 커뮤니티 플러그인 → 커뮤니티 플러그인 켜기**(또는 **제한 모드 종료**)를 누른 뒤 **MI-Planner**를 켜세요.
+
+### 업데이트
+
+Git으로 설치했다면 2번처럼 볼트 폴더에서 명령 프롬프트를 열고 아래 한 줄을 실행하세요. 또는 볼트 안의 `.obsidian/plugins/mi-planner/update.cmd`를 더블클릭하세요.
+
+```cmd
+git -C .obsidian/plugins/mi-planner pull
+```
+
+업데이트 후 **설정 → 커뮤니티 플러그인**에서 **MI-Planner**를 껐다가 다시 켜세요. MI Aurora와 MI Graphite가 함께 설치되며 선택한 테마는 유지됩니다.
+
+<details>
+<summary>Git이 없을 때 · ZIP, PowerShell, 수동 설치</summary>
+
+Obsidian에서 볼트를 한 번 열고 앱을 닫으세요. 이미 ZIP으로 설치했다면 업데이트할 때도 ZIP을 사용하세요.
 
 ### 1. [브라우저로 ZIP 받기](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest) → 압축 풀기
 
@@ -66,8 +91,7 @@ Obsidian에서 같은 볼트를 다시 열고 **설정 → 커뮤니티 플러�
 
 **업데이트할 때도** Obsidian을 닫고 위 네 단계를 그대로 따라 하세요.
 
-<details>
-<summary>그림으로 자세히 보기</summary>
+### 그림으로 자세히 보기
 
 **시작하기 전에** · [Obsidian](https://obsidian.md)을 Windows PC에 먼저 설치하세요(1.7.2 이상). 볼트는 Obsidian에서 노트를 모아 두는 폴더로, 한국어 화면에서는 **보관함**이라고도 합니다. 처음이라면 새 보관함을 만들고 이름과 저장할 곳을 정하세요. 한 번 열었으면 Obsidian을 닫으세요.
 
@@ -101,10 +125,7 @@ Obsidian에서 같은 볼트를 다시 열고 **설정 → 커뮤니티 플러�
 - **Obsidian이 켜져 있었어요.** 모든 Obsidian 창을 닫으세요. 설치가 끝났다면 같은 볼트를 다시 열고, 오류가 났다면 설치 파일을 다시 실행하세요.
 - **회사 PC에서 막혀요.** 보안 설정을 바꾸지 말고 회사 IT 담당자에게 설치가 허용되는지 확인하세요.
 
-</details>
-
-<details>
-<summary>다른 설치 방법 (PowerShell · 수동)</summary>
+### 다른 설치 방법 (PowerShell · 수동)
 
 Obsidian을 닫고 아래 방법 중 하나를 고르세요. 명령을 쓸 때는 `.obsidian`이 있는 볼트 폴더에서 실행하세요. 설치 후에는 위의 4번 안내에 따라 MI-Planner를 켜세요.
 

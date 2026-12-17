@@ -6,6 +6,7 @@ import { ribbonCommands, type RibbonId } from './core/ribbon';
 import { refreshRibbons, registerRibbon } from './editor/ribbon';
 import { NativeHost } from './host';
 import { MiSettingTab, readSettings, type MiSettings } from './settings';
+import { installBundledThemes } from './setup/themes';
 import { insertSample, createWelcome, finishTrust } from './setup/wizard';
 import { installExplorer } from './views/explorer';
 
@@ -53,6 +54,7 @@ export default class MiPlannerPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       if (this.unloaded) return;
       performance.mark('mi-planner:layout-ready');
+      void installBundledThemes(this.app.vault, this.manifest.dir);
       if (this.miPreferences.firstRunDone) {
         void this.start().catch(error => {
           console.error('MI Planner could not initialize the workspace.', error);

@@ -56,7 +56,7 @@ function configuration(version) {
 }
 
 async function scriptBytes(name, version) {
-  const source = await bytes(join(here, name));
+  const source = await bytes(join(here, name === 'Update.cmd' ? 'Update-Pilot.cmd' : name));
   let script = utf8.decode(source);
   if (aurora(version) && name === 'Update-Pilot.ps1') {
     const install = 'Install-PilotStage $installed.Path $stage $backup';

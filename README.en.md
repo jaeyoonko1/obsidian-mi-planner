@@ -48,7 +48,32 @@
 
 ## Install
 
-On Windows, open [Obsidian](https://obsidian.md), create or open a vault (a folder for your notes), then close Obsidian.
+On Windows, install with Git. If you don't have Git, install [Git for Windows](https://git-scm.com/download/win) or expand **Without Git** below.
+
+1. Create or open a vault (your notes folder) in [Obsidian](https://obsidian.md), then close Obsidian.
+2. Open the **vault folder** in File Explorer. Type `cmd` in the address bar and press **Enter** to open Command Prompt in that folder.
+3. Paste this line and press **Enter**.
+
+   ```cmd
+   git clone -b dist https://github.com/jaeyoonko1/obsidian-mi-planner .obsidian/plugins/mi-planner
+   ```
+
+4. Reopen the same vault. Go to **Settings → Community plugins → Turn on community plugins** (or **Exit Restricted mode**), then enable **MI-Planner**.
+
+### Update
+
+If you installed with Git, open Command Prompt in the vault folder as in step 2 and run the following command. You can also double-click `.obsidian/plugins/mi-planner/update.cmd` in the vault.
+
+```cmd
+git -C .obsidian/plugins/mi-planner pull
+```
+
+After updating, turn **MI-Planner** off and back on in **Settings → Community plugins**. MI Aurora and MI Graphite are installed automatically. Your selected theme stays the same.
+
+<details>
+<summary>Without Git · ZIP, PowerShell and manual installation</summary>
+
+Open the vault once in Obsidian and close the app. If you installed from a ZIP, use the ZIP method for updates too.
 
 ### 1. [Download the ZIP in your browser](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest) and extract it
 
@@ -68,8 +93,7 @@ Reopen the same vault in Obsidian and go to **Settings → Community plugins →
 
 **To update**, close Obsidian and repeat the same four steps.
 
-<details>
-<summary>See each step in pictures</summary>
+### See each step in pictures
 
 **Before you start** · Install [Obsidian](https://obsidian.md) for Windows (1.7.2 or later). A vault is a folder where Obsidian keeps your notes. If this is your first time, create a new vault, give it a name and choose where to save it. Open it once, then close Obsidian.
 
@@ -103,10 +127,7 @@ Find **MI-Planner** under **Installed plugins**. If the switch is already on the
 - **Obsidian was still open?** Close all Obsidian windows. If installation finished, reopen the same vault. If you saw an error, run the installer again.
 - **Blocked on a work PC?** Leave the security settings in place and ask your IT team whether installation is allowed.
 
-</details>
-
-<details>
-<summary>Other installation methods (PowerShell · manual)</summary>
+### Other installation methods (PowerShell · manual)
 
 Close Obsidian and choose one method below. Run commands in the vault folder that contains `.obsidian`. After installing, follow step 4 above.
 
