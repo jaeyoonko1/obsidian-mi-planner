@@ -1,4 +1,5 @@
 import { logicalPath } from '../core/noteTree';
+import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { editorBookmark } from '../editor/LineEditor';
 import type { Grid } from '../editor/excel/bridge';
 import { Modal, type App } from 'obsidian';
@@ -76,6 +77,10 @@ function rememberFocus(origin: HTMLElement | null) {
 
 export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], density: Density, linkIssue?: string): void {
   const modal = new Modal(app);
+  const doc = modal.containerEl.ownerDocument;
+  doc.querySelector('.mi-palette-exit')?.remove();
+  modal.containerEl.classList.add('mi-palette');
+  openWithMotion(modal.modalEl);
   modal.scope.register([], 'Escape', event => {
     if (!event.isComposing && event.keyCode !== 229) modal.close();
     return false;
@@ -100,8 +105,19 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if ((!path || path.startsWith('MI/이슈/') || path.startsWith('MI/노트/'))) { indexDocuments(); reset(); }
   });
   const stopIcons = watchNoteIcons(list, ctx.data);
-  modal.onClose = () => { stopIcons(); alive = false; unsubscribe(); root.remove();
-    if (restore) requestAnimationFrame(restoreFocus);
+  modal.onClose = () => {
+    stopIcons();
+    alive = false;
+    unsubscribe();
+    // Obsidian owns the modal scope and detaches its container on close.
+    // Leave only an inert visual layer, outside the host's modal selectors.
+    const exit = doc.createElement('div');
+    exit.className = 'mi-palette-exit';
+    exit.inert = true;
+    exit.append(...modal.containerEl.children);
+    doc.body.append(exit);
+    closeWithMotion(modal.modalEl, () => exit.remove());
+    if (restore) queueMicrotask(restoreFocus);
   };
   const norm = (text: string) => text.normalize('NFC').toLowerCase();
   const issueEntries: Entry[] = [];

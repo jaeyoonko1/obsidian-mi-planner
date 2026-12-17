@@ -1,3 +1,4 @@
+import { bindTopLayerMotion } from '../ui/motion';
 import { mountColumnEditor, flushColumnEditor } from '../editor/columnEditor';
 import { mountHtml } from './htmlPage';
 import type { Context, Render } from '../contract';
@@ -201,7 +202,7 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
     if (dialog.isConnected) close();
     ctx.action('note-icon-changed', noteId);
   }
-  dialog.addEventListener('toggle', () => { if (!dialog.matches(':popover-open')) dialog.remove(); });
+  bindTopLayerMotion(dialog);
   input.addEventListener('input', filter);
   dialog.addEventListener('click', event => {
     const button = (event.target as Element).closest('button');
@@ -232,6 +233,7 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
   });
   drawIcons(dialog);
   filter();
+  doc.querySelector('.mi-icon-picker.mi-closing')?.remove();
   dialog.showPopover();
   const rect = anchor.getBoundingClientRect();
   dialog.style.left = Math.max(0, Math.min(rect.left, win.innerWidth - dialog.offsetWidth)) + 'px';

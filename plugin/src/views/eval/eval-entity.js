@@ -1,3 +1,4 @@
+import { closeWithMotion, openWithMotion } from '../../ui/motion';
 // Status badges and the compact edit popover for equipment / Lots / the evaluation (V-005).
 // Pure view: every data change goes through ctx.commit / ctx.setStatus, so the board stays the single owner of state.
 import { escapeValue as esc } from "../../core/markdown/sanitize";
@@ -57,7 +58,7 @@ export function createEntityEditor(ctx) {
     const { kind, id, anchor } = state;
     for (const fn of off) fn();
     off = [];
-    pop.remove();
+    closeWithMotion(pop);
     pop = null;
     state = null;
     if (!restore) return;
@@ -72,6 +73,7 @@ export function createEntityEditor(ctx) {
     const bounds = ctx.host.closest(".view").getBoundingClientRect();
     const left = Math.min(Math.max(12, rect.left - bounds.left), Math.max(12, bounds.width - width - 12));
     let top = rect.bottom - bounds.top + 8;
+    pop.classList.toggle("mi-above", top + height > bounds.height - 12);
     if (top + height > bounds.height - 12) top = Math.max(12, rect.top - bounds.top - height - 8);
     pop.style.left = left + "px";
     pop.style.top = top + "px";
@@ -233,7 +235,9 @@ export function createEntityEditor(ctx) {
     close(false);
     state = { kind, id, anchor };
     if (!current()) { state = null; return; }
+    ctx.host.querySelector(".eb-pop.mi-closing")?.remove();
     pop = build();
+    openWithMotion(pop);
     ctx.host.append(pop);
     position();
     const onDown = (event) => {

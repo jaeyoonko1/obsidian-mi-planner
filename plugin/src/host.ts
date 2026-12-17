@@ -150,7 +150,11 @@ class Mount {
       item.classList.toggle('on', item.dataset.nav === kind);
   }
 
-  paintDensity(): void { if (this.root) this.root.dataset.density = this.host.density; }
+  paintDensity(): void {
+    if (!this.root) return;
+    this.root.dataset.density = this.host.density;
+    this.root.dataset.lineSpacing = this.host.lineSpacing;
+  }
   redraw(): void {
     // A location jump is a one-time request. Background redraws must not
     // reveal that issue again and undo a user's later collapse or selection.
@@ -317,6 +321,7 @@ export class NativeHost {
   private get app(): NativeApp { return this.plugin.app; }
   get ready(): boolean { return !!this.data && !this.disposed; }
   get density(): Density { return this.options.settings().density; }
+  get lineSpacing(): MiSettings['lineSpacing'] { return this.options.settings().lineSpacing; }
 
   register(): void {
     const { plugin, app } = this;

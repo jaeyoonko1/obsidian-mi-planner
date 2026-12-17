@@ -1,3 +1,4 @@
+import { bindTopLayerMotion } from '../ui/motion';
 import { escapeHtml as esc } from '../core/markdown/sanitize';
 import { resolveExcelChart, type Area, type Chart, type Table } from './excel/bridge.js';
 
@@ -118,6 +119,6 @@ export function chartForm(host: HTMLElement, tables: Table[], initial: Table | u
       source: { tableId: table.id, rowIds, headerRowId, xColumnId: field('x').value, yColumnIds,
         xAxis: kind === 'scatter' ? 'number' : 'category' } });
   };
-  dialog.onclose = () => dialog.remove();
+  bindTopLayerMotion(dialog);
   dialog.showModal();
 }

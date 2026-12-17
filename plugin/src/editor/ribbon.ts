@@ -1,3 +1,4 @@
+import { bindTopLayerMotion } from '../ui/motion';
 import type { Context } from '../contract';
 import type { MiSettings } from '../settings';
 import { quickColors, tableCommands, type RibbonBindings, type RibbonId } from '../core/ribbon';
@@ -161,7 +162,9 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     }
     pop.showPopover();
     pop.style.left = Math.max(0,Math.min(rect.left,win.innerWidth-pop.offsetWidth-6))+'px';
-    pop.style.top = Math.max(0,rect.bottom+pop.offsetHeight+6<win.innerHeight ?
+    const above = rect.bottom+pop.offsetHeight+6 >= win.innerHeight;
+    pop.classList.toggle('mi-above', above);
+    pop.style.top = Math.max(0,!above ?
       rect.bottom+4 : rect.top-pop.offsetHeight-4)+'px';
     refresh();
   }
@@ -212,10 +215,10 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
       pop.querySelectorAll<HTMLElement>('[data-value]').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.value === value)));
     }
   }
+  bindTopLayerMotion(pop, () => pop.replaceChildren());
   pop.addEventListener('toggle',() => {
     if (!pop.matches(':popover-open')) {
       currentMenu = undefined;
-      pop.replaceChildren();
     }
   },bind);
   function context(event:Event) {

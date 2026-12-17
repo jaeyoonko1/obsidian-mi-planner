@@ -1,3 +1,4 @@
+import { bindTopLayerMotion } from '../../ui/motion';
 import type { Context, Data, Issue, Level } from "../../contract";
 import { LEVEL_COLORS, LEVEL_ICONS } from "../../core/structure/definitions";
 import { icon } from "../../util/dom";
@@ -50,7 +51,7 @@ export function showDialog(host: HTMLElement, title: string, body: string,
     if ((event.target as HTMLElement).closest("[data-close]") && !button.disabled) dialog.close();
   });
   dialog.addEventListener("cancel", event => { if (button.disabled) event.preventDefault(); });
-  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  bindTopLayerMotion(dialog);
   form.addEventListener("submit", event => {
     event.preventDefault();
     if (button.disabled) return;

@@ -3,11 +3,13 @@ import { MI_THEMES } from './core/themes';
 import type { UpdateBadge } from './ui/updateBadge';
 
 export type Density = 'compact' | 'normal' | 'cozy';
+type LineSpacing = 'compact' | 'normal' | 'cozy';
 type Start = 'today' | 'plan';
 export interface MiSettings {
   name: string;
   start: Start;
   density: Density;
+  lineSpacing: LineSpacing;
   appearance?: 'system' | 'dark' | 'light';
   editorShortcuts: boolean;
   quickAddRemember: boolean;
@@ -20,6 +22,7 @@ export interface MiSettings {
 }
 
 export const DENSITIES: Record<Density, string> = { compact: '촘촘', normal: '보통', cozy: '여유' };
+const LINE_SPACINGS: Record<LineSpacing, string> = { compact: '촘촘', normal: '보통', cozy: '넓게' };
 export const STARTS: Record<Start, string> = { today: '오늘', plan: '제품' };
 
 export function readSettings(value: unknown): MiSettings {
@@ -28,6 +31,7 @@ export function readSettings(value: unknown): MiSettings {
     name: typeof data.name === 'string' ? data.name : typeof data.me === 'string' ? data.me : '나',
     start: data.start === 'plan' ? 'plan' : 'today',
     density: data.density === 'normal' || data.density === 'cozy' ? data.density : 'compact',
+    lineSpacing: data.lineSpacing === 'normal' || data.lineSpacing === 'cozy' ? data.lineSpacing : 'compact',
     appearance: data.appearance === 'system' || data.appearance === 'light' || data.appearance === 'dark' ? data.appearance : undefined,
     editorShortcuts: data.editorShortcuts !== false,
     quickAddRemember: data.quickAddRemember !== false,
@@ -101,6 +105,7 @@ export class MiSettingTab extends PluginSettingTab {
     } else new Setting(containerEl).setName('테마').setDesc('Obsidian 설정 → 모양 → 테마에서 변경하세요.');
     segment('모양',{system:'시스템',light:'라이트',dark:'다크'},current.appearance ?? 'system',appearance => actions.update({appearance}));
     segment('밀도',DENSITIES,current.density,density => actions.update({density}));
+    segment('줄 간격',LINE_SPACINGS,current.lineSpacing,lineSpacing => actions.update({lineSpacing}));
     segment('시작 화면',STARTS,current.start,start => actions.update({start}));
     new Setting(containerEl).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
       .setValue(current.editorShortcuts).onChange(editorShortcuts => update({ editorShortcuts })));

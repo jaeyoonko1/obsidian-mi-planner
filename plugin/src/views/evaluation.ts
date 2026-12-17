@@ -1,4 +1,5 @@
 import { Menu } from 'obsidian';
+import { closeWithMotion, openWithMotion } from '../ui/motion';
 import type { Render } from '../contract';
 import { EVAL_PATH, evaluationApi, parseEvaluations } from '../core/eval/evalData';
 import { exportXlsx } from '../core/eval/evalExport';
@@ -15,6 +16,10 @@ function registerContext(root:HTMLElement,build:(arg:{target:Element})=>Groups|n
     const at='clientX' in event?{x:event.clientX,y:event.clientY}:{x:rect.left,y:rect.bottom};
     function show(parts:Groups) {
       const menu=new Menu();
+      const doc = root.ownerDocument;
+      const label = doc.createTextNode('');
+      const first = doc.createDocumentFragment();
+      first.append(label);
       for (const group of parts) {
         if (!group) continue;
         const rows=group.filter(row=>!!row);
@@ -22,13 +27,28 @@ function registerContext(root:HTMLElement,build:(arg:{target:Element})=>Groups|n
         menu.addSeparator();
         for (const row of rows) menu.addItem(item=>{
           const title=row.header??row.label??'';
-          item.setTitle(title+(row.items?' ›':row.keys?'  '+row.keys:'')+(row.disabled?' · '+row.disabled:''))
+          const caption = title+(row.items?' ›':row.keys?'  '+row.keys:'')+(row.disabled?' · '+row.disabled:'');
+          const initial = !label.data;
+          if (initial) label.data = caption;
+          item.setTitle(initial ? first : caption)
             .setDisabled(!!row.header||!!row.disabled);
           if (row.checked!==undefined) item.setChecked(row.checked);
           item.onClick(()=>{ if (row.items) show([row.items]); else row.run?.(); });
         });
       }
-      menu.showAtPosition(at,root.ownerDocument);
+      // Locate only our DOM menu via its public title fragment. OS menus stay native.
+      doc.querySelector('.menu.mi-motion.mi-closing')?.remove();
+      menu.showAtPosition(at,doc);
+      const surface = label.parentElement?.closest<HTMLElement>('.menu');
+      if (!surface) return;
+      openWithMotion(surface);
+      menu.onHide(() => {
+        queueMicrotask(() => {
+          if (surface.isConnected || !root.isConnected || doc.querySelector('.menu:not(.mi-closing)')) return;
+          doc.body.append(surface);
+          closeWithMotion(surface);
+        });
+      });
     }
     show(groups);
   }

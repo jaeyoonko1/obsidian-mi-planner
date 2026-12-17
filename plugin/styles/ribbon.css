@@ -129,7 +129,7 @@
   box-shadow: var(--mi-shadow); border: var(--mi-px-1) solid var(--mi-line);
   border-radius: var(--mi-r-surface); padding: var(--mi-px-8);
 }
-.mi-root .mi-ribbon-pop:popover-open {
+.mi-root .mi-ribbon-pop:is(:popover-open, .mi-closing) {
   display: flex; position: fixed; inset: auto; margin: 0; flex-wrap: wrap; max-width: min(var(--mi-vw-92),var(--mi-px-440)); align-items: center;
 }
 .mi-root .mi-ribbon-dialog form { display: grid; gap: var(--mi-px-8); }

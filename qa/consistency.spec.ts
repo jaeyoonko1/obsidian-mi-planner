@@ -2,10 +2,17 @@ import type { Page } from '../plugin/node_modules/@playwright/test/index.js';
 import { expect, test } from './harness';
 import { desktop, main, nav, openNote, tick } from './auroraHarness';
 
+// Columns are editor, list, tree and table pitches in CSS pixels.
+const pitches = {
+  compact: { compact: [22,28,24,26], normal: [26,30,30,30], cozy: [28,32,32,32] },
+  normal:  { compact: [24,30,26,28], normal: [28,32,32,32], cozy: [32,36,36,36] },
+  cozy:    { compact: [26,32,28,30], normal: [30,34,34,34], cozy: [36,40,40,40] },
+};
+
 type StyleRow = {
   view: string; tag: string; cls: string; text: string;
   fam: string; size: string; weight: string; ls: string;
-  list: boolean; h?: number; radius?: string; border?: string;
+  list: boolean; stacked: boolean; h?: number; radius?: string; border?: string;
 };
 
 async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
@@ -25,7 +32,7 @@ async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
         view, tag: el.localName, cls: [...el.classList].slice(0, 3).join('.'),
         text: (input ? (el as HTMLInputElement).value : el.textContent ?? '').trim().slice(0, 24),
         fam: cs.fontFamily.split(',')[0].replace(/"/g, '').trim(), size: cs.fontSize,
-        weight: cs.fontWeight, ls: cs.letterSpacing, list,
+        weight: cs.fontWeight, ls: cs.letterSpacing, list, stacked: el.matches('#tlist .ir, .wk .ir'),
         h: control || list ? el.getBoundingClientRect().height : undefined,
         radius: control ? cs.borderRadius : undefined, border: control ? cs.borderWidth : undefined,
       });
@@ -39,6 +46,7 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
     await desktop(info, async p => {
       await expect(p.locator('body')).toHaveClass(new RegExp('theme-' + theme));
       await expect(main(p)).toHaveAttribute('data-density', density);
+      await expect(main(p)).toHaveAttribute('data-line-spacing', 'compact');
       // Resolve calc() in the same density scope as the rendered controls.
       const { sizes, heights } = await main(p).evaluate(root => {
         const probe = document.createElement('span');
@@ -67,7 +75,8 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
         expect(sample.length, view).toBeGreaterThan(0);
         rows.push(...sample);
       }
-      const rowHeight = { compact: 32, normal: 36, cozy: 40 }[density];
+      const [, list, tree, table] = pitches[density].compact;
+      const stacked = Math.max(list, heights[0] + parseFloat(sizes[1]) * 1.05 + 1);
       const violations = new Set<string>();
       for (const r of rows) {
         const errors: string[] = [];
@@ -75,6 +84,7 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
         if (!sizes.includes(r.size)) errors.push('size=' + r.size);
         if (!['400', '500', '600'].includes(r.weight)) errors.push('weight=' + r.weight);
         if (r.ls !== 'normal' && !(parseFloat(r.ls) <= 0)) errors.push('spacing=' + r.ls);
+        const rowHeight = r.stacked ? stacked : /^(nv|tr)\b/.test(r.cls) ? tree : /^(str|grr)\b/.test(r.cls) ? table : list;
         const allowed = r.list ? [rowHeight] : r.tag === 'kbd' ? [heights[0]] : heights;
         const height = r.h;
         if (height !== undefined && !allowed.some(h => Math.abs(h - height) < 0.05)) errors.push('height=' + height);
@@ -93,6 +103,36 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
       if (density === 'cozy') expect(scale).toBeGreaterThan(1);
       [11, 12, 13, 15, 20].forEach((px, i) => expect(parseFloat(sizes[i])).toBeCloseTo(px * scale, 2));
       [20, 24, 28].forEach((px, i) => expect(heights[i]).toBeCloseTo(px * scale, 1));
+
+      const popup = p.context().pages().find(page => page !== p && page.url() === 'about:blank')
+        ?? p.context().waitForEvent('page');
+      await nav(p).locator('[data-action=settings]').click();
+      const settings = await popup;
+      const group = settings.getByRole('group', { name: '줄 간격' });
+      for (const [value, label] of [['compact','촘촘'], ['normal','보통'], ['cozy','넓게']] as const) {
+        const button = group.getByRole('button', { name: label });
+        if (value !== 'compact') await button.click();
+        await expect(button).toHaveAttribute('aria-pressed', 'true');
+        await expect(main(p)).toHaveAttribute('data-line-spacing', value);
+        await expect(main(p)).toHaveAttribute('data-density', density);
+        const [editor, listPitch, treePitch, tablePitch] = pitches[density][value];
+        const result = await main(p).locator('.le-l.k-b .le-t').first().evaluate(text => {
+          const css = getComputedStyle(text);
+          const marker = text.parentElement!.querySelector('.le-m > *')!.getBoundingClientRect();
+          const first = text.getBoundingClientRect().top + parseFloat(css.paddingTop) + parseFloat(css.lineHeight) / 2;
+          return {
+            pitch: text.parentElement!.getBoundingClientRect().height,
+            ratio: parseFloat(css.lineHeight) / parseFloat(css.fontSize),
+            offset: marker.top + marker.height / 2 - first,
+            strides: ['--mi-row','--mi-nav','--mi-srh'].map(key => parseFloat(css.getPropertyValue(key))),
+          };
+        });
+        expect(result.pitch).toBeCloseTo(editor, 1);
+        expect(result.ratio).toBeCloseTo(value === 'compact' ? 1.4 : 1.5, 2);
+        expect(result.offset).toBeCloseTo(0, 1);
+        expect(result.strides).toEqual([listPitch, treePitch, tablePitch]);
+        await expect(nav(p).locator('.tr').first()).toHaveCSS('height', treePitch + 'px');
+      }
     }, theme, density);
   });
 }

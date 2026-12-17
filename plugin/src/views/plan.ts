@@ -859,7 +859,11 @@ export const renderPlan: Render = (host, ctx, ref) => {
     drawVisible();
   });
   observer.observe(grid);
-  host.closest('.mi-root')?.addEventListener('focusin', event => {
+  // The grid viewport can stay the same size while the virtual row stride changes.
+  const root = host.closest('.mi-root');
+  const spacing = new MutationObserver(drawVisible);
+  if (root) spacing.observe(root, { attributes: true, attributeFilter: ['data-density', 'data-line-spacing'] });
+  root?.addEventListener('focusin', event => {
     if (event.target === event.currentTarget) revealSelection();
   }, { signal });
   const unsubscribe = ctx.data.subscribe(path => {
@@ -885,6 +889,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
     controller.abort();
     clearToast();
     observer.disconnect();
+    spacing.disconnect();
     unsubscribe();
     if (frame) win.cancelAnimationFrame(frame);
     host.classList.remove('mi-plan');

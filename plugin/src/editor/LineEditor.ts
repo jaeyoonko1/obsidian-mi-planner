@@ -1,3 +1,4 @@
+import { hideWithMotion, openWithMotion } from '../ui/motion';
 import { findShortcut } from './findBar';
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { textRange } from './selection';
@@ -276,10 +277,18 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     op.style.maxHeight = Math.max(0, bounds.height - pad * 2) + 'px';
     op.style.left = op.style.top = '0px';
     const box = op.getBoundingClientRect();
-    const left = above ? rect.left + (rect.width - box.width) / 2 : rect.left;
-    const top = above || rect.bottom + box.height > bounds.bottom - pad ? rect.top - box.height - 4 : rect.bottom + 4;
-    op.style.left = Math.max(bounds.left + pad, Math.min(bounds.right - box.width - pad, left)) - box.left + 'px';
-    op.style.top = Math.max(bounds.top + pad, Math.min(bounds.bottom - box.height - pad, top)) - box.top + 'px';
+    // Measure the layout box, independent of the opening scale.
+    const moving = op === menu || op === toolbar || op === popup;
+    const width = moving ? op.offsetWidth : box.width;
+    const height = moving ? op.offsetHeight : box.height;
+    const left = above ? rect.left + (rect.width - width) / 2 : rect.left;
+    const top = above || rect.bottom + height > bounds.bottom - pad ? rect.top - height - 4 : rect.bottom + 4;
+    op.style.left = Math.max(bounds.left + pad, Math.min(bounds.right - width - pad, left)) - box.left + 'px';
+    op.style.top = Math.max(bounds.top + pad, Math.min(bounds.bottom - height - pad, top)) - box.top + 'px';
+    if (moving) {
+      op.classList.toggle('mi-above', !above && top < rect.top);
+      openWithMotion(op);
+    }
   }
 
   function hideCompletion(): void { completion = null; choices.hidden = true; }
@@ -575,7 +584,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     event.preventDefault();
     event.stopPropagation();
     if (action === 'esc') {
-      if (!popup.hidden || !toolbar.hidden || !menu.hidden) { popup.hidden = toolbar.hidden = menu.hidden = true; return; }
+      if ([popup, toolbar, menu].some(el => !el.hidden && !el.inert)) {
+        [popup, toolbar, menu].forEach(hideWithMotion);
+        return;
+      }
       if (!samePoint(selection.start, selection.end)) placeSelection(root, model.rows, caret(selection.end.index, selection.end.offset));
       else root.blur();
     } else if (action === 'backspace' || action === 'delete') deletion(action, selection);
@@ -778,7 +790,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         selectedImage = undefined;
         if (selectedImages.get(owner) === selection) selectedImages.delete(owner);
         control.setAttribute('aria-pressed', 'false');
-        menu.hidden = true;
+        hideWithMotion(menu);
       },
       copy(cut) {
         if (copyingImage || deletingImage || !selection.valid()) return;
@@ -791,7 +803,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       },
       remove() {
         if (deletingImage || !selection.valid()) return;
-        menu.hidden = true;
+        hideWithMotion(menu);
         void editImage(selection, row);
       },
     };
@@ -799,7 +811,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     selectedImage = selection;
     lastSelection = null;
     hideCompletion();
-    toolbar.hidden = true;
+    hideWithMotion(toolbar);
     root.focus({ preventScroll: true });
     document.getSelection()?.removeAllRanges();
     control.setAttribute('aria-pressed', 'true');
@@ -873,7 +885,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     editButton?.setAttribute('aria-pressed', String(!raw));
     rawButton?.setAttribute('aria-pressed', String(raw));
     hideCompletion();
-    toolbar.hidden = popup.hidden = menu.hidden = true;
+    [toolbar, popup, menu].forEach(hideWithMotion);
     if (raw) {
       source.textContent = writeDocument(model);
       void flush();
@@ -925,7 +937,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       case 'readonly': ctx.notify('이 블록은 읽기 전용이에요. 원문에서 확인하세요.'); break;
       case 'format':
         if (enabled() && lastSelection) applyFormat(control.dataset.format!, lastSelection);
-        menu.hidden = true;
+        hideWithMotion(menu);
         break;
       case 'complete': if (enabled()) chooseLink(Number(control.dataset.option)); break;
       case 'retry': void save.flush(); break;
@@ -941,11 +953,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       case 'paste-format':
         formatEnabled = !formatEnabled;
         void ctx.data.remember('editor-paste-format', formatEnabled).catch(error => notify(error, '설정을 저장하지 못했어요.'));
-        menu.hidden = true;
+        hideWithMotion(menu);
         break;
       case 'shortcuts':
         void ribbon.run('shortcuts');
-        menu.hidden = true;
+        hideWithMotion(menu);
         break;
       case 'native':
         void flush().then(ok => { if (ok && !closed) ctx.source(path); });
@@ -1069,7 +1081,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   shell.addEventListener('pointerout', event => {
     if (!dndFix(event)?.closest('[data-link],.tchip')) return;
     clearTimeout(hoverTimer);
-    popup.hidden = true;
+    hideWithMotion(popup);
   }, bind);
   root.addEventListener('contextmenu', event => {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
@@ -1105,7 +1117,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
   document.addEventListener('focusin', leaveImage, bind);
   document.addEventListener('pointerdown', event => {
-    if (!dndFix(event)?.closest('.le-context')) menu.hidden = true;
+    if (!dndFix(event)?.closest('.le-context')) hideWithMotion(menu);
     leaveImage(event);
   }, bind);
   function ribbonSelection(): EditorSelection {
@@ -1220,7 +1232,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     insertText(selection,op === 'date' ? owner.today : time.format(new Date()));
   }
   function updateSelection() {
-    if (!enabled()) { toolbar.hidden = true; return; }
+    if (!enabled()) { hideWithMotion(toolbar); return; }
     const selection = getSelection();
     if (selection && !composing) {
       lastSelection = selection;
@@ -1232,14 +1244,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     const domSelection = document.getSelection();
     if (!selection || !domSelection?.rangeCount || samePoint(selection.start, selection.end)) {
-      toolbar.hidden = true;
+      hideWithMotion(toolbar);
       if (completion && (!selection || selection.start.index !== completion.index ||
         selection.start.offset !== completion.end)) hideCompletion();
       return;
     }
-    if (!ribbon.collapsed()) { toolbar.hidden = true; return; }
+    if (!ribbon.collapsed()) { hideWithMotion(toolbar); return; }
     const rect = domSelection.getRangeAt(0).getBoundingClientRect();
-    if (rect.width) position(toolbar, rect, true); else toolbar.hidden = true;
+    if (rect.width) position(toolbar, rect, true); else hideWithMotion(toolbar);
   }
   document.addEventListener('selectionchange',updateSelection,bind);
   const ribbon = mountRibbon(shell,root,owner,{

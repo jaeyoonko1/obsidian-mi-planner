@@ -41,9 +41,16 @@
   --mi-tracking-xl: -.02em;
   --mi-h-tag: calc(var(--mi-fs) * 20 / 13);
   --mi-h-md: calc(var(--mi-fs) * 28 / 13);
-  --mi-row: 36px;
+  --mi-density-row: 36px;
+  --mi-row: var(--mi-density-row);
   --mi-srh: var(--mi-row);
   --mi-nav: var(--mi-row);
+  --mi-lh: 1.5;
+  --mi-editor-pitch: calc(var(--mi-row) - var(--mi-px-4));
+  --mi-stacked-offset: calc((var(--mi-stacked-row) - var(--mi-stacked-content)) / 2);
+  --mi-meta-lh: 1.05;
+  --mi-stacked-content: calc(var(--mi-h-tag) + var(--mi-t-sm) * var(--mi-meta-lh));
+  --mi-stacked-row: max(var(--mi-row), calc(var(--mi-stacked-content) + var(--mi-px-1)));
   --mi-ctl: var(--mi-h-md);
   --mi-tab: 36px;
   --mi-pad: 18px;
@@ -61,7 +68,6 @@
   --mi-em-1-05: 1.05em;
   --mi-em-1-18: 1.18em;
   --mi-em-1-42: 1.42em;
-  --mi-em-1-5: 1.5em;
   --mi-px-1: 1px;
   --mi-px-1-4: 1.4px;
   --mi-px-1-5: 1.5px;
@@ -224,7 +230,7 @@ body:not(:focus-within) .mi-root {
 
 .mi-root[data-density="compact"] {
   --mi-fs: 12.5px;
-  --mi-row: 32px;
+  --mi-density-row: 32px;
 }
 
 .mi-root[data-density="normal"] {
@@ -234,9 +240,32 @@ body:not(:focus-within) .mi-root {
 
 .mi-root[data-density="cozy"] {
   --mi-fs: 13.5px;
-  --mi-row: 40px;
+  --mi-density-row: 40px;
   --mi-tab:40px;
   --mi-pad:26px;
+}
+
+/* Wide uses the original density strides. Keep virtual strides literal for parseFloat. */
+.mi-root[data-line-spacing="normal"] { --mi-row: 32px; }
+.mi-root[data-line-spacing="normal"][data-density="compact"] { --mi-row: 30px; }
+.mi-root[data-line-spacing="normal"][data-density="cozy"] { --mi-row: 34px; }
+
+.mi-root[data-line-spacing="compact"] {
+  --mi-lh: 1.4;
+  --mi-editor-pitch: calc(var(--mi-row) - var(--mi-px-6));
+  --mi-row: 30px;
+  --mi-srh: 28px;
+  --mi-nav: 26px;
+}
+.mi-root[data-line-spacing="compact"][data-density="compact"] {
+  --mi-row: 28px;
+  --mi-srh: 26px;
+  --mi-nav: 24px;
+}
+.mi-root[data-line-spacing="compact"][data-density="cozy"] {
+  --mi-row: 32px;
+  --mi-srh: 30px;
+  --mi-nav: 28px;
 }
 
 /* Native tab and explorer icons live outside the MI view roots. */

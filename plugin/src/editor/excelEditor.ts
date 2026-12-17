@@ -1,3 +1,4 @@
+import { bindTopLayerMotion } from '../ui/motion';
 import { isExcelBlock } from '../core/markdown/excelBlock';
 import { searchKey } from './keys';
 import { hasHeader, styleTable, type Area } from '../core/ribbonTable';
@@ -55,6 +56,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
   popup.className = 'excel-menu';
   popup.setAttribute('popover', 'auto');
   shell.append(popup);
+  bindTopLayerMotion(popup, () => popup.replaceChildren());
   const resize = new view.ResizeObserver(items => {
     for (const {target, contentRect} of items) if (contentRect.width && target.hasAttribute('data-excel-fixed')) fitExcelText(target);
   });
@@ -230,7 +232,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
         dialog.textContent = '표를 삭제할까요? 연결 차트의 참조가 끊어져요.';
         action(dialog, '취소', () => dialog.close());
         action(dialog, '표 삭제', () => { dialog.close(); remove(row); });
-        dialog.onclose = () => dialog.remove();
+        bindTopLayerMotion(dialog);
         shell.append(dialog);
         dialog.showModal();
       };
@@ -269,7 +271,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
           const added = own.find(item => item.row === copy);
           if (added && command === 'graph') configure(added,false,range);
         });
-        dialog.onclose = () => dialog.remove();
+        bindTopLayerMotion(dialog);
         shell.append(dialog);
         dialog.showModal();
       },

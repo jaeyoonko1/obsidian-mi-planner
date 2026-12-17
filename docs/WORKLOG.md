@@ -1,8 +1,64 @@
 # 작업 기록
 
+## 2026-12-17 · WP-34 · 0.5.4 로컬 배포 준비
+
+- 한 일 — 팝업 모션과 줄 간격을 통합한 플러그인 0.5.4의 GitHub 자산 10개와 파일럿 ZIP을 만들었다. 테마 변경은 없다. 파일럿에 필요한 기존 이미지 4장은 기본 작업 트리의 같은 경로에서 qa/screens/040/으로 복사했다.
+- 버전 조정 — WP-36이 0.5.3으로 배포되어 이전 버전 매핑을 유지하고 WP-34를 0.5.4로 올렸다. 병합으로 중복된 이력을 정리하고 WP-36 기록에서 누락된 릴리스 노트를 복원했다. 두 ZIP과 배포 폴더의 main.js가 기존 WP-34 준비본과 일치하는지 확인하고 해당 0.5.3 로컬 출력만 삭제했다.
+- 변경 — plugin/manifest.json, plugin/package.json, plugin/package-lock.json, tools/release/package.mjs, tools/orchestra/{pilot,update}-check.mjs, qa/update.spec.ts의 버전 기준을 갱신했다. docs/{CURRENT,WORKLOG,decisions,RELEASE-NOTES}.md를 정리하고 O-38을 부여했다. [README 화면](../design/screens/) 02·03·04·05·07을 다시 촬영해 툴팁이나 호버가 내용을 가리지 않는지 확인했다.
+- 검증 — npm run build 성공. npm test 기본 204건 통과·2건 건너뜀, MI_PRODUCT_BROWSER_TEST=1에서 206건 통과. 두 실행 모두 임시 Git 저장소에 쓰는 Update fast-forwards dist 시험 1건은 실행 대상에서 제외했다. 설치 15/15, github-assets.mjs와 build-release.mjs 성공. 배포 파일 7개와 오프라인·파일럿 ZIP의 SHA-256을 대조했다.
+- 0.5.4 격리 Obsidian — 소프트웨어 렌더링으로 일관성 6건, 호버 2건, 메뉴 모션 1건, ZIP 업데이트 확인 1건 통과. 설정 창을 유지하면 팔레트 입력란을 찾지 못한 3건은 기본 창 종료 방식으로 재검사해 통과했다. 작업 트리 이름 motion이 전체 경로와 일치해 최초 실행을 중단하고 네 파일명을 지정했다. [다크·라이트 화면](../qa/screens/WP-34/)
+- 이전 준비 시 격리 Obsidian 1.13.7 — 기본 GPU에서 앱이 종료돼 소프트웨어 렌더링으로 검사했다. README 1/2, 일관성·호버·모션 7/12에서 렌더러 오류가 발생했다. MI_QA_KEEP_SETTINGS=1로 라이트 README·일관성 전체·라이트 호버를, 기본 설정 창 종료 방식으로 라이트 모션을 재검사했다. 최종 README 2/2, 일관성 6/6, 호버 2/2, 모션 4/4 통과. 간헐적인 illegal access는 남아 있다.
+- 미실행·남은 것 — Git 쓰기가 필요한 단위 시험 1건과 실앱 업데이트 시험 1건, 전체 실앱 회귀, 외부 배포는 미실행이다. 커밋·푸시와 dist 게시는 조정자가 맡는다.
+
 ## 2026-12-17 · WP-36 · 0.5.3 Git 업데이트 오류 수정
 
 Update.cmd와 앱이 dist만 fetch한 뒤 fast-forward하도록 수정했다. 버전 파일과 한·영 및 배포 README를 갱신했다. 복수 branch.dist.merge로 Windows 오류 재현 후 수정 확인. 빌드 통과, 플러그인 205건 통과·2건 건너뜀, 릴리스 19건 통과(Node 24에서 디렉터리 지정 실패 후 테스트 파일 지정). 실제 Obsidian 미실행. 기존 설치는 최초 1회 수동 갱신이 필요할 수 있다.
+
+## 2026-12-17 · WP-34 · 밀도와 줄 간격 분리
+
+- 한 일 — 설정 → MI-Planner → 밀도 바로 아래에 줄 간격(촘촘·보통·넓게)을 추가했다. `data.json`의 `lineSpacing` 값은 `compact`·`normal`·`cozy`다. 새 사용자와 값이 없는 기존 사용자, 알 수 없는 값은 촘촘으로 읽는다. 기존 밀도, 글꼴, 컨트롤 크기와 트리 가로 여백을 유지했다. 새 단축키나 명령은 없다.
+- 변경 — `plugin/src/settings.ts`, `plugin/src/host.ts`, `plugin/src/views/plan.ts`, `plugin/styles/tokens.css`, `plugin/styles/views.css`, `plugin/styles/panel.css`, `plugin/styles/secondary.css`, `qa/consistency.spec.ts`, `docs/WORKLOG.md`, `docs/decisions.md`, `docs/CURRENT.md`. 플러그인 설정 외 API·DB·파일 형식·환경 변수·배포·CI 변경 없음.
+
+### 실앱 측정
+
+격리 Obsidian 1.13.7, MI Aurora 다크, 합성 볼트, 1440×900. `qa/auroraHarness.ts`의 `desktop`·`nav`·`openNote`로 이동한 뒤 두 프레임을 기다렸다. 아래 값은 **텍스트 line-height / 연속 행의 위쪽 좌표 차이**(CSS px, 소수 둘째 자리까지 표시)다. 각 칸은 같은 밀도의 변경 전 → 새 기본값이다. 제목·그룹 경계·줄바꿈·인라인 버튼이 없는 동일 종류의 한 줄을 비교했다.
+
+| 대상 | 촘촘 밀도 (12.5px) | 보통 밀도 (13px) | 여유 밀도 (13.5px) |
+|---|---|---|---|
+| 노트 본문·글머리표 | 18.75/28 → 17.5/22 | 19.5/32 → 18.2/24 | 20.25/36 → 18.9/26 |
+| 오늘 일지 | 18.75/28 → 17.5/22 | 19.5/32 → 18.2/24 | 20.25/36 → 18.9/26 |
+| 할일 목록 | 18.75/32 → 17.5/28 | 19.5/36 → 18.2/30 | 20.25/40 → 18.9/32 |
+| 구조 | 18.75/32 → 17.5/26 | 19.5/36 → 18.2/28 | 20.25/40 → 18.9/30 |
+| Plan 코드 | 17.31/32 → 16.15/26 | 18/36 → 16.8/28 | 18.69/40 → 17.45/30 |
+| 사이드바 트리 | 18.75/32 → 17.5/24 | 19.5/36 → 18.2/26 | 20.25/40 → 18.9/28 |
+| 상세 필드 라벨 | 17.31/32 → 16.15/28 | 18/36 → 16.8/30 | 18.69/40 → 17.45/32 |
+
+줄 간격별 실측 피치(px). 각 칸은 **노트·일지 / 할일·상세 / 트리 / 구조·Plan** 순서다. 줄 높이 배율은 촘촘 1.4, 보통·넓게 1.5다. Plan 코드와 상세 라벨은 본문보다 한 단계 작은 글자를 쓴다.
+
+| 밀도 | 줄 간격 촘촘 | 보통 | 넓게 |
+|---|---|---|---|
+| 촘촘 | 22 / 28 / 24 / 26 | 26 / 30 / 30 / 30 | 28 / 32 / 32 / 32 |
+| 보통 | 24 / 30 / 26 / 28 | 28 / 32 / 32 / 32 | 32 / 36 / 36 / 36 |
+| 여유 | 26 / 32 / 28 / 30 | 30 / 34 / 34 / 34 | 36 / 40 / 40 / 40 |
+
+보통 밀도·촘촘 간격에서 두 줄로 감긴 노트는 42.19px, 인라인 ID 버튼이 있는 첫 문단은 25.8px였다. 오늘·주간의 제목과 메타 정보는 두 줄을 보존한다. 오늘 할일은 밀도 순서대로 32.34·33.59·34.85px였다. 촘촘 밀도에서 상세 일부는 컨트롤과 경계선 때문에 28.07px였다. 일지의 글머리표·체크·별·느낌표 중심과 첫 줄 중심의 차이는 0px였다.
+
+### 검증과 남은 것
+
+- `plugin/`에서 `npm run build` 성공. `MI_PRODUCT_BROWSER_TEST=1`로 `npm test` 201/201. 설정 기본값과 밀도·저장값 18조합 왕복 확인. 실앱 설정 버튼으로 세 값을 저장해 파일과 열린 Plan 행 갱신을 확인했다. 트리 호버 면은 좌우 4px 안쪽, 높이는 행과 동일했다.
+- `npx playwright test consistency hover aurora theme` 최초 30/43. 기존 중첩 iframe 시간 초과 6건, 렌더러 `illegal access` 4건, 색인 알림이 호버를 가린 1건, Graphite 폴더 표시 대기 2건. 개별 재검사 포함 **37/43**. 일관성 6/6, 호버 2/2, Aurora 본편 22/22, 표 4/4, 보조 화면 1/7, Graphite 2/2. 테스트용 소프트웨어 렌더링을 사용했다.
+- 재검사 — 신뢰 설정 창을 유지해 일관성·호버·Aurora 3건을 확인했다. CR-029는 창 유지 시 검색 입력칸 대기에서 실패해 기본 창 종료 방식으로 다시 통과했다. Graphite는 플러그인 없이 하위 폴더가 생성되기 전 검사가 클릭을 건너뛰었다. 폴더 표시 대기 진단 2/2, 원본 검사도 CDP `slowMo: 120`으로 2/2. 기본 속도에서는 재현된다. `aurora-secondary.spec.ts`의 HTML 노트 중첩 iframe 6건은 미해결이다.
+- 시각 검사 — [화면 12장](../qa/screens/WP-34/)에 보통 밀도, 다크·라이트, 오늘·노트, 간격 3종을 저장했다. 시안과 나란히 비교해 줄바꿈과 첫 줄 정렬을 확인했다. `qa/screens/`는 Git 무시 경로다.
+- 미실행 — 요청 외 전체 회귀, 실사용 볼트, 배포. 커밋은 조정자가 맡는다.
+
+## 2026-12-17 · WP-34 · 찾기 팔레트와 팝업 모션
+
+- 한 일 — Ctrl+Space와 Ctrl+K는 같은 찾기 팔레트를 연다. 위쪽 중앙에서 98% → 100%로 140ms 동안 나타나고 닫을 때 99%로 100ms 동안 사라진다. 배경은 불투명도만 바뀐다. Esc·Enter 처리와 포커스 복귀는 모션을 기다리지 않는다. 다시 열면 이전 정리를 취소하고 종료 이벤트가 누락되면 150ms에 정리한다. 모션 감소 설정에서는 즉시 표시·해제한다.
+- 변경 — `plugin/src/ui/motion.ts`, `plugin/styles/interaction.css`와 리본·패널·구조 레이아웃 선택자, `plugin/src/views/`의 팔레트·페이지 메뉴·노트 아이콘·인스펙터·월간·할일·평가 화면, `plugin/src/editor/`의 본문 찾기·줄/단 편집·리본·표 메뉴 및 대화상자, `plugin/src/import/dialog.ts`, `qa/motion.spec.ts`. 링크 자동완성과 업데이트 안내는 제외했다. API·저장 형식·설정·배포·CI 변경 없음.
+- 검증 — `plugin/`에서 `npm run build`와 `MI_PRODUCT_BROWSER_TEST=1` 조건의 `npm test` 201/201 통과. Node에 DOM이 없어 리본의 종료 이벤트를 취소한 뒤 150ms 정리와 재열기를 실앱에서 시험했다. 격리 Obsidian 1.13.7의 소프트웨어 렌더링에서 모션 4건, 호버 2건, 일관성 6건 통과. 편집 중 Ctrl+Space 선택 복원, 본문 찾기, 인스펙터, 리본 삽입, 평가 기능 각 1건 통과. 외부 요청 시도 0건.
+- 실행 조건 — `motion`이 워크트리 경로에도 들어가므로 Playwright에는 각 `.spec.ts` 파일명을 지정했다. 호버·일관성은 `MI_QA_KEEP_SETTINGS=1`에서 8/8. 설정 창 유지 시 팔레트 포커스 검사가 실패해 모션은 기본 설정 창 닫기로 실행했다. 마지막 3/4에서 즉시 재열기·Enter 동작 단언 후 기존 렌더러 `illegal access`로 실패했고 같은 조건의 단독 재검사로 통과했다. 브라우저 단위의 대형 Plan 셀 대기 시간 초과도 단독 및 전체 재검사에서 통과했다.
+- 화면 — [다크](../qa/screens/WP-34/palette-dark.png)·[라이트](../qa/screens/WP-34/palette-light.png) 1440×900. [다크 비교](../qa/screens/WP-34/pair-dark.png)·[라이트 비교](../qa/screens/WP-34/pair-light.png)에서 시안과 같은 상단 중앙 정렬과 검색 입력·결과·키 안내를 확인했다. 기존 Obsidian 제목과 닫기 버튼은 유지했다.
+- 미실행·남은 것 — 전체 실앱 회귀, 기본 GPU 및 물리 한글 IME는 미실행. 운영체제 소유 메뉴는 기존 동작을 유지한다. 커밋과 통합은 조정자가 맡는다.
 
 ## 2026-12-17 · WP-35 · 0.5.2 업데이트 알림
 
@@ -208,7 +264,7 @@ HTML 격리, 페이지 상태·초안, 선택 이관. MI_Planner f04aa8c web/js/
 - 통합 WP-17 WP-18 WP-19 · 검색·표시·실행기 분리, 실제 앱 18조합 234쌍과 성능 30회. 판정은 docs/review/0.1.1.md에 기록.
 - 기존 0.1.0 ZIP 유지. 회사 배포·실데이터 연결·원격 push 없음.
 
-## 2026-12-15 · WP-00 (Codex)
+## 2026-12-15 · WP-00 (Codex) · 0.1.1 재검증
 
 - 한 일 — 기존 WP-00 구현을 현재 0.1.1 작업 트리에서 재검증했다. 원래 WP-00의 `minAppVersion` 0.9.7 근거는 `Plugin.addCommand`, `Plugin.manifest`, `Vault.getName`, `Notice`의 타입 선언이다. 현재 매니페스트의 1.7.2는 후속 작업의 값이다.
 - 바뀐 파일 — `docs/WORKLOG.md`, `docs/CURRENT.md`. 코드, API 명세, DB, 설정, 배포·CI 변경은 없었다.
@@ -231,7 +287,7 @@ HTML 격리, 페이지 상태·초안, 선택 이관. MI_Planner f04aa8c web/js/
 - [검증 결과 및 미실행](review/release-0.1.0.md). 병렬 작업은 파일을 분리해 동일 후보 브랜치에서 통합했다. WP별 완전 인수와 단계 승인은 기록하지 않았다.
 - MI_Planner의 web/js/mdblocks.js 16–153, lineeditor-core.js 4–181, lineeditor.js 136–224 및 374–510과 [추가 원본·줄 범위](review/editor.md)를 참고했다. 엑셀 규칙은 app/plan_import.py 14–40, 49–87, 112–187 참고.
 
-## 2026-12-15 · WP-00 (Codex)
+## 2026-12-15 · WP-00 (Codex) · 시도 3
 
 - 한 일 — 시도 3에서 `node --test`의 리포터를 TAP으로 지정했다. 기존 4개 테스트가 검사하는 항목은 이슈 frontmatter와 부모 링크, Plan의 Step ID와 순서, 일지 서식과 연결, 노트·첨부와 플러그인 활성화 설정이다.
 - 바뀐 파일 — `plugin/esbuild.config.mjs`, `docs/WORKLOG.md`, `docs/CURRENT.md`. API·DB·환경 변수·배포·CI 및 플러그인 문서의 변경 필요성을 확인했다. 수정 범위는 테스트 출력과 작업 기록이다.
@@ -246,7 +302,7 @@ HTML 격리, 페이지 상태·초안, 선택 이관. MI_Planner f04aa8c web/js/
 - 미실행 — 플러그인 로드·상태 Notice·외부 요청 수 확인, `qa/screens/WP-00/smoke.png` 촬영, O-22 실측(1,000행 0/30회, 9,549행 0/30회).
 - 남은 것 — 별도 Node 프로세스의 `os.userInfo()`에서도 동일 오류가 재현됐다. Windows 사용자 프로필 조회가 가능한 세션에서 두 QA를 재실행해야 한다. 저장 형식은 실측 후 결정한다. 시안의 초기 이슈 21개와 원래 요구 수량 22개의 차이는 그대로 남아 있다.
 
-## 2026-12-15 · WP-00 (Codex)
+## 2026-12-15 · WP-00 (Codex) · 초기 구현
 
 - 한 일 — `plugin/`과 상태 명령, 빌드·감시·단위 테스트, 합성 볼트 생성기, 루프백 CDP 격리 실행기, smoke·성능 시험을 구현했다. `minAppVersion`은 0.9.7로 정했다. 설치한 Obsidian 타입 선언에서 `Plugin.addCommand`, `Plugin.manifest`, `Vault.getName`, `Notice`가 모두 `@since 0.9.7`이다. 실제 앱의 이 최저 버전에서 실행한 결과는 없다.
 - 바뀐 파일 — `plugin/`, `sample-vault/`, `tools/{gen-sample,gen-perf,launch-obsidian,sample-data,vault-fixture}.mjs`, `tools/fixtures/w03-edge-compare.png`, `qa/{obsidian.ts,smoke.spec.ts,perf-plan.spec.ts,package.json}`, `.gitignore`, `docs/{CURRENT,WORKLOG}.md`. 외부 API·DB·배포·CI 변경은 없다.
@@ -260,7 +316,7 @@ HTML 격리, 페이지 상태·초안, 선택 이관. MI_Planner f04aa8c web/js/
 - 미실행 — 앱 내부 플러그인 로드와 Notice 확인, 외부 요청 수 확인, 스크린샷 촬영, O-22 실측(각 0/30회). 같은 환경의 독립 Node 프로세스에서도 `os.userInfo()`가 같은 ENOMEM을 반환했다.
 - 남은 것 — 사용자 프로필을 읽을 수 있는 Windows 세션에서 두 QA를 다시 실행해 `qa/screens/WP-00/smoke.png`와 O-22 결과를 남긴다. 실측 전까지 저장 형식 판정은 보류한다. 샘플은 시안에 있는 이슈 21개를 보존했다. 22번째 이슈는 원본 기준 확정이 필요하다.
 
-## 2026-12-15 · WP-00 (Codex)
+## 2026-12-15 · WP-00 (Codex) · 샘플 기준 확인
 - 한 일: 샘플 이슈 개수와 시안 일치 조건이 충돌해 저장소 규칙에 따라 구현 전 중단했다.
 - 바뀐 파일: `docs/CURRENT.md`, `docs/WORKLOG.md`.
 - 실행한 명령과 결과: PowerShell `Select-String`으로 초기 이슈 선언을 세어 21개를 확인했다(WP-00 요구 22개). `rg`로 이후 이슈 생성 경로가 사용자 조작임을 확인했다.

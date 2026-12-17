@@ -1,3 +1,4 @@
+import { bindTopLayerMotion, closeWithMotion, openWithMotion } from '../ui/motion';
 import { openNoteIconPicker } from './note';
 import type { Context } from '../contract';
 import { basename, folderBody, logicalPath, notesRoot, type TreeNode } from '../core/noteTree';
@@ -53,7 +54,7 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
   function finish(commit: boolean) {
     if (done) return;
     done = true;
-    input.remove();
+    closeWithMotion(input);
     row.focus({ preventScroll: true });
     if (commit) void save().catch(error => pageError(ctx, error));
   }
@@ -66,6 +67,7 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
   input.addEventListener('blur', () => finish(true));
   input.addEventListener('click', event => event.stopPropagation());
   host.append(input);
+  openWithMotion(input);
   input.showPopover();
   input.focus();
   input.select();
@@ -162,13 +164,14 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
         await trashEntry(ctx, path);
         offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
       }, '휴지통으로 이동') });
+    doc.querySelector('.mi-page-menu.mi-closing')?.remove();
     const menu = doc.createElement('div');
     menu.className = 'pop mi-page-menu';
     menu.setAttribute('popover', 'auto');
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', logicalPath(path));
     root.append(menu);
-    menu.addEventListener('toggle', () => { if (!menu.matches(':popover-open')) menu.remove(); });
+    bindTopLayerMotion(menu);
     let choices = items;
     function paint(group: Item[]) {
       choices = group;

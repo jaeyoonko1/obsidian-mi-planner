@@ -1,3 +1,4 @@
+import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { Scope, type Plugin } from 'obsidian';
 import type { Context } from '../contract';
 import { sha256 } from '../core/hash';
@@ -147,7 +148,10 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     button('one','하나 바꾸기')+button('all','모두 바꾸기')+'</div>'+
     '<div class="find-status" role="status"></div><div class="find-results"></div>';
   drawIcons(root);
+  doc.querySelector('.mi-find.mi-closing')?.remove();
+  openWithMotion(root);
   doc.body.append(root);
+  const isOpen = () => root.isConnected && !root.inert;
   const [query,replacement] = root.querySelectorAll('input');
   const counter = root.querySelector('output')!;
   const status = root.querySelector<HTMLElement>('.find-status')!;
@@ -172,7 +176,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   };
   function paint(reveal=false) {
     clear();
-    if (!editor || !root.isConnected) return;
+    if (!editor || !isOpen()) return;
     const active = results[current];
     if (reveal && active?.group.path===editor.path) editor.reveal(active.hit);
     const normal = new win.Highlight(), selected = new win.Highlight();
@@ -188,7 +192,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   const observer = new win.MutationObserver(()=>{
     win.cancelAnimationFrame(frame);
     frame = win.requestAnimationFrame(()=>{
-      if (!editor || !root.isConnected || busy || jumping) return;
+      if (!editor || !isOpen() || busy || jumping) return;
       const group = groups.find(g=>g.path===editor!.path);
       if (!loading && query.value && group && editor.text()!==group.before) refresh();
       else paint();
@@ -203,7 +207,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     generation++; navigation++;
     search.cancel(); unsubscribe(); stopIcons(); observer.disconnect();
     win.clearTimeout(timer); win.cancelAnimationFrame(frame);
-    clear(); root.remove(); dispose();
+    clear(); dispose(); closeWithMotion(root);
     if (!back) return;
     if (restore) {
       restore();
@@ -220,12 +224,12 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     if (path && groups.some(g=>g.path===path && editorsFor(data,path).some(e=>e.text()===g.before))) {
       // A blur flush can publish the exact bytes already searched. Check disk before cancelling a confirmation.
       void data.read(path).then(bytes=>{
-        if (root.isConnected && !busy && groups.some(g=>g.path===path && g.before!==bytes)) invalidate(path);
+        if (isOpen() && !busy && groups.some(g=>g.path===path && g.before!==bytes)) invalidate(path);
       }).catch(()=>invalidate(path));
     } else invalidate(path);
   });
   function invalidate(path:string) {
-    if (!root.isConnected) return;
+    if (!isOpen()) return;
     search.invalidate(path);
     if (pending) notice = stale;
     refresh();
@@ -388,7 +392,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
       search.invalidate('');
     } finally {
       busy=false;
-      if (root.isConnected) { refresh(next); query.focus({preventScroll:true}); }
+      if (isOpen()) { refresh(next); query.focus({preventScroll:true}); }
     }
   }
   function focus(global:boolean) {
@@ -403,7 +407,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     else close();
   }
   function input() {
-    if (busy || !root.isConnected) return;
+    if (busy || !isOpen()) return;
     if (doc.activeElement===replacement) { pending=undefined; notice=''; render(); return; }
     if (doc.activeElement===query && last===query.value) return;
     if (!root.contains(doc.activeElement) && !editor?.root.contains(doc.activeElement)) return;
@@ -447,7 +451,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     },
     checkTab() {
       win.requestAnimationFrame(()=>{
-        if (root.isConnected && !jumping && !busy && editor && !editor.root.getClientRects().length) close(false);
+        if (isOpen() && !jumping && !busy && editor && !editor.root.getClientRects().length) close(false);
       });
     },
   };

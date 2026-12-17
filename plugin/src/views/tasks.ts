@@ -1,3 +1,4 @@
+import { closeWithMotion, openWithMotion } from '../ui/motion';
 import type { Context, Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
 import { splitDocument } from '../core/journal/link';
@@ -44,7 +45,7 @@ export const renderTasks: Render = (host, ctx) => {
   const dismissPreview = () => {
     clearTimeout(hoverTimer);
     hoverRow = null;
-    preview?.remove();
+    if (preview) closeWithMotion(preview);
     preview = null;
   };
   const renderRows = () => {
@@ -152,7 +153,11 @@ export const renderTasks: Render = (host, ctx) => {
         preview.style.top = `${rect.bottom}px`;
         view.append(preview);
         const screenHeight = view.ownerDocument.documentElement.clientHeight;
-        if (preview.getBoundingClientRect().bottom > screenHeight) preview.style.top = `${Math.max(0, rect.top - preview.offsetHeight)}px`;
+        if (preview.getBoundingClientRect().bottom > screenHeight) {
+          preview.classList.add('mi-above');
+          preview.style.top = `${Math.max(0, rect.top - preview.offsetHeight)}px`;
+        }
+        openWithMotion(preview);
       } catch (error) { report(error); }
     }, 600);
   }, { signal });

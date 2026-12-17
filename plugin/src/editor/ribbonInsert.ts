@@ -1,3 +1,4 @@
+import { bindTopLayerMotion } from '../ui/motion';
 import type { Context } from '../contract';
 import { createIssuePage } from '../actions';
 import { appendColumn, columnDocument, columnText } from '../core/markdown/columnLayout';
@@ -22,7 +23,7 @@ function dialog(shell:HTMLElement, label:string) {
     '<div class="mi-options"></div><button type="button" class="btn">취소</button>'+
     '<button class="btn pri" type="submit">확인</button></form>';
   panel.querySelector('button')!.onclick = () => panel.close();
-  panel.onclose = () => panel.remove();
+  bindTopLayerMotion(panel);
   shell.append(panel);
   panel.showModal();
   return panel;

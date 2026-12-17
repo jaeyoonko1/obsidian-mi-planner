@@ -67,7 +67,7 @@
 }
 
 .mi-root dialog.mi-structure-dialog:not([open]) { display: none; }
-.mi-root dialog.mi-structure-dialog[open] {
+.mi-root dialog.mi-structure-dialog:is([open], .mi-closing) {
   inset: var(--mi-vh-11) 0 auto;
   margin: 0 auto;
   padding: 0;

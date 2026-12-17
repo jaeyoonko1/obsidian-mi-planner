@@ -1,5 +1,6 @@
 
 import { setMiIcon, type MiIcon } from '../ui/icons';
+import { bindTopLayerMotion } from '../ui/motion';
 import { escapeValue as escapeHtml } from '../core/markdown/sanitize';
 
 export { escapeHtml };
@@ -33,8 +34,8 @@ export function dialog(title: string, glyph: MiIcon, subtitle = '') {
     if (!busy && overlay.open) overlay.close();
   };
   overlay.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  bindTopLayerMotion(overlay);
   overlay.addEventListener('close', () => {
-    overlay.remove();
     if (original?.isConnected) original.focus();
   }, { once: true });
   overlay.addEventListener('click', event => {

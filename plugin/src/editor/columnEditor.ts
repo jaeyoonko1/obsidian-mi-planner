@@ -1,3 +1,4 @@
+import { hideWithMotion, openWithMotion } from '../ui/motion';
 // Adapted from MI_Planner f04aa8c, web/js/note-columns.js:69-664.
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { columnText } from '../core/markdown/columnLayout';
@@ -437,7 +438,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const el = (event.target as Element).closest<HTMLButtonElement>('[data-column-action]');
     if (!el || el.disabled || composing) return;
     const menu = el.closest<HTMLElement>('.le-context');
-    if (menu) menu.hidden = true;
+    if (menu) hideWithMotion(menu);
     const id = el.dataset.columnAction!;
     const owner = cellIndex(el);
     const index = owner < 0 ? active() : owner;
@@ -480,7 +481,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     if (!event.defaultPrevented) {
       event.preventDefault();
       menu.replaceChildren();
-      menu.hidden = false;
+      openWithMotion(menu);
       menu.style.left = menu.style.top = '0px';
       const rect = menu.getBoundingClientRect();
       menu.style.left = (event.clientX - rect.left) + 'px';

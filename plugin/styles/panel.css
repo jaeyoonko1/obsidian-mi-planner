@@ -121,7 +121,7 @@
   color: var(--mi-meta-fg); background: none; font-family: var(--mi-font); font-variant-numeric: tabular-nums;
 }
 .mi-root .mi-note > [data-editor-host] { border-top: 0; }
-.mi-root :is(.mi-note,.mi-today) .mi-editor .le { font-size: var(--mi-t-md); line-height: 1.6; font-weight: var(--mi-w-regular); }
+.mi-root :is(.mi-note,.mi-today) .mi-editor .le { font-size: var(--mi-t-md); line-height: var(--mi-lh); font-weight: var(--mi-w-regular); }
 .mi-root .mi-note .col-bar { padding-block: var(--mi-px-4); }
 .theme-light .mi-root .mi-today .meta { color: var(--mi-meta-fg); }
 .mi-root .mi-note .col-root .col-head { display: none; }
@@ -170,13 +170,14 @@
 .mi-root .mi-today #tlist, .mi-root .mi-today .mys { padding: var(--mi-px-2) var(--mi-px-12) var(--mi-px-12); border: 0; }
 .mi-root .mi-today #tlist .ir {
   grid-template-columns: var(--mi-px-18) minmax(0,1fr) auto; gap: var(--mi-px-10); padding: 0 var(--mi-px-8);
-  height: var(--mi-row); border: 0; border-radius: var(--mi-r-ctl);
+  height: var(--mi-stacked-row); border: 0; border-radius: var(--mi-r-ctl);
 }
+.mi-root .mi-today #tlist .ck { align-self: start; margin-top: var(--mi-stacked-offset); }
 .mi-root .mi-today #tlist .ti { display: block; line-height: 1.1; font-size: var(--mi-t-md); }
 .mi-root .mi-today #tlist .ti .tt { display: inline-block; height: var(--mi-h-tag); padding-block: 0; max-width: 100%; vertical-align: middle; }
 .mi-root .mi-today #tlist .ti .mk { margin-right: var(--mi-px-5); }
 .mi-root .mi-today #tlist .ti .mk + .tt { max-width: calc(100% - var(--mi-px-18)); }
-.mi-root .mi-today #tlist .ti .meta { display: block; line-height: 1.05; font-size: var(--mi-t-sm); }
+.mi-root .mi-today #tlist .ti .meta { display: block; line-height: var(--mi-meta-lh); font-size: var(--mi-t-sm); }
 .mi-root .mi-today #tlist .due.soon { color: var(--mi-warning-fg); font-weight: var(--mi-w-bold); }
 .mi-root .mi-today .qa {
   margin: var(--mi-px-8) var(--mi-px-12) var(--mi-px-12); height: var(--mi-h-md); padding: 0 var(--mi-px-12); border: 0; border-radius: var(--mi-r-ctl);
@@ -226,7 +227,7 @@
 .mi-root .mi-note-heading [data-choose-icon] { margin-top: var(--mi-px-4); width: var(--mi-px-30); height: var(--mi-h-md); }
 .mi-root .mi-note-heading [data-note-icon] svg.i, .mi-root [data-preview] svg.i { width: var(--mi-px-20); height: var(--mi-px-20); }
 .mi-root [data-note-icon], .mi-root .mi-icon-picker span { display: inline-flex; align-items: center; }
-.mi-root .mi-icon-picker:popover-open {
+.mi-root .mi-icon-picker:is(:popover-open, .mi-closing) {
   position: fixed; inset: auto; margin: 0; width: min(var(--mi-px-330), var(--mi-vw-94)); max-height: var(--mi-vh-80);
   display: flex; flex-direction: column; gap: var(--mi-px-10); padding: var(--mi-px-14); overflow: auto;
   border-radius: var(--mi-r-surface); border: var(--mi-px-1) solid var(--mi-line-2);

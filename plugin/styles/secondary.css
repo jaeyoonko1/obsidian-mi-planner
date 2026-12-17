@@ -169,12 +169,13 @@
     background: var(--seg-bg);
   }
   .mi-root .wk .ir {
-    height: var(--mi-row);
+    height: var(--mi-stacked-row);
     padding: 0 var(--mi-px-12);
   }
+  .mi-root .wk .ir .ck { align-self: start; margin-top: var(--mi-stacked-offset); }
   .mi-root .wk .ir .ti { flex-wrap: wrap; gap: 0 var(--mi-px-5); }
   .mi-root .wk .ir .ti button.tt { height: var(--mi-h-tag); padding-block: 0; }
-  .mi-root .wk .ir .ti .meta { line-height: 1.05; flex-basis: var(--mi-pct-100); }
+  .mi-root .wk .ir .ti .meta { line-height: var(--mi-meta-lh); flex-basis: var(--mi-pct-100); }
   /* Keep both insertion commands beside the date when the day is wide enough. */
   @container (min-width: 780px) {
     .mi-root .wk .day { position: relative; }

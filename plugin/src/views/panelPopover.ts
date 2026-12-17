@@ -1,3 +1,5 @@
+import { bindTopLayerMotion } from '../ui/motion';
+
 // Use the browser's top layer so a narrow, scrolling dock cannot clip the choices.
 export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: AbortSignal): void {
   const doc = host.ownerDocument;
@@ -20,7 +22,9 @@ export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: 
     const gap = 6;
     const left = Math.min(rect.right - pop.offsetWidth, win.innerWidth - pop.offsetWidth - gap);
     const below = rect.bottom + gap;
-    const top = below + pop.offsetHeight + gap <= win.innerHeight ? below : rect.top - pop.offsetHeight - gap;
+    const above = below + pop.offsetHeight + gap > win.innerHeight;
+    pop.classList.toggle("mi-above", above);
+    const top = above ? rect.top - pop.offsetHeight - gap : below;
     pop.style.left = Math.max(gap, left) + "px";
     pop.style.top = Math.max(gap, Math.min(top, win.innerHeight - pop.offsetHeight - gap)) + "px";
   }
@@ -31,6 +35,7 @@ export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: 
     button.scrollIntoView({ block: "nearest", inline: "nearest" });
     current = { button, pop };
     button.setAttribute("aria-expanded", "true");
+    bindTopLayerMotion(pop, () => {});
     pop.showPopover();
     position();
     const first = pop.querySelector<HTMLElement>('[aria-pressed="true"]') ?? pop.querySelector<HTMLElement>("button");

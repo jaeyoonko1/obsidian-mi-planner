@@ -1,4 +1,5 @@
 import { el, svg } from "./eval-ui.js";
+import { bindTopLayerMotion } from "../../ui/motion";
 
 export function sheets({ host }) {
   // Modal sheet on the native <dialog>: focus trap, Esc to close and focus return come from the platform.
@@ -27,8 +28,8 @@ export function sheets({ host }) {
     inner.append(head, body, foot);
     dlg.append(inner);
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+    bindTopLayerMotion(dlg);
     dlg.addEventListener("close", () => {
-      dlg.remove();
       if (opener && document.contains(opener)) opener.focus();
       onClose?.();
     });

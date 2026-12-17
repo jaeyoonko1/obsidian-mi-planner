@@ -106,7 +106,59 @@ body:where(:not(.is-grabbing, :has(.mi-explorer-drop-in, .mi-root :is(
   }
 }
 
+@keyframes mi-surface-in {
+  from { opacity: 0; transform: scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mi-surface-out {
+  to { opacity: 0; transform: scale(.99); }
+}
+@keyframes mi-backdrop-in { from { opacity: 0; } }
+@keyframes mi-backdrop-out { to { opacity: 0; } }
+
+/* Measure editor menus before applying their origin and scale. */
+body .mi-root :is(.le-context, .le-link-popup):not(.mi-motion) { animation: none; }
+body .mi-motion {
+  transform-origin: var(--mi-origin, top left);
+  animation: mi-surface-in 140ms cubic-bezier(.2,.8,.2,1) backwards !important;
+}
+body .mi-motion.mi-closing {
+  pointer-events: none;
+  animation: mi-surface-out 100ms ease-in forwards !important;
+}
+.mi-motion:is(.modal, dialog) { --mi-origin: top center; }
+.mi-motion:is(.mi-find, [data-panel-pop]) { --mi-origin: top right; }
+.mi-motion.ftb { --mi-origin: bottom center; }
+.mi-motion.mi-above { --mi-origin: bottom left; }
+.mi-motion.mi-above[data-panel-pop] { --mi-origin: bottom right; }
+
+/* Defer the browser's discrete top-layer removal without delaying focus return. */
+.mi-motion:is([popover], dialog).mi-closing {
+  transition: display 100ms allow-discrete, overlay 100ms allow-discrete;
+}
+.mi-palette > .modal-bg, dialog.mi-motion::backdrop {
+  animation: mi-backdrop-in 140ms cubic-bezier(.2,.8,.2,1) backwards;
+}
+.mi-palette-exit > .modal-bg, dialog.mi-motion.mi-closing::backdrop {
+  animation: mi-backdrop-out 100ms ease-in forwards;
+  transition: display 100ms allow-discrete, overlay 100ms allow-discrete;
+  pointer-events: none;
+}
+.mi-palette-exit {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--layer-modal);
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  body .mi-motion, body .mi-motion.mi-closing, .mi-palette > .modal-bg, dialog.mi-motion::backdrop {
+    animation: none !important;
+    transition-duration: 0ms !important;
+  }
   .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;

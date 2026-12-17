@@ -1,3 +1,4 @@
+import { bindTopLayerMotion, hideWithMotion } from '../ui/motion';
 import type { Context } from '../contract';
 import { COLORS, HIGHLIGHTS, SIZES } from '../core/markdown/sanitize';
 import { plainText } from '../core/markdown/inline';
@@ -27,7 +28,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: HTMLElemen
     b.textContent = label;
     b.disabled = disabled;
     b.onclick = () => {
-      menu.hidden = true;
+      hideWithMotion(menu);
       if (stale()) return;
       root.focus();
       placeSelection(root,rows,selection);
@@ -112,7 +113,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: HTMLElemen
           input.focus();
         }
       };
-      dialog.onclose = () => dialog.remove();
+      bindTopLayerMotion(dialog);
       root.closest('.mi-root')!.append(dialog);
       dialog.showModal();
       input.focus();

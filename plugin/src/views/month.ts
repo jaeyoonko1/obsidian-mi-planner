@@ -1,3 +1,4 @@
+import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { Scope, type App } from 'obsidian';
 import { flushEditor, mountEditor } from '../editor/LineEditor';
 import type { Issue, Render } from '../contract';
@@ -46,7 +47,7 @@ export const renderMonth: Render = (host, ctx, ref) => {
     if (!await flushEditor(active.body) || editing !== active || signal.aborted) return false;
     editing = undefined;
     active.cleanup?.();
-    active.panel.remove();
+    closeWithMotion(active.panel);
     return true;
   };
   const edit = async (date: string) => {
@@ -57,11 +58,13 @@ export const renderMonth: Render = (host, ctx, ref) => {
     if (!await close() || signal.aborted || editing) return;
     const cell = findCell(date);
     if (!cell) return;
+    view.querySelector('.mi-month-edit.mi-closing')?.remove();
     const panel = view.ownerDocument.createElement('section');
     panel.className = 'mi-month-edit';
     panel.innerHTML = '<header><b></b><button class="btn" type="button">닫기</button></header><div data-ribbon-mini></div>';
     panel.querySelector('b')!.textContent = shortDate(date)+' 일지';
     const body = panel.querySelector<HTMLElement>('[data-ribbon-mini]')!;
+    openWithMotion(panel);
     view.append(panel);
     const active = editing = { date, panel, body, ready: mountEditor(body, ctx, journalPath(date)) };
     const rect = cell.getBoundingClientRect();
