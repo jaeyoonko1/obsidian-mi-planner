@@ -2,7 +2,7 @@
 
 ## 2026-12-17 · WP-29 · Windows 설치 안내와 0.4.5 설치 파일
 
-[한국어 설치 안내](../README.ko.md#설치) · [영어 설치 안내](../README.md#install) · [화면 7장](assets/install/) · [검증 기록](WORKLOG.md)
+[한국어 설치 안내](../README.md#설치) · [영어 설치 안내](../README.md#install) · [화면 7장](assets/install/) · [검증 기록](WORKLOG.md)
 
 다운로드 폴더에서 볼트를 골라 설치하는 흐름을 확인했다. 설치 테스트 12개 통과, 플러그인 단위 197개 통과·2개 건너뜀. 한영 안내가 들어간 배포 파일은 로컬 release/github/0.4.5/에 있다. 공개 릴리스에는 이전 설치 파일이 남아 있다.
 

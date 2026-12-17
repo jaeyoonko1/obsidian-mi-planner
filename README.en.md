@@ -1,0 +1,199 @@
+<div align="center">
+
+<img src="docs/assets/banner.svg" width="100%" alt="MI-Planner for Obsidian" />
+
+**Turn a journal entry into a task and follow it all the way to a product step.**
+
+[![Latest release](https://img.shields.io/github/v/release/jaeyoonko1/obsidian-mi-planner?color=9475e5)](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/jaeyoonko1/obsidian-mi-planner/total?color=268577)](https://github.com/jaeyoonko1/obsidian-mi-planner/releases)
+[![License MIT](https://img.shields.io/badge/license-MIT-268577)](LICENSE)
+[![Obsidian 1.7.2+](https://img.shields.io/badge/Obsidian-1.7.2%2B-7959c6)](plugin/manifest.json)
+![Windows](https://img.shields.io/badge/platform-Windows-2774bb)
+
+[한국어](README.md) · **English**
+
+**[Install](#install)** · [Features](#features) · [Screenshots](#screenshots) · [FAQ](#faq)
+
+</div>
+
+## Screenshots
+
+![Product Plan in dark mode with the step grid and details panel](design/screens/03-%EC%A0%9C%ED%92%88Plan-%EB%8B%A4%ED%81%AC.png)
+
+*Product Plan · Select a step to see its equipment, setup stage and linked issues. These design previews use fictional data.*
+
+| ![Today](design/screens/05-%EC%98%A4%EB%8A%98-%EB%9D%BC%EC%9D%B4%ED%8A%B8.png) | ![Weekly journal](design/screens/07-%EC%A3%BC%EA%B0%84-%EB%8B%A4%ED%81%AC.png) |
+| :--- | :--- |
+| **Today** · Write beside your due dates. | **Weekly journal** · Move work between days. |
+| ![Structure](design/screens/02-%EA%B5%AC%EC%A1%B0-%EB%8B%A4%ED%81%AC.png) | ![Notes](design/screens/04-%EB%85%B8%ED%8A%B8-%EB%8B%A4%ED%81%AC.png) |
+| **Structure** · Trace an issue back to its parent. | **Notes** · Keep images and text together. |
+
+## Why MI-Planner?
+
+- **Write once.** Turn a line into an issue without losing the journal entry that explains it.
+- **Keep commitments clear.** Move a task to another day without changing its deadline.
+- **Keep your files.** Read journals, issues and notes as Markdown even with the plugin disabled.
+
+## Features
+
+| View | What you can do |
+| :--- | :--- |
+| **Today & journals** | Review upcoming deadlines, indent notes and reschedule tasks in weekly or monthly views. |
+| **Structure** | Switch between hierarchy, grouping and free layout. Reference one issue on multiple boards. |
+| **Product Plan** | Preview Excel imports, edit steps in a grid and open related issues from a step card. |
+| **Notes** | Nest notes by dragging, resize images and type `[[` to link notes, issues or journals. |
+| **Search** | Find a step by code or equipment, or search and replace text across notes. |
+
+<a name="설치와-복귀"></a>
+
+## Install
+
+On Windows, open [Obsidian](https://obsidian.md), create or open a vault (a folder for your notes), then close Obsidian.
+
+### 1. [Download install.cmd](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.cmd)
+
+If your browser says the file “isn’t commonly downloaded,” check that it’s `install.cmd` from the link above and click **Keep**.
+
+### 2. Double-click the file
+
+Open your **Downloads** folder and double-click **install.cmd**. If a blue **Windows protected your PC** window appears, click **More info → Run anyway**.
+
+### 3. Choose your vault
+
+In the black window, type the **number** next to your vault and press **Enter**. When you see **Installation complete** or **설치 완료**, press any key to close the window.
+
+### 4. Turn on MI-Planner
+
+Reopen the same vault in Obsidian and go to **Settings → Community plugins → Turn on community plugins** (or **Exit Restricted mode**). Turn on the switch next to **MI-Planner** if it’s off.
+
+**To update**, close Obsidian and repeat the same four steps.
+
+<details>
+<summary>See each step in pictures</summary>
+
+**Before you start** · Install [Obsidian](https://obsidian.md) for Windows (1.7.2 or later). A vault is a folder where Obsidian keeps your notes. If this is your first time, create a new vault, give it a name and choose where to save it. Open it once, then close Obsidian.
+
+**1. Download the installer.** The link above starts the download directly. If you’re on the [GitHub release page](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest), click just **install.cmd** under **Assets**, outlined in red below.
+
+![The install.cmd download outlined in red in the GitHub Assets list](docs/assets/install/release-page.png)
+
+**2. Double-click the file in Downloads.** If you can’t find it, press **Ctrl+J** in your browser and click **Show in folder** next to `install.cmd`. Double-clicking the file opens a black window like this one.
+
+![The installer lists two vaults, My Notes and School](docs/assets/install/console-pick.png)
+
+**3. Type the number.** For **My Notes** in the picture above, type `1` and press **Enter**. Wait for **Installation complete**, then press any key to close the window.
+
+![The installer shows Installation complete after choosing 1](docs/assets/install/console-done.png)
+
+**4. Turn on the plugin in Obsidian.** Reopen the same vault. If Obsidian asks whether you trust the author, click **Trust author and enable plugins** only if you created the vault and trust the plugins in it.
+
+Click the gear (**Settings**) at the bottom left, then **Community plugins**. Click **Exit Restricted mode** if you see it. If you already see your installed plugins, skip to the next picture.
+
+![Exit Restricted mode highlighted in Community plugins settings](docs/assets/install/obsidian-restricted-en.png)
+
+Find **MI-Planner** under **Installed plugins**. If the switch is already on the right as shown below, you’re done.
+
+![The MI-Planner switch is on in the installed plugins list](docs/assets/install/obsidian-enable-en.png)
+
+**Common problems**
+
+- **No vault list?** Open your vault once in Obsidian and close the app. Running `install.cmd` inside a vault installs there automatically. Run it from Downloads to choose from the list.
+- **Typed the wrong number?** Before pressing Enter, use Backspace. If the number wasn’t listed, close the window and try again. If you installed in another vault, turn off MI-Planner there and run the installer again for the right vault.
+- **Obsidian was still open?** Close all Obsidian windows. If installation finished, reopen the same vault. If you saw an error, run the installer again.
+- **Blocked on a work PC?** Leave the security settings in place and ask your IT team whether installation is allowed.
+
+</details>
+
+<details>
+<summary>Other installation methods (PowerShell · manual)</summary>
+
+Close Obsidian and choose one method below. Run commands in the vault folder that contains `.obsidian`. After installing, follow step 4 above.
+
+**PowerShell**
+
+```powershell
+irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex
+```
+
+**Command Prompt (cmd)**
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex"
+```
+
+**Manual installation** · Download `main.js`, `manifest.json` and `styles.css` from the [same release](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest). Create `.obsidian/plugins/mi-planner/` inside your vault and put all three files directly in it.
+
+**What the script does** · Both commands download and run [install.ps1](install.ps1). [install.cmd](install.cmd) uses a local `install.ps1` if one is in the same folder. Only run files from a source you trust.
+
+The script downloads the plugin and MI Aurora theme from the latest GitHub release and checks their SHA-256 checksums against `checksums.txt` before installing. This check does not authenticate the installer itself. Updates keep your plugin settings and back up the previous plugin and theme in `.obsidian/plugins/.mi-planner-backup-*`.
+
+</details>
+
+## Quick start
+
+The interface is in Korean. Follow the labels in parentheses as you try this workflow.
+
+1. **Today (오늘)** — Write “Review the measurements” in the journal. With the cursor on that line, press **Ctrl+Shift+Enter** to create a linked issue.
+2. **Weekly journal (주간 일지)** — Drag the task to the day you plan to work on it. Use **Ctrl+Z** to undo the move.
+3. **Structure (구조)** — Select the issue. Set a deadline in the details panel, then use **↑** and **↓** to inspect nearby issues.
+4. **Product Plan (제품 Plan)** — If you have a plan, open it in the sidebar and select a step to review its linked issues. In an empty vault, try the sample data below.
+5. **Command palette** — Press **Ctrl+P** in Obsidian and search for `MI-Planner`. In an MI view, use **Ctrl+K** to find the issue by title and **Esc** to return.
+
+## Sample data
+
+All products, plans, steps, equipment, people and recipe IDs in the examples are fictional. See the [sample data guide](docs/sample-data.md) for the step codes and how they vary by plan.
+
+## Privacy
+
+MI-Planner works locally in your vault. The plugin sends no data to external services and collects no telemetry. The installer needs internet access to download releases from GitHub.
+
+## FAQ
+
+<details>
+<summary>Do I need a product plan to start?</summary>
+
+No. Start with journals, notes and issues. You can link a step later.
+
+</details>
+
+<details>
+<summary>Why isn’t MI-Planner in my plugin list?</summary>
+
+Check that the vault you reopened contains `.obsidian/plugins/mi-planner/manifest.json`. Make sure `main.js` and `styles.css` are beside it, then restart Obsidian and check Restricted mode.
+
+</details>
+
+<details>
+<summary>What should I back up?</summary>
+
+Back up your whole vault, including hidden folders. Keep any TSV files alongside large plans. The installer’s backup covers only the previous plugin version.
+
+</details>
+
+<details>
+<summary>Can I use it on mobile?</summary>
+
+MI-Planner is desktop-only. The [plugin manifest](plugin/manifest.json) lists the minimum Obsidian version.
+
+</details>
+
+## Roadmap
+
+Ideas under consideration include plan revision comparisons, a shortcut dock and a library of defect cases. No release dates are set here.
+
+## Contributing
+
+From the repository root, build the plugin and run the unit tests.
+
+```sh
+cd plugin
+npm install
+npm run build
+npm test
+```
+
+When [reporting a bug](https://github.com/jaeyoonko1/obsidian-mi-planner/issues), include your Obsidian and plugin versions, steps to reproduce and the expected result. Use fictional data in examples and screenshots.
+
+## License
+
+[MIT](LICENSE) © 2026 MI-Planner contributors.
