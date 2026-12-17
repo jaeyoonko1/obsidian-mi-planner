@@ -60,13 +60,15 @@ Windows에서 Git으로 설치합니다. Git이 없으면 [Git for Windows](http
 
 ### 업데이트
 
-Git으로 설치했다면 2번처럼 볼트 폴더에서 명령 프롬프트를 열고 아래 한 줄을 실행하세요. 또는 볼트 안의 `.obsidian/plugins/mi-planner/update.cmd`를 더블클릭하세요.
+Git으로 설치하면 새 버전이 상태 표시줄에 작게 표시되며, 클릭해 **지금 업데이트**를 선택하면 플러그인이 업데이트되고 다시 켜집니다.
+
+수동으로 업데이트하려면 2번처럼 볼트 폴더에서 명령 프롬프트를 열고 아래 한 줄을 실행하세요. 또는 볼트 안의 `.obsidian/plugins/mi-planner/update.cmd`를 더블클릭하세요.
 
 ```cmd
 git -C .obsidian/plugins/mi-planner pull
 ```
 
-업데이트 후 **설정 → 커뮤니티 플러그인**에서 **MI-Planner**를 껐다가 다시 켜세요. MI Aurora와 MI Graphite가 함께 설치되며 선택한 테마는 유지됩니다.
+수동 업데이트 후 **설정 → 커뮤니티 플러그인**에서 **MI-Planner**를 껐다가 다시 켜세요. MI Aurora와 MI Graphite가 함께 설치되며 선택한 테마는 유지됩니다.
 
 <details>
 <summary>Git이 없을 때 · ZIP, PowerShell, 수동 설치</summary>
@@ -167,7 +169,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/jaeyoon
 
 ## 개인정보 보호
 
-MI-Planner는 볼트 안에서 로컬로 동작합니다. 플러그인은 외부로 데이터를 보내지 않으며 사용 통계도 수집하지 않습니다. ZIP을 받은 뒤에는 인터넷 연결 없이 설치할 수 있습니다.
+MI-Planner는 볼트 내용을 전송하거나 사용 통계를 수집하지 않습니다. Git 설치는 시스템 Git으로 설치 원격 저장소의 `dist` 브랜치에서 새 버전을 확인합니다. **설정 → MI-Planner → 새 버전 자동 확인**에서 끌 수 있습니다. ZIP 설치는 자동 확인을 하지 않으며 ZIP을 받은 뒤에는 인터넷 연결 없이 설치할 수 있습니다.
 
 ## FAQ
 

@@ -62,13 +62,15 @@ On Windows, install with Git. If you don't have Git, install [Git for Windows](h
 
 ### Update
 
-If you installed with Git, open Command Prompt in the vault folder as in step 2 and run the following command. You can also double-click `.obsidian/plugins/mi-planner/update.cmd` in the vault.
+For Git installs, a small indicator appears in the status bar when a new version is available. Click it and choose **지금 업데이트** (Update now) to update and reload the plugin.
+
+To update manually, open Command Prompt in the vault folder as in step 2 and run the following command. You can also double-click `.obsidian/plugins/mi-planner/update.cmd` in the vault.
 
 ```cmd
 git -C .obsidian/plugins/mi-planner pull
 ```
 
-After updating, turn **MI-Planner** off and back on in **Settings → Community plugins**. MI Aurora and MI Graphite are installed automatically. Your selected theme stays the same.
+After a manual update, turn **MI-Planner** off and back on in **Settings → Community plugins**. MI Aurora and MI Graphite are installed automatically. Your selected theme stays the same.
 
 <details>
 <summary>Without Git · ZIP, PowerShell and manual installation</summary>
@@ -169,7 +171,7 @@ All products, plans, steps, equipment, people and recipe IDs in the examples are
 
 ## Privacy
 
-MI-Planner works locally in your vault. The plugin sends no data to external services and collects no telemetry. Once you have the ZIP, you can install offline.
+MI-Planner does not send vault contents or collect telemetry. Git installs use your system Git to check the `dist` branch of the original remote. You can turn off **새 버전 자동 확인** (automatic update checks) in **Settings → MI-Planner**. ZIP installs skip automatic checks and work offline once you have the ZIP.
 
 ## FAQ
 

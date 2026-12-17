@@ -1,5 +1,6 @@
 import { Modal, PluginSettingTab, Setting, type Plugin } from 'obsidian';
 import { MI_THEMES } from './core/themes';
+import type { UpdateBadge } from './ui/updateBadge';
 
 export type Density = 'compact' | 'normal' | 'cozy';
 type Start = 'today' | 'plan';
@@ -14,6 +15,8 @@ export interface MiSettings {
   explorerDrag: boolean;
   explorerAutoCreate: boolean;
   firstRunDone: boolean;
+  updateCheck: boolean;
+  skipVersion: string;
 }
 
 export const DENSITIES: Record<Density, string> = { compact: '촘촘', normal: '보통', cozy: '여유' };
@@ -32,10 +35,13 @@ export function readSettings(value: unknown): MiSettings {
     explorerDrag: data.explorerDrag !== false,
     explorerAutoCreate: data.explorerAutoCreate !== false,
     firstRunDone: data.firstRunDone === true || data.setupComplete === true,
+    updateCheck: data.updateCheck !== false,
+    skipVersion: typeof data.skipVersion === 'string' ? data.skipVersion : '',
   };
 }
 
 interface SettingActions {
+  updates: UpdateBadge;
   conflicts(): string[];
   settings(): MiSettings;
   update(change: Partial<MiSettings>): Promise<void>;
@@ -47,6 +53,10 @@ interface SettingActions {
 export class MiSettingTab extends PluginSettingTab {
   constructor(private readonly plugin: Plugin, private readonly actions: SettingActions) {
     super(plugin.app, plugin);
+  }
+
+  hide(): void {
+    this.actions.updates.onChange = undefined;
   }
 
   display(): void {
@@ -105,7 +115,29 @@ export class MiSettingTab extends PluginSettingTab {
         actions.notify('색인을 다시 만들지 못했어요. 볼트 상태를 확인하세요.');
       } finally { button.setDisabled(false); }
     }));
-    new Setting(containerEl).setName('버전').setDesc(this.plugin.manifest.version);
+    const { updates } = actions;
+    const version = new Setting(containerEl).setName('버전');
+    version.addButton(button => {
+      updates.onChange = () => {
+        const { state, checking, updating } = updates;
+        const detail = state?.kind === 'nogit' ? 'Git으로 설치하지 않아 자동 업데이트를 쓸 수 없습니다'
+          : state?.kind === 'available' ? state.latest + ' 사용 가능'
+          : state?.kind === 'current' ? '최신 버전입니다'
+          : state?.kind === 'error' ? '확인하지 못했습니다' : '';
+        version.setDesc(this.plugin.manifest.version + (detail ? ' · ' + detail : ''));
+        button.setDisabled(checking || updating).setButtonText(checking ? '확인 중…' : updating ? '업데이트 중…'
+          : state?.kind === 'nogit' ? '릴리스 페이지' : state?.kind === 'available' ? '업데이트' : '지금 확인');
+      };
+      updates.onChange();
+      button.onClick(() => {
+        if (updates.state?.kind === 'nogit') window.open('https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest');
+        else if (updates.state?.kind === 'available') void updates.install();
+        else void updates.check();
+      });
+    });
+    if (updates.state?.kind !== 'nogit') new Setting(containerEl).setName('새 버전 자동 확인')
+      .setDesc('12시간마다 Git으로 확인합니다. 새 버전이 있으면 상태 표시줄에 작게 표시합니다.')
+      .addToggle(toggle => toggle.setValue(current.updateCheck).onChange(updateCheck => update({ updateCheck })));
     const adapter = this.app.vault.adapter;
     const path = 'getBasePath' in adapter && typeof adapter.getBasePath === 'function' ? String(adapter.getBasePath()) : this.app.vault.getName();
     new Setting(containerEl).setName('볼트 경로').setDesc(path);

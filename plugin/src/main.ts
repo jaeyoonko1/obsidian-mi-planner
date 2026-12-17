@@ -1,4 +1,5 @@
-import { Component, Notice, Plugin } from 'obsidian';
+import { Component, Notice, Plugin, type FileSystemAdapter } from 'obsidian';
+import { join } from 'node:path';
 import { maintainGuide } from './data/guide';
 import { createData } from './data/index';
 import { renderExcelCodeBlock } from './editor/readonlyBlocks';
@@ -7,8 +8,12 @@ import { refreshRibbons, registerRibbon } from './editor/ribbon';
 import { NativeHost } from './host';
 import { MiSettingTab, readSettings, type MiSettings } from './settings';
 import { installBundledThemes } from './setup/themes';
+import { isNewer } from './setup/update';
 import { insertSample, createWelcome, finishTrust } from './setup/wizard';
 import { installExplorer } from './views/explorer';
+import { UpdateBadge } from './ui/updateBadge';
+
+const updatedKey = 'mi-planner-updated';
 
 export default class MiPlannerPlugin extends Plugin {
   private miPreferences = readSettings(null);
@@ -17,6 +22,7 @@ export default class MiPlannerPlugin extends Plugin {
   private refreshExplorer?: () => void;
   private saving = Promise.resolve();
   private unloaded = false;
+  private updateTimer?: number;
 
   async onload(): Promise<void> {
     performance.mark('mi-planner:onload');
@@ -30,6 +36,14 @@ export default class MiPlannerPlugin extends Plugin {
     command.name = 'MI: 상태';
 
     this.miPreferences = readSettings(await this.loadData());
+    const dir = this.manifest.dir ? join((this.app.vault.adapter as FileSystemAdapter).getBasePath(), this.manifest.dir) : '';
+    const updates = new UpdateBadge(this, dir, () => this.miPreferences,
+      skipVersion => this.update({ skipVersion }), () => this.reloadUpdatedPlugin());
+    this.addCommand({ id: 'check-update', name: '업데이트 확인', callback: () => updates.check() }).name = 'MI: 업데이트 확인';
+    if (localStorage.getItem(updatedKey) === this.manifest.version) {
+      localStorage.removeItem(updatedKey);
+      new Notice(`MI-Planner ${this.manifest.version}로 업데이트했습니다.`);
+    }
     const host = new NativeHost(this, { settings: () => this.miPreferences, update: change => this.update(change) });
     this.host = host;
     host.register();
@@ -40,6 +54,7 @@ export default class MiPlannerPlugin extends Plugin {
     }
     this.registerMarkdownCodeBlockProcessor('mi-excel-table', (source, element) => renderExcelCodeBlock(source, element));
     this.addSettingTab(new MiSettingTab(this, {
+      updates,
       conflicts: () => host.conflicts(),
       settings: () => this.miPreferences,
       update: change => this.update(change),
@@ -54,6 +69,15 @@ export default class MiPlannerPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       if (this.unloaded) return;
       performance.mark('mi-planner:layout-ready');
+      if (updates.state?.kind !== 'nogit') {
+        const check = () => {
+          if (this.miPreferences.updateCheck) void updates.check(true);
+        };
+        this.updateTimer = window.setTimeout(() => {
+          check();
+          this.registerInterval(window.setInterval(check, 12 * 60 * 60 * 1000));
+        }, 60_000);
+      }
       void installBundledThemes(this.app.vault, this.manifest.dir);
       if (this.miPreferences.firstRunDone) {
         void this.start().catch(error => {
@@ -86,6 +110,30 @@ export default class MiPlannerPlugin extends Plugin {
         });
       }
     });
+  }
+
+  private async reloadUpdatedPlugin(): Promise<void> {
+    const { id, dir, version } = this.manifest;
+    const installed = JSON.parse(await this.app.vault.adapter.read(dir + '/manifest.json'));
+    if (installed.id !== id || typeof installed.version !== 'string' || !isNewer(installed.version, version)) {
+      throw new Error('설치된 버전을 확인하지 못했습니다.');
+    }
+    if (this.unloaded) return;
+    const { plugins } = this.app as typeof this.app & { plugins: {
+      manifests?: Record<string, { version: string }>;
+      disablePlugin(id: string): Promise<void>;
+      enablePlugin(id: string): Promise<boolean | void>;
+    } };
+    localStorage.setItem(updatedKey, installed.version);
+    try {
+      await plugins.disablePlugin(id);
+      // Obsidian can reuse the manifest cached before the pull.
+      if (plugins.manifests?.[id]) plugins.manifests[id].version = installed.version;
+      if (await plugins.enablePlugin(id) === false) throw new Error('플러그인을 다시 켜지 못했습니다.');
+    } catch (error) {
+      localStorage.removeItem(updatedKey);
+      throw error;
+    }
   }
 
   private async prepareGuide(): Promise<void> {
@@ -152,6 +200,7 @@ export default class MiPlannerPlugin extends Plugin {
 
   onunload(): void {
     this.unloaded = true;
+    window.clearTimeout(this.updateTimer);
     this.host?.dispose();
   }
 }

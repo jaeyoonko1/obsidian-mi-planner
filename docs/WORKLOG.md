@@ -1,5 +1,11 @@
 # 작업 기록
 
+## 2026-12-17 · WP-35 · 0.5.2 업데이트 알림
+
+- 한 일 — Git 설치면 60초 뒤·12시간마다 `git fetch origin dist`로 새 버전을 확인해 상태 표시줄에 작게 표시하고, 클릭하면 `git pull --ff-only` 후 플러그인을 다시 불러온다. 설정 `버전` 행과 자동 확인 토글, 명령 `MI: 업데이트 확인`.
+- 검증 — `npm test` 통과, 실제 Obsidian `update.spec.ts`·`git-dist.spec.ts`·`hover.spec.ts`·`consistency.spec.ts` 통과(dark 1건은 기존 renderer 'illegal access' 무작위 실패로 재실행 통과).
+- 남은 일 — 0.5.1 이하 사용자는 이번 한 번은 update.cmd나 git pull로 받아야 한다.
+
 ## 2026-12-17 · WP-33 · 링크 추천 순서 변경 (Task 1)
 
 - 한 일 — `[[` 후보를 노트 → 일지 → Task 순으로 정렬한다. 같은 종류에서는 최근순, 일치 품질, 이름순을 적용한다. 한 번 순회하며 최대 8개를 유지한다.
