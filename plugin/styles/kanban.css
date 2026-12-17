@@ -1,5 +1,5 @@
 .mi-root .mi-kanban {
-  --mi-kb-height: calc(var(--mi-row) + var(--mi-h-md) * 2 + var(--mi-px-18));
+  --mi-kb-height: calc(var(--mi-px-16) + var(--mi-h-tag) * 2 + var(--mi-px-4) * 2 + var(--mi-px-6));
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -64,9 +64,10 @@
 }
 .mi-root [data-kb-head] strong {
   font-size: var(--mi-t-md);
-  margin-right: auto;
   overflow-wrap: anywhere;
 }
+.mi-root .kb-count { font-variant-numeric: tabular-nums; }
+.mi-root .kb-count.warn { color: var(--mi-warning-fg); }
 .mi-root [data-kb-head]::before {
   content: "";
   width: var(--mi-px-7);
@@ -109,18 +110,28 @@
   height: var(--mi-kb-height);
   border-bottom: var(--mi-px-6) solid var(--mi-bg-side);
   border-radius: var(--mi-r-surface);
-  padding: var(--mi-px-6) var(--mi-px-8);
+  padding: var(--mi-px-4) var(--mi-px-8);
   background: var(--mi-bg);
   background-clip: padding-box;
-  display: flex;
-  justify-content: space-between;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: var(--mi-px-16) var(--mi-h-tag) var(--mi-h-tag);
   min-width: 0;
   line-height: var(--mi-lh);
   transition: background-color var(--mi-fade) ease-out;
 }
-.mi-root .kb-card:hover { background-color: var(--mi-bg-elev); }
+.mi-root .kb-card:hover { background-color: var(--mi-hover); transition-duration: var(--mi-appear); }
 .mi-root .kb-card:focus-within { box-shadow: inset 0 0 0 var(--mi-px-1) var(--mi-sel-bd); }
+.mi-root .kb-card [data-kb-grip] {
+  flex: none;
+  width: var(--mi-h-tag);
+  height: var(--mi-h-tag);
+  opacity: 0;
+  transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
+}
+.mi-root .kb-card:is(:hover, :focus-within) [data-kb-grip] {
+  opacity: 1;
+  transition-duration: var(--mi-appear);
+}
 .mi-root .kb-card > div {
   display: flex;
   gap: var(--mi-px-4);
@@ -144,12 +155,12 @@
   font-family: var(--mi-font);
   color: var(--mi-meta-fg);
 }
-.mi-root .kb-card [data-kb-field=assignee] { flex: 1; }
-.mi-root .kb-card > div:last-child {
-  gap: 0;
+.mi-root .kb-card .kb-meta {
   font-variant-numeric: tabular-nums;
 }
-.mi-root .kb-card > div:last-child [data-kb-field] { font-size: var(--mi-t-xs); }
+.mi-root .kb-card .kb-meta [data-kb-field] { font-size: var(--mi-t-xs); }
+.mi-root .kb-card [data-kb-field=assignee] > button { background-color: var(--mi-sel); }
+.mi-root .kb-card [data-kb-field=due].red { color: var(--mi-error-fg); }
 .mi-root .kb-card [data-kb-field] :is(button, input, select) {
   min-width: 0;
   max-width: var(--mi-pct-100);
@@ -166,19 +177,6 @@
   gap: var(--mi-px-4);
   min-width: 0;
 }
-.mi-root .kb-add > * { min-width: 0; max-width: var(--mi-pct-100); flex-wrap: wrap; }
-.mi-root .kb-add > select { width: var(--mi-pct-100); }
-.mi-root .kb-add .mi-inline-add {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: transparent;
-  padding-inline: 0;
-}
-.mi-root .kb-add .mi-inline-add > * { min-width: 0; width: var(--mi-pct-100); }
-.mi-root .kb-add :is([data-inline-input=title], [data-inline-input=due], [data-inline-message], [data-inline-create]) {
-  grid-column: 1 / -1;
-}
-.mi-root .kb-add [data-inline-input=priority] { grid-column: 1 / -1; }
 .mi-root .kb-grid [data-drop=in] { box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent); }
 .mi-root .kb-grid [data-drop=before] { box-shadow: inset 0 var(--mi-px-2) var(--mi-accent); }
 .mi-root .kb-grid [data-drop=after] { box-shadow: inset 0 calc(-1 * var(--mi-px-2)) var(--mi-accent); }

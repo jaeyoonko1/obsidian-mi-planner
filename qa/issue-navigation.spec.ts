@@ -23,6 +23,17 @@ test('WP38 navigation preserves boards', async ({}, info) => {
     await expect(sidebar.locator('[data-nav=structure]')).not.toHaveClass(/\bon\b/);
     await sidebar.locator('[data-nav=kanban]').click();
     await expect(page.locator('.workspace-leaf-content[data-type=mi-kanban]:visible')).toBeVisible();
+    const tab = page.locator('.mod-root .mi-kanban-tab.is-active');
+    await expect(tab.locator('.workspace-tab-header-inner-icon svg')).toBeVisible();
+    const title = tab.locator('.workspace-tab-header-inner-title');
+    await expect(title).toHaveText('칸반');
+    expect(await title.evaluate(el => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const bounds = el.getBoundingClientRect();
+      const label = text.getBoundingClientRect();
+      return label.left >= bounds.left && label.right <= bounds.right + 1;
+    })).toBe(true);
     await ui.open(id);
     await expect(sidebar.locator('[data-nav=structure]')).toHaveAttribute('aria-current', 'page');
     await ui.open('default');

@@ -220,10 +220,18 @@ class MiView extends ItemView {
       this.mount.show(ref);
     }
   }
-  async onOpen(): Promise<void> { this.mount.attach(); this.mount.show(this.ref); }
+  async onOpen(): Promise<void> {
+    if (this.kind === 'kanban') this.tabHeader()?.classList.add('mi-kanban-tab');
+    this.mount.attach();
+    this.mount.show(this.ref);
+  }
   async onClose(): Promise<void> {
+    if (this.kind === 'kanban') this.tabHeader()?.classList.remove('mi-kanban-tab');
     this.stateRequest++;
     this.mount.close();
+  }
+  private tabHeader(): HTMLElement | undefined {
+    return (this.leaf as WorkspaceLeaf & { tabHeaderEl?: HTMLElement }).tabHeaderEl;
   }
 }
 
@@ -767,6 +775,15 @@ export class NativeHost {
       case 'packout': openPack(ctx, 'out', activePlan); break;
       case 'quick': {
         const root = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view.containerEl;
+        const active = root?.ownerDocument.activeElement;
+        const scope = active?.closest('[data-kb-column], .mi-native-inspector');
+        const row = scope?.querySelector('.mi-inline-compact') ?? root?.querySelector('.mi-inline-compact');
+        const open = row?.querySelector<HTMLButtonElement>('[data-inline-open]');
+        if (open) {
+          if (open.hidden) row?.querySelector<HTMLInputElement>('[data-inline-input=title]')?.focus();
+          else open.click();
+          break;
+        }
         const add = this.activeKind() === 'structure' ? root?.querySelector<HTMLButtonElement>('[data-action="add"], button[aria-label="이슈 추가"]') : null;
         if (add) add.click();
         else ctx.open('today', 'quick-add');
@@ -933,7 +950,7 @@ export class NativeHost {
     });
     for (const [key, action] of shortcuts) if (!(action === 'palette' && (key.key !== '/' || kind === 'tasks'))) scope.register(key.modifiers, key.key, event => {
       if (event.isComposing || event.keyCode === 229 || isEditing(event.target) || !root.contains(root.ownerDocument.activeElement)) return;
-      if (action === 'quick' && kind !== 'today' && kind !== 'structure') return;
+      if (action === 'quick' && kind !== 'today' && kind !== 'structure' && !root.querySelector('.mi-inline-compact')) return;
       if ((action === 'undo' || action === 'redo') && (kind === 'structure' || kind === 'plan' || kind === 'evaluation')) return;
       this.action(action);
       return false;

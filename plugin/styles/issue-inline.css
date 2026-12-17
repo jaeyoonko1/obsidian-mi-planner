@@ -16,6 +16,53 @@
 .mi-root .mi-inline-add > [data-inline-input=title] { flex: 1 1 var(--mi-px-128); }
 .mi-root .mi-inline-add > [data-inline-input=assignee] { flex: 1 1 var(--mi-px-72); min-inline-size: 0; }
 .mi-root .mi-inline-add > [data-inline-input=due] { flex: 0 1 auto; min-inline-size: 0; }
+.mi-root .mi-inline-compact {
+  display: block;
+  padding: var(--mi-px-2) var(--mi-px-4);
+  border: 0;
+  background: transparent;
+}
+.mi-root .mi-inline-compact > [data-inline-open] {
+  width: var(--mi-pct-100);
+  justify-content: flex-start;
+  text-align: start;
+  color: var(--mi-meta-fg);
+}
+.mi-root .mi-inline-compose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mi-px-4);
+}
+.mi-root .mi-inline-compose > [data-inline-input=title] {
+  flex: 1 1 var(--mi-px-128);
+  min-width: 0;
+}
+.mi-root .mi-inline-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mi-px-2);
+  min-width: 0;
+}
+.mi-root .mi-inline-chips > .chip {
+  max-width: var(--mi-pct-100);
+  height: var(--mi-h-sm);
+  padding-inline: var(--mi-px-4);
+  color: var(--mi-meta-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mi-root .mi-inline-chips > [aria-expanded=true] { background: var(--mi-sel); }
+.mi-root .mi-inline-compose > :is([data-inline-option-editor], select, .mi-inline-feedback) {
+  flex-basis: var(--mi-pct-100);
+  min-width: 0;
+}
+.mi-root [data-inline-option-editor] > :is(input, select) {
+  width: var(--mi-pct-100);
+  min-width: 0;
+}
+.mi-root .mi-inline-compact [hidden] { display: none; }
 .mi-root .mi-inline-cell {
   display: inline-block;
   min-inline-size: 0;
@@ -120,9 +167,13 @@
   flex-wrap: wrap;
   padding-inline: var(--mi-px-8);
 }
-.mi-root .mi-inspector-labels { display: flex; flex-wrap: wrap; gap: var(--mi-px-4); }
-.mi-root .mi-inspector-labels > div { flex-basis: var(--mi-pct-100); display: flex; flex-wrap: wrap; gap: var(--mi-px-4); }
+.mi-root .mi-inspector-labels { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--mi-px-4); }
+.mi-root .mi-inspector-labels > div { display: contents; }
 .mi-root .mi-inspector-labels > input { min-width: 0; flex: 1 1 var(--mi-px-72); }
+.mi-root .mi-inspector-labels > [hidden] { display: none; }
+.mi-root :is(.mi-inspector-labels [data-action=open-label], [data-inline-assignee] [data-inline-value=""]) {
+  color: var(--mi-meta-fg);
+}
 .mi-root [data-week-date][aria-pressed=true] { color: var(--mi-accent); }
 .mi-root .mi-month-issues {
   position: absolute;

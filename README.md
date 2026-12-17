@@ -1,66 +1,59 @@
-<div align="center">
+# MI-Planner for Obsidian
 
-<img src="docs/assets/banner.svg" width="100%" alt="MI-Planner for Obsidian" />
+Obsidian 볼트에서 이슈를 검색하고 칸반으로 관리하며, 일지·노트·제품 Plan에 연결합니다.
 
-**일지에 적은 한 줄을 할일로 만들고 제품의 작업 단계까지 연결하세요.**
+![상태별 이슈 카드와 빠른 필터를 보여 주는 다크 모드 칸반](design/screens/08-칸반-다크.png)
 
-[![Latest release](https://img.shields.io/github/v/release/jaeyoonko1/obsidian-mi-planner?color=9475e5)](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/jaeyoonko1/obsidian-mi-planner/total?color=268577)](https://github.com/jaeyoonko1/obsidian-mi-planner/releases)
-[![License MIT](https://img.shields.io/badge/license-MIT-268577)](LICENSE)
-[![Obsidian 1.7.2+](https://img.shields.io/badge/Obsidian-1.7.2%2B-7959c6)](plugin/manifest.json)
-![Windows](https://img.shields.io/badge/platform-Windows-2774bb)
-
-**한국어** · [English](README.en.md)
-
-**[설치](#설치)** · [기능](#기능) · [스크린샷](#스크린샷) · [FAQ](#faq)
-
-</div>
-
-## 스크린샷
-
-![제품 Plan의 스텝 표와 상세 패널을 보여 주는 다크 모드](design/screens/03-%EC%A0%9C%ED%92%88Plan-%EB%8B%A4%ED%81%AC.png)
-
-*제품 Plan · 스텝을 선택하면 설비, 셋업 단계, 연결 이슈가 보입니다. 모든 화면은 가상 데이터를 사용한 디자인 시안입니다.*
-
-| ![오늘](design/screens/05-%EC%98%A4%EB%8A%98-%EB%9D%BC%EC%9D%B4%ED%8A%B8.png) | ![주간 일지](design/screens/07-%EC%A3%BC%EA%B0%84-%EB%8B%A4%ED%81%AC.png) |
-| :--- | :--- |
-| **오늘** · 납기를 보며 일지를 씁니다. | **주간 일지** · 할일을 다른 날로 옮깁니다. |
-| ![구조](design/screens/02-%EA%B5%AC%EC%A1%B0-%EB%8B%A4%ED%81%AC.png) | ![노트](design/screens/04-%EB%85%B8%ED%8A%B8-%EB%8B%A4%ED%81%AC.png) |
-| **구조** · 상위 이슈를 따라가며 맥락을 확인합니다. | **노트** · 이미지와 설명을 함께 기록합니다. |
-
-## MI-Planner를 쓰는 이유
-
-- **한 번만 적으세요.** 일지 한 줄을 이슈로 만들어도 처음 기록한 맥락이 남습니다.
-- **계획일과 납기를 구분하세요.** 할일을 다른 날로 옮겨도 납기는 그대로입니다.
-- **기록은 볼트에 남습니다.** 플러그인을 꺼도 일지, 이슈, 노트를 Markdown으로 읽을 수 있습니다.
+**한국어** · [English](README.en.md) · [설치](#설치) · [스크린샷](#스크린샷) · [FAQ](#faq)
 
 ## 기능
 
-| 화면 | 할 수 있는 일 |
+- **Jira 스타일 이슈 검색** — 기본 필터, JQL 스타일 고급 조건, 필터 저장, 정렬, 선택한 이슈 일괄 편집.
+- **칸반** — 상태별 열, 작업 수 제한(WIP) 경고, 스윔레인, 빠른 필터, 드래그와 키보드로 카드 이동.
+- **바로 입력** — 목록·칸반·상세에서 **+ 이슈 만들기**, 구조에서 **이슈 추가**. 상세에서 하위 이슈를 만들고 담당자와 라벨로 이슈를 분류합니다.
+- **오늘·주간·월간 일지** — 일지 한 줄을 이슈로 연결하고, 계획일과 납기를 따로 관리합니다.
+- **구조** — 이슈 계층, 분류 기준, 자유 배치로 같은 이슈를 여러 보드에서 봅니다.
+- **제품 Plan·Step** — Excel 데이터를 미리 보고 가져오고, 표에서 Step을 편집하며 연결 이슈를 확인합니다.
+- **노트 편집기** — 하위 노트, 이미지, 서식, 링크를 관리합니다. 한글 IME 조합 중에도 `[[` 링크 추천과 **Ctrl+F** 찾기 결과가 갱신됩니다.
+- **찾기 팔레트** — **Ctrl+K** 또는 **Ctrl+Space**로 이슈, 노트, Step을 찾습니다.
+- **화면 설정** — 밀도로 글자와 컨트롤 크기를 바꾸고 줄 간격은 촘촘·보통·넓게 중 고릅니다. 통일된 글꼴과 macOS 스타일의 호버 효과 및 전환 모션을 사용합니다.
+- **새 버전 알림** — Git 설치는 상태 표시줄에서 새 버전을 알리고, 플러그인 설정의 **업데이트** 버튼으로 적용합니다.
+
+## 스크린샷
+
+모든 화면은 합성 DEMO 데이터로 실제 Obsidian에서 캡처했습니다.
+
+| 이슈 검색 | 제품 Plan |
 | :--- | :--- |
-| **오늘과 일지** | 다가오는 납기를 확인하고 줄을 들여쓰거나 주간·월간 보기에서 할일의 계획일을 바꿉니다. |
-| **구조** | 이슈 계층, 분류 기준, 자유 배치를 오가며 여러 보드에서 같은 이슈를 참조합니다. |
-| **제품 Plan** | Excel 데이터를 미리 보고 가져옵니다. 표에서 스텝을 편집하고 스텝 카드에서 관련 이슈를 엽니다. |
-| **노트** | 드래그로 하위 노트를 만들고 이미지 크기를 조절합니다. `[[`로 노트, 이슈, 일지를 연결합니다. |
-| **검색** | 코드나 설비로 스텝을 찾거나 여러 노트에서 본문을 찾아 바꿉니다. |
+| ![고급 쿼리와 이슈 결과 표](design/screens/09-이슈검색-라이트.png) | ![Step 표와 상세](design/screens/03-제품Plan-다크.png) |
+| **오늘** | **주간 일지** |
+| ![오늘 일지와 할일](design/screens/05-오늘-라이트.png) | ![요일별 일지와 계획](design/screens/07-주간-다크.png) |
+| **구조** | **노트** |
+| ![이슈 계층과 상세](design/screens/02-구조-다크.png) | ![서식과 표가 있는 노트 편집기](design/screens/04-노트-다크.png) |
 
-### 이슈 검색
+## 고급 검색 예시
 
-왼쪽 **이슈 → 이슈 검색**에서 기본 필터로 상태를 ‘할일’과 ‘진행’으로 고르고 제목 일부를 입력하세요. 같은 항목에서 고른 값은 하나만 맞아도 되고, 서로 다른 항목은 모두 맞아야 합니다. 자주 쓰는 조건과 정렬은 **필터 저장**으로 다시 쓸 수 있습니다.
+**이슈 → 이슈 검색 → 고급**에서 아래 식을 하나씩 실행하세요.
 
-고급에서는 `status IN (todo, doing) AND due >= startOfWeek() ORDER BY due ASC`로 이번 주 월요일 이후에 납기인 일을 찾습니다. `assignee = currentUser() AND title ~ "검토"`는 내 담당 중 제목에 ‘검토’가 들어간 이슈입니다. 먼저 설정에서 **내 이름**을 입력하세요.
+| 찾을 이슈 | 조건식 |
+| :--- | :--- |
+| 이번 주 월요일 이후가 납기인 할일·진행 이슈 | `status IN (todo, doing) AND due >= startOfWeek() ORDER BY due ASC` |
+| 내 담당 중 제목에 ‘검토’가 들어간 이슈 | `assignee = currentUser() AND title ~ "검토"` |
+| 납기가 지난 미완료 이슈 | `status != done AND due < now() ORDER BY due ASC` |
 
-지원하는 조건은 `=`, `!=`, `IN`, 문자열 포함 `~`, 날짜 비교 `< <= > >=`, `AND OR NOT`, 괄호, `ORDER BY … ASC/DESC`입니다. 담당자·요청자에는 `currentUser()`, 납기·생성·수정에는 `now()`와 `startOfWeek()`를 씁니다. 날짜 기준은 서울입니다. 볼트 안에서만 검색하며 Jira 연결과 이슈 본문 전문 검색은 지원하지 않습니다.
+- **연산자** — `=`, `!=`, `IN`, 문자열 포함 `~`, 날짜 비교 `<`, `<=`, `>`, `>=`, `AND`, `OR`, `NOT`, 괄호, `ORDER BY … ASC/DESC`.
+- **함수** — 담당자·요청자는 `currentUser()`(설정의 **내 이름**), 납기·생성·수정은 `now()`와 `startOfWeek()`를 지원합니다. 달력 날짜는 서울 기준입니다.
 
-### 칸반
+검색 범위는 볼트의 이슈 필드입니다. Jira 연동과 이슈 본문 전문 검색은 지원하지 않습니다.
 
-**칸반에서 보기**로 검색 조건을 이어갑니다. **열 설정**에서 상태를 열에 배정하고 작업 수 제한(WIP)을 정하세요. 빠른 조건을 적용하기 전의 열 전체가 제한을 넘으면 경고가 뜨며 계속 추가할 수 있습니다. 스윔레인은 담당자·제품·우선순위별로 나눕니다.
+<details>
+<summary>칸반 키보드 이동과 설정 복구</summary>
 
-카드 손잡이나 키에 초점을 두고 방향키로 탐색합니다. Enter는 상세, F2는 제목 편집입니다. Space로 이동을 시작하고 방향키로 위치를 고른 뒤 Enter로 확정하거나 Esc로 취소하세요. 같은 열 안에서 순서를 바꾸려면 **수동 순서**를 선택합니다.
+- 카드 손잡이나 키에 초점을 둔 뒤 **Space**로 이동을 시작하고, 방향키로 위치를 고른 뒤 **Enter**로 확정하거나 **Esc**로 취소합니다. 열 안에서 순서를 바꾸려면 **수동 순서**를 선택하세요.
+- WIP 경고는 빠른 필터를 적용하기 전의 열 전체 건수를 기준으로 표시됩니다. 제한을 넘겨도 카드를 추가할 수 있습니다.
+- 저장 필터는 `MI/.mi/issue-filters.json`, 칸반 설정과 순서는 `MI/.mi/kanban.json`에 있습니다. 복구할 때는 `MI/보관/<날짜>/`의 원본과 현재 파일을 비교하세요.
 
-### 바로 입력
-
-목록·표·열 아래에 제목을 쓰고 Enter를 누르면 해당 위치의 기본값으로 추가됩니다. 셀을 클릭하거나 F2로 편집하고 Enter로 저장하거나 Esc로 취소하세요. 실수한 변경은 Ctrl+Z로 되돌립니다. 저장 필터는 `MI/.mi/issue-filters.json`, 칸반 설정과 순서는 `MI/.mi/kanban.json`에 있습니다. 복구할 때는 `MI/보관/<날짜>/`에서 해당 원본을 찾아 최신 파일과 비교하세요.
+</details>
 
 ## 설치
 

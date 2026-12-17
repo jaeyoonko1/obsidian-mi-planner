@@ -23,6 +23,8 @@ const titleExists = async (vault: string, text: string) => {
 const open = (page: Page, kind: string) => nav(page).locator(`[data-nav=${kind}]`).click();
 
 async function add(scope: Locator, vault: string, text: string): Promise<string> {
+  const open = scope.locator('[data-inline-open]');
+  if (await open.isVisible()) await open.click();
   await expect(title(scope)).toBeVisible();
   await title(scope).fill(text);
   await title(scope).press('Enter');
@@ -109,7 +111,11 @@ test('WP38 inline assignee and labels', async ({}, info) => {
     await editor.press('Tab');
     await expect.poll(async () => fieldValue(await read(vault, path(shared)), 'assignee')).toBe('가');
     const label = detail.locator('[data-label-input]');
+    const addLabel = detail.getByRole('button', { name: '+ 라벨', exact: true });
     for (const value of ['검토', '대기']) {
+      await expect(label).toBeHidden();
+      await addLabel.click();
+      await expect(label).toBeFocused();
       await label.fill(value);
       await label.press('Enter');
       await expect(detail.getByRole('button', { name: value + ' 라벨 제거' })).toBeVisible();

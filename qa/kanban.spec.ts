@@ -81,9 +81,13 @@ test('WP38 lane draft survives an external assignee change', async ({}, info) =>
     }, assignee);
     await assign('합성 담당');
     await open(p);
+    await expect(card(p, 'T-0509').locator('[data-kb-field=assignee]')).toHaveText('합담');
     await board(p).locator('[data-kb-lane]').selectOption('assignee');
     const lane = board(p).locator('[data-kb-column][aria-label^="합성 담당"]').first();
     const input = lane.locator('[data-inline-input=title]');
+    await expect(input).toBeHidden();
+    await lane.getByRole('button', { name: '+ 이슈 만들기', exact: true }).click();
+    await expect(input).toBeFocused();
     await input.fill('보관할 초안');
     await input.dispatchEvent('compositionstart');
     await assign('다른 담당');
@@ -121,9 +125,21 @@ test('WP38 kanban parity', async ({}, info) => {
     await open(p);
     const expected = Object.keys(await issueHashes(vault)).map(file => file.replace(/\.md$/, '')).sort();
     expect(await ids(p)).toEqual(expected);
-    for (const field of ['key', 'title', 'assignee', 'due', 'priority', 'mark', 'status']) {
+    for (const field of ['key', 'title']) {
       await expect(cards(p).locator(`[data-kb-field="${field}"]`)).toHaveCount(expected.length);
     }
+    await expect(cards(p).locator('[data-kb-field=status]')).toHaveCount(0);
+    await expect(card(p, 'T-0501').locator(':is([data-kb-field=assignee], [data-kb-field=due], [data-kb-field=priority])')).toHaveCount(0);
+    await expect(card(p, 'T-0511').locator('[data-kb-field=priority]')).toHaveText('높음');
+    await expect(card(p, 'T-0520').locator('[data-kb-field=due]')).toHaveClass(/\bred\b/);
+    await expect(card(p, 'T-0520').locator('[data-kb-field=mark]')).toHaveText('!');
+    const grip = card(p, 'T-0501').locator('[data-kb-grip]');
+    await expect(grip).toHaveCSS('opacity', '0');
+    await card(p, 'T-0501').hover();
+    await expect(grip).toHaveCSS('opacity', '1');
+    await grip.focus();
+    await p.mouse.move(0, 0);
+    await expect(grip).toHaveCSS('opacity', '1');
     await board(p).locator('[data-quick]').filter({ hasText: '중요·긴급' }).click();
     const filtered = ['T-0510', 'T-0513', 'T-0520'];
     expect(await ids(p)).toEqual(filtered);
@@ -143,7 +159,7 @@ async function query(p: Page, source: string) {
 }
 
 test('WP38 column mapping lanes WIP', async ({}, info) => {
-  await desktop(info, async p => {
+  await desktop(info, async (p, vault) => {
     await open(p);
     const all = await ids(p);
     await board(p).getByRole('button', { name: '열 설정' }).click();
@@ -157,21 +173,23 @@ test('WP38 column mapping lanes WIP', async ({}, info) => {
     const heads = board(p).locator('[data-kb-head]');
     await expect(heads).toHaveCount(3);
     const header = board(p).locator('[data-kb-head=doing]');
-    await expect(header).toContainText('표시 3 · 전체 3 / 제한 2');
-    await expect(header).toContainText('초과');
-    await expect(column(p, 'doing').locator('.kb-add')).toContainText('추가 · 보류');
+    await expect(header.locator('.kb-count')).toHaveText('3 / 2');
+    await expect(header.locator('.kb-count')).toHaveClass(/\bwarn\b/);
+    await expect(header).toHaveAttribute('title', /표시 3건 · 전체 3건.*초과/);
+    await expect(column(p, 'doing').locator('[data-inline-open]')).toHaveText('+ 이슈 만들기');
     for (const mode of ['assignee', 'product', 'priority', 'none']) {
       await board(p).getByLabel('스윔레인').selectOption(mode);
       await expect(board(p).locator('[data-kb-mode]')).toHaveAttribute('data-kb-mode', mode);
       expect(await ids(p)).toEqual(all);
-      await expect(header).toContainText('전체 3 / 제한 2');
+      await expect(header.locator('.kb-count')).toHaveText('3 / 2');
     }
     for (const [label, expected] of [['납기 지남', ['T-0520']], ['내 담당', []],
       ['미완료', all.filter(id => id !== 'T-0517')], ['중요·긴급', ['T-0510', 'T-0513', 'T-0520']]] as const) {
       const button = board(p).locator('[data-quick]').filter({ hasText: label });
       await button.click();
       expect(await ids(p)).toEqual(expected);
-      await expect(header).toContainText('전체 3 / 제한 2');
+      await expect(header.locator('.kb-count')).toHaveText('3 / 2');
+      await expect(header).toHaveAttribute('title', /표시 \d건 · 전체 3건/);
       await button.click();
       expect(await ids(p)).toEqual(all);
     }
@@ -183,6 +201,25 @@ test('WP38 column mapping lanes WIP', async ({}, info) => {
     await expect(cards(p)).toHaveCount(0);
     await board(p).locator('[data-quick]').filter({ hasText: '납기 지남' }).click();
     expect(await ids(p)).toEqual(['T-0510', 'T-0513']);
+    await board(p).locator('[data-quick]').filter({ hasText: '중요·긴급' }).click();
+    await board(p).locator('[data-if=reset]').click();
+    await expect(card(p, 'T-0509')).toBeVisible();
+    await grip(p, 'T-0509').press('n');
+    const composer = column(p, 'doing').locator('[data-inline-input=title]');
+    await expect(composer).toBeFocused();
+    await composer.fill('열 기본 상태 확인');
+    await composer.press('Enter');
+    await expect(composer).toHaveValue('');
+    await expect(composer).toBeFocused();
+    const added = column(p, 'doing').locator('[data-kb-card]').filter({ hasText: '열 기본 상태 확인' });
+    await expect(added).toHaveCount(1);
+    const id = await added.getAttribute('data-kb-card');
+    expect(await read(vault, `MI/이슈/${id}.md`)).toMatch(/^status: "hold"$/m);
+    await composer.fill('같은 열에 이어서 추가');
+    await composer.press('Enter');
+    await expect(column(p, 'doing').getByText('같은 열에 이어서 추가', { exact: true })).toHaveCount(1);
+    await expect(composer).toHaveValue('');
+    await expect(composer).toBeFocused();
   });
 });
 
@@ -194,14 +231,18 @@ test('WP38 drag keyboard undo restart', async ({}, info) => {
     await expect(cards(p).first()).toHaveAttribute('data-kb-card', 'T-0512');
     await board(p).getByRole('button', { name: '수동 순서' }).click();
     await expect(cards(p).first()).toHaveAttribute('data-kb-card', 'T-0509');
-    const title = column(p, 'hold').locator('.kb-add input:not([type=date]):not([type=hidden])').first();
+    const hold = column(p, 'hold');
+    await hold.getByRole('button', { name: '+ 이슈 만들기', exact: true }).click();
+    const title = hold.locator('[data-inline-input=title]');
     await title.fill('합성 대기 항목');
     await title.press('Enter');
     await expect(board(p).getByRole('button', { name: '상세 열기' })).toBeVisible();
     await query(p, '');
     await expect(column(p, 'hold')).toContainText('합성 대기 항목');
     const before = await issueHashes(vault);
-    await grip(p, 'T-0509').dragTo(card(p, 'T-0512'), { targetPosition: { x: 20, y: 70 } });
+    const target = card(p, 'T-0512');
+    const bounds = (await target.boundingBox())!;
+    await grip(p, 'T-0509').dragTo(target, { targetPosition: { x: bounds.width / 2, y: bounds.height * 0.75 } });
     await expect(column(p, 'doing').locator('[data-kb-card]').first()).toHaveAttribute('data-kb-card', 'T-0512');
     expect(await issueHashes(vault)).toEqual(before);
     const rank = await read(vault, path);

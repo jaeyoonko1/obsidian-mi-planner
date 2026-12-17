@@ -103,9 +103,9 @@ export function mountFilters(
         <button type="button" data-if-mode="basic">기본</button><button type="button" data-if-mode="advanced">고급</button>
       </div>
       <span class="sp"></span>
-      <button type="button" class="btn" data-if="new">필터 저장</button>
-      <button type="button" class="btn" data-if="library">필터 불러오기</button>
-      <button type="button" class="btn" data-if="reset">필터 초기화</button>
+      <button type="button" class="btn ghost" data-if="new">필터 저장</button>
+      <button type="button" class="btn ghost" data-if="library">필터 불러오기</button>
+      <button type="button" class="btn ghost" data-if="reset">필터 초기화</button>
     </div>
     <div class="mi-filter-basic">
       <input type="search" aria-label="이슈 텍스트" placeholder="키·제목·연결 항목 찾기">
@@ -187,7 +187,6 @@ export function mountFilters(
   function paintModes() {
     basicPanel.hidden = advanced;
     advancedPanel.hidden = !advanced;
-    saveButton.classList.toggle('pri', !advanced);
     for (const toggle of el.querySelectorAll<HTMLButtonElement>('[data-if-mode]')) {
       const active = (toggle.dataset.ifMode === 'advanced') === advanced;
       toggle.classList.toggle('on', active);

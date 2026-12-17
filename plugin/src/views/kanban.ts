@@ -102,16 +102,21 @@ function configure(root: HTMLElement, base: Base, save: (next: BoardFile) => Pro
   });
 }
 
-function card(issue: Issue): string {
+function card(issue: Issue, today: string): string {
   const id = esc(issue.id);
+  const names = issue.assignee?.trim().split(/\s+/) ?? [];
+  const initials = names.length > 1 ? names.slice(0, 2).map(name => [...name][0]).join('') :
+    [...(names[0] ?? '')].slice(0, 2).join('');
+  const assignee = initials ? `<div data-kb-field="assignee">${editCell(issue, 'assignee', initials)}</div>` : '';
+  const due = issue.due ? `<div data-kb-field="due"${issue.status !== 'done' && issue.due < today ? ' class="red"' : ''}>${editCell(issue, 'due')}</div>` : '';
+  const priority = issue.priority === 'high' || issue.priority === 'low' ?
+    `<div data-kb-field="priority">${editCell(issue, 'priority')}</div>` : '';
   return `<article class="kb-card" data-kb-card="${id}">
-    <div><button class="ib" type="button" aria-label="${id} 이동" title="끌어서 이동 · Space로 위치 선택" draggable="true" data-kb-grip>${icon('grip')}</button>
-      <button type="button" data-kb-field="key" title="상세 열기">${id}</button>
+    <div><button type="button" data-kb-field="key" title="상세 열기">${id}</button>
       <span data-kb-field="mark">${markHTML(issue.mark)}</span><span class="sp"></span>
-      <div data-kb-field="status">${editCell(issue, 'status')}</div></div>
+      <button class="ib" type="button" aria-label="${id} 이동" title="끌어서 이동 · Space로 위치 선택" draggable="true" data-kb-grip>${icon('grip')}</button></div>
     <div data-kb-field="title">${editCell(issue, 'title')}</div>
-    <div>${(['assignee', 'due', 'priority'] as const).map(field =>
-      `<div data-kb-field="${field}">${editCell(issue, field)}</div>`).join('')}</div>
+    ${assignee || due || priority ? `<div class="kb-meta">${assignee}${due}${priority}</div>` : ''}
   </article>`;
 }
 
@@ -153,7 +158,7 @@ async function stepChoices(ctx: Context): Promise<StepChoice[]> {
 
 type Cell = {
   root: HTMLElement; list: HTMLElement; inline: ReturnType<typeof bindInline>; abort: AbortController;
-  column: Column; key: string; rows: Row[]; start: number; end: number;
+  column: Column; key: string; rows: Row[]; start: number; end: number; day: string;
 };
 type Move = {
   base: Base; source: Cell; issue: Issue; original: Promise<string | Error>; dest: Cell;
@@ -237,13 +242,12 @@ export const renderKanban: Render = (host, ctx, ref) => {
     const el = doc.createElement('section');
     el.dataset.kbColumn = column.id;
     const product = mode === 'product' && key;
-    el.innerHTML = `<div class="kb-list"></div><div class="kb-add">
-      <span class="meta">추가 · ${ISSUE_STATUS_LABELS[targetStatus(column)]}</span>
-      ${product ? '<select aria-label="제품 Step"></select>' : ''}
-      ${addRow(`${column.name} 이슈 추가`)}</div>`;
+    el.innerHTML = `<div class="kb-list"></div><div class="kb-add">${addRow(`${column.name} 이슈 만들기`, {
+      hint: `상태 · ${ISSUE_STATUS_LABELS[targetStatus(column)]}`,
+      extra: product ? '<select aria-label="제품 Step"></select>' : '',
+    })}</div>`;
     const list = el.querySelector<HTMLElement>('.kb-list')!;
-    el.querySelector<HTMLOptionElement>('[data-inline-input=status] option')!.textContent = ISSUE_STATUS_LABELS[targetStatus(column)] + ' 기본';
-    const select = product ? el.querySelector('select')! : null;
+    const select = el.querySelector<HTMLSelectElement>('[aria-label="제품 Step"]');
     const abort = new AbortController();
     const defaults = (): Partial<Issue> => ({
       level: 'issue', status: targetStatus(column),
@@ -260,7 +264,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
       },
       saved: afterSave,
     }, abort.signal);
-    const cell: Cell = { root: el, list, inline, abort, column, key, rows: [], start: -1, end: -1 };
+    const cell: Cell = { root: el, list, inline, abort, column, key, rows: [], start: -1, end: -1, day: '' };
     elements.set(list, cell);
     elements.set(el, cell);
     list.addEventListener('scroll', () => paint(cell), { signal: abort.signal });
@@ -281,12 +285,14 @@ export const renderKanban: Render = (host, ctx, ref) => {
   function paint(cell: Cell, { start, end } = visibleRange(cell)) {
     const { list, rows } = cell;
     if (cell.abort.signal.aborted || composing || editing(cell)) return;
-    if (cell.start === start && cell.end === end) return;
+    const today = ctx.today;
+    if (cell.start === start && cell.end === end && cell.day === today) return;
     cell.start = start;
     cell.end = end;
+    cell.day = today;
     const spacer = (count: number) => count > 0 ? `<div aria-hidden="true" style="height:calc(var(--mi-kb-height) * ${count})"></div>` : '';
     const focused = list.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
-    list.innerHTML = spacer(start) + rows.slice(start, end).map(row => card(row.issue)).join('') + spacer(rows.length - end);
+    list.innerHTML = spacer(start) + rows.slice(start, end).map(row => card(row.issue, today)).join('') + spacer(rows.length - end);
     icons(list);
     if (focused) {
       const handle = findCard(cell, focused)?.querySelector<HTMLElement>('[data-kb-grip]');
@@ -412,9 +418,9 @@ export const renderKanban: Render = (host, ctx, ref) => {
       const count = groups.reduce((n, group) => n + group.rows[i].length, 0);
       const over = wip !== null && totals[i] > wip;
       if (over) warnings.push(`${name} WIP ${totals[i] - wip}건 초과`);
-      return `<div data-kb-head="${esc(id)}" data-first="${targetStatus(column)}">
-        <strong>${esc(name)}</strong><span class="meta">표시 ${count} · 전체 ${totals[i]}${wip === null ? '' : ` / 제한 ${wip}`}</span>
-        ${over ? '<span class="red">WIP 초과</span>' : ''}</div>`;
+      const tooltip = `표시 ${count}건 · 전체 ${totals[i]}건${wip === null ? '' : ` · WIP 제한 ${wip}건`}${over ? ` · ${totals[i] - wip}건 초과` : ''}`;
+      return `<div data-kb-head="${esc(id)}" data-first="${targetStatus(column)}" title="${tooltip}">
+        <strong>${esc(name)}</strong><span class="meta kb-count${over ? ' warn' : ''}">${wip === null ? count : `${totals[i]} / ${wip}`}</span></div>`;
     }).join('');
     const focused = grid.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
     renderGroups(groups, board);

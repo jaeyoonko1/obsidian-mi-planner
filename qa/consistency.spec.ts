@@ -74,7 +74,7 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
         if (view === 'issues' || view === 'kanban') {
           await expect(main(p).locator(view === 'issues' ? 'tr[data-issue]' : '.kb-card').first()).toBeVisible();
           await expect(main(p).locator('[data-inline-add]').first()).toBeVisible();
-          await expect(main(p).locator('.btn.pri:visible')).toHaveCount(1);
+          await expect(main(p).locator('.btn.pri:visible')).toHaveCount(0);
           await main(p).locator('[data-filter-facet=status]').click();
           await expect(main(p).locator('.mi-filter-pop:popover-open')).toBeVisible();
           await main(p).locator('.mi-filter-pop:popover-open').evaluate(async pop => {

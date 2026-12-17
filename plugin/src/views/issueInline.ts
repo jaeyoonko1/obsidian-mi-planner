@@ -16,6 +16,7 @@ const labels: Record<InlineField, string> = {
 };
 const choices = { status: ISSUE_STATUS_LABELS, priority: ISSUE_PRIORITY_LABELS };
 const fields = Object.keys(labels) as InlineField[];
+const optionalFields = ['assignee', 'due', 'priority'] as const;
 const roots = new WeakSet<HTMLElement>();
 const drafts = new WeakMap<HTMLElement, Map<string, Draft>>();
 const conflict = '다른 곳에서 이슈를 바꿨어요. 최신 값을 확인하세요.';
@@ -52,7 +53,19 @@ function control(field: InlineField, value?: string): string {
     (value !== undefined ? ` class="edit-in"${field === 'title' ? ' data-title-input' : ''}` : '') + '>';
 }
 
-export function addRow(label: string): string {
+export function addRow(label: string, compact?: { extra?: string; hint?: string }): string {
+  if (compact) return `<div class="mi-inline-add mi-inline-compact" data-inline-add role="group" aria-label="${esc(label)}">
+    <button type="button" class="btn ghost" data-inline-open${compact.hint ? ` title="${esc(compact.hint)}"` : ''}>+ 이슈 만들기</button>
+    <div class="mi-inline-compose" hidden>
+      ${control('title')}
+      <div class="mi-inline-chips">
+        ${optionalFields.map(field => `<button type="button" class="chip" data-inline-option="${field}" aria-label="${labels[field]}" aria-expanded="false">${labels[field]}</button>`).join('')}
+      </div>
+      ${optionalFields.map(field => `<div data-inline-option-editor="${field}" hidden>${control(field)}</div>`).join('')}
+      ${compact.extra ?? ''}
+      <span class="mi-inline-feedback" role="status" data-inline-message hidden></span>
+    </div>
+  </div>`;
   return `<div class="mi-inline-add" data-inline-add role="group" aria-label="${esc(label)}">
     ${control('title')}${control('status')}${control('assignee')}${control('due')}${control('priority')}
     <button type="button" class="btn" data-inline-create>${esc(label)}</button>
@@ -60,12 +73,12 @@ export function addRow(label: string): string {
   </div>`;
 }
 
-export function editCell(issue: Issue, field: InlineField): string {
+export function editCell(issue: Issue, field: InlineField, display?: string): string {
   const value = valueOf(issue, field);
   return `<button type="button" class="mi-inline-cell${field === 'title' ? ' tt' : ''}" data-inline-id="${esc(issue.id)}"` +
     ` data-inline-field="${field}" data-inline-value="${esc(value)}" aria-keyshortcuts="F2"` +
     ` title="${esc(labels[field] + ' · ' + labelOf(field, value))}"${field === 'title' ? '' :
-      ` aria-label="${esc(labels[field] + ' · ' + labelOf(field, value))}"`}>${esc(labelOf(field, value))}</button>`;
+      ` aria-label="${esc(labels[field] + ' · ' + labelOf(field, value))}"`}>${esc(display ?? labelOf(field, value))}</button>`;
 }
 
 async function readSnapshot(data: Context['data'], id: string, path: string, field: InlineField): Promise<Snapshot> {
@@ -123,8 +136,10 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   }
 
   function focusAdd(): void {
-    [...root.querySelectorAll<HTMLInputElement>('[data-inline-add] [data-inline-input=title]')]
-      .find(input => owner(input) && !input.disabled && input.getClientRects().length)?.focus();
+    const control = [...root.querySelectorAll<Control | HTMLButtonElement>('[data-inline-add] :is([data-inline-input=title], [data-inline-open])')]
+      .find(input => owner(input) && !input.matches(':disabled') && input.getClientRects().length);
+    if (control?.matches('[data-inline-open]')) control.click();
+    else control?.focus();
   }
 
   function finish(current: Edit, restoreFocus: boolean, id?: string): void {
@@ -251,7 +266,36 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       input.value = '';
       dirty.delete(input);
     }
+    showOption(row);
+    for (const chip of row.querySelectorAll<HTMLButtonElement>('[data-inline-option]')) {
+      chip.textContent = chip.getAttribute('aria-label');
+    }
     message(row, '');
+  }
+
+  function showOption(row: HTMLElement, field?: string): void {
+    for (const editor of row.querySelectorAll<HTMLElement>('[data-inline-option-editor]')) {
+      editor.hidden = editor.dataset.inlineOptionEditor !== field;
+    }
+    for (const chip of row.querySelectorAll<HTMLButtonElement>('[data-inline-option]')) {
+      chip.setAttribute('aria-expanded', String(chip.dataset.inlineOption === field));
+    }
+  }
+
+  function collapse(row: HTMLElement, restoreFocus = false): void {
+    const open = row.querySelector<HTMLButtonElement>('[data-inline-open]');
+    if (!open || !open.hidden) return;
+    row.querySelector<HTMLElement>('.mi-inline-compose')!.hidden = true;
+    open.hidden = false;
+    if (restoreFocus) open.focus();
+    clear(row);
+    idle();
+  }
+
+  function collapseOnBlur(row: HTMLElement): void {
+    if (signal.aborted || row.contains(doc.activeElement) || createRows.has(row) ||
+        [...composing].some(node => node instanceof Node && row.contains(node))) return;
+    if (!row.querySelector<HTMLInputElement>('[data-inline-input=title]')?.value.trim()) collapse(row);
   }
 
   async function create(row: HTMLElement): Promise<void> {
@@ -259,7 +303,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     const title = row.querySelector<HTMLInputElement>('[data-inline-input=title]')!;
     const active = doc.activeElement;
     const controls = [...row.querySelectorAll<Control>('[data-inline-input]')];
-    const trigger = row.querySelector<HTMLButtonElement>('[data-inline-create]')!;
+    const trigger = row.querySelector<HTMLButtonElement>('[data-inline-create]');
     let values: Partial<Issue>;
     try {
       values = { ...options.defaults(), title: singleLine(title.value) };
@@ -279,7 +323,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     createRows.add(row);
     setHeld();
     row.setAttribute('aria-busy', 'true');
-    trigger.disabled = true;
+    if (trigger) trigger.disabled = true;
     for (const input of controls) {
       if (input instanceof HTMLInputElement) input.readOnly = true;
       else input.disabled = true;
@@ -287,17 +331,19 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     try {
       const added = await options.create(values);
       if (signal.aborted) return;
+      const keepFocus = row.contains(doc.activeElement) || active && row.contains(active) && doc.activeElement === doc.body;
+      if (keepFocus) title.focus();
       clear(row);
       createRows.delete(row);
       options.saved(added.id);
-      if (row.contains(doc.activeElement) || active && row.contains(active) && doc.activeElement === doc.body) title.focus();
+      if (!keepFocus) collapse(row);
     } catch (error) {
       if (!signal.aborted) message(row, (error instanceof Error ? error.message :
         '이슈를 추가하지 못했어요. 입력을 확인하고 다시 시도하세요.'));
     } finally {
       createRows.delete(row);
       row.removeAttribute('aria-busy');
-      trigger.disabled = false;
+      if (trigger) trigger.disabled = false;
       for (const input of controls) {
         if (input instanceof HTMLInputElement) input.readOnly = false;
         else input.disabled = false;
@@ -312,7 +358,19 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     const button = target.closest<HTMLButtonElement>('button');
     if (!button) return;
     const row = button.closest<HTMLElement>('[data-inline-add]');
-    if (button.matches('[data-inline-create]') && row) {
+    if (button.matches('[data-inline-open]') && row) {
+      event.stopPropagation();
+      button.hidden = true;
+      row.querySelector<HTMLElement>('.mi-inline-compose')!.hidden = false;
+      row.querySelector<HTMLInputElement>('[data-inline-input=title]')!.focus();
+    } else if (button.dataset.inlineOption && row) {
+      event.stopPropagation();
+      if (createRows.has(row)) return;
+      const field = button.dataset.inlineOption;
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      showOption(row, open ? field : undefined);
+      if (open) row.querySelector<Control>(`[data-inline-input="${field}"]`)!.focus();
+    } else if (button.matches('[data-inline-create]') && row) {
       event.stopPropagation();
       void create(row);
     } else if (edit && edit.box.contains(button)) {
@@ -344,6 +402,11 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
 
   root.addEventListener('focusout', event => {
     if (delayedButton === event.target) { clearTimeout(delayed); delayedButton = undefined; }
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>('.mi-inline-compact');
+    if (row && owner(target) && !row.contains(event.relatedTarget as Node | null)) {
+      queueMicrotask(() => collapseOnBlur(row));
+    }
     const current = edit;
     if (!current || !current.box.contains(event.target as Node) || current.box.contains(event.relatedTarget as Node | null)) return;
     queueMicrotask(() => {
@@ -355,6 +418,9 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     const input = event.target as Control;
     if (!owner(input) || !input.matches('[data-inline-add] [data-inline-input]')) return;
     dirty.add(input);
+    const field = input.dataset.inlineInput as InlineField;
+    const chip = input.closest('[data-inline-add]')!.querySelector<HTMLButtonElement>(`[data-inline-option="${field}"]`);
+    if (chip) chip.textContent = input.value.trim() ? labelOf(field, input.value.trim()) : labels[field];
     setHeld();
   };
   root.addEventListener('input', changed, listen);
@@ -379,6 +445,8 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       target.removeAttribute('data-inline-composing');
       idle();
       if (edit?.input === target && !edit.box.contains(doc.activeElement)) void save(edit, false);
+      const row = target.closest<HTMLElement>('.mi-inline-compact');
+      if (row) collapseOnBlur(row);
     });
   }, listen);
 
@@ -410,10 +478,13 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       event.preventDefault();
       event.stopPropagation();
       void create(row);
-    } else if (row && event.key === 'Escape') {
+    } else if (row && event.key === 'Escape' && !target.matches('[data-inline-open]')) {
       event.preventDefault();
       event.stopPropagation();
-      if (!createRows.has(row)) { clear(row); idle(); }
+      if (!createRows.has(row)) {
+        if (row.matches('.mi-inline-compact')) collapse(row, true);
+        else { clear(row); idle(); }
+      }
     }
   }, listen);
   root.addEventListener('dragstart', event => {

@@ -1,68 +1,59 @@
-<div align="center">
+# MI-Planner for Obsidian
 
-<img src="docs/assets/banner.svg" width="100%" alt="MI-Planner for Obsidian" />
+Search issues, manage them on a Kanban board, and link them to journals, notes, and product plans in your Obsidian vault.
 
-**Turn a journal entry into a task and follow it all the way to a product step.**
+![Dark Kanban board with status columns, issue cards, and quick filters](design/screens/08-칸반-다크.png)
 
-[![Latest release](https://img.shields.io/github/v/release/jaeyoonko1/obsidian-mi-planner?color=9475e5)](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/jaeyoonko1/obsidian-mi-planner/total?color=268577)](https://github.com/jaeyoonko1/obsidian-mi-planner/releases)
-[![License MIT](https://img.shields.io/badge/license-MIT-268577)](LICENSE)
-[![Obsidian 1.7.2+](https://img.shields.io/badge/Obsidian-1.7.2%2B-7959c6)](plugin/manifest.json)
-![Windows](https://img.shields.io/badge/platform-Windows-2774bb)
-
-[한국어](README.md) · **English**
-
-**[Install](#install)** · [Features](#features) · [Screenshots](#screenshots) · [FAQ](#faq)
-
-</div>
-
-## Screenshots
-
-![Product Plan in dark mode with the step grid and details panel](design/screens/03-%EC%A0%9C%ED%92%88Plan-%EB%8B%A4%ED%81%AC.png)
-
-*Product Plan · Select a step to see its equipment, setup stage and linked issues. These design previews use fictional data.*
-
-| ![Today](design/screens/05-%EC%98%A4%EB%8A%98-%EB%9D%BC%EC%9D%B4%ED%8A%B8.png) | ![Weekly journal](design/screens/07-%EC%A3%BC%EA%B0%84-%EB%8B%A4%ED%81%AC.png) |
-| :--- | :--- |
-| **Today** · Write beside your due dates. | **Weekly journal** · Move work between days. |
-| ![Structure](design/screens/02-%EA%B5%AC%EC%A1%B0-%EB%8B%A4%ED%81%AC.png) | ![Notes](design/screens/04-%EB%85%B8%ED%8A%B8-%EB%8B%A4%ED%81%AC.png) |
-| **Structure** · Trace an issue back to its parent. | **Notes** · Keep images and text together. |
-
-## Why MI-Planner?
-
-- **Write once.** Turn a line into an issue without losing the journal entry that explains it.
-- **Keep commitments clear.** Move a task to another day without changing its deadline.
-- **Keep your files.** Read journals, issues and notes as Markdown even with the plugin disabled.
+[한국어](README.md) · **English** · [Install](#install) · [Screenshots](#screenshots) · [FAQ](#faq)
 
 ## Features
 
-| View | What you can do |
+- **Jira-style issue search** — Basic filters, JQL-style advanced queries, saved filters, sorting, and bulk editing of selected issues.
+- **Kanban** — Status columns, work-in-progress (WIP) warnings, swimlanes, quick filters, and drag or keyboard moves.
+- **Inline issue creation** — Use **+ 이슈 만들기** (Create issue) in lists, on boards, and in details, or **이슈 추가** (Add issue) in Structure. Create child issues in details and organize issues with assignees and labels.
+- **Today, weekly, and monthly journals** — Link a journal line to an issue and manage planned dates and deadlines separately.
+- **Structure** — View the same issues on multiple boards using hierarchies, groupings, or manual placement.
+- **Product Plans and Steps** — Preview and import Excel data, edit steps in a table, and see their linked issues.
+- **Note editor** — Manage child notes, images, formatting, and links. The `[[` link suggestions and **Ctrl+F** results update during Korean IME composition.
+- **Search palette** — Press **Ctrl+K** or **Ctrl+Space** to find issues, notes, and steps.
+- **Appearance** — Adjust text and control size with density and choose compact, normal, or wide line spacing. Views share one font and use macOS-style hover effects and transitions.
+- **New version notices** — Git installs show updates in the status bar and apply them with the **업데이트** (Update) button in plugin settings.
+
+## Screenshots
+
+Every screenshot was captured in Obsidian using synthetic DEMO data.
+
+| Issue search | Product Plan |
 | :--- | :--- |
-| **Today & journals** | Review upcoming deadlines, indent notes and reschedule tasks in weekly or monthly views. |
-| **Structure** | Switch between hierarchy, grouping and free layout. Reference one issue on multiple boards. |
-| **Product Plan** | Preview Excel imports, edit steps in a grid and open related issues from a step card. |
-| **Notes** | Nest notes by dragging, resize images and type `[[` to link notes, issues or journals. |
-| **Search** | Find a step by code or equipment, or search and replace text across notes. |
+| ![Advanced query and issue results table](design/screens/09-이슈검색-라이트.png) | ![Step table and details](design/screens/03-제품Plan-다크.png) |
+| **Today** | **Weekly journal** |
+| ![Today's journal and tasks](design/screens/05-오늘-라이트.png) | ![Journal and plans by weekday](design/screens/07-주간-다크.png) |
+| **Structure** | **Notes** |
+| ![Issue hierarchy and details](design/screens/02-구조-다크.png) | ![Note editor with formatting and a table](design/screens/04-노트-다크.png) |
 
-<a name="설치와-복귀"></a>
+## Advanced search examples
 
-### Issue search
+Open **이슈 → 이슈 검색 → 고급** (Issues → Issue search → Advanced) and run one query at a time.
 
-Open **이슈 검색** in the sidebar. In basic mode, select To do and In progress, then enter part of a title. Values within a field match any selection. Different fields must all match. Save a filter to reuse its conditions and sort order.
+| Find issues | Query |
+| :--- | :--- |
+| To-do or in-progress issues due on or after Monday of this week | `status IN (todo, doing) AND due >= startOfWeek() ORDER BY due ASC` |
+| Issues assigned to you with ‘검토’ (review) in the title | `assignee = currentUser() AND title ~ "검토"` |
+| Unfinished issues past their deadlines | `status != done AND due < now() ORDER BY due ASC` |
 
-In advanced mode, try `status IN (todo, doing) AND due >= startOfWeek() ORDER BY due ASC` for work due on or after Monday. Use `assignee = currentUser() AND title ~ "review"` to find your reviews. Set **내 이름** (My name) first.
+- **Operators** — `=`, `!=`, `IN`, text contains `~`, date comparisons `<`, `<=`, `>`, `>=`, `AND`, `OR`, `NOT`, parentheses, and `ORDER BY … ASC/DESC`.
+- **Functions** — Assignee and requester support `currentUser()` (the **내 이름** setting). Due, created, and updated support `now()` and `startOfWeek()`. Calendar dates use Seoul time.
 
-Combine `=`, `!=`, `IN`, substring match `~`, date comparisons `< <= > >=`, `AND OR NOT`, parentheses and `ORDER BY … ASC/DESC`. Use `currentUser()` with assignee or requester, and `now()` or `startOfWeek()` with due, created or updated. Calendar dates use Seoul time. Search runs locally and excludes issue bodies. There is no Jira connection.
+Search covers fields on issues in the vault. Jira integration and full-text search of issue bodies are unavailable.
 
-### Kanban
+<details>
+<summary>Kanban keyboard moves and settings recovery</summary>
 
-Choose **칸반에서 보기** to carry the query to the board. Map statuses to columns and set work-in-progress (WIP) limits in **열 설정**. Limits count the entire column before quick filters and warn without blocking new cards. Group swimlanes by assignee, product or priority.
+- Focus a card handle or key. Press **Space** to start moving, use the arrow keys to choose a position, then press **Enter** to confirm or **Esc** to cancel. To reorder cards within a column, choose **수동 순서** (Manual order).
+- WIP warnings count the whole column before quick filters are applied. You can still add cards after exceeding a limit.
+- Saved filters live in `MI/.mi/issue-filters.json`. Board settings and card order live in `MI/.mi/kanban.json`. To recover either file, compare the original in `MI/보관/<date>/` with the current file.
 
-Focus a card handle or key. Use the arrows to navigate, Enter for details and F2 to edit the title. Press Space to start moving, arrows to position, Enter to confirm or Esc to cancel. Choose **수동 순서** to reorder within a column.
-
-### Inline entry
-
-Type a title below a list, table or column and press Enter to create an issue with that location’s defaults. Click a cell or press F2 to edit, then Enter to save or Esc to cancel. Undo with Ctrl+Z. Saved filters live in `MI/.mi/issue-filters.json` and board settings and order in `MI/.mi/kanban.json`. For recovery, compare the relevant original in `MI/보관/<date>/` with the current file.
+</details>
 
 ## Install
 

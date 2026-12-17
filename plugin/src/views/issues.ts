@@ -153,7 +153,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
         <div class="empty mi-issues-empty" hidden><span></span><button type="button" class="btn" data-issues="reset">조건 해제</button>
           <button type="button" class="btn" data-issues="add">이슈 추가</button></div>
       </div>
-      <div class="mi-issues-add">${addRow('이슈 추가')}</div>
+      <div class="mi-issues-add">${addRow('이슈 만들기', {})}</div>
     </div>
     <dialog class="mi-bulk-dialog" aria-label="일괄 변경">${bulkForm}</dialog>`;
 
@@ -248,7 +248,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
       <td><button type="button" class="mi-issues-key" data-issue-detail="${esc(issue.id)}">${esc(issue.id)}</button></td>
       <td>${editCell(issue, 'title')}</td>
       <td>${editCell(issue, 'status')}</td>
-      <td>${editCell(issue, 'assignee')}</td>
+      <td>${editCell(issue, 'assignee', issue.assignee || '—')}</td>
       <td>${cell(issue.requester)}</td>
       <td>${editCell(issue, 'priority')}</td>
       <td>${cell(issue.mark ? ISSUE_MARK_LABELS[issue.mark] : '')}</td>

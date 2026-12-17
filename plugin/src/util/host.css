@@ -1,5 +1,8 @@
 .workspace-leaf-content[data-type^="mi-"] > .mi-host-content { padding: 0; overflow: hidden; }
 .mi-host-content > .mi-root { height: var(--mi-pct-100); }
+.workspace .mod-root .workspace-tabs:not(.mod-stacked) .workspace-tab-header-container .workspace-tab-header.mi-kanban-tab {
+  min-width: var(--mi-px-88);
+}
 .mi-root > #host > .view > .view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .mi-root > #side { display: flex; flex-direction: column; }
 .mi-root #lbody { flex: 1; min-height: 0; overflow: auto; }

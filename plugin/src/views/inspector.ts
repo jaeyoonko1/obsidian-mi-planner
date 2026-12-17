@@ -392,9 +392,23 @@ export const renderInspector: Render = (host, ctx) => {
       }
       await ctx.patchIssue(current.id, { labels: remove === undefined ? [...labels, value] : kept },
         { path: current.path, text });
-      if (remove === undefined) input.value = "";
-      if (active()) { refreshInline(); offerUndo(stateRoot, ctx, "라벨을 저장했어요."); }
+      if (active()) {
+        if (remove === undefined) closeLabel(input, true);
+        refreshInline();
+        offerUndo(stateRoot, ctx, "라벨을 저장했어요.");
+      }
     }, false);
+  }
+
+  function closeLabel(input: HTMLInputElement, restoreFocus = false): void {
+    const trigger = host.querySelector<HTMLButtonElement>('[data-action="open-label"]')!;
+    input.value = "";
+    input.hidden = true;
+    trigger.hidden = false;
+    const doc = host.ownerDocument;
+    if (restoreFocus) doc.defaultView?.requestAnimationFrame(() => {
+      if (active() && (doc.activeElement === doc.body || doc.activeElement === input)) trigger.focus();
+    });
   }
 
   function renderIssue(value: Issue, journals: { date: string; text: string }[], notes: Note[]): void {
@@ -443,7 +457,8 @@ export const renderInspector: Render = (host, ctx) => {
           recent.map(person => chip(person, "requester", person, value.requester === person)).join("")) +
         row("담당자", "user", '<span data-inline-assignee>' + editCell(value, "assignee") + '</span>') +
         row("라벨", "flag", '<div class="mi-inspector-labels"><div data-inline-labels>' + labelsHtml(value) + '</div>' +
-          '<input type="text" aria-label="새 라벨" data-label-input><button type="button" class="btn" data-action="add-label">라벨 추가</button></div>')) +
+          '<button type="button" class="chip meta" data-action="open-label">+ 라벨</button>' +
+          '<input type="text" aria-label="새 라벨" data-label-input hidden></div>')) +
       group("연결", '<div class="mi-panel-link">' + icon("box") + (linked ?
         '<button type="button" data-action="step" data-value="' + esc(linked.step.id) + '"><b>' +
         esc(linked.plan.productName + " " + linked.plan.plan + " · " + linked.step.code) + '</b><span class="meta">' + esc(detail) + '</span></button>' :
@@ -453,7 +468,7 @@ export const renderInspector: Render = (host, ctx) => {
           action("link-step", "연결…")) + '</div>' +
         '<div class="mi-inspector-inline-heading"><span class="meta" data-inline-related-count>하위 ' + children.length + '</span>' +
           action("child", "하위 추가", "plus", "", "lnk") + '</div><div data-inline-related>' + relatedRows(children) + '</div>' +
-          addRow("하위 이슈 추가") + custom) +
+          addRow("하위 이슈 만들기", {}) + custom) +
       group("메모", '<div class="mi-inspector-memo" data-inspector-memo role="group" aria-label="이슈 메모" title="이슈 파일 본문"></div>') +
       heading("일지", journals.length) + journalList(journals) + heading("노트", notes.length, action("issue-page", "페이지로 확장", "file")) + noteList(notes) +
       '<div class="ifoot">' + tool("create-note", "노트 만들기", "file") + tool("trash", "원본 휴지통으로", "trash", "ghost danger") +
@@ -612,7 +627,13 @@ export const renderInspector: Render = (host, ctx) => {
       case "source": if (issue) ctx.source(issue.path); break;
       case "back": historyDepth.set(stateRoot, Math.max(0, (historyDepth.get(stateRoot) ?? 0) - 1)); ctx.action("back"); break;
       case "issue": jump({ issue: value }); break;
-      case "add-label": changeLabel(); break;
+      case "open-label": {
+        const input = host.querySelector<HTMLInputElement>("[data-label-input]")!;
+        button.hidden = true;
+        input.hidden = false;
+        input.focus();
+        break;
+      }
       case "remove-label": changeLabel(value); break;
       case "board-location": {
         const id = issue?.id;
@@ -703,16 +724,21 @@ export const renderInspector: Render = (host, ctx) => {
   host.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229 || (event.target as HTMLElement).closest("dialog")) return;
     const input = event.target as HTMLInputElement;
-    if (input.hasAttribute("data-label-input") && event.key === "Enter") {
+    if (input.hasAttribute("data-label-input") && (event.key === "Enter" || event.key === "Escape")) {
       event.preventDefault();
       event.stopPropagation();
-      changeLabel();
+      if (event.key === "Enter") changeLabel();
+      else closeLabel(input, true);
       return;
     }
     if (input.dataset.input && input.tagName === "INPUT" && event.key === "Enter") {
       event.preventDefault();
       input.blur();
     }
+  }, options);
+  host.addEventListener("focusout", event => {
+    const input = event.target as HTMLInputElement;
+    if (input.matches("[data-label-input]") && !input.value.trim() && !input.hidden && !busy) closeLabel(input);
   }, options);
   host.ownerDocument.addEventListener(boardsChanged, () => { void updateBoardLocations(); }, options);
   // Keep the active memo editor mounted while another view updates the linked issue.
