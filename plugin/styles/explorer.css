@@ -1,21 +1,16 @@
 .nav-file:has(> .mi-folder-note-body), .nav-file-title.mi-folder-note-body {
   display: none;
 }
-.nav-folder-title.mi-folder-note {
-  cursor: pointer;
-}
 .mi-folder-note .nav-folder-title-content {
   text-decoration: underline;
   text-decoration-color: var(--mi-accent);
   text-underline-offset: var(--mi-px-2);
 }
-.nav-folder-title.mi-folder-note-active,
-.nav-folder-title.mi-folder-note-active:hover {
+.nav-folder-title.mi-folder-note-active {
   background: var(--mi-sel);
   color: var(--mi-accent);
 }
-:is(.nav-folder-title, .nav-file-title).mi-explorer-drop-in,
-:is(.nav-folder-title, .nav-file-title).mi-explorer-drop-in:hover {
+:is(.nav-folder-title, .nav-file-title).mi-explorer-drop-in {
   box-shadow: inset 0 0 0 var(--mi-px-1) var(--mi-sel-bd);
   background: var(--mi-sel);
 }

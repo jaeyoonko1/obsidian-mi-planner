@@ -1,8 +1,19 @@
+.mi-root, .mi-setting-segment, .notice:has(.mi-undo-toast) {
+  --mi-fs: 13px;
+  --mi-t-sm: calc(var(--mi-fs) * 12 / 13);
+  --mi-h-sm: calc(var(--mi-fs) * 24 / 13);
+  --mi-w-bold: 600;
+  --mi-r-ctl: 6px;
+  --mi-r-surface: 10px;
+}
+
 /* Theme and density tokens belong to each MI ItemView or MI overlay root. */
 .mi-root {
   color-scheme: light;
   --mi-html-paper: #fff;
-  --mi-font: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --mi-font-stack: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --mi-font: var(--mi-font-stack);
+  --mi-font-d: var(--mi-font-stack);
   --mi-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
   --mi-ease: cubic-bezier(.2,.8,.2,1);
   --mi-motion: 150ms;
@@ -18,11 +29,22 @@
   --mi-lvl: 0;
   --mi-c: var(--mi-accent);
 
-  --mi-fs: 13px;
-  --mi-row: 30px;
-  --mi-srh: 26px;
-  --mi-nav: 26px;
-  --mi-ctl: 26px;
+  /* Scale type and controls together. Virtual lists read the row stride in px. */
+  --mi-t-xs: calc(var(--mi-fs) * 11 / 13);
+  --mi-t-md: var(--mi-fs);
+  --mi-t-lg: calc(var(--mi-fs) * 15 / 13);
+  --mi-t-xl: calc(var(--mi-fs) * 20 / 13);
+  --mi-w-regular: 400;
+  --mi-w-medium: 500;
+  --mi-tracking: 0;
+  --mi-tracking-lg: -.01em;
+  --mi-tracking-xl: -.02em;
+  --mi-h-tag: calc(var(--mi-fs) * 20 / 13);
+  --mi-h-md: calc(var(--mi-fs) * 28 / 13);
+  --mi-row: 36px;
+  --mi-srh: var(--mi-row);
+  --mi-nav: var(--mi-row);
+  --mi-ctl: var(--mi-h-md);
   --mi-tab: 36px;
   --mi-pad: 18px;
 
@@ -120,7 +142,8 @@
   --mi-bg-elev: var(--background-primary-alt, #ffffff);
   --mi-bg-input: var(--background-modifier-form-field, #f2f4f7);
   --mi-bg-grp: var(--background-secondary-alt, #f8f9fb);
-  --mi-hover: var(--background-modifier-hover, rgba(15,23,42,.045));
+  --mi-hover: rgba(0,0,0,.05);
+  --mi-press: rgba(0,0,0,.09);
   --mi-active: rgba(15,23,42,.075);
   --mi-line: var(--background-modifier-border, #e8eaef);
   --mi-line-2: var(--background-modifier-border-hover, #d6dae2);
@@ -130,7 +153,7 @@
   --mi-dim: var(--text-faint, #667084);
   --mi-accent: var(--text-accent, #2f6be0);
   --mi-accent-strong: var(--interactive-accent, #2f6be0);
-  --mi-sel: #e8effd;
+  --mi-sel: color-mix(in srgb, var(--mi-accent) 10%, transparent);
   --mi-sel-bd: #97b4ec;
   --mi-red: var(--color-red, #cf2e52);
   --mi-orange: var(--color-orange, #b25f00);
@@ -161,7 +184,8 @@
   --mi-bg-elev: var(--background-primary-alt, #161c28);
   --mi-bg-input: var(--background-modifier-form-field, #131925);
   --mi-bg-grp: var(--background-secondary-alt, #0f131b);
-  --mi-hover: var(--background-modifier-hover, rgba(255,255,255,.045));
+  --mi-hover: rgba(255,255,255,.07);
+  --mi-press: rgba(255,255,255,.12);
   --mi-active: rgba(255,255,255,.08);
   --mi-line: var(--background-modifier-border, rgba(255,255,255,.07));
   --mi-line-2: var(--background-modifier-border-hover, rgba(255,255,255,.13));
@@ -171,7 +195,7 @@
   --mi-dim: var(--text-faint, #7d889d);
   --mi-accent: var(--text-accent, #7ea4ff);
   --mi-accent-strong: var(--interactive-accent, #4a7cf0);
-  --mi-sel: rgba(126,164,255,.14);
+  --mi-sel: color-mix(in srgb, var(--mi-accent) 14%, transparent);
   --mi-sel-bd: rgba(126,164,255,.5);
   --mi-red: var(--color-red, #ff8b9d);
   --mi-orange: var(--color-orange, #f4b45e);
@@ -188,28 +212,29 @@
   --mi-error-fg: color-mix(in srgb, var(--mi-red), var(--mi-text) var(--mi-graphite-error-weight, 62%));
   --mi-warning-fg: color-mix(in srgb, var(--mi-orange), var(--mi-text) var(--mi-graphite-warning-weight, 21%));
   --mi-success-fg: color-mix(in srgb, var(--mi-green), var(--mi-text) var(--mi-graphite-success-weight, 10%));
-  --mi-on-accent: #080b10;
+  --mi-on-accent: #fff;
   --mi-on-success: #0c0f15;
   --mi-primary-bg: var(--mi-accent-strong);
   --mi-primary-hover: color-mix(in srgb, var(--mi-primary-bg) 94%, #fff);
 }
 
+body:not(:focus-within) .mi-root {
+  --mi-sel: color-mix(in srgb, var(--mi-muted) 18%, transparent);
+}
+
+.mi-root[data-density="compact"] {
+  --mi-fs: 12.5px;
+  --mi-row: 32px;
+}
+
 .mi-root[data-density="normal"] {
-  --mi-fs:13.5px;
-  --mi-row:38px;
-  --mi-srh:32px;
-  --mi-nav:28px;
-  --mi-ctl:28px;
   --mi-tab:38px;
   --mi-pad:22px;
 }
 
 .mi-root[data-density="cozy"] {
-  --mi-fs:14px;
-  --mi-row:48px;
-  --mi-srh:40px;
-  --mi-nav:30px;
-  --mi-ctl:30px;
+  --mi-fs: 13.5px;
+  --mi-row: 40px;
   --mi-tab:40px;
   --mi-pad:26px;
 }

@@ -56,8 +56,8 @@ body:is(.theme-dark, .theme-light) {
   --le-hl-text: inherit;
   --accent: var(--blue);
   --accent-weak: var(--sel-bg);
-  --font:"Segoe UI Variable Text","Segoe UI",-apple-system,"SF Pro Text","Pretendard","Malgun Gothic",system-ui,sans-serif;
-  --font-d:"Segoe UI Variable Display","Segoe UI",-apple-system,"SF Pro Display","Malgun Gothic",system-ui,sans-serif;
+  --font: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --font-d: var(--font);
   --mono:"Cascadia Code",Consolas,ui-monospace,monospace;
   --ease:cubic-bezier(.2,.8,.2,1);
   --fs:14px; --row:30px; --pad:18px; --rb:30px;
@@ -211,12 +211,6 @@ body:is(.theme-dark, .theme-light) {
   --mi-px-2: 2px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -.012em;
-}
-
-/* An installed Pretendard would otherwise take precedence over the Windows Korean face. */
-body.mod-windows:is(.theme-dark, .theme-light) {
-  --font-interface-theme: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-  --font-text-theme: var(--font-interface-theme);
 }
 
 /* Follow the host's density without requiring a plugin when the theme runs alone. */

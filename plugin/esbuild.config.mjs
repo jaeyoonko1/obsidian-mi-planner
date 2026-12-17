@@ -21,7 +21,9 @@ async function stylesheetFiles() {
   const directory = resolve(root, 'styles');
   const paths = (await readdir(directory)).filter(file => file.endsWith('.css')).sort().map(file => resolve(directory, file));
   const tokens = resolve(directory, 'tokens.css');
-  return [tokens, ...paths.filter(path => path !== tokens), resolve(root, 'src/util/host.css')];
+  const interaction = resolve(directory, 'interaction.css');
+  return [tokens, ...paths.filter(path => path !== tokens && path !== interaction),
+    resolve(root, 'src/util/host.css'), interaction];
 }
 
 if (process.argv.includes('--test')) {

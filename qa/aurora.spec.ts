@@ -10,7 +10,8 @@ import { audit, desktop, main,ribbon,openNote,command,tab,readNote,note,changed,
 test('Aurora detail · D U R, date and requester persistence', async({},info)=>{
   await desktop(info,async(p,root)=>{
     await nav(p).locator('[data-nav=structure]').click();
-    await main(p).locator('[data-issue="T-0509"]').first().click();
+    // The row center can hit the status toggle and refresh the inspector mid-edit.
+    await main(p).locator('[data-issue="T-0509"] button.no').first().click();
     const panel=issued(p);
     const read=()=>readFile(join(root,issue),'utf8');
     await expect(panel).toContainText('T-0509');
@@ -30,6 +31,7 @@ test('Aurora detail · D U R, date and requester persistence', async({},info)=>{
         await input.press('Enter');
       }else await pop.locator('[data-value="'+value+'"]').first().click();
       await expect.poll(read).toMatch(new RegExp(name+': ["\']?'+value));
+      await expect(trigger).toHaveAttribute('aria-label', new RegExp(value + '$'));
       await expect(pop).toBeHidden();
     }
   });

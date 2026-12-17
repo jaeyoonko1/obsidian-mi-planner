@@ -16,7 +16,7 @@
 .mi-root .mi-structure .vh { flex-wrap: wrap; }
 .mi-root .mi-structure .mi-structure-due { text-align: right; }
 .mi-root .mi-structure .mi-structure-title {
-  height: auto;
+  height: var(--mi-h-sm);
   min-width: 0;
   display: block;
   color: inherit;
@@ -24,17 +24,15 @@
   border: 0;
   text-align: left;
 }
-.mi-root .mi-structure .mi-structure-title:hover { background: var(--mi-hover); }
 .mi-root .mi-structure button.stc {
   width: var(--mi-pct-100);
-  height: auto;
+  height: var(--mi-h-sm);
   padding: 0;
   justify-content: flex-start;
   border: 0;
   box-shadow: none;
   background: none;
 }
-.mi-root .mi-structure button.stc:hover { background: var(--mi-hover); }
 .mi-root .mi-structure .mi-structure-group { height: var(--mi-srh); }
 .mi-root .mi-structure .mi-structure-spacer { height: calc(var(--mi-count) * var(--mi-srh)); }
 .mi-root .mi-structure .mi-structure-window {
@@ -50,7 +48,7 @@
   border: var(--mi-px-1-5) solid currentColor;
   border-radius: var(--mi-pct-50);
   color: var(--mi-meta-fg);
-  font-size: var(--mi-px-10);
+  font-size: var(--mi-t-xs);
   line-height: 1;
   display: inline-grid;
   place-items: center;
@@ -113,7 +111,6 @@
   background: none;
   text-align: left;
 }
-.mi-root .mi-native-inspector .mi-inspector-row:hover { background: var(--mi-hover); }
 .mi-root .mi-native-inspector .stepper button:disabled { cursor: default; }
 
 @container (max-width: 700px) {
@@ -124,7 +121,7 @@
 .mi-root .mi-native-inspector .mi-inspector-memo {
   min-height: var(--mi-px-72);
   border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-px-7);
+  border-radius: var(--mi-r-ctl);
   background: var(--mi-bg-input);
 }
 .mi-root .mi-native-inspector .mi-inspector-memo .le {

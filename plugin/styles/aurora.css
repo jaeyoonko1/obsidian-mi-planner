@@ -8,7 +8,6 @@
     --mi-bg-elev: var(--panel);
     --mi-bg-input: var(--panel-2);
     --mi-bg-grp: var(--bg-2);
-    --mi-hover: var(--hover);
     --mi-active: var(--seg-bg);
     --mi-line: var(--line);
     --mi-line-2: var(--line-2);
@@ -19,7 +18,6 @@
     --mi-accent: var(--blue);
     --mi-accent-strong: var(--blue-s);
     --mi-cyan: var(--cyan);
-    --mi-sel: var(--sel-bg);
     --mi-sel-bd: var(--sel-bd);
     --mi-sel-fg: var(--sel-fg);
     --mi-red: var(--red);
@@ -32,7 +30,6 @@
     --mi-guide: var(--le-guide);
     --mi-scrim: var(--scrim);
     --mi-shadow: var(--shadow-pop);
-    --mi-segment-shadow: var(--mi-seg-edge);
     --mi-meta-fg: var(--mi-ink-secondary);
     --mi-link-fg: var(--blue);
     --mi-error-fg: var(--red);
@@ -48,21 +45,12 @@
     --mi-stage-stable: var(--green);
     --mi-primary-bg: var(--blue-s);
     --mi-primary-hover: var(--interactive-accent-hover);
-    --mi-font: var(--font-interface-theme);
-    --mi-font-d: var(--font-d);
+    --mi-font: var(--mi-font-stack);
+    --mi-font-d: var(--mi-font-stack);
     --mi-mono: var(--mono);
     --mi-ease: var(--ease);
     --mi-motion: var(--mi-duration);
-    --mi-fs: var(--fs);
-    --mi-row: var(--row);
-    --mi-srh: var(--row);
-    --mi-nav: var(--row);
     --mi-pad: var(--pad);
-    --mi-rb: var(--rb);
-    --mi-ctl: var(--rb);
-    --mi-em-tracking: -.012em;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: var(--mi-em-tracking);
   }
 
   /* Keep the original swatches intact. Small labels also sit on tinted rows. */
@@ -74,10 +62,6 @@
   }
   body .mi-root :is(.mstar, .mk.star) { color: var(--le-star); }
   body .mi-root :is(.murg, .mk.urgent) { color: var(--le-urgent); }
-  body .mi-root .mbox.done {
-    background-color: var(--le-done);
-    border-color: var(--le-done);
-  }
 
   /* The native dock supplies the material. Keep overlays and sticky rows opaque. */
   .workspace .mi-host-content > .mi-root,
@@ -91,56 +75,46 @@
     flex-wrap: wrap;
     background: transparent;
     color: var(--mi-muted);
-    font-size: var(--mi-px-11-5);
+    font-size: var(--mi-t-sm);
     line-height: 1.25;
   }
   .status-bar .mi-root.mi-status button.btn {
-    height: var(--mi-px-20);
+    height: var(--mi-h-tag);
     font-size: inherit;
     color: inherit;
   }
 
   body .mi-root :is(.vh h1, .vh input[data-note-title], .vhead .title) {
-    font: 650 var(--mi-px-24)/1.25 var(--mi-font-d);
+    font: var(--mi-w-bold) var(--mi-t-xl)/1.25 var(--mi-font-d);
     font-variant-numeric: tabular-nums;
-    letter-spacing: calc(-1 * var(--mi-em-0-025));
+    letter-spacing: var(--mi-tracking-xl);
   }
   body .mi-root .vh input[data-note-title] {
-    min-height: var(--mi-px-38);
+    min-height: var(--mi-h-md);
   }
   body .mi-root :is(.mh h2, .doc h2, .ititle:not([data-note-title])) {
-    font: 650 var(--mi-px-17)/1.4 var(--mi-font-d);
+    font: var(--mi-w-bold) var(--mi-t-lg)/1.4 var(--mi-font-d);
     font-variant-numeric: tabular-nums;
-    letter-spacing: calc(-1 * var(--mi-em-0-02));
-  }
-  body .mi-root kbd {
-    border-radius: var(--mi-px-5);
-    border-bottom-width: var(--mi-px-2);
-  }
-  body .mi-root :focus-visible {
-    outline-color: var(--mi-cyan);
-    outline-offset: var(--mi-px-2);
+    letter-spacing: var(--mi-tracking-lg);
   }
   body .mi-root ::-webkit-scrollbar-thumb {
     background-color: var(--scroll-thumb);
   }
 
   body .mi-root .seg {
-    border-radius: var(--mi-px-9);
+    border-radius: var(--mi-r-ctl);
     background: var(--seg-bg);
     max-width: var(--mi-pct-100);
   }
   body .mi-root .seg > button {
-    height: var(--mi-px-24);
+    height: var(--mi-h-sm);
     padding-inline: var(--mi-px-10);
-    border-radius: var(--mi-px-7);
-    font-weight: 500;
-    transition: background-color 180ms var(--mi-ease), box-shadow 180ms var(--mi-ease),
-      color var(--mi-motion) var(--mi-ease), translate 180ms var(--mi-ease);
+    border-radius: var(--mi-r-ctl);
+    font-weight: var(--mi-w-medium);
   }
   body .mi-root .seg > button:is(.on, [aria-pressed="true"], [aria-selected="true"]) {
-    color: var(--mi-seg-ink);
-    background: var(--mi-seg-fill);
+    color: var(--mi-text);
+    background: var(--seg-on);
     box-shadow: var(--mi-segment-shadow);
   }
   body .mi-root :is(.seg, .rseg) > button:is(.on, [aria-pressed="true"], [aria-selected="true"]) {
@@ -148,12 +122,6 @@
   }
   body .mi-root :is(.seg, .rseg) > button:first-child {
     --mi-segment-inset: var(--mi-px-2);
-  }
-  body .mi-root .seg > button:active:not(:disabled) {
-    translate: 0 var(--mi-px-1);
-  }
-  body .mi-root .seg > button:focus-visible {
-    outline-offset: calc(-1 * var(--mi-px-2));
   }
   body .mi-root .seg .n:not(.warn) {
     color: inherit;
@@ -171,13 +139,13 @@
   }
   body .mi-root :is(.pop, .mi-popover) {
     border: var(--mi-px-1) solid var(--mi-line);
-    border-radius: var(--mi-px-12);
+    border-radius: var(--mi-r-surface);
     background: var(--mi-bg-elev);
     box-shadow: var(--mi-shadow);
   }
   body .mi-root .toast {
     bottom: var(--mi-toast-offset);
-    border-radius: var(--mi-px-11);
+    border-radius: var(--mi-r-surface);
     padding: var(--mi-px-9) var(--mi-px-14);
     transition: opacity 200ms var(--mi-ease), transform 250ms var(--mi-ease);
   }
@@ -202,8 +170,8 @@
     transform: translateX(-50%);
     margin: 0;
     padding: var(--mi-toast-padding);
-    border-radius: var(--mi-toast-radius);
-    font-size: var(--tab-font-size);
+    border-radius: var(--mi-r-surface);
+    font-size: var(--mi-t-sm);
     background: var(--panel);
     animation: mi-aurora-toast 250ms var(--ease);
   }
@@ -215,10 +183,10 @@
   body .mi-root .toast button {
     background: transparent;
     color: var(--mi-link-fg);
-    font-weight: 600;
+    font-weight: var(--mi-w-bold);
   }
   body .mi-root :is(.tr .tw svg, .str .tw svg, .mi-editor .le-f) {
-    transition: transform 200ms var(--mi-ease), opacity var(--mi-motion) var(--mi-ease);
+    transition: transform 200ms var(--mi-ease);
   }
 }
 

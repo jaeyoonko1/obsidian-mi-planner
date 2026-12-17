@@ -1,0 +1,114 @@
+/* State paint is shared by the main view, sidebar, inspector and MI overlays. */
+.mi-root {
+  --mi-fade: 150ms;
+  --mi-appear: 100ms;
+  --mi-row-hover: color-mix(in srgb, var(--mi-hover) 50%, transparent);
+}
+
+.mi-root :is(button, [role=button], summary, .nv, .tr, .ir, .row, [data-iss], .str, .grr,
+             .mi-hit, .mi-hit-row, .chip, .rb, .pi, .cnt, .mog .c, .eb-stage li[data-id],
+             td[data-id], .mi-board-choices label):not(.lk, .wl, .idl, a) {
+  cursor: default !important;
+  transition: background-color var(--mi-fade) ease-out;
+}
+.mi-root :is(.lk, .wl, .idl, a) {
+  cursor: pointer !important;
+  --link-color-hover: var(--link-color);
+  --link-external-color-hover: var(--link-external-color);
+  text-decoration: none;
+}
+.mi-root :is(.lk, .wl, .idl, a):active:not([aria-disabled=true], :disabled) { opacity: .7; }
+.mi-root :is(:disabled, [aria-disabled=true]):not(fieldset) {
+  opacity: .4 !important;
+  transition-duration: 0ms;
+}
+.mi-root :focus-visible {
+  outline: var(--mi-px-3) solid color-mix(in srgb, var(--mi-accent) 50%, transparent) !important;
+  outline-offset: var(--mi-px-1) !important;
+}
+.mi-root :is(.seg, .rseg) > button:is(.on, [aria-selected=true], [aria-pressed=true]) {
+  animation: none !important;
+}
+
+/* Keep the insertion line on .tr.drop-b and the cursor on .str intact. */
+.mi-root :is(.nv, .tr, .row, .ir, .msr, .irow, .pi, .mi-hit-row):not(.drop-b, .drop-a, .drop-in) {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--mi-px-4);
+    border-radius: var(--mi-r-ctl, var(--mi-px-6));
+    pointer-events: none;
+    z-index: -1;
+    transition: background-color var(--mi-fade) ease-out;
+  }
+  &:is(.on, .sel, [aria-selected=true]) {
+    background: transparent !important;
+    box-shadow: none !important;
+    &::before { background-color: var(--mi-sel); transition-duration: 0ms; }
+  }
+}
+.mi-root :is(.str, .grr, .mi-structure-group, tbody > tr) {
+  transition: background-color var(--mi-fade) ease-out;
+}
+.mi-root :is(.on, .sel, [aria-selected=true], [aria-pressed=true]) {
+  transition-duration: 0ms !important;
+}
+
+/* Only the accessory fades. Keep its layout slot and keyboard target. */
+.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw,
+             .str button.no, [data-mini-edit], .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
+  opacity: 0;
+  transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
+}
+.mi-root :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
+  :is(.row-acc, .mi-tree-add, .tw, .grip, button.no, [data-mini-edit], .le-f, .sec .ib) {
+  opacity: 1;
+  transition-duration: var(--mi-appear);
+}
+
+/* Suppress transient paint across panes while a drag target is marked. */
+body:where(:not(.is-grabbing, :has(.mi-explorer-drop-in, .mi-root :is(
+    .drop-in, .drop-b, .drop-a, .col-cell[data-over], [data-image-drop],
+    .note-table-resize[data-active], .note-excel-resize-guide)))) .mi-root {
+  & :is(button, [role=button], summary, .chip, .rb, .cnt, .mi-hit, .mog .c,
+        .eb-stage li[data-id], .mi-board-choices label):not(
+          :disabled, [aria-disabled=true], .on, .sel, [aria-pressed=true], [aria-selected=true],
+          .lk, .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
+          .nv, .tr, .row, .ir, .msr, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
+          .str *, .grr *, tbody > tr *, .mi-icon-colors button
+        ) {
+    &:hover { background-color: var(--mi-hover) !important; transition-duration: var(--mi-appear); }
+    /* Press must win over the enclosing row's accessory reveal. */
+    &:active { background-color: var(--mi-press) !important; transition-duration: 0ms !important; }
+    &.btn.pri:hover { background-color: color-mix(in srgb, var(--mi-primary-bg) 92%, white) !important; }
+    &.btn.pri:active { background-color: color-mix(in srgb, var(--mi-primary-bg) 88%, black) !important; }
+  }
+  & :is(.nv, .tr, .row, .ir, .msr, .irow, .pi, .mi-hit-row):not(
+      :disabled, [aria-disabled=true], .sel, .on, [aria-selected=true],
+      :has(:is(input, textarea, [contenteditable], .le, :disabled):hover)
+    ) {
+    &:hover::before { background-color: var(--mi-hover); transition-duration: var(--mi-appear); }
+    &:active::before { background-color: var(--mi-press); transition-duration: 0ms; }
+  }
+  & :is(.str, .grr, .mi-structure-group, tbody > tr):not(
+      .sel, [aria-selected=true], [aria-disabled=true],
+      :has(:is(input, textarea, [contenteditable=true], :disabled):hover, [data-editing])
+    ) {
+    &:hover { background-color: var(--mi-row-hover) !important; transition-duration: var(--mi-appear); }
+    &:active { background-color: var(--mi-press) !important; transition-duration: 0ms; }
+  }
+  & :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
+    :is(.row-acc, .mi-tree-add, .tw, .grip, button.no, [data-mini-edit], .le-f, .sec .ib) {
+    opacity: 1;
+    transition-duration: var(--mi-appear);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}

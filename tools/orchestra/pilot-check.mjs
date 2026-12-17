@@ -34,7 +34,7 @@ for (const [name,data] of readZip(archive)){
 }
 await extract(work,previous??bytes)
 const nextVersion=JSON.parse(readZip(bytes).get('pilot-release.json')).version
-const usesAurora=version=>['0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5'].includes(version)
+const usesAurora=version=>['0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.5.0'].includes(version)
 const metrics={sha256:digest,versions:[],steps:[],renderer:[],errors:[],restart:false}
 const exe=process.env.MI_OBSIDIAN_EXE || resolve('../MI-Studio/Runtime-1.13.7/Obsidian.exe')
 const check = async iteration=>{

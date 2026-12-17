@@ -1,7 +1,7 @@
 .mi-root.mi-find {
   position:fixed; top:var(--mi-px-54); right:var(--mi-px-20); z-index:var(--layer-popover, 30);
   width:min(var(--mi-vw-94),var(--mi-px-440)); height:auto; max-height:var(--mi-vh-80);
-  padding:var(--mi-px-12); gap:var(--mi-px-8); border-radius:var(--mi-px-14);
+  padding:var(--mi-px-12); gap:var(--mi-px-8); border-radius:var(--mi-r-surface);
   border:var(--mi-px-1) solid var(--mi-line-2); box-shadow:var(--mi-shadow);
   background:var(--mi-bg-elev); overflow:auto;
 }
@@ -10,30 +10,29 @@
 }
 .mi-find .find-head { padding-bottom:var(--mi-px-2); }
 .mi-find .find-head > [data-host-icon],.mi-find header [data-host-icon] { color:var(--mi-link-fg); }
-.mi-find .find-scope { margin-left:auto; background:var(--mi-bg-side); padding:var(--mi-px-2); border-radius:var(--mi-px-8); }
+.mi-find .find-scope { margin-left:auto; background:var(--mi-bg-side); padding:var(--mi-px-2); border-radius:var(--mi-r-ctl); }
 .mi-find button {
-  border:none; background:transparent; color:var(--mi-text-2); font-size:var(--mi-px-12); font-weight:500;
-  padding:0 var(--mi-px-8); height:var(--mi-px-28); border-radius:var(--mi-px-6); flex-shrink:0;
+  border:none; background:transparent; color:var(--mi-text-2); font-size:var(--mi-t-sm); font-weight:var(--mi-w-medium);
+  padding:0 var(--mi-px-8); height:var(--mi-h-md); border-radius:var(--mi-r-ctl); flex-shrink:0;
 }
-.mi-find button:not(:disabled):hover { background:var(--mi-hover); color:var(--mi-text); }
 .mi-find button:disabled { opacity:.48; }
 .mi-find button[aria-pressed=true],.mi-find button[aria-current=true] { background:var(--mi-sel); color:var(--mi-link-fg); }
 .mi-find .find-scope button[aria-pressed=true] { background:var(--mi-bg-elev); box-shadow:var(--mi-segment-shadow); }
 .mi-find .find-row input {
-  flex:1; min-width:0; border:var(--mi-px-1) solid var(--mi-line-2); border-radius:var(--mi-px-8);
-  background:var(--mi-bg-input); color:var(--mi-text); height:var(--mi-px-30); padding:0 var(--mi-px-10);
+  flex:1; min-width:0; border:var(--mi-px-1) solid var(--mi-line-2); border-radius:var(--mi-r-ctl);
+  background:var(--mi-bg-input); color:var(--mi-text); height:var(--mi-h-md); padding:0 var(--mi-px-10);
 }
-.mi-find .find-row input:focus,.mi-find button:focus-visible { outline:var(--mi-px-2) solid var(--mi-accent); outline-offset:0; }
+.mi-find .find-row input:focus { outline:var(--mi-px-2) solid var(--mi-accent); outline-offset:0; }
 .mi-find output { min-width:var(--mi-px-36); text-align:center; font-variant-numeric:tabular-nums; }
 .mi-find [data-find=prev] [data-host-icon] { transform:rotate(180deg); }
 .mi-find :is([data-find=all],[data-find=apply]):not(:disabled) { background:var(--mi-primary-bg); color:var(--mi-on-accent); }
-.mi-find :is(.find-status,small,[data-hit]>span:first-child) { color:var(--mi-muted); font-size:var(--mi-px-12); }
+.mi-find :is(.find-status,small,[data-hit]>span:first-child) { color:var(--mi-muted); font-size:var(--mi-t-sm); }
 .mi-find .find-status { padding-inline:var(--mi-px-4); overflow-wrap:anywhere; }
 .mi-find .find-results { overflow:auto; min-height:0; overscroll-behavior:contain; }
 .mi-find .find-results:empty { display:none; }
 .mi-find :is([data-find-group],[data-confirm],.find-saved) { border-top:var(--mi-px-1) solid var(--mi-line); padding:var(--mi-px-10) var(--mi-px-4); }
 .mi-find header strong,.mi-find [data-hit]>span:nth-child(2) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mi-find header b,.mi-find .find-paths b { margin-left:auto; white-space:nowrap; color:var(--mi-link-fg); font-weight:500; }
+.mi-find header b,.mi-find .find-paths b { margin-left:auto; white-space:nowrap; color:var(--mi-link-fg); font-weight:var(--mi-w-medium); }
 .mi-find [data-find-group]>small { display:block; margin:var(--mi-px-4) 0; overflow-wrap:anywhere; }
 .mi-find [data-hit] { width:100%; text-align:left; justify-content:flex-start; }
 .mi-find [data-hit]>span:first-child { flex:none; }

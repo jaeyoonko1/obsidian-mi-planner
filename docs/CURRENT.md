@@ -1,5 +1,13 @@
 # 현재 상태
 
+## 2026-12-17 · WP-30 · 0.5.0 로컬 배포 준비
+
+[릴리스 노트](RELEASE-NOTES.md) · [검증 기록](WORKLOG.md) · [README 화면](../design/screens/)
+
+0.5.0 플러그인과 두 종류의 ZIP을 만들었다. Windows 오프라인 설치용은 `release/github/0.5.0/MI-Planner-0.5.0.zip`, 일반 배포본은 `release/MI-Planner-0.5.0.zip`이다. 빌드 성공, 단위 197 통과·2 건너뜀, 설치 15 통과, 실제 Obsidian에서 일관성·호버 8개와 README 캡처 2개 통과. 실앱 검사는 소프트웨어 렌더링으로 진행했다.
+
+다음 WP는 미지정이다. 조정자가 커밋과 배포를 맡는다. 전체 회귀는 미실행이며 기존 `aurora-secondary.spec.ts` 중첩 iframe 시간 초과 6건과 editor011/settings의 간헐적 렌더러 `illegal access`가 남아 있다.
+
 ## 2026-12-17 · WP-31 · Windows 오프라인 설치 ZIP
 
 [한국어 설치 안내](../README.md#설치) · [영어 설치 안내](../README.en.md#install) · [검증 기록](WORKLOG.md)

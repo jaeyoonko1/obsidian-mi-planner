@@ -16,17 +16,15 @@
   padding: 0 var(--mi-px-8);
   background: transparent;
   border: 0;
-  border-radius: var(--mi-px-5);
+  border-radius: var(--mi-r-ctl);
   gap: var(--mi-px-8);
   min-height: var(--mi-nav);
   justify-content: flex-start;
 }
-.mi-root .mi-page-menu button:is(:focus-visible,:hover):enabled,
-.mi-root .page-folders button:is(:hover,:focus-visible) { background: var(--mi-hover); }
 .mi-root .mi-page-menu button:disabled { color: var(--mi-dim); cursor: default; }
 .mi-root .mi-page-menu button.red { color: var(--mi-error-fg); }
 .mi-root .mi-page-menu .i { color: var(--mi-muted); }
-.mi-root input.mi-page-rename { position: fixed; inset: auto; margin: 0; min-width: var(--mi-px-110); height: var(--mi-ctl); }
+.mi-root input.mi-page-rename { position: fixed; inset: auto; margin: 0; min-width: var(--mi-px-110); height: var(--mi-h-md); }
 .mi-root dialog.mi-page-dialog { width: var(--mi-px-640); }
 .mi-root .page-options { display: flex; gap: var(--mi-px-4); flex-wrap: wrap; }
 .mi-root .page-options button[aria-pressed=true],
@@ -35,32 +33,32 @@
   max-height: var(--mi-px-140);
   overflow: auto;
   border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-px-6);
+  border-radius: var(--mi-r-ctl);
   padding: var(--mi-px-4);
 }
 .mi-root .page-folders button {
   padding-left: calc(var(--mi-px-8) + var(--mi-depth) * var(--mi-px-14));
-  font-size: var(--mi-px-12-5);
+  font-size: var(--mi-t-sm);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .mi-root .page-preview {
   display: grid;
   gap: var(--mi-px-5);
-  font-size: var(--mi-px-13);
+  font-size: var(--mi-t-md);
   margin-top: var(--mi-px-12);
   padding: var(--mi-px-12);
   background: var(--mi-bg-grp);
-  border-radius: var(--mi-px-8);
+  border-radius: var(--mi-r-ctl);
   overflow-wrap: anywhere;
 }
 .mi-root .page-preview strong { color: var(--mi-link-fg); }
 .mi-root .mi-page-dialog input {
   background: var(--mi-bg-input);
   border: var(--mi-px-1) solid var(--mi-line-2);
-  border-radius: var(--mi-px-6);
+  border-radius: var(--mi-r-ctl);
   padding: var(--mi-px-5) var(--mi-px-8);
-  height: var(--mi-px-34);
+  height: var(--mi-h-md);
 }
 .mi-root .mi-editor .le-context:has(.page-text-actions) {
   height: min(var(--mi-px-400), var(--mi-vh-80));
@@ -73,7 +71,6 @@
   margin-bottom: var(--mi-px-5);
 }
 .mi-root .page-text-actions summary {
-  cursor: pointer;
   color: var(--mi-muted);
   line-height: var(--mi-ctl);
   padding-inline: var(--mi-px-6);
@@ -83,5 +80,5 @@
   background: var(--mi-swatch);
   width: var(--mi-px-14);
   height: var(--mi-px-14);
-  border-radius: var(--mi-px-4);
+  border-radius: var(--mi-r-ctl);
 }

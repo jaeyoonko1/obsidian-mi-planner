@@ -8,11 +8,11 @@
   padding: var(--mi-px-8) var(--mi-pad); border-bottom: var(--mi-px-1) solid var(--mi-line);
 }
 .mi-root .col-head {
-  padding: var(--mi-px-8) var(--mi-pad) 0; color: var(--mi-meta-fg); font-size: var(--mi-px-12);
+  padding: var(--mi-px-8) var(--mi-pad) 0; color: var(--mi-meta-fg); font-size: var(--mi-t-sm);
 }
-.mi-root .col-head b { margin-right: auto; font-weight: 500; white-space: nowrap; }
+.mi-root .col-head b { margin-right: auto; font-weight: var(--mi-w-medium); white-space: nowrap; }
 .mi-root .col-head button, .mi-root .col-grip {
-  justify-content: center; width: var(--mi-ctl); height: var(--mi-ctl); padding: 0;
+  justify-content: center; width: var(--mi-ctl); height: var(--mi-h-md); padding: 0;
   color: var(--mi-text-2); background: transparent; border: none;
 }
 .mi-root .col-head svg {
@@ -20,11 +20,11 @@
   fill: none; stroke-linejoin: round; stroke-linecap: round;
 }
 .mi-root .col-head button:disabled, .mi-root .col-root .chip:disabled { opacity: .45; cursor: default; }
-.mi-root .col-root [data-column-action="confirm"], .mi-root .col-head [data-column-action="remove"]:hover { color: var(--mi-error-fg); }
+.mi-root .col-root [data-column-action="confirm"] { color: var(--mi-error-fg); }
 .mi-root .col-root[data-columns="1"] .col-head { padding-top: var(--mi-px-3); }
 .mi-root .col-help {
   display: grid; grid-template-columns: fit-content(var(--mi-pct-42)) 1fr; padding: var(--mi-px-12) var(--mi-pad);
-  margin: 0; gap: var(--mi-px-6); background: var(--mi-bg-side); font-size: var(--mi-px-12);
+  margin: 0; gap: var(--mi-px-6); background: var(--mi-bg-side); font-size: var(--mi-t-sm);
   max-height: var(--mi-px-300); overflow: auto;
 }
 .mi-root .col-help dd { margin: 0; }
@@ -39,18 +39,16 @@
 .mi-root .col-root .col-divider {
   width: var(--mi-px-12); height: auto; min-height: var(--mi-row); padding: 0; display: grid; place-items: center;
   background: linear-gradient(var(--mi-line),var(--mi-line)) center / var(--mi-px-1) var(--mi-pct-100) no-repeat;
-  border: 0; cursor: col-resize; touch-action: none;
+  border: 0; cursor: default; touch-action: none;
 }
 .mi-root .col-divider::after {
-  content: ""; width: var(--mi-px-3); height: var(--mi-px-20); border-radius: var(--mi-px-3); background: var(--mi-line-2);
+  content: ""; width: var(--mi-px-3); height: var(--mi-px-20); border-radius: var(--mi-r-ctl); background: var(--mi-line-2);
 }
-.mi-root .col-divider:is(:hover,:focus-visible)::after { background: var(--mi-accent); }
 .mi-root .col-root .col-grip {
-  position: absolute; left: 0; width: var(--mi-px-16); cursor: grab; touch-action: none; color: var(--mi-meta-fg);
+  position: absolute; left: 0; width: var(--mi-px-16); cursor: default; touch-action: none; color: var(--mi-meta-fg);
 }
-.mi-root .col-root .col-grip:hover { background: var(--mi-hover); color: var(--mi-link-fg); }
 .mi-root .col-confirm, .mi-root .col-toast {
-  padding: var(--mi-px-12); border: var(--mi-px-1) solid var(--mi-line-2); border-radius: var(--mi-px-9);
+  padding: var(--mi-px-12); border: var(--mi-px-1) solid var(--mi-line-2); border-radius: var(--mi-r-ctl);
   background: var(--mi-bg-elev); box-shadow: var(--mi-shadow);
 }
 .mi-root .col-confirm { margin: var(--mi-px-6); }

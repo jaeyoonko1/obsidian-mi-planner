@@ -26,24 +26,22 @@
 .mi-root .mi-editor .note-excel-grid td:focus { outline: var(--mi-px-2) solid var(--mi-accent); outline-offset: calc(-1 * var(--mi-px-2)); }
 .mi-root .mi-editor .note-excel-field { background: var(--mi-bg-elev); color: var(--mi-text); outline: var(--mi-px-2) solid var(--mi-accent); outline-offset: calc(-1 * var(--mi-px-2)); }
 .mi-root .mi-editor .note-table:focus { outline: none; }
-.mi-root .mi-editor .note-table:focus-visible { border-color: var(--mi-sel-bd); box-shadow: 0 0 0 var(--mi-px-3) var(--mi-sel); }
 .mi-root .mi-editor .note-table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-2) var(--mi-px-4); padding: var(--mi-px-5) var(--mi-px-6); }
 .mi-root .mi-editor .note-table-group { display: inline-flex; gap: var(--mi-px-1); padding-right: var(--mi-px-5); margin-right: var(--mi-px-1); border-right: var(--mi-px-1) solid var(--mi-line); }
 .mi-root .mi-editor .note-table-group:last-child { border-right: 0; padding-right: 0; margin-right: 0; }
 .mi-root .mi-editor .note-table-tools .note-col-btn { opacity: .62; }
-.mi-root .mi-editor .note-table:hover .note-table-tools .note-col-btn, .mi-root .mi-editor .note-table:focus-within .note-table-tools .note-col-btn, .mi-root .mi-editor .note-table:focus .note-table-tools .note-col-btn { opacity: 1; }
+.mi-root .mi-editor .note-table:focus-within .note-table-tools .note-col-btn, .mi-root .mi-editor .note-table:focus .note-table-tools .note-col-btn { opacity: 1; }
 .mi-root .mi-editor .note-table-tools .note-col-btn[aria-pressed="true"] { background: var(--mi-sel); color: var(--mi-link-fg); }
-.mi-root .mi-editor .note-table-tools .chip { min-height: var(--mi-px-26); font-size: var(--mi-px-11-5); }
+.mi-root .mi-editor .note-table-tools .chip { min-height: var(--mi-h-sm); font-size: var(--mi-t-sm); }
 .mi-root .mi-editor .note-table-spacer { flex: 1; }
-.mi-root .mi-editor .note-table-status { color: var(--mi-muted); font-size: var(--mi-px-11); }
+.mi-root .mi-editor .note-table-status { color: var(--mi-muted); font-size: var(--mi-t-xs); }
 .mi-root .mi-editor .note-table-status:empty { display: none; }
-.mi-root .mi-editor .note-table-help { margin: 0 var(--mi-px-6) var(--mi-px-6); border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-px-10); }
-.mi-root .mi-editor .note-table-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-4) var(--mi-px-10); margin: 0 var(--mi-px-6) var(--mi-px-6); padding: var(--mi-px-8) var(--mi-px-10); border: var(--mi-px-1) solid color-mix(in srgb, var(--mi-red) 40%, var(--mi-line-2)); border-radius: var(--mi-px-10); background: color-mix(in srgb, var(--mi-red) 7%, var(--mi-bg-elev));  }
-.mi-root .mi-editor .note-table-confirm-t { font-size: var(--mi-px-12-5); font-weight: 600; color: var(--mi-text); }
-.mi-root .mi-editor .note-table-confirm-d { flex: 1; min-width: calc(160 * var(--mi-px-1)); font-size: var(--mi-px-11-5); color: var(--mi-muted); }
-.mi-root .mi-editor .note-table-confirm .chip { min-height: var(--mi-px-28); font-size: var(--mi-px-12); }
+.mi-root .mi-editor .note-table-help { margin: 0 var(--mi-px-6) var(--mi-px-6); border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface); }
+.mi-root .mi-editor .note-table-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-4) var(--mi-px-10); margin: 0 var(--mi-px-6) var(--mi-px-6); padding: var(--mi-px-8) var(--mi-px-10); border: var(--mi-px-1) solid color-mix(in srgb, var(--mi-red) 40%, var(--mi-line-2)); border-radius: var(--mi-r-surface); background: color-mix(in srgb, var(--mi-red) 7%, var(--mi-bg-elev));  }
+.mi-root .mi-editor .note-table-confirm-t { font-size: var(--mi-t-sm); font-weight: var(--mi-w-bold); color: var(--mi-text); }
+.mi-root .mi-editor .note-table-confirm-d { flex: 1; min-width: calc(160 * var(--mi-px-1)); font-size: var(--mi-t-sm); color: var(--mi-muted); }
+.mi-root .mi-editor .note-table-confirm .chip { min-height: var(--mi-h-sm); font-size: var(--mi-t-sm); }
 .mi-root .mi-editor .note-table-confirm .chip.danger { border-color: color-mix(in srgb, var(--mi-red) 55%, transparent); color: var(--mi-red); }
-.mi-root .mi-editor .note-table-confirm .chip.danger:hover { background: color-mix(in srgb, var(--mi-red) 14%, transparent); }
 .mi-root .mi-editor .note-table-grid { width: 100%; border-collapse: collapse; }
 .mi-root .mi-editor .note-table-grid :is(th, td) { min-width: var(--mi-px-96); padding: 0; border: var(--mi-px-1) solid var(--mi-line); }
 .mi-root .mi-editor .note-table-grid th { background: var(--mi-bg); color: var(--mi-text); }
@@ -53,21 +51,19 @@
 .mi-root .mi-editor .note-table-header { display: flex; align-items: center; }
 .mi-root .mi-editor .note-table-header button { margin-right: var(--mi-px-3); min-width: var(--mi-px-26); padding-inline: var(--mi-px-5); color: var(--mi-accent); }
 .mi-root .mi-editor .note-table-cell { display: block; width: 100%; min-width: 0; min-height: var(--mi-row); padding: var(--mi-px-3) var(--mi-px-6); border: 0; resize: none; field-sizing: content; background: transparent; color: inherit; font: inherit; }
-.mi-root .mi-editor .note-table-cell:focus-visible { outline: var(--mi-px-2) solid var(--mi-accent); outline-offset: calc(-1 * var(--mi-px-2)); }
 .mi-root .mi-editor .note-table-grid [data-align="right"] .note-table-cell { text-align: right; }
 .mi-root .mi-editor .note-table-grid [data-align="center"] .note-table-cell { text-align: center; }
 
 /* V-001: spreadsheet-style cells (select / edit modes), rich cell view, range edge, column resize, paste options bar. */
-.mi-root .mi-editor .note-table-scroll { overflow-x: auto; border-radius: 0 0 var(--mi-px-8) var(--mi-px-8); }
+.mi-root .mi-editor .note-table-scroll { overflow-x: auto; border-radius: var(--mi-r-ctl); }
 .mi-root .mi-editor .note-table-cellbox { position: relative; flex: 1; min-width: 0; }
 .mi-root .mi-editor .note-table-view { display: none; position: absolute; inset: 0; padding: var(--mi-px-3) var(--mi-px-6); overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere; line-height: inherit; }
 .mi-root .mi-editor .note-table-cellbox[data-rich]:not([data-editing]) .note-table-view { display: block; }
 .mi-root .mi-editor .note-table-cellbox[data-rich]:not([data-editing]) .note-table-cell { color: transparent; caret-color: transparent; }
-.mi-root .mi-editor .note-table-cellbox:not([data-editing]) .note-table-cell { cursor: cell; caret-color: transparent; }
+.mi-root .mi-editor .note-table-cellbox:not([data-editing]) .note-table-cell { cursor: default; caret-color: transparent; }
 .mi-root .mi-editor .note-table-cellbox:not([data-editing]) .note-table-cell::selection { background: transparent; color: inherit; }
 .mi-root .mi-editor .note-table-cellbox[data-editing] .note-table-cell { background: var(--mi-bg-elev); box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent); }
-.mi-root .mi-editor .note-table-cellbox[data-editing] .note-table-cell:focus-visible { outline: none; }
-.mi-root .mi-editor .note-table-view mark { color: var(--mi-on-success); border-radius: var(--mi-px-3); padding: 0 var(--mi-px-1); }
+.mi-root .mi-editor .note-table-view mark { color: var(--mi-on-success); border-radius: var(--mi-r-ctl); padding: 0 var(--mi-px-1); }
 .mi-root .mi-editor .note-table-grid :is(th, td) { position: relative; }
 .mi-root .mi-editor .note-table-grid [data-selected] { --mi-et: 0; --mi-eb: 0; --mi-el: 0; --mi-er: 0; box-shadow: inset 0 var(--mi-et) 0 0 var(--mi-accent), inset 0 calc(var(--mi-eb) * -1) 0 0 var(--mi-accent), inset var(--mi-el) 0 0 0 var(--mi-accent), inset calc(var(--mi-er) * -1) 0 0 0 var(--mi-accent); }
 .mi-root .mi-editor .note-excel-grid [aria-selected="true"] {
@@ -81,13 +77,13 @@
 .mi-root .mi-editor .note-excel-resize { display: none; }
 .mi-root .mi-editor [data-excel-visible] .note-excel-resize { display: block; right: 0; width: min(var(--mi-px-7), 33%); }
 .mi-root .mi-editor .note-excel-resize-guide { position: absolute; top: 0; bottom: 0; width: var(--mi-px-1); background: var(--mi-accent); pointer-events: none; z-index: 3; }
-.mi-root .mi-editor :is(.note-table-resize, .note-excel-resize) { position: absolute; top: 0; right: calc(-1 * var(--mi-px-3)); bottom: 0; z-index: 2; width: var(--mi-px-7); cursor: col-resize; touch-action: none; }
-.mi-root .mi-editor :is(.note-table-resize, .note-excel-resize)::after { content: ""; position: absolute; inset: var(--mi-px-3) var(--mi-px-3); border-radius: var(--mi-px-2); background: var(--mi-accent); opacity: 0; transition: opacity var(--mi-motion); }
-.mi-root .mi-editor :is(.note-table-resize, .note-excel-resize):hover::after, .mi-root .mi-editor .note-table-resize[data-active]::after { opacity: .8; }
+.mi-root .mi-editor :is(.note-table-resize, .note-excel-resize) { position: absolute; top: 0; right: calc(-1 * var(--mi-px-3)); bottom: 0; z-index: 2; width: var(--mi-px-7); cursor: default; touch-action: none; }
+.mi-root .mi-editor :is(.note-table-resize, .note-excel-resize)::after { content: ""; position: absolute; inset: var(--mi-px-3) var(--mi-px-3); border-radius: var(--mi-r-ctl); background: var(--mi-accent); opacity: 0; }
+.mi-root .mi-editor .note-table-resize[data-active]::after { opacity: .8; }
 
 .mi-root .mi-editor .mi-excel {
   display: block; padding: 0; border: var(--mi-px-1) solid var(--mi-line-2);
-  border-radius: var(--mi-px-8); margin-block: var(--mi-px-12); overflow: hidden;
+  border-radius: var(--mi-r-ctl); margin-block: var(--mi-px-12); overflow: hidden;
   background: var(--mi-bg); font: inherit; line-height: 1.45;
 }
 .mi-root .mi-excel > header, .mi-root :is(.excel-add,.excel-chip,.excel-legend) {
@@ -95,25 +91,24 @@
   padding: var(--mi-px-6) var(--mi-px-10);
 }
 .mi-root .mi-excel > header, .mi-root .excel-chip { background: var(--mi-bg-elev); }
-.mi-root .mi-excel > header small { flex: 1; color: var(--mi-meta-fg); font-size: var(--mi-px-12); }
+.mi-root .mi-excel > header small { flex: 1; color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
 .mi-root .mi-excel :is(p,pre) { margin: var(--mi-px-10); max-height: calc(6 * var(--mi-row)); overflow: auto; user-select: text; }
 .mi-root .excel-add { padding-inline: var(--mi-pad); }
 .mi-root :is(.excel-add,.excel-chip,.excel-dialog,.mi-excel > header,.note-table-tools) button {
-  padding: 0 var(--mi-px-8); font: inherit; height: var(--mi-ctl); background: var(--mi-hover);
-  color: var(--mi-text-2); border: 0; border-radius: var(--mi-px-5); box-shadow: none;
+  padding: 0 var(--mi-px-8); font: inherit; height: var(--mi-h-md); background: var(--mi-hover);
+  color: var(--mi-text-2); border: 0; border-radius: var(--mi-r-ctl); box-shadow: none;
 }
 .mi-root .mi-editor :is([data-xl=new],[data-xl=chart],[data-chart-edit],.excel-dialog button[type=submit]) {
   background: var(--mi-sel); color: var(--mi-link-fg);
 }
-.mi-root .mi-editor :is(.excel-add,.excel-chip,.mi-excel,.excel-menu,.excel-dialog) button:hover { background: var(--mi-active); color: var(--mi-text); }
 .mi-root .mi-editor [data-excel-visible] { overflow: auto; position: relative; max-height: calc(15 * var(--mi-row)); }
 .mi-root .mi-editor .note-excel-grid { border-collapse: collapse; min-width: 100%; font: inherit; font-variant-numeric: tabular-nums; }
 .mi-root .mi-editor .note-excel-grid[data-excel-fixed] { min-width: 0; }
 .mi-root .mi-editor .note-excel-grid td {
-  height: var(--mi-row); border: var(--mi-px-1) solid var(--mi-line); cursor: cell;
+  height: var(--mi-row); border: var(--mi-px-1) solid var(--mi-line); cursor: default;
   padding: var(--mi-px-3) var(--mi-px-10); vertical-align: middle;
 }
-.mi-root .mi-editor .note-excel-grid tbody:first-of-type tr:first-child td { background: var(--mi-hover); font-weight: 600; }
+.mi-root .mi-editor .note-excel-grid tbody:first-of-type tr:first-child td { background: var(--mi-hover); font-weight: var(--mi-w-bold); }
 .mi-root .mi-editor .note-excel-grid td[aria-selected] { background-color: var(--mi-sel); }
 .mi-root .mi-editor :is(.note-excel-resize,.note-table-resize) {
   padding: 0; border: 0; box-shadow: none; min-width: 0; height: auto; background: transparent;
@@ -122,10 +117,10 @@
 .mi-root .mi-editor .note-col-btn svg { fill: none; stroke: currentColor; width: var(--mi-px-16); height: var(--mi-px-16); }
 .mi-root .mi-editor .note-table-help { display: grid; grid-template-columns: auto 1fr; gap: var(--mi-px-4); padding: var(--mi-px-8); }
 .mi-root .mi-editor .note-table-help[hidden] { display: none; }
-.mi-root .mi-excel > svg { display: block; width: 100%; max-height: calc(9 * var(--mi-ctl)); margin-bottom: var(--mi-px-12); fill: var(--mi-text-2); font-size: var(--mi-px-11); }
+.mi-root .mi-excel > svg { display: block; width: 100%; max-height: calc(9 * var(--mi-ctl)); margin-bottom: var(--mi-px-12); fill: var(--mi-text-2); font-size: var(--mi-t-xs); }
 .mi-root .mi-editor :is(.excel-dialog,.excel-menu) {
   color: var(--mi-text); background: var(--mi-bg-elev); border: var(--mi-px-1) solid var(--mi-line-2);
-  box-shadow: var(--mi-shadow); border-radius: var(--mi-px-10); padding: var(--mi-pad); font: inherit;
+  box-shadow: var(--mi-shadow); border-radius: var(--mi-r-surface); padding: var(--mi-pad); font: inherit;
 }
 .mi-root .mi-editor .excel-dialog::backdrop { background: var(--mi-scrim); }
 .mi-root .excel-dialog :is(form, section) { display: grid; gap: var(--mi-px-10); }
@@ -135,7 +130,7 @@
 .mi-root .excel-dialog p { margin: 0; color: var(--mi-error-fg); }
 .mi-root .excel-dialog footer { display: flex; justify-content: flex-end; gap: var(--mi-px-8); }
 .mi-root .mi-editor .excel-menu { position: fixed; inset: auto; margin: 0; max-height: 85vh; overflow: auto; padding: var(--mi-px-6); }
-.mi-root .excel-menu button { display: flex; justify-content: space-between; gap: var(--mi-pad); width: 100%; height: var(--mi-ctl); color: var(--mi-text); background: transparent; box-shadow: none; }
+.mi-root .excel-menu button { display: flex; justify-content: space-between; gap: var(--mi-pad); width: 100%; height: var(--mi-h-md); color: var(--mi-text); background: transparent; box-shadow: none; }
 .mi-root .excel-menu :is(kbd,small) { color: var(--mi-meta-fg); padding: var(--mi-px-4); }
 .mi-root .excel-menu .danger { color: var(--mi-error-fg); }
 .mi-root .mi-editor .note-excel-grid[data-excel-large] { display: block; min-width: 0; }

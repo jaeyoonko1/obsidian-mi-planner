@@ -6,8 +6,8 @@
 }
 .mi-root .mi-board-bar input[type="search"] {
   width: var(--mi-px-140);
-  height: var(--mi-ctl);
-  font-size: var(--mi-px-12);
+  height: var(--mi-h-md);
+  font-size: var(--mi-t-sm);
 }
 .mi-root .mi-board-bar .btn[aria-pressed="true"] {
   color: var(--mi-link-fg);
@@ -24,7 +24,7 @@
   border: 0;
   box-shadow: none;
   padding: 0;
-  height: auto;
+  height: var(--mi-h-tag);
 }
 .mi-root .mi-structure .str button.grip {
   opacity: .65;
@@ -33,11 +33,6 @@
   height: var(--mi-srh);
   place-items: center;
   z-index: 1;
-}
-.mi-root .mi-structure .str button:is(.grip, .no, [data-action="priority"]):is(:focus-visible, :hover) {
-  opacity: 1;
-  color: var(--mi-link-fg);
-  background: var(--mi-hover);
 }
 .mi-root .mi-structure .str [data-priority="high"] { color: var(--mi-warning-fg); }
 .mi-root .mi-structure .str [data-priority="low"] { color: var(--mi-meta-fg); }
@@ -86,10 +81,9 @@
   display: flex;
   align-items: center;
   gap: var(--mi-px-8);
-  min-height: var(--mi-ctl);
+  min-height: var(--mi-h-md);
 }
 .mi-root .mi-board-choices label { flex: 1; }
-.mi-root .mi-board-choices label:hover { background: var(--mi-hover); }
 .mi-root .mi-board-choices [data-column] input[type="number"] { width: var(--mi-px-80); }
 .mi-root .mi-board-zones { border: 0; margin-top: var(--mi-px-8); }
 .mi-root .mi-board-zones label { display: inline-flex; align-items: center; gap: var(--mi-px-4); }

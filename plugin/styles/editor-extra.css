@@ -13,7 +13,7 @@
 .mi-root .mi-editor .le-f.closed { transform: none; }
 .mi-root .mi-editor :is(.le-ph,.mstar,.murg,.wl,.idl) { border: 0; padding-inline: 0; background: transparent; }
 .mi-root .mi-editor :is(.wl,.idl) {
-  display: inline; height: auto; line-height: inherit; white-space: inherit; padding-block: 0; box-shadow: none;
+  display: inline-block; min-height: var(--mi-h-tag); height: auto; line-height: 1.3; white-space: inherit; padding-block: 0; box-shadow: none;
 }
 .mi-root .mi-editor .le-t mark { background: var(--mi-inline-hl, var(--mi-hl)); }
 .mi-root .mi-editor .le-status,
@@ -42,27 +42,26 @@
   outline: var(--mi-px-2) solid var(--mi-link-fg); outline-offset: calc(-1 * var(--mi-px-2));
 }
 .mi-root .mi-editor .le-image img { height: auto; -webkit-user-drag: none; }
-.mi-root .mi-editor .le-image [data-editor="select-image"] { cursor: grab; }
-.mi-root .mi-editor .le-image [data-editor="select-image"]:active { cursor: grabbing; }
+.mi-root .mi-editor .le-image [data-editor="select-image"] { cursor: default; }
 .mi-root .mi-editor [data-image-drop="before"] { box-shadow: inset 0 var(--mi-px-2) var(--mi-link-fg); }
 .mi-root .mi-editor [data-image-drop="after"] { box-shadow: inset 0 calc(-1 * var(--mi-px-2)) var(--mi-link-fg); }
 .mi-root .mi-editor .le-image .blkcap { flex-wrap: wrap; }
 .mi-root .mi-editor .le-image-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-root .mi-editor .le-image [data-editor="width"] {
-  padding: 0 var(--mi-px-4); height: var(--mi-px-20); background: transparent; box-shadow: none;
+  padding: 0 var(--mi-px-4); height: var(--mi-h-tag); background: transparent; box-shadow: none;
 }
 .mi-root .mi-editor .le-image button[aria-pressed="true"] { background: var(--mi-sel); color: var(--mi-link-fg); }
 .mi-root .mi-editor .le-image-handle {
-  position: absolute; right: 0; bottom: 0; touch-action: none; cursor: nwse-resize;
+  position: absolute; right: 0; bottom: 0; touch-action: none; cursor: default;
   background: var(--mi-bg-elev); color: var(--mi-link-fg); border: var(--mi-px-1) solid var(--mi-line-2);
 }
 .mi-root .mi-editor .le-image-missing { display: block; padding: var(--mi-px-8); color: var(--mi-meta-fg); }
 .mi-root .mi-editor :is(.le-link-complete,.le-context) button {
   display: flex; align-items: center; justify-content: space-between; gap: var(--mi-px-8);
-  width: var(--mi-pct-100); min-height: var(--mi-ctl); background: transparent; border: 0;
-  border-radius: var(--mi-px-5); text-align: start;
+  width: var(--mi-pct-100); min-height: var(--mi-h-md); background: transparent; border: 0;
+  border-radius: var(--mi-r-ctl); text-align: start;
 }
-.mi-root .mi-editor :is(.le-link-complete,.le-context) button:is(:hover,[aria-selected="true"]) { background: var(--mi-sel); }
+.mi-root .mi-editor :is(.le-link-complete,.le-context) button[aria-selected="true"] { background: var(--mi-sel); }
 .mi-root .mi-editor .le-link-complete button span { color: var(--mi-meta-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-root .mi-editor .ftb button[data-format="highlight"] .sw { background: var(--mi-hl); }
 .mi-root .mi-editor .ftb { flex-wrap: wrap; }

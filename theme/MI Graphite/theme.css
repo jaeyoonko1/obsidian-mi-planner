@@ -104,7 +104,9 @@
 
 
 body:is(.theme-dark, .theme-light) {
-  --font-interface-theme: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic";
+  --font: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --font-d: var(--font);
+  --font-interface-theme: var(--font);
   --font-text-theme: var(--font-interface-theme);
   --font-monospace-theme: "Cascadia Code", Consolas;
   --font-ui-small: 13px;

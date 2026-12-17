@@ -4,10 +4,9 @@
 .mi-root > #side { display: flex; flex-direction: column; }
 .mi-root #lbody { flex: 1; min-height: 0; overflow: auto; }
 .mi-root #side button.tr { width: var(--mi-pct-100); border: 0; background: transparent; text-align: left; }
-.mi-root #side button.tr:hover { background: var(--mi-hover); }
 .mi-root #side button.tr.drop-in { background: var(--mi-sel); }
 .mi-root .pal button.pi { width: var(--mi-pct-100); border: 0; background: transparent; text-align: left; }
-.mi-root .pal button.pi.on, .mi-root .pal button.pi:hover { background: var(--mi-hover); }
+.mi-root .pal button.pi.on { background: var(--mi-hover); }
 .mi-root.mi-status { flex-direction: row; align-items: center; gap: var(--mi-px-5); }
 
 .mi-root .mi-welcome, .mi-root .mi-welcome .mi-options, .mi-root .mi-welcome label {display:flex;align-items:center;flex-wrap:wrap;gap:var(--mi-px-8)}
@@ -15,4 +14,4 @@
 .mi-root .mi-welcome .mi-options[hidden]{display:none}
 .mi-root .mi-welcome .mi-options {flex-basis:100%}
 
-.mi-root .mi-welcome input[name=user]{background:var(--mi-bg-input);border:var(--mi-px-1) solid var(--mi-line-2);border-radius:var(--mi-px-5);padding:0 var(--mi-px-6);color:var(--mi-text);height:var(--mi-px-24)}
+.mi-root .mi-welcome input[name=user]{background:var(--mi-bg-input);border:var(--mi-px-1) solid var(--mi-line-2);border-radius:var(--mi-r-ctl);padding:0 var(--mi-px-6);color:var(--mi-text);height:var(--mi-h-md)}

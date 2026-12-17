@@ -1,13 +1,13 @@
 /* The editor owns the ribbon. A note hoists its active column's ribbon above the grid. */
 .mi-root .mi-ribbon {
-  --mi-key: min(var(--mi-rb,var(--mi-ctl)),var(--mi-px-30));
+  --mi-key: var(--mi-h-sm);
   --mi-glass: var(--ribbon,color-mix(in srgb,var(--mi-bg-elev) 90%,transparent));
   container: mi-ribbon / inline-size;
   position: sticky; top: 0; z-index: 5;
   margin: var(--mi-px-14) var(--mi-px-16) var(--mi-px-4);
   min-width: 0;
   border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-px-12);
+  border-radius: var(--mi-r-surface);
   background: var(--mi-glass);
   backdrop-filter: saturate(1.6) blur(var(--mi-px-18));
   box-shadow: var(--shadow-1,var(--mi-segment-shadow));
@@ -22,7 +22,7 @@
 .mi-root .col-root > .col-bar:has([role=status]:empty):has([data-column-action=retry][hidden]),
 .mi-root .col-root .col-head button, .mi-root .col-root[data-columns="1"] .col-head,
 .mi-root .col-root .excel-add, .mi-root .mi-editor:has(> .mi-ribbon:not(.mi-ribbon-mini)) > .excel-add { display: none; }
-.mi-root .mi-ribbon .rb.legacy { font-size: var(--mi-px-11-5); color: var(--mi-meta-fg); }
+.mi-root .mi-ribbon .rb.legacy { font-size: var(--mi-t-sm); color: var(--mi-meta-fg); }
 /* Wrap actions as a group below the legend in a narrow note column. */
 .mi-root .mi-editor .mi-excel > header small { flex-basis: max-content; }
 .mi-root .mi-editor .excel-actions { display: flex; gap: var(--mi-px-6); flex-wrap: wrap; }
@@ -32,7 +32,7 @@
 .mi-root .mi-inspector-memo .mi-editor:not(:focus-within) .mi-ribbon { display: none; }
 .mi-root .mi-ribbon-mini {
   position: sticky; top: auto; bottom: 0;
-  margin: var(--mi-px-3); --mi-key: var(--mi-px-22);
+  margin: var(--mi-px-3);
 }
 .mi-root .mi-ribbon .rtabs, .mi-root .mi-ribbon [role=tablist], .mi-root .mi-ribbon .grow,
 .mi-root .mi-ribbon .gb, .mi-root .mi-ribbon .sizebox, .mi-root .mi-ribbon .rseg {
@@ -43,26 +43,23 @@
   border-bottom: var(--mi-px-1) solid var(--mi-line);
 }
 .mi-root .mi-ribbon [role=tablist] { margin-right: auto; }
-.mi-root .mi-ribbon .hint { color: var(--mi-meta-fg); font-size: var(--mi-px-11-5); margin-right: var(--mi-px-6); }
+.mi-root .mi-ribbon .hint { color: var(--mi-meta-fg); font-size: var(--mi-t-sm); margin-right: var(--mi-px-6); }
 .mi-root .mi-ribbon button {
   position: relative; display: inline-flex; justify-content: center; align-items: center;
   flex: none; gap: var(--mi-px-5); min-width: var(--mi-key); height: var(--mi-key);
-  padding: 0 var(--mi-px-6); border: none; border-radius: var(--mi-px-8);
-  font: 600 var(--mi-px-12)/1.2 var(--mi-font);
+  padding: 0 var(--mi-px-6); border: none; border-radius: var(--mi-r-ctl);
+  font: var(--mi-w-medium) var(--mi-t-sm)/1.2 var(--mi-font);
   color: var(--mi-muted); background: transparent; white-space: nowrap;
-  transition: background var(--mi-motion) var(--mi-ease),color var(--mi-motion) var(--mi-ease);
 }
-.mi-root .mi-ribbon button:hover { background: var(--mi-hover); color: var(--mi-text); }
-.mi-root .mi-ribbon button:focus-visible { outline-offset: calc(-1 * var(--mi-px-2)); }
 .mi-root .mi-ribbon .rtab {
-  padding: 0 var(--mi-px-12); height: var(--mi-px-30);
-  border-radius: var(--mi-px-7) var(--mi-px-7) 0 0; font-size: var(--mi-px-12-5); font-weight: 550;
+  padding: 0 var(--mi-px-12); height: var(--mi-h-sm);
+  border-radius: var(--mi-r-ctl); font-size: var(--mi-t-sm); font-weight: var(--mi-w-medium);
 }
 .mi-root .mi-ribbon .rtab.on { color: var(--mi-text); }
 .mi-root .mi-ribbon .rtab[data-rp=table] { color: var(--mi-cyan,var(--mi-link-fg)); background: linear-gradient(color-mix(in srgb,currentColor 12%,transparent),transparent); }
 .mi-root .mi-ribbon .rtab.on::after {
   content: ""; position: absolute; inset: auto var(--mi-px-10) 0;
-  height: var(--mi-px-2); border-radius: var(--mi-px-2);
+  height: var(--mi-px-2); border-radius: var(--mi-r-ctl);
   background: linear-gradient(90deg,var(--mi-accent),var(--mi-cyan,var(--mi-accent-strong)));
 }
 .mi-root .mi-ribbon .rbody {
@@ -83,7 +80,7 @@
 .mi-root .mi-ribbon .gb { flex: 1; }
 .mi-root .mi-ribbon .gcol { display: flex; flex-direction: column; gap: var(--mi-px-2); }
 .mi-root .mi-ribbon .gl {
-  text-align: center; color: var(--mi-meta-fg); font-size: var(--mi-px-10-5);
+  text-align: center; color: var(--mi-meta-fg); font-size: var(--mi-t-xs);
   padding-top: var(--mi-px-3); white-space: nowrap;
 }
 .mi-root .mi-ribbon svg {
@@ -91,10 +88,9 @@
   stroke-width: var(--mi-px-1-5); stroke-linecap: round; stroke-linejoin: round;
 }
 .mi-root .mi-ribbon .rb.big {
-  flex-direction: column; height: calc(2 * var(--mi-key) + var(--mi-px-2));
-  min-width: var(--mi-px-52); gap: var(--mi-px-3); font-weight: 500; font-size: var(--mi-px-11-5);
+  min-width: var(--mi-px-52); gap: var(--mi-px-3); font-weight: var(--mi-w-medium); font-size: var(--mi-t-sm);
 }
-.mi-root .mi-ribbon .big svg { width: var(--mi-px-22); height: var(--mi-px-22); }
+.mi-root .mi-ribbon .big svg { width: var(--mi-px-16); height: var(--mi-px-16); }
 .mi-root .mi-ribbon .rb[aria-pressed=true]:not([data-cmd=collapse]) {
   background: var(--mi-sel); color: var(--mi-sel-fg,var(--mi-link-fg));
   box-shadow: inset 0 0 0 var(--mi-px-1) var(--mi-sel-bd);
@@ -106,32 +102,32 @@
 }
 .mi-root .mi-ribbon .rb.sw[aria-pressed=true]:not(:disabled) { background: none; box-shadow: none; }
 .mi-root .mi-ribbon .sw[aria-pressed=true]::before { outline: var(--mi-px-1-5) solid var(--mi-accent); outline-offset: var(--mi-px-2); }
-.mi-root .mi-ribbon .sizebox { border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-px-8); padding: 0 var(--mi-px-4); }
-.mi-root .mi-ribbon .sizebox button { min-width: var(--mi-px-22); height: var(--mi-px-22); padding: 0; }
+.mi-root .mi-ribbon .sizebox { border: 0; border-radius: var(--mi-r-ctl); padding: 0 var(--mi-px-4); }
+.mi-root .mi-ribbon .sizebox button { min-width: var(--mi-px-22); height: var(--mi-h-sm); padding: 0; }
 .mi-root .mi-ribbon .colorbtn { flex-direction: column; gap: var(--mi-px-1); }
-.mi-root .mi-ribbon .colorbtn u { width: var(--mi-px-16); height: var(--mi-px-3); border-radius: var(--mi-px-2); background: var(--mi-swatch); }
+.mi-root .mi-ribbon .colorbtn u { width: var(--mi-px-16); height: var(--mi-px-3); border-radius: var(--mi-r-ctl); background: var(--mi-swatch); }
 .mi-root .mi-ribbon .stylegrid { display: grid; grid-template-columns: auto auto; gap: var(--mi-px-2); }
 .mi-root .mi-ribbon .style { justify-content: flex-start; padding-inline: var(--mi-px-10); color: var(--mi-text-2); }
-.mi-root .mi-ribbon .h1, .mi-root .mi-ribbon .stylecmp b { font: 650 var(--mi-px-15) var(--mi-font-d,var(--mi-font)); }
-.mi-root .mi-ribbon .h2 { font-size: var(--mi-px-14); }
-.mi-root .mi-ribbon .h3 { font-size: var(--mi-px-12-5); }
+.mi-root .mi-ribbon .h1, .mi-root .mi-ribbon .stylecmp b { font: var(--mi-w-bold) var(--mi-t-lg) var(--mi-font-d,var(--mi-font)); letter-spacing: var(--mi-tracking-lg); }
+.mi-root .mi-ribbon .h2 { font-size: var(--mi-t-md); }
+.mi-root .mi-ribbon .h3 { font-size: var(--mi-t-sm); }
 .mi-root .mi-ribbon .rb.stylecmp, .mi-root .mi-ribbon .rb.more { display: none; }
 .mi-root .mi-ribbon [data-cmd=promote] svg { color: var(--mi-accent); }
 .mi-root .mi-ribbon [data-cmd=star] svg { color: var(--mi-warning-fg); }
 .mi-root .mi-ribbon [data-cmd=urgent] svg { color: var(--mi-error-fg); }
-.mi-root .mi-ribbon .knob { display: flex; align-items: center; width: var(--mi-px-28); height: var(--mi-px-16); background: var(--mi-dim); border-radius: var(--mi-px-16); }
+.mi-root .mi-ribbon .knob { display: flex; align-items: center; width: var(--mi-px-28); height: var(--mi-px-16); background: var(--mi-dim); border-radius: var(--mi-r-surface); }
 .mi-root .mi-ribbon .knob::after {
   content: ""; width: var(--mi-px-12); height: var(--mi-px-12); border-radius: 50%;
   margin-left: var(--mi-px-2); background: var(--mi-html-paper); transition: transform var(--mi-motion) var(--mi-ease);
 }
 .mi-root .mi-ribbon [aria-checked=true] .knob { background: var(--mi-accent); }
 .mi-root .mi-ribbon [aria-checked=true] .knob::after { transform: translateX(var(--mi-px-12)); }
-.mi-root .mi-ribbon .rseg { background: var(--mi-bg-input); border-radius: var(--mi-px-9); padding: var(--mi-px-2); }
+.mi-root .mi-ribbon .rseg { background: var(--mi-bg-input); border-radius: var(--mi-r-ctl); padding: var(--mi-px-2); }
 .mi-root .mi-ribbon .rseg .rb[aria-pressed=true] { color: var(--mi-seg-ink,var(--mi-text)); background: var(--mi-seg-fill,var(--mi-bg)); box-shadow: var(--mi-segment-shadow); }
 .mi-root .mi-ribbon-pop, .mi-root .mi-ribbon-dialog {
   background: var(--mi-bg-elev); color: var(--mi-text);
   box-shadow: var(--mi-shadow); border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-px-12); padding: var(--mi-px-8);
+  border-radius: var(--mi-r-surface); padding: var(--mi-px-8);
 }
 .mi-root .mi-ribbon-pop:popover-open {
   display: flex; position: fixed; inset: auto; margin: 0; flex-wrap: wrap; max-width: min(var(--mi-vw-92),var(--mi-px-440)); align-items: center;
@@ -145,7 +141,6 @@
 .mi-root .mi-ribbon-mini .grp { padding-inline: var(--mi-px-3); }
 
 @container mi-ribbon (width < 900px) {
-  .mi-root .mi-ribbon .rbody { --mi-key: min(var(--mi-rb,var(--mi-ctl)),var(--mi-px-30),3.8cqi); }
   .mi-root .mi-ribbon .hint, .mi-root .mi-ribbon .big .lbl, .mi-root .mi-ribbon .stylegrid { display: none; }
   .mi-root .mi-ribbon .rb.big { min-width: var(--mi-px-40); }
   .mi-root .mi-ribbon .rb.stylecmp { display: inline-flex; }
@@ -154,13 +149,11 @@
 @container mi-ribbon (width < 720px) {
   .mi-root .mi-ribbon .grp.opt { display: none; }
   .mi-root .mi-ribbon .rb.more { display: inline-flex; align-self: center; }
-  .mi-root .mi-ribbon .rbody { --mi-key: min(var(--mi-px-24),4.25cqi); }
   .mi-root .mi-ribbon .rb { padding-inline: var(--mi-px-3); }
   .mi-root .mi-ribbon .rb.big { min-width: var(--mi-px-34); }
 }
 @container mi-ribbon (width < 500px) {
-  .mi-root .mi-ribbon .rtabs { flex-wrap: wrap; }
-  .mi-root .mi-ribbon .rtabs { --mi-key: var(--mi-px-22); padding-inline: var(--mi-px-2); }
+  .mi-root .mi-ribbon .rtabs { flex-wrap: wrap; padding-inline: var(--mi-px-2); }
   .mi-root .mi-ribbon .rtab { padding-inline: var(--mi-px-3); }
   .mi-root .mi-ribbon .sw-toggle span:last-child { display: none; }
   .mi-root .mi-ribbon .rtabs .rb { padding-inline: var(--mi-px-2); }
@@ -168,7 +161,7 @@
   .mi-root .mi-ribbon .gl { display: none; }
   .mi-root .mi-ribbon .grp { max-width: 100%; }
   .mi-root .mi-ribbon :is(.gb,.grow,.rseg) { flex-wrap: wrap; }
-  .mi-root .mi-ribbon .rbody { max-height: var(--mi-px-640); --mi-key: var(--mi-px-22); }
+  .mi-root .mi-ribbon .rbody { max-height: var(--mi-px-640); }
 }
 @media (prefers-reduced-motion: reduce) {
   .mi-root .mi-ribbon, .mi-root .mi-ribbon * { transition: none !important; animation: none !important; }

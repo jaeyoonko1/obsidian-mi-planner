@@ -1,5 +1,13 @@
 # 작업 기록
 
+## 2026-12-17 · WP-30 · 0.5.0 UI 정리와 로컬 배포 준비
+
+- 한 일 — 승인된 UI 변경을 0.5.0으로 패키징했다. Aurora 검증 대상에 추가하고 이전 버전을 0.4.5로 지정했다. README 두 언어판이 공유하는 사진 5장을 격리된 Obsidian 1.13.7에서 DEMO-* 합성 볼트로 다시 찍었다. 기존 1440×900 크기와 파일명을 유지했다.
+- 변경 — `plugin/manifest.json`, `plugin/package.json`, `plugin/package-lock.json`, `tools/release/package.mjs`, `tools/orchestra/pilot-check.mjs`, `tools/orchestra/update-check.mjs`, `qa/readme-screens.spec.ts`, `design/screens/`의 02·03·04·05·07, `docs/RELEASE-NOTES.md`, `docs/WORKLOG.md`, `docs/CURRENT.md`. API·DB·볼트 형식·환경 설정·CI 변경 없음.
+- 검증 — 플러그인 빌드 성공, 단위 197 통과·2 건너뜀, 설치 15 통과. `node tools/release/github-assets.mjs`로 만든 자산 7개와 오프라인 ZIP의 SHA-256 일치. `node tools/build-release.mjs`로 만든 일반 ZIP은 `node tools/verify-release.mjs release/MI-Planner-0.5.0.zip` 통과. 두 orchestra 스크립트의 구문 검사 통과.
+- 실앱 — 기본 임시 폴더 쓰기 거부와 GPU 프로세스 종료로 시험에만 저장소 내 임시 폴더와 `--disable-gpu --in-process-gpu`를 사용했다. `npx playwright test consistency hover` 8개 통과. `MI_README_SCREENSHOTS=1`로 `npx playwright test readme-screens` 2개 통과. 외부 요청 0건. 별도로 로컬 시안과 캡처 5장을 나란히 비교했다.
+- 미실행·남은 것 — 전체 회귀와 9개 조합 시각 검사는 재실행하지 않았다. 기존 `aurora-secondary.spec.ts` 중첩 iframe 시간 초과 6건과 editor011/settings의 간헐적 렌더러 `illegal access`는 미해결이다. 커밋·푸시·공개 배포는 조정자에게 인계한다.
+
 ## 2026-12-17 · WP-31 · Windows 오프라인 설치 ZIP
 
 - 한 일 — GitHub 릴리스용 기존 자산 7개와 checksums.txt에 별도 ZIP과 ZIP용 SHA-256 파일을 추가했다. 설치 소스는 명시한 경로 또는 URL, 압축을 푼 스크립트 폴더, GitHub 순으로 선택한다. 임시 ZIP 경로에서는 압축 해제를 안내한다. 온라인 설치는 시스템 프록시의 기본 자격 증명을 사용하고 다운로드 실패 시 브라우저로 ZIP을 받는 방법을 한영으로 표시한다.
