@@ -41,9 +41,16 @@
   --mi-tracking-xl: -.02em;
   --mi-h-tag: calc(var(--mi-fs) * 20 / 13);
   --mi-h-md: calc(var(--mi-fs) * 28 / 13);
-  --mi-row: 36px;
+  --mi-density-row: 36px;
+  --mi-row: var(--mi-density-row);
   --mi-srh: var(--mi-row);
   --mi-nav: var(--mi-row);
+  --mi-lh: 1.5;
+  --mi-editor-pitch: calc(var(--mi-row) - var(--mi-px-4));
+  --mi-stacked-offset: calc((var(--mi-stacked-row) - var(--mi-stacked-content)) / 2);
+  --mi-meta-lh: 1.05;
+  --mi-stacked-content: calc(var(--mi-h-tag) + var(--mi-t-sm) * var(--mi-meta-lh));
+  --mi-stacked-row: max(var(--mi-row), calc(var(--mi-stacked-content) + var(--mi-px-1)));
   --mi-ctl: var(--mi-h-md);
   --mi-tab: 36px;
   --mi-pad: 18px;
@@ -61,7 +68,6 @@
   --mi-em-1-05: 1.05em;
   --mi-em-1-18: 1.18em;
   --mi-em-1-42: 1.42em;
-  --mi-em-1-5: 1.5em;
   --mi-px-1: 1px;
   --mi-px-1-4: 1.4px;
   --mi-px-1-5: 1.5px;
@@ -224,7 +230,7 @@ body:not(:focus-within) .mi-root {
 
 .mi-root[data-density="compact"] {
   --mi-fs: 12.5px;
-  --mi-row: 32px;
+  --mi-density-row: 32px;
 }
 
 .mi-root[data-density="normal"] {
@@ -234,9 +240,32 @@ body:not(:focus-within) .mi-root {
 
 .mi-root[data-density="cozy"] {
   --mi-fs: 13.5px;
-  --mi-row: 40px;
+  --mi-density-row: 40px;
   --mi-tab:40px;
   --mi-pad:26px;
+}
+
+/* Wide uses the original density strides. Keep virtual strides literal for parseFloat. */
+.mi-root[data-line-spacing="normal"] { --mi-row: 32px; }
+.mi-root[data-line-spacing="normal"][data-density="compact"] { --mi-row: 30px; }
+.mi-root[data-line-spacing="normal"][data-density="cozy"] { --mi-row: 34px; }
+
+.mi-root[data-line-spacing="compact"] {
+  --mi-lh: 1.4;
+  --mi-editor-pitch: calc(var(--mi-row) - var(--mi-px-6));
+  --mi-row: 30px;
+  --mi-srh: 28px;
+  --mi-nav: 26px;
+}
+.mi-root[data-line-spacing="compact"][data-density="compact"] {
+  --mi-row: 28px;
+  --mi-srh: 26px;
+  --mi-nav: 24px;
+}
+.mi-root[data-line-spacing="compact"][data-density="cozy"] {
+  --mi-row: 32px;
+  --mi-srh: 30px;
+  --mi-nav: 28px;
 }
 
 /* Native tab and explorer icons live outside the MI view roots. */
@@ -1760,7 +1789,7 @@ button.stall-row{width:100%;text-align:left;height:auto;box-shadow:none;backgrou
   color: var(--mi-meta-fg); background: none; font-family: var(--mi-font); font-variant-numeric: tabular-nums;
 }
 .mi-root .mi-note > [data-editor-host] { border-top: 0; }
-.mi-root :is(.mi-note,.mi-today) .mi-editor .le { font-size: var(--mi-t-md); line-height: 1.6; font-weight: var(--mi-w-regular); }
+.mi-root :is(.mi-note,.mi-today) .mi-editor .le { font-size: var(--mi-t-md); line-height: var(--mi-lh); font-weight: var(--mi-w-regular); }
 .mi-root .mi-note .col-bar { padding-block: var(--mi-px-4); }
 .theme-light .mi-root .mi-today .meta { color: var(--mi-meta-fg); }
 .mi-root .mi-note .col-root .col-head { display: none; }
@@ -1809,13 +1838,14 @@ button.stall-row{width:100%;text-align:left;height:auto;box-shadow:none;backgrou
 .mi-root .mi-today #tlist, .mi-root .mi-today .mys { padding: var(--mi-px-2) var(--mi-px-12) var(--mi-px-12); border: 0; }
 .mi-root .mi-today #tlist .ir {
   grid-template-columns: var(--mi-px-18) minmax(0,1fr) auto; gap: var(--mi-px-10); padding: 0 var(--mi-px-8);
-  height: var(--mi-row); border: 0; border-radius: var(--mi-r-ctl);
+  height: var(--mi-stacked-row); border: 0; border-radius: var(--mi-r-ctl);
 }
+.mi-root .mi-today #tlist .ck { align-self: start; margin-top: var(--mi-stacked-offset); }
 .mi-root .mi-today #tlist .ti { display: block; line-height: 1.1; font-size: var(--mi-t-md); }
 .mi-root .mi-today #tlist .ti .tt { display: inline-block; height: var(--mi-h-tag); padding-block: 0; max-width: 100%; vertical-align: middle; }
 .mi-root .mi-today #tlist .ti .mk { margin-right: var(--mi-px-5); }
 .mi-root .mi-today #tlist .ti .mk + .tt { max-width: calc(100% - var(--mi-px-18)); }
-.mi-root .mi-today #tlist .ti .meta { display: block; line-height: 1.05; font-size: var(--mi-t-sm); }
+.mi-root .mi-today #tlist .ti .meta { display: block; line-height: var(--mi-meta-lh); font-size: var(--mi-t-sm); }
 .mi-root .mi-today #tlist .due.soon { color: var(--mi-warning-fg); font-weight: var(--mi-w-bold); }
 .mi-root .mi-today .qa {
   margin: var(--mi-px-8) var(--mi-px-12) var(--mi-px-12); height: var(--mi-h-md); padding: 0 var(--mi-px-12); border: 0; border-radius: var(--mi-r-ctl);
@@ -1865,7 +1895,7 @@ button.stall-row{width:100%;text-align:left;height:auto;box-shadow:none;backgrou
 .mi-root .mi-note-heading [data-choose-icon] { margin-top: var(--mi-px-4); width: var(--mi-px-30); height: var(--mi-h-md); }
 .mi-root .mi-note-heading [data-note-icon] svg.i, .mi-root [data-preview] svg.i { width: var(--mi-px-20); height: var(--mi-px-20); }
 .mi-root [data-note-icon], .mi-root .mi-icon-picker span { display: inline-flex; align-items: center; }
-.mi-root .mi-icon-picker:popover-open {
+.mi-root .mi-icon-picker:is(:popover-open, .mi-closing) {
   position: fixed; inset: auto; margin: 0; width: min(var(--mi-px-330), var(--mi-vw-94)); max-height: var(--mi-vh-80);
   display: flex; flex-direction: column; gap: var(--mi-px-10); padding: var(--mi-px-14); overflow: auto;
   border-radius: var(--mi-r-surface); border: var(--mi-px-1) solid var(--mi-line-2);
@@ -2131,7 +2161,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
   box-shadow: var(--mi-shadow); border: var(--mi-px-1) solid var(--mi-line);
   border-radius: var(--mi-r-surface); padding: var(--mi-px-8);
 }
-.mi-root .mi-ribbon-pop:popover-open {
+.mi-root .mi-ribbon-pop:is(:popover-open, .mi-closing) {
   display: flex; position: fixed; inset: auto; margin: 0; flex-wrap: wrap; max-width: min(var(--mi-vw-92),var(--mi-px-440)); align-items: center;
 }
 .mi-root .mi-ribbon-dialog form { display: grid; gap: var(--mi-px-8); }
@@ -2340,12 +2370,13 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
     background: var(--seg-bg);
   }
   .mi-root .wk .ir {
-    height: var(--mi-row);
+    height: var(--mi-stacked-row);
     padding: 0 var(--mi-px-12);
   }
+  .mi-root .wk .ir .ck { align-self: start; margin-top: var(--mi-stacked-offset); }
   .mi-root .wk .ir .ti { flex-wrap: wrap; gap: 0 var(--mi-px-5); }
   .mi-root .wk .ir .ti button.tt { height: var(--mi-h-tag); padding-block: 0; }
-  .mi-root .wk .ir .ti .meta { line-height: 1.05; flex-basis: var(--mi-pct-100); }
+  .mi-root .wk .ir .ti .meta { line-height: var(--mi-meta-lh); flex-basis: var(--mi-pct-100); }
   /* Keep both insertion commands beside the date when the day is wide enough. */
   @container (min-width: 780px) {
     .mi-root .wk .day { position: relative; }
@@ -2697,7 +2728,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 }
 
 .mi-root dialog.mi-structure-dialog:not([open]) { display: none; }
-.mi-root dialog.mi-structure-dialog[open] {
+.mi-root dialog.mi-structure-dialog:is([open], .mi-closing) {
   inset: var(--mi-vh-11) 0 auto;
   margin: 0 auto;
   padding: 0;
@@ -2831,6 +2862,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 }
 .mi-root ::selection{background:var(--mi-sel)}
 .mi-root ::-webkit-scrollbar{width:var(--mi-px-10);height:var(--mi-px-10)}.mi-root ::-webkit-scrollbar-thumb{background:var(--mi-line-2);border-radius:var(--mi-r-ctl);border:var(--mi-px-3) solid transparent;background-clip:content-box}
+.mi-root :is(.nv,.tr,.ir,.msr,.str,.grr,.irow,.mi-panel-row){line-height:var(--mi-lh)}
 .mi-root .tnum{font-variant-numeric:tabular-nums}
 .mi-root :is(.mono,.ct,.id,.idl,.no,.tchip) {
   display:inline-flex; align-items:center; height:var(--mi-h-tag); border:0; border-radius:var(--mi-r-ctl);
@@ -2923,13 +2955,14 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 
 /* ---------- 줄 편집기 (MI_Planner lineeditor 이식 대상) ---------- */
 .mi-root .le{padding:var(--mi-px-8) var(--mi-pad) var(--mi-px-48) var(--mi-px-34);outline:none}
-.mi-root .le-l{position:relative;display:flex;align-items:flex-start;min-height:calc(var(--mi-row) - var(--mi-px-4));padding-left:calc(var(--mi-d,0) * var(--mi-px-22));border-radius:var(--mi-r-ctl)}
+.mi-root .le-l{position:relative;display:flex;align-items:flex-start;min-height:var(--mi-editor-pitch);padding-left:calc(var(--mi-d,0) * var(--mi-px-22));border-radius:var(--mi-r-ctl)}
 .mi-root .le-l::before{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--mi-d,0) * var(--mi-px-22));background:repeating-linear-gradient(90deg,transparent 0 var(--mi-px-9),var(--mi-guide) var(--mi-px-9) var(--mi-px-10),transparent var(--mi-px-10) var(--mi-px-22));pointer-events:none}
-.mi-root .le-f{position:absolute;left:calc(var(--mi-d,0) * var(--mi-px-22) - var(--mi-px-19));top:calc((var(--mi-row) - var(--mi-px-4) - var(--mi-h-tag)) / 2);width:var(--mi-px-18);height:var(--mi-h-tag);border:0;background:none;border-radius:var(--mi-r-ctl);color:var(--mi-meta-fg);display:grid;place-items:center;opacity:0;padding:0}
+.mi-root .le-f{position:absolute;left:calc(var(--mi-d,0) * var(--mi-px-22) - var(--mi-px-19));top:calc((var(--mi-editor-pitch) - var(--mi-h-tag)) / 2);width:var(--mi-px-18);height:var(--mi-h-tag);border:0;background:none;border-radius:var(--mi-r-ctl);color:var(--mi-meta-fg);display:grid;place-items:center;opacity:0;padding:0}
 .mi-root .le-f.closed{opacity:1}
 .mi-root .le-f svg{transition:transform var(--mi-motion) var(--mi-ease);transform:rotate(90deg)}.mi-root .le-f.closed svg{transform:rotate(0)}
-.mi-root .le-m{width:var(--mi-px-20);flex:none;height:calc(var(--mi-row) - var(--mi-px-4));display:grid;place-items:center;color:var(--mi-muted);user-select:none}
-.mi-root .le-t{flex:1;min-width:0;outline:none;padding:calc((var(--mi-row) - var(--mi-px-4) - var(--mi-em-1-5)) / 2) var(--mi-px-2);line-height:1.5;word-break:break-word;caret-color:var(--mi-accent);white-space:pre-wrap}
+.mi-root .le-m{width:var(--mi-px-20);flex:none;height:var(--mi-editor-pitch);display:grid;place-items:center;color:var(--mi-muted);user-select:none}
+.mi-root .le-t{flex:1;min-width:0;outline:none;padding:calc((var(--mi-editor-pitch) - 1lh) / 2) var(--mi-px-2);line-height:var(--mi-lh);word-break:break-word;caret-color:var(--mi-accent);white-space:pre-wrap}
+.mi-root .le-l.k-h1{--mi-editor-pitch:max(var(--mi-row),calc(var(--mi-t-xl) * var(--mi-lh)))}
 .mi-root .le-l.k-h1 .le-t{font-size:var(--mi-t-xl);font-weight:var(--mi-w-bold);letter-spacing: var(--mi-tracking-xl)}
 .mi-root .le-l.k-h2 .le-t{font-size:var(--mi-t-lg);font-weight:var(--mi-w-bold);letter-spacing: var(--mi-tracking-lg)}
 .mi-root .le-l.k-h3 .le-t{font-size:var(--mi-t-md);font-weight:var(--mi-w-bold)}
@@ -2939,10 +2972,11 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-root .bul.b2{border-radius:0}
 .mi-root .lnum{font-size:var(--mi-t-sm);color:var(--mi-muted);font-variant-numeric:tabular-nums}
 .mi-root .mbox{width:var(--mi-h-tag);height:var(--mi-h-tag);border:0;border-radius:var(--mi-r-ctl);display:grid;place-items:center;color:var(--mi-on-success)}
+.mi-root .le-m :is(.mstar,.murg){width:var(--mi-h-tag);height:var(--mi-h-tag);padding:0;display:grid;place-items:center}
 .mi-root .mstar{font-weight:var(--mi-w-bold);color:var(--mi-warning-fg);font-size:var(--mi-t-md);line-height:1}.mi-root .murg{color:var(--mi-error-fg);font-weight:var(--mi-w-bold);font-size:var(--mi-t-md);line-height:1}
 .mi-root .le-l.m-done .le-t{color:var(--mi-meta-fg);text-decoration:line-through;text-decoration-color:var(--mi-meta-fg)}
-.mi-root .tchip{flex:none;margin:calc((var(--mi-row) - var(--mi-px-4) - var(--mi-h-tag)) / 2) 0 0 var(--mi-px-6);padding:0 var(--mi-px-5)}
-.mi-root .fcnt{flex:none;margin:calc((var(--mi-row) - var(--mi-px-4) - var(--mi-h-tag)) / 2) 0 0 var(--mi-px-6);height:var(--mi-h-tag);padding:0 var(--mi-px-6);border-radius:var(--mi-r-ctl);background:var(--mi-active);color:var(--mi-muted);font-size:var(--mi-t-xs);line-height:var(--mi-px-18)}
+.mi-root .tchip{flex:none;margin:calc((var(--mi-editor-pitch) - var(--mi-h-tag)) / 2) 0 0 var(--mi-px-6);padding:0 var(--mi-px-5)}
+.mi-root .fcnt{flex:none;margin:calc((var(--mi-editor-pitch) - var(--mi-h-tag)) / 2) 0 0 var(--mi-px-6);height:var(--mi-h-tag);padding:0 var(--mi-px-6);border-radius:var(--mi-r-ctl);background:var(--mi-active);color:var(--mi-muted);font-size:var(--mi-t-xs);line-height:var(--mi-px-18)}
 .mi-root .le-t mark{background:var(--mi-hl);color:inherit;border-radius:var(--mi-r-ctl);padding:0 var(--mi-px-1)}
 .mi-root .le-t .wl, .mi-root .le-t .idl{color:var(--mi-link-fg);border-radius:var(--mi-r-ctl)}
 .mi-root .le-t .idl{color:var(--mi-meta-fg)}
@@ -3141,7 +3175,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .workspace-leaf-content[data-type^="mi-"] > .view-content{padding:0;overflow:hidden}
 
 .mi-root .mi-tree-line{position:relative}
-.mi-root .mi-tree-line .tr{padding-right:var(--mi-nav)}
+.mi-root .mi-tree-line .tr{padding-right:var(--mi-density-row)}
 .mi-root .mi-tree-line .mi-tree-add{position:absolute;right:var(--mi-px-2);top:50%;transform:translateY(-50%);opacity:0}
 
 .workspace-leaf-content[data-type^="mi-"] > .mi-host-content { padding: 0; overflow: hidden; }
@@ -3270,7 +3304,59 @@ body:where(:not(.is-grabbing, :has(.mi-explorer-drop-in, .mi-root :is(
   }
 }
 
+@keyframes mi-surface-in {
+  from { opacity: 0; transform: scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mi-surface-out {
+  to { opacity: 0; transform: scale(.99); }
+}
+@keyframes mi-backdrop-in { from { opacity: 0; } }
+@keyframes mi-backdrop-out { to { opacity: 0; } }
+
+/* Measure editor menus before applying their origin and scale. */
+body .mi-root :is(.le-context, .le-link-popup):not(.mi-motion) { animation: none; }
+body .mi-motion {
+  transform-origin: var(--mi-origin, top left);
+  animation: mi-surface-in 140ms cubic-bezier(.2,.8,.2,1) backwards !important;
+}
+body .mi-motion.mi-closing {
+  pointer-events: none;
+  animation: mi-surface-out 100ms ease-in forwards !important;
+}
+.mi-motion:is(.modal, dialog) { --mi-origin: top center; }
+.mi-motion:is(.mi-find, [data-panel-pop]) { --mi-origin: top right; }
+.mi-motion.ftb { --mi-origin: bottom center; }
+.mi-motion.mi-above { --mi-origin: bottom left; }
+.mi-motion.mi-above[data-panel-pop] { --mi-origin: bottom right; }
+
+/* Defer the browser's discrete top-layer removal without delaying focus return. */
+.mi-motion:is([popover], dialog).mi-closing {
+  transition: display 100ms allow-discrete, overlay 100ms allow-discrete;
+}
+.mi-palette > .modal-bg, dialog.mi-motion::backdrop {
+  animation: mi-backdrop-in 140ms cubic-bezier(.2,.8,.2,1) backwards;
+}
+.mi-palette-exit > .modal-bg, dialog.mi-motion.mi-closing::backdrop {
+  animation: mi-backdrop-out 100ms ease-in forwards;
+  transition: display 100ms allow-discrete, overlay 100ms allow-discrete;
+  pointer-events: none;
+}
+.mi-palette-exit {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--layer-modal);
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  body .mi-motion, body .mi-motion.mi-closing, .mi-palette > .modal-bg, dialog.mi-motion::backdrop {
+    animation: none !important;
+    transition-duration: 0ms !important;
+  }
   .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after {
     transition-duration: 0ms !important;
     animation-duration: 0ms !important;
