@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 288" width="1200" height="288" role="img" aria-labelledby="title desc">
+  <title id="title">MI-Planner for Obsidian</title>
+  <desc id="desc">Daily notes, issues and product plans in one vault. A branching timeline connects three milestones.</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".45">
+      <stop stop-color="#10121e"/>
+      <stop offset=".55" stop-color="#181935"/>
+      <stop offset="1" stop-color="#102c39"/>
+    </linearGradient>
+    <linearGradient id="flow">
+      <stop stop-color="#ba9aff"/>
+      <stop offset=".55" stop-color="#8caeff"/>
+      <stop offset="1" stop-color="#55e5ca"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.2" fill="#b6cfff" opacity=".22"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="288" rx="24" fill="url(#night)"/>
+  <rect x="720" width="456" height="288" fill="url(#dots)"/>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="68" y="71" fill="#bfaaff" font-size="18" font-weight="700" letter-spacing="4">FOR OBSIDIAN</text>
+    <text x="62" y="163" fill="#fafaff" font-size="86" font-weight="700" letter-spacing="-3">MI-Planner</text>
+    <text x="68" y="222" font-size="27" fill="#d6ddf6">Daily notes, issues and product plans in one vault.</text>
+  </g>
+  <g fill="none" stroke="url(#flow)" stroke-width="5" stroke-linecap="round">
+    <path d="M756 144H1116 M804 144C864 144 840 72 900 72H996C1056 72 1032 144 1092 144 M804 144C864 144 840 216 900 216H972"/>
+  </g>
+  <g fill="#161d34" stroke-width="5">
+    <circle cx="804" cy="144" r="12" stroke="#bd9eff"/>
+    <circle cx="924" cy="72" r="12" stroke="#9bb4ff"/>
+    <circle cx="972" cy="216" r="12" stroke="#81c8ec"/>
+    <circle cx="1092" cy="144" r="26" stroke="#63e3d1"/>
+  </g>
+  <path d="m1081 144 8 8 15-17" fill="none" stroke="#63e3d1" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
