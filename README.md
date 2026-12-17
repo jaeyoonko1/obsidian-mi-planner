@@ -65,7 +65,7 @@ Git으로 설치하면 새 버전이 상태 표시줄에 작게 표시되며, �
 수동으로 업데이트하려면 2번처럼 볼트 폴더에서 명령 프롬프트를 열고 아래 한 줄을 실행하세요. 또는 볼트 안의 `.obsidian/plugins/mi-planner/update.cmd`를 더블클릭하세요.
 
 ```cmd
-git -C .obsidian/plugins/mi-planner pull
+git -C .obsidian/plugins/mi-planner fetch --no-tags origin +refs/heads/dist:refs/remotes/origin/dist && git -C .obsidian/plugins/mi-planner merge --ff-only origin/dist
 ```
 
 수동 업데이트 후 **설정 → 커뮤니티 플러그인**에서 **MI-Planner**를 껐다가 다시 켜세요. MI Aurora와 MI Graphite가 함께 설치되며 선택한 테마는 유지됩니다.

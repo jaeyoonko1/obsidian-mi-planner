@@ -5,9 +5,10 @@ pushd "%~dp0" || goto folder_error
 if not exist ".git" goto missing_clone
 where.exe git.exe >nul 2>&1 || goto missing_git
 
-rem Read the whole block before pull can replace this script.
+rem Read the whole block before merge can replace this script.
 (
-  git.exe pull --ff-only
+  git.exe fetch --no-tags origin +refs/heads/dist:refs/remotes/origin/dist
+  if not errorlevel 1 git.exe merge --ff-only refs/remotes/origin/dist
   if errorlevel 1 (
     echo 업데이트에 실패했습니다. 위 Git 오류를 확인하세요. 연결과 로컬 변경 사항을 확인한 뒤 다시 실행하세요.
     echo Update failed. Check the Git error above, your connection and local changes, then retry.

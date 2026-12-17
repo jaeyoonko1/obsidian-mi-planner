@@ -13,7 +13,7 @@ async function fixture(t) {
   const script = join(root, 'tools/release/dist-tree.mjs');
   await mkdir(join(root, 'tools/release'), { recursive: true });
   await copyFile(new URL('./dist-tree.mjs', import.meta.url), script);
-  await writeFile(join(root, 'tools/release/update.cmd'), '@echo off');
+  await copyFile(new URL('./Update.cmd', import.meta.url), join(root, 'tools/release/update.cmd'));
   await mkdir(join(root, 'plugin/dist'), { recursive: true });
   const manifest = '{"id":"mi-planner","version":"1.0.0"}';
   await writeFile(join(root, 'plugin/manifest.json'), manifest);
@@ -36,6 +36,25 @@ test('dist without themes replaces stale output and preserves the worktree point
   await writeFile(join(out, 'keep'), 'unchanged');
   assert.throws(build, /npm run build/);
   assert.equal(await readFile(join(out, 'keep'), 'utf8'), 'unchanged');
+});
+
+test('update.cmd fast-forwards only dist with multiple branch.dist.merge values', { skip: process.platform !== 'win32' }, async t => {
+  const { root, build } = await fixture(t);
+  build();
+  const out = join(root, 'out');
+  const clone = join(root, 'clone');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+  const commit = version => git(out, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-am', version);
+  git(out, 'init', '-b', 'dist');
+  git(out, 'add', '.');
+  commit('1.0.0');
+  git(out, 'branch', 'main');
+  git(root, 'clone', '-b', 'dist', 'out', 'clone');
+  git(clone, 'config', '--add', 'branch.dist.merge', 'refs/heads/main');
+  await writeFile(join(out, 'manifest.json'), '{"id":"mi-planner","version":"1.0.1"}');
+  commit('1.0.1');
+  execFileSync('cmd.exe', ['/d', '/c', '.\\update.cmd'], { cwd: clone, input: '\r\n', timeout: 30000 });
+  assert.equal(JSON.parse(await readFile(join(clone, 'manifest.json'), 'utf8')).version, '1.0.1');
 });
 
 test('reject source and QA directories before replacing files', async t => {

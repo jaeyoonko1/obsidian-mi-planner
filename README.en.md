@@ -67,7 +67,7 @@ For Git installs, a small indicator appears in the status bar when a new version
 To update manually, open Command Prompt in the vault folder as in step 2 and run the following command. You can also double-click `.obsidian/plugins/mi-planner/update.cmd` in the vault.
 
 ```cmd
-git -C .obsidian/plugins/mi-planner pull
+git -C .obsidian/plugins/mi-planner fetch --no-tags origin +refs/heads/dist:refs/remotes/origin/dist && git -C .obsidian/plugins/mi-planner merge --ff-only origin/dist
 ```
 
 After a manual update, turn **MI-Planner** off and back on in **Settings → Community plugins**. MI Aurora and MI Graphite are installed automatically. Your selected theme stays the same.

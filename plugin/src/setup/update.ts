@@ -33,10 +33,14 @@ export function isGitInstall(dir: string): boolean {
   return !!dir && existsSync(join(dir, '.git'));
 }
 
+function fetchDist(run: Run): Promise<string> {
+  return run(['fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/dist:refs/remotes/origin/dist']);
+}
+
 export async function checkUpdate(dir: string, local: string, run = gitRunner(dir)): Promise<UpdateState> {
   if (!isGitInstall(dir)) return { kind: 'nogit' };
   try {
-    await run(['fetch', '--quiet', 'origin', 'dist']);
+    await fetchDist(run);
     const latest = JSON.parse(await run(['show', 'origin/dist:manifest.json']))?.version;
     if (typeof latest !== 'string' || !/^\d+\.\d+\.\d+$/.test(latest)) {
       return { kind: 'error', message: 'Invalid dist manifest version' };
@@ -48,5 +52,6 @@ export async function checkUpdate(dir: string, local: string, run = gitRunner(di
 }
 
 export async function applyUpdate(run: Run): Promise<void> {
-  await run(['pull', '--ff-only', 'origin', 'dist']);
+  await fetchDist(run);
+  await run(['merge', '--ff-only', 'refs/remotes/origin/dist']);
 }

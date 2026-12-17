@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { applyUpdate, checkUpdate, gitRunner, isNewer, type Run } from '../src/setup/update';
 
+const fetchDist = ['fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/dist:refs/remotes/origin/dist'];
+
 test('Update compares numeric version components', () => {
   assert.equal(isNewer('0.5.2', '0.5.1'), true);
   assert.equal(isNewer('0.10.0', '0.9.0'), true);
@@ -18,7 +20,7 @@ test('Update suppresses interactive Git prompts and reports only a sanitized fir
     callback: (error: Error, stdout: string, stderr: string) => void) => {
     callback(new Error('failed'), '', 'fatal: https://test@example.invalid/dist\nsecond line');
   });
-  await assert.rejects(gitRunner('plugin')(['fetch', '--quiet', 'origin', 'dist']),
+  await assert.rejects(gitRunner('plugin')(fetchDist),
     { message: 'fatal: https://***@example.invalid/dist' });
   const { env, timeout, windowsHide } = exec.mock.calls[0].arguments[2] ?? {};
   assert.ok(env);
@@ -42,14 +44,14 @@ test('Update skips ZIP installs and distinguishes current, available and failed 
   assert.deepEqual(calls, []);
   await mkdir(join(dir, '.git'));
   assert.deepEqual(await checkUpdate(dir, '0.5.1', run), { kind: 'available', latest: '0.5.2' });
-  assert.deepEqual(calls, [['fetch', '--quiet', 'origin', 'dist'], ['show', 'origin/dist:manifest.json']]);
+  assert.deepEqual(calls, [fetchDist, ['show', 'origin/dist:manifest.json']]);
   assert.deepEqual(await checkUpdate(dir, '0.5.2', run), { kind: 'current' });
   assert.deepEqual(await checkUpdate(dir, '0.6.0', run), { kind: 'current' });
   assert.deepEqual(await checkUpdate(dir, '0.5.1', async () => { throw new Error('offline'); }),
     { kind: 'error', message: 'offline' });
   assert.equal((await checkUpdate(dir, '0.5.1', async () => '{}')).kind, 'error');
   await applyUpdate(run);
-  assert.deepEqual(calls[calls.length - 1], ['pull', '--ff-only', 'origin', 'dist']);
+  assert.deepEqual(calls.slice(-2), [fetchDist, ['merge', '--ff-only', 'refs/remotes/origin/dist']]);
 });
 
 test('Update fast-forwards dist and preserves local settings and conflicting edits', async t => {
@@ -79,8 +81,13 @@ test('Update fast-forwards dist and preserves local settings and conflicting edi
   assert.equal(JSON.parse(await readFile(manifest, 'utf8')).version, '0.5.2');
   assert.equal(await readFile(data, 'utf8'), '{"updateCheck":false}');
 
-  await writeFile(manifest, 'local edit');
+  await gitRunner(dir)(['config', '--add', 'branch.dist.merge', 'refs/heads/main']);
   await publish('0.5.3');
+  await applyUpdate(gitRunner(dir));
+  assert.equal(JSON.parse(await readFile(manifest, 'utf8')).version, '0.5.3');
+
+  await writeFile(manifest, 'local edit');
+  await publish('0.5.4');
   await assert.rejects(applyUpdate(gitRunner(dir)), (error: Error) => !/[\r\n]/.test(error.message));
   assert.equal(await readFile(manifest, 'utf8'), 'local edit');
   assert.equal(await readFile(data, 'utf8'), '{"updateCheck":false}');

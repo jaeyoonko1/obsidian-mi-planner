@@ -49,7 +49,7 @@ Install from your vault folder, then enable MI-Planner in Obsidian.
 볼트 폴더에서 업데이트하거나 플러그인 폴더의 update.cmd를 실행한 뒤 플러그인을 다시 불러오세요.
 Update from the vault folder or run update.cmd in the plugin folder, then reload the plugin.
 
-    git -C .obsidian/plugins/mi-planner pull
+    git -C .obsidian/plugins/mi-planner fetch --no-tags origin +refs/heads/dist:refs/remotes/origin/dist && git -C .obsidian/plugins/mi-planner merge --ff-only origin/dist
 `);
 for (const [name, data] of files) {
   if (!data.length) throw new Error(`Empty release file: ${name}`);
