@@ -1,0 +1,21 @@
+node_modules/
+dist/
+perf-vault/
+qa/.tmp/
+test-results/
+playwright-report/
+sample-vault/.obsidian/plugins/
+sample-vault/.obsidian/workspace*.json
+
+/_discard/
+/release/
+/tools/orchestra/out/
+/qa/.profiles/
+.tmp-*/
+
+# public repo: local-only artifacts
+qa/screens/
+/tools/orchestra/out*/
+*.log
+.env*
+/run-WP-*.cmd

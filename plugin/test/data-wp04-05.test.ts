@@ -1,0 +1,570 @@
+import assert from 'node:assert/strict';
+import { moveEntry } from '../src/data/folderNotes';
+import { assertMove, available, conversion, folderBody, isBody, noteTree, treePath, zone } from '../src/core/noteTree';
+import type { Context } from '../src/contract';
+import { EventEmitter } from 'node:events';
+import test from 'node:test';
+import type { App, Plugin } from 'obsidian';
+import { createWorkspaceData, searchIndex } from '../src/data/workspace';
+import { issueBacklinks, stepBacklinks } from '../src/data/backlinks';
+import { Conflict } from '../src/data/conflict';
+import { replaceFrontmatter, splitDocument } from '../src/data/document';
+import { BodySearch, saveReplacement } from '../src/editor/findDocuments';
+import { PLAN_COLUMNS } from '../src/core/plan/table';
+import { sha256 } from '../src/core/hash';
+
+const yaml = { parse: JSON.parse, stringify: JSON.stringify };
+const issuePath = 'MI/이슈/T-0001.md';
+const notePath = 'MI/노트/N-0001.md';
+const journalPath = 'MI/일지/2026/2026-12-15.md';
+const issueFields = { mi_type: 'issue', mi_id: 'T-0001', title: '합성 BSP', level: 'issue', status: 'todo', step: 'S-000001' };
+const document = (fields: object, body = '') => `---\n${JSON.stringify(fields)}\n---\n${body}`;
+
+function fixture(initial: Record<string, string> = {}) {
+  const files = new Map(Object.entries(initial));
+  const folders = new Set(['MI', ...Object.keys(initial).map(path => path.slice(0, path.lastIndexOf('/')))]);
+  const removed = new Map<string, string>();
+  const metadata = new EventEmitter();
+  const vaultEvents = new EventEmitter();
+  const cleanups: Array<() => void> = [];
+  const abstract = (path: string) => ({ path });
+  const hide = (path: string) => path.split('/').some(part => part.startsWith('.'));
+  const visibleFile = (path: string) => files.has(path) && !hide(path) ? abstract(path) : null;
+  const visibleFolder = (path: string) => folders.has(path) && !hide(path) ? {path,children:[...files.keys()].filter(p=>p.startsWith(path+'/'))} : null;
+  const requireInternal = (path: string) => assert.ok(hide(path), `expected adapter-only path: ${path}`);
+  const requireVisible = (path: string) => assert.ok(!hide(path), `native Vault cannot see: ${path}`);
+  const read = (path: string): string => {
+    const content = files.get(path);
+    if (content === undefined) throw new Error(`Missing fixture file: ${path}`);
+    return content;
+  };
+  let beforeProcess: ((path: string) => void) | undefined;
+  const change = (path: string) => {
+    if (path.endsWith('.md')) {
+      const content = read(path);
+      metadata.emit('changed', abstract(path), content, { frontmatter: splitDocument(content, yaml).fields });
+    }
+    vaultEvents.emit('modify', abstract(path));
+  };
+  const adapter = {
+    exists: async (path: string) => (requireInternal(path), files.has(path) || folders.has(path)),
+    read: async (path: string) => (requireInternal(path), read(path)),
+    mkdir: async (path: string) => { requireInternal(path); folders.add(path); },
+    write: async (path: string, text: string) => { requireInternal(path); files.set(path, text); },
+    process: async (path: string, fn: (text: string) => string) => {
+      requireInternal(path);
+      const result = fn(read(path));
+      files.set(path, result);
+      return result;
+    },
+    trashSystem: async () => false,
+    trashLocal: async (path: string) => { requireInternal(path); removed.set(path, read(path)); files.delete(path); },
+  };
+  const app = {
+    vault: {
+      adapter,
+      getFileByPath: visibleFile,
+      getFolderByPath: visibleFolder,
+      getAbstractFileByPath: (path: string) => visibleFile(path) ?? visibleFolder(path),
+      getMarkdownFiles: () => [...files.keys()].filter(path => !hide(path) && path.endsWith('.md')).map(abstract),
+      read: async ({ path }: { path: string }) => (requireVisible(path), read(path)),
+      createFolder: async (path: string) => { requireVisible(path); folders.add(path); return {path,children:[]}; },
+      create: async (path: string, text: string) => {
+        requireVisible(path);
+        assert.ok(!files.has(path));
+        files.set(path, text);
+        vaultEvents.emit('create', abstract(path));
+        return abstract(path);
+      },
+      process: async ({ path }: { path: string }, fn: (text: string) => string) => {
+        requireVisible(path);
+        beforeProcess?.(path);
+        const result = fn(read(path));
+        files.set(path, result);
+        change(path);
+        return result;
+      },
+      createBinary: async (path: string, bytes: ArrayBuffer) => {
+        requireVisible(path);
+        files.set(path, Buffer.from(bytes).toString('hex'));
+      },
+      getResourcePath: ({ path }: { path: string }) => `fixture:${path}`,
+      on: vaultEvents.on.bind(vaultEvents),
+    },
+    metadataCache: {
+      on: metadata.on.bind(metadata),
+      getFileCache: ({ path }: { path: string }) => ({ frontmatter: splitDocument(read(path), yaml).fields }),
+      resolvedLinks: { [journalPath]: { [issuePath]: 1 }, '외부.md': { [issuePath]: 1 } },
+    },
+    fileManager: {
+      trashFile: async ({ path }: { path: string }) => {
+        if (folders.has(path)) {
+          assert.ok(![...files.keys()].some(file => file.startsWith(path+'/')));
+          folders.delete(path);
+          return true;
+        }
+        removed.set(path, read(path));
+        files.delete(path);
+        vaultEvents.emit('delete', abstract(path));
+        return true;
+      },
+      renameFile: async ({ path }: { path: string }, to: string) => {
+        files.set(to, read(path));
+        files.delete(path);
+        vaultEvents.emit('rename', abstract(to), path);
+      },
+      getAvailablePathForAttachment: async (name: string) => 'other/' + name,
+      processFrontMatter: async ({ path }: { path: string }, fn: (fields: Record<string, unknown>) => void) => {
+        const before = read(path);
+        const { fields } = splitDocument(before, yaml);
+        fn(fields);
+        files.set(path, replaceFrontmatter(before, fields, yaml));
+        change(path);
+      },
+    },
+  } as unknown as App;
+  const plugin = {
+    registerEvent() {},
+    register: (fn: () => void) => cleanups.push(fn),
+  } as unknown as Plugin;
+  return {
+    app, plugin, files, folders, removed, change,
+    setup: () => createWorkspaceData(app, plugin, yaml),
+    close: () => cleanups.forEach(fn => fn()),
+    intercept: (fn: (path: string) => void) => { beforeProcess = fn; },
+  };
+}
+
+test('Index handles create, metadata change, rename and trash while excluding backups and hidden files', async t => {
+  const setup = fixture({
+    [issuePath]: document(issueFields),
+    'MI/.mi/hidden.md': document({ ...issueFields, mi_id: 'T-0040' }),
+    'MI/보관/old.md': document({ ...issueFields, mi_id: 'T-0050' }),
+    [journalPath]: document({ mi_type: 'journal', mi_id: 'jr/2026-12-15' }, 'S-000001'),
+  });
+  const data = await setup.setup();
+  t.after(setup.close);
+  assert.deepEqual([...data.issues.keys()], ['T-0001']);
+  assert.equal(searchIndex(data, 'bsp')[0]?.id, 'T-0001');
+  assert.deepEqual(issueBacklinks(setup.app, issuePath), [journalPath]);
+  assert.deepEqual((await stepBacklinks(data, 'S-000001', '2026-12-15')).journals, [journalPath]);
+  await data.commit('노트 생성', [{ path: notePath, expected: null, text: document({ mi_type: 'note', mi_id: 'N-0001' }) }]);
+  assert.equal(data.notes.get('N-0001')?.path, notePath);
+  setup.files.set(issuePath, document({ ...issueFields, status: 'hold' }));
+  setup.change(issuePath);
+  assert.equal(data.issues.get('T-0001')?.status, 'hold');
+  await data.move(notePath, 'MI/노트/이동.md');
+  assert.equal(data.notes.get('N-0001')?.title, '이동');
+  await data.commit('휴지통', [{ path: issuePath, trash: true, expected: setup.files.get(issuePath)! }]);
+  assert.ok(setup.removed.has(issuePath));
+  assert.equal(data.issues.has('T-0001'), false);
+  await data.undo();
+  assert.equal(data.issues.get('T-0001')?.status, 'hold');
+});
+
+test('Hidden adapter-only state persists, merges external keys and supports board undo', async t => {
+  const setup = fixture({ 'MI/.mi/state.json': '{"old":true}' });
+  const data = await setup.setup();
+  t.after(setup.close);
+  assert.equal(data.state('old', false), true);
+  setup.files.set('MI/.mi/state.json', '{"old":true,"external":8}');
+  await data.remember('panel', ['합성']);
+  assert.deepEqual(JSON.parse(setup.files.get('MI/.mi/state.json')!), { old: true, external: 8, panel: ['합성'] });
+  assert.equal(data.state('external', 0), 8);
+  const board = 'MI/.mi/boards/custom.json';
+  await data.commit('보드', [{ path: board, text: '{"positions":{}}', expected: null }]);
+  assert.equal(await data.read(board), '{"positions":{}}');
+  assert.ok(setup.folders.has('MI/.mi/boards'));
+  assert.equal(setup.app.vault.getFileByPath(board), null);
+  await data.undo();
+  assert.equal(await data.read(board), null);
+  await data.redo();
+  assert.equal(await data.read(board), '{"positions":{}}');
+  assert.equal((await setup.setup()).state('old', false), true);
+});
+
+test('Grouped writes roll back and retain the draft when an external write wins the CAS', async t => {
+  const original = document(issueFields, '원문');
+  const setup = fixture({ [issuePath]: original, [journalPath]: '일지' });
+  const data = await setup.setup();
+  t.after(setup.close);
+  setup.intercept(path => { if (path === journalPath) setup.files.set(journalPath, '외부 수정'); });
+  await assert.rejects(data.commit('일지와 이슈 수정', [
+    { path: issuePath, fields: { status: 'doing' }, expected: original },
+    { path: journalPath, text: '초안', expected: '일지' },
+  ]), Conflict);
+  assert.equal(setup.files.get(issuePath), original);
+  assert.equal(setup.files.get(journalPath), '외부 수정');
+  const recovery = setup.files.get('MI/.mi/recovery.json')!;
+  assert.match(recovery, /초안/);
+  assert.ok([...setup.files.entries()].some(([path, body]) => path.startsWith('MI/보관/') && body === original));
+  setup.intercept(() => undefined);
+  await data.commit('일지와 이슈 수정', [
+    { path: issuePath, fields: { status: 'doing' } },
+    { path: journalPath, text: '수정', expected: sha256('외부 수정') },
+  ]);
+  await data.undo();
+  assert.equal(setup.files.get(issuePath), original);
+  assert.equal(setup.files.get(journalPath), '외부 수정');
+  await data.redo();
+  assert.equal(data.issues.get('T-0001')?.status, 'doing');
+  assert.equal(setup.files.get(journalPath), '수정');
+  assert.match(setup.files.get('MI/.mi/recovery.json')!, /초안/);
+});
+
+test('Plan writes coalesce for 500ms, preserve the memo and reject a stale second edit', async t => {
+  const path = 'MI/제품/합성/Plan.md';
+  const planFields = { mi_type: 'plan', mi_id: 'PL-000001', product: 'P-000001', plan: 'Plan' };
+  const body = `\n| ${PLAN_COLUMNS.join(' | ')} |\n| ${PLAN_COLUMNS.map(() => '---').join(' | ')} |\n| S-000001 | 1 | 합성 | mi |  |  |  |  | 4 |  |  |  |\n\n합성 메모\n`;
+  const setup = fixture({ [path]: document(planFields, body) });
+  const data = await setup.setup();
+  t.after(setup.close);
+  const [row] = await data.steps('PL-000001');
+  let count = 0;
+  setup.intercept(candidate => { if (candidate === path) count++; });
+  await Promise.all([
+    data.writeSteps('PL-000001', [{ ...row, name: '중간' }]),
+    data.writeSteps('PL-000001', [{ ...row, name: '최종' }]),
+  ]);
+  assert.equal(count, 1);
+  assert.equal((await data.steps('PL-000001'))[0].name, '최종');
+  assert.match(setup.files.get(path)!, /\n\n합성 메모\n$/);
+  assert.equal(splitDocument(setup.files.get(path)!, yaml).fields.steps_file, 'Plan.steps.tsv');
+  assert.match(setup.files.get('MI/제품/합성/Plan.steps.tsv')!, /최종/);
+  assert.doesNotMatch(setup.files.get(path)!, /\| id \|/);
+  const stale = data.writeSteps('PL-000001', [{ ...row, name: '충돌 초안' }]);
+  setup.files.set(path, setup.files.get(path)!.replace('합성 메모', '외부 메모'));
+  setup.change(path);
+  await assert.rejects(stale, Conflict);
+  assert.match(setup.files.get(path)!, /외부 메모/);
+});
+
+test('Attachments stay inside the vault attachment directory and keep both colliding files', async t => {
+  const setup = fixture();
+  const data = await setup.setup();
+  t.after(setup.close);
+  const first = await data.attach(new Blob(['first']), 'sample.png');
+  const second = await data.attach(new Blob(['second']), 'sample.png');
+  assert.equal(first, 'MI/첨부/sample.png');
+  assert.equal(second, 'MI/첨부/sample 1.png');
+  assert.equal(data.resource(first), `fixture:${first}`);
+  await assert.rejects(data.read('MI/../external.md'), /경로/);
+});
+
+test('A Plan declaring steps_file edits Step TSV without changing Plan Markdown', async t => {
+  const path = 'MI/제품/합성/Plan.md';
+  const sidecar = 'MI/제품/합성/Plan.steps.tsv';
+  const original = document({
+    mi_type: 'plan', mi_id: 'PL-000001', product: 'P-000001', plan: 'Plan', steps_file: 'Plan.steps.tsv',
+  }, '합성 메모\n');
+  const setup = fixture({
+    [path]: original,
+    [sidecar]: 'id\tkind\tname\tstage\textra\nS-000001\tmi\tA|B\t5\tA\\tB\\nC\n',
+  });
+  const data = await setup.setup();
+  t.after(setup.close);
+  const [step] = await data.steps('PL-000001');
+  assert.equal(step.extra, 'A\tB\nC');
+  await data.writeSteps('PL-000001', [{ ...step, name: '수정' }]);
+  assert.equal(setup.files.get(path), original);
+  assert.equal((await data.steps('PL-000001'))[0].name, '수정');
+  assert.match(setup.files.get(sidecar)!, /A\\tB\\nC/);
+  await data.undo();
+  assert.equal((await data.steps('PL-000001'))[0].name, 'A|B');
+});
+
+test('Synthetic 6,000-file metadata index and BSP lookup', async t => {
+  const paths = Object.fromEntries([
+    ...Array.from({ length: 1_000 }, (_, index) => {
+      const id = 'T-' + String(index + 1).padStart(4, '0');
+      return [`MI/이슈/${id}.md`, document({ ...issueFields, mi_id: id, title: '합성 이슈' })];
+    }),
+    ...Array.from({ length: 5_000 }, (_, index) => {
+      const id = 'N-' + String(index + 1).padStart(4, '0');
+      const name = index === 4_999 ? 'BSP' : id;
+      return [`MI/노트/${name}.md`, document({ mi_type: 'note', mi_id: id })];
+    }),
+  ]);
+  const setup = fixture(paths);
+  const start = performance.now();
+  const data = await setup.setup();
+  const indexMs = performance.now() - start;
+  t.after(setup.close);
+  assert.equal(data.issues.size, 1_000);
+  assert.equal(data.notes.size, 5_000);
+  const searchStart = performance.now();
+  const results = searchIndex(data, 'bsp');
+  const searchMs = performance.now() - searchStart;
+  assert.equal(results[0].id, 'N-5000');
+  t.diagnostic(`Synthetic metadata index ${indexMs.toFixed(2)} ms, search ${searchMs.toFixed(2)} ms`);
+});
+
+test('O-27 center and boundaries, body identity, collision names and cycles', () => {
+  assert.deepEqual([0,.29,.3,.5,.7,.71,1].map(zone),['b','b','in','in','in','a','a']);
+  assert.equal(isBody('MI/노트/A/A.md'),true);
+  assert.equal(isBody('MI/노트/A/B.md'),false);
+  assert.equal(isBody('MI/노트/노트.md'),false);
+  assert.deepEqual(conversion('A.md',()=>undefined), {folder:'A', body:'A/A.md', created:true});
+  assert.deepEqual(conversion('A.md',p=>p==='A'?'folder':undefined),{folder:'A',body:'A/A.md',created:false});
+  assert.equal(conversion('A.md',p=>p==='A/A.md'?'file':undefined).body,'A (2)/A (2).md');
+  assert.equal(available('A/B.md',p=>['A/B.md','A/B (2).md'].includes(p)),'A/B (3).md');
+  assert.throws(()=>assertMove('A','A/B'),/자기 하위/);
+  assert.throws(()=>assertMove('A','A'),/자기/);
+  assert.doesNotThrow(()=>assertMove('A','AB'));
+});
+
+const prefix = 'MI/노트/';
+const text = (id:string,order:number) => document({mi_type:'note',mi_id:id,mi_order:order},id+' body');
+const pair = {[prefix+'A.md']:text('N-0001',1), [prefix+'B.md']:text('N-0002',2), [treePath]:'{}'};
+test('O-27 rename and order share one undo/redo entry',async t=>{
+  const fx=fixture(pair);
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await moveEntry(ctx,prefix+'B.md',prefix+'A.md','in');
+  const folder=prefix+'A';
+  assert.equal(fx.files.get(folderBody(folder)),pair[prefix+'A.md']);
+  const tree=noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)!));
+  assert.equal(tree.get(folder)?.note?.id,'N-0001');
+  assert.deepEqual(tree.get(folder)?.children.map(c=>c.path),[folder+'/B.md']);
+  await data.undo();
+  for(const [key,value] of Object.entries(pair)) assert.equal(fx.files.get(key),value);
+  assert.ok(!fx.folders.has(folder));
+  await data.redo();
+  assert.ok(fx.files.has(folder+'/B.md'));
+  await moveEntry(ctx,folder+'/B.md',folder,'a');
+  assert.ok(fx.files.has(folderBody(folder)));
+  assert.ok(fx.files.has(prefix+'B.md'));
+});
+
+for (const failure of ['second rename','order write']) test('O-27 rollback after '+failure,async t=>{
+  const fx=fixture(pair);
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const rename=fx.app.fileManager.renameFile;
+  fx.app.fileManager.renameFile=async (file,to)=>{
+    if (to.endsWith('/A/B.md') && failure==='second rename') throw Error('injected failure');
+    await rename(file,to);
+  };
+  if (failure==='order write') fx.intercept(path=>{if(path.endsWith('/A/B.md'))throw Error('injected failure')});
+  await assert.rejects(moveEntry(ctx,prefix+'B.md',prefix+'A.md','in'),/injected failure/);
+  for(const [key,value] of Object.entries(pair)) assert.equal(fx.files.get(key),value);
+  assert.ok(!fx.folders.has(prefix+'A'));
+  assert.ok(!fx.files.has(prefix+'A/B.md'));
+  await data.undo();
+  assert.ok(fx.files.has(prefix+'A.md'));
+});
+
+test('O-27 merge preserves an existing sibling and warns about numbering',async t=>{
+  const old=prefix+'A/B.md';
+  const fx=fixture({...pair,[old]:text('N-0003',0)});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const warnings:string[]=[];
+  const ctx={data,refresh(){},notify:(msg:string)=>warnings.push(msg)} as unknown as Context;
+  assert.equal(await moveEntry(ctx,prefix+'B.md',prefix+'A.md','in'),prefix+'A/B (2).md');
+  assert.equal(fx.files.get(old),text('N-0003',0));
+  assert.match(warnings[0],/B \(2\)/);
+  await data.undo();
+  assert.ok(fx.folders.has(prefix+'A'));
+  assert.equal(fx.files.get(old),text('N-0003',0));
+});
+
+test('O-29 stale undo toast never rolls back a newer edit', async t => {
+  const fx = fixture(pair);
+  t.after(fx.close);
+  const data = await fx.setup();
+  const path = prefix + 'A.md';
+  const first = pair[path] + 'first';
+  const second = first + 'next';
+  await data.commit('계획일 이동', [{path, text:first, expected:pair[path]}]);
+  const undo = data.captureUndo!()!;
+  assert.equal(undo.label, '계획일 이동');
+  const pending = data.commit('새 편집', [{path, text:second, expected:first}]);
+  await assert.rejects(undo.run(), /최근 변경/);
+  await pending;
+  assert.equal(fx.files.get(path), second);
+  await data.captureUndo!()!.run();
+  assert.equal(fx.files.get(path), first);
+});
+
+test('WP25-4 접기 대상은 모델 전체의 일반 폴더와 폴더 노트뿐이다', async () => {
+  const tree = await import('../src/core/noteTree');
+  const nodes = noteTree(['A.md', '상위/하위/하위.md', '상위/하위/B.md'].map((path, order) => ({
+    id: 'N-' + order, title: path, path: 'MI/노트/' + path, order, issue: '', step: '',
+  })), { 'MI/노트/빈 폴더': 4 });
+  assert.equal(typeof tree.noteBranchPaths, 'function');
+  const paths = tree.noteBranchPaths(nodes);
+  assert.deepEqual(paths.sort(), ['MI/노트/상위', 'MI/노트/상위/하위', 'MI/노트/빈 폴더'].sort());
+  const collapsed = new Set(['P1', 'journals', ...paths]);
+  paths.forEach(path => collapsed.delete(path));
+  assert.deepEqual([...collapsed].sort(), ['P1', 'journals']);
+  paths.forEach(path => collapsed.add(path));
+  assert.ok(paths.every(path => collapsed.has(path)));
+  assert.deepEqual(tree.noteBranchPaths(noteTree([], {})), []);
+});
+
+const iconStatePath = 'MI/.mi/state.json';
+const noteIconKey = 'noteIcon:N-0012';
+const microscope = {shape:'microscope',color:'teal'};
+const iconNotes = {
+  [notePath]: document({mi_type:'note',mi_id:'N-0012'}),
+  ['MI/노트/다른.md']: document({mi_type:'note',mi_id:'N-0013'}),
+};
+
+test('WP25-5 보기 상태 호환 · 무변환, 개별 병합과 초기화, 보관, 삭제 후 새 ID', async t => {
+  const base = {navigationOpen:[],structureBoards:{scope:'personal'},unknown:[3]};
+  const fx = fixture({...iconNotes,[iconStatePath]:JSON.stringify(base)});
+  t.after(fx.close);
+  const data = await fx.setup(), other = await fx.setup();
+  assert.equal(data.state(noteIconKey,null),null);
+  assert.equal(fx.files.size,3);
+  assert.equal(fx.files.get(iconStatePath),JSON.stringify(base));
+  await Promise.all([data.remember(noteIconKey,microscope,{expected:null}),
+    other.remember('noteIcon:N-0013',{shape:'star',color:'pink'},{expected:null})]);
+  const restored = await fx.setup();
+  assert.deepEqual(restored.state(noteIconKey,null),microscope);
+  assert.equal(data.captureUndo?.(),undefined);
+  await restored.remember(noteIconKey,null,{expected:microscope});
+  const saved = JSON.parse(fx.files.get(iconStatePath)!);
+  assert.equal(Object.hasOwn(saved,noteIconKey),false);
+  assert.deepEqual(saved,{...base,'noteIcon:N-0013':{shape:'star',color:'pink'}});
+  assert.ok([...fx.files].some(([path,text])=>path.startsWith('MI/보관/') && text===JSON.stringify(base)));
+  fx.files.set(notePath,document({mi_type:'note',mi_id:'N-0099'}));
+  fx.change(notePath);
+  await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}),/노트/);
+  assert.equal(data.state('noteIcon:N-0099',null),null);
+});
+
+test('WP25-5 같은 키 충돌 거부와 재확인, 다른 키 CAS 재시도', async t => {
+  const fx=fixture({...iconNotes,[iconStatePath]:'{}'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const other = {shape:'book-open',color:'blue'};
+  fx.files.set(iconStatePath,JSON.stringify({[noteIconKey]:other}));
+  await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}),/다른 창/);
+  assert.deepEqual(data.state(noteIconKey,null),other);
+  const adapter=fx.app.vault.adapter, process=adapter.process.bind(adapter);
+  let race=true;
+  adapter.process=async (path,fn)=>{
+    if (path===iconStatePath && race) {
+      race=false;
+      fx.files.set(path,JSON.stringify({[noteIconKey]:other, external:true}));
+    }
+    return process(path,fn);
+  };
+  await data.remember(noteIconKey,microscope,{expected:other});
+  assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!),{[noteIconKey]:microscope,external:true});
+});
+
+test('WP25-5 손상된 JSON, 보관 실패와 허용하지 않은 모양·색은 원본을 보존한다', async t=>{
+  const fx=fixture({...iconNotes,[iconStatePath]:'{}'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  for (const text of ['{','[]','null']) {
+    fx.files.set(iconStatePath,text);
+    await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}));
+    assert.equal(fx.files.get(iconStatePath),text);
+  }
+  fx.files.set(iconStatePath,'{}');
+  for (const bad of [{...microscope,shape:'missing'}, {...microscope,shape:'<img>'}, {...microscope,color:'var(--x)'}, {...microscope,html:'<svg>'}]) {
+    await assert.rejects(data.remember(noteIconKey,bad,{expected:null}));
+  }
+  fx.app.vault.adapter.write=async()=>{throw Error('backup failed')};
+  await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}),/backup failed/);
+  assert.equal(fx.files.get(iconStatePath),'{}');
+});
+
+test('WP25-5 상태 파일이 없을 때도 두 창의 최초 아이콘을 병합한다',async t=>{
+  const fx=fixture(iconNotes);
+  t.after(fx.close);
+  const a=await fx.setup(), b=await fx.setup();
+  await Promise.all([a.remember(noteIconKey,microscope,{expected:null}),
+    b.remember('noteIcon:N-0013',microscope,{expected:null})]);
+  assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!),{[noteIconKey]:microscope,'noteIcon:N-0013':microscope});
+});
+
+test('WP25-5 보관하는 사이 삭제된 노트에는 아이콘을 쓰지 않는다',async t=>{
+  const fx=fixture({...iconNotes,[iconStatePath]:'{}'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const adapter=fx.app.vault.adapter;
+  const write=adapter.write.bind(adapter);
+  adapter.write=async(path,text)=>{
+    await write(path,text);
+    if(path.startsWith('MI/보관/')) await fx.app.fileManager.trashFile(fx.app.vault.getFileByPath(notePath)!);
+  };
+  await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}),/노트/);
+  assert.equal(fx.files.get(iconStatePath),'{}');
+});
+
+test('WP25-6 노트별 저장과 취소 · 원본 보관, 부분 실패와 50건 밖 복구',async t=>{
+  const list=Array.from({length:51},(_,i)=>{
+    const id='N-'+String(i+1).padStart(4,'0'), path='MI/노트/'+id+'.md';
+    const before=document({mi_type:'note',mi_id:id},i?'합성':'합성 합성');
+    return {id,path,before,after:before.replaceAll('합성','대체')};
+  });
+  const setup=fixture(Object.fromEntries(list.map(item=>[item.path,item.before])));
+  t.after(setup.close);
+  const data=await setup.setup(), [a,b]=list;
+  const backups=()=>[...setup.files].filter(([path])=>path.startsWith('MI/보관/'));
+  await saveReplacement(data,{...a,after:a.before});
+  assert.equal(backups().length,0);
+  for(const item of [a,b])await saveReplacement(data,item);
+  assert.deepEqual(backups().map(([,text])=>text),[a.before,b.before]);
+  await data.undo();
+  assert.equal(setup.files.get(b.path),b.before);
+  assert.equal(setup.files.get(a.path),a.after);
+  await data.undo();
+  assert.equal(setup.files.get(a.path),a.before);
+  setup.files.set(b.path,'외부 변경');
+  await assert.rejects(saveReplacement(data,b));
+  assert.equal(setup.files.get(b.path),'외부 변경');
+  setup.files.set(b.path,b.before);
+  for(const item of list)await saveReplacement(data,item);
+  const restore={...a,before:a.after,after:a.before};
+  await saveReplacement(data,restore);
+  assert.equal(setup.files.get(a.path),a.before);
+  await assert.rejects(saveReplacement(data,restore));
+  assert.equal(setup.files.get(b.path),b.after);
+});
+
+test('WP25-6 6천 노트 · 요청 전 읽기 0, 이전 세대 중단, 경로별 무효화와 재시도',async()=>{
+  const notes = new Map(Array.from({length:6000},(_,i)=>[String(i),{id:String(i),path:String(i),title:'같은 제목'}]));
+  let reads=0, active=0, peak=0, fail=true;
+  const data={notes,read:async(path:string)=>{
+    reads++; peak=Math.max(peak,++active); await Promise.resolve(); active--;
+    if(fail && path==='5234')throw Error('read');
+    return path==='5999'?'최종 '.repeat(55):'이전';
+  }} as unknown as Context['data'];
+  const search = new BodySearch(data);
+  assert.equal(reads,0);
+  const old=search.run('이전',false);
+  const latest=await search.run('최종',false);
+  assert.equal(await old,undefined);
+  assert.equal(latest?.groups[0].hits.length,55);
+  assert.equal(latest?.failed,1);
+  assert.ok(peak<=16);
+  fail=false;
+  const prior=reads;
+  search.invalidate('1');
+  const retry=await search.run('최종',false);
+  assert.equal(retry?.failed,0);
+  assert.equal(reads-prior,2);
+});
+
+test('WP25-6 보관 실패 시 원본과 이력 유지',async t=>{
+  const id='N-0001',before=document({mi_type:'note',mi_id:id},'원문');
+  const setup=fixture({[notePath]:before});
+  t.after(setup.close);
+  const data=await setup.setup();
+  const create=setup.app.vault.create.bind(setup.app.vault);
+  setup.app.vault.create=(path,text,options)=>{
+    if(path.startsWith('MI/보관/'))throw Error('백업 실패');
+    return create(path,text,options);
+  };
+  await assert.rejects(saveReplacement(data,{id,path:notePath,before,after:before+'추가'}),/백업 실패/);
+  assert.equal(setup.files.get(notePath),before);
+  assert.equal(data.captureUndo?.(),undefined);
+});

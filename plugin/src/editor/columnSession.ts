@@ -1,0 +1,229 @@
+// Document and layout queues adapted from MI_Planner f04aa8c, web/js/note-columns.js:13-18,69-225,598-664.
+import type { Data, Write } from '../contract';
+import { rowsOf } from '../core/markdown/columns';
+import { columnDocument, columnText, layoutFor, layoutMeta, verified, type Columns, type Layout, type LayoutMeta } from '../core/markdown/columnLayout';
+import { recoverEditorDraft, type TableReplay } from './save';
+
+export interface Frame {
+  columns: Columns;
+  layout: Layout;
+  ids: number[];
+  focus: number;
+}
+type Meta = LayoutMeta & { ids?: number[] };
+
+export const boundaryError = '열린 코드 블록이나 주석을 닫고 단 구분선을 확인하세요.';
+
+export class ColumnSession {
+  private header = '';
+  private expected: string;
+  private readonly key: string;
+  private readonly recovery;
+  private readonly drafts = new Map<number, string>();
+  private readonly past: Frame[] = [];
+  private readonly future: Frame[] = [];
+  private queue: Promise<void> = Promise.resolve();
+  private lastLayout: string;
+  private serial = 0;
+  private retired = false;
+  private unsaved = false;
+  conflict = false;
+  layoutFailed = false;
+  frame: Frame;
+
+  constructor(private readonly data: Data, readonly path: string, text: string,
+    private readonly status: (message: string) => void) {
+    this.key = 'column-layout:' + ([...data.notes.values()].find(note => note.path === path)?.id ?? path);
+    this.recovery = recoverEditorDraft(data, path);
+    const draft = this.recovery.draft;
+    this.expected = draft?.before ?? text;
+    this.unsaved = !!draft && draft.text !== text;
+    this.conflict = this.unsaved && this.expected !== text;
+    if (!this.conflict) this.expected = text;
+    this.frame = this.parse(draft?.text ?? text);
+    this.lastLayout = JSON.stringify(this.meta());
+    this.recover();
+  }
+
+  private parse(text: string): Frame {
+    const { header, columns } = columnDocument(text);
+    this.header = header;
+    const meta = this.data.state<Meta | null>(this.key, null);
+    const layout = layoutFor(meta, rowsOf(columns.separators).map(row => row.length));
+    const saved = meta?.ids;
+    const ids = Array.isArray(saved) && saved.length === columns.parts.length &&
+      saved.every(id => Number.isSafeInteger(id) && id >= 0) && new Set(saved).size === saved.length
+      ? saved : columns.parts.map((_, i) => i);
+    this.serial = Math.max(this.serial, ...ids) + 1;
+    return { columns, layout, ids, focus: 0 };
+  }
+
+  private meta() { return { ...layoutMeta(this.frame.layout), ids: this.frame.ids }; }
+  nextId() { return this.serial++; }
+  get undoable() { return this.past.length > 0; }
+  get failed() { return this.unsaved || this.drafts.size > 0; }
+  get prefix() { return this.header; }
+  get text() {
+    const { columns, ids } = this.frame;
+    const parts = columns.parts.map((part, i) => this.drafts.get(ids[i]) ?? part);
+    return columnText(this.header, { ...columns, parts });
+  }
+
+  private recover() {
+    this.recovery.update(this.failed || this.conflict ? { before: this.expected, text: this.text } : undefined);
+  }
+
+  close() {
+    this.retired = true;
+    this.recovery.retire();
+  }
+
+  async persist() {
+    const meta = this.meta();
+    const key = JSON.stringify(meta);
+    if (key === this.lastLayout && !this.layoutFailed) return;
+    try {
+      await this.data.remember(this.key, meta);
+      this.lastLayout = key;
+      this.layoutFailed = false;
+    } catch {
+      this.layoutFailed = true;
+      this.status('배치를 저장하지 못했어요. 다시 저장하세요.');
+    }
+  }
+
+  // Resolve each part against the latest committed parent, never the snapshot at mount time.
+  commit(id: number, label: string, writes: Write[], replay?: TableReplay) {
+    const write = writes[0];
+    if (writes.length !== 1 || !('text' in write) || write.path !== this.path) {
+      return Promise.reject(new Error('단 편집의 저장 대상을 확인하세요.'));
+    }
+    const run = this.queue.then(async () => {
+      const index = this.frame.ids.indexOf(id);
+      const { columns } = this.frame;
+      if (index < 0) throw new Error('편집할 단이 바뀌었어요. 다시 여세요.');
+      if (columns.parts[index] !== write.expected) {
+        if (columns.parts[index] === write.text) return;
+        this.drafts.set(id, write.text);
+        this.conflict = true;
+        this.recover();
+        throw new Error('단의 내용이 바뀌었어요. 초안을 복사하고 최신 본문을 여세요.');
+      }
+      const parts = [...columns.parts];
+      parts[index] = write.text;
+      try {
+        if (!replay || !await this.replay(replay === 'undo', { index, text: write.text })) {
+          await this.apply({ ...this.frame, columns: { ...columns, parts } }, label);
+        }
+        this.drafts.delete(id);
+        this.unsaved = false;
+        this.status('');
+      } catch (error) {
+        this.drafts.set(id, write.text);
+        this.status(error instanceof Error ? error.message : '저장하지 못했어요. 다시 시도하세요.');
+        throw error;
+      } finally { this.recover(); }
+    });
+    // Return the rejection to EditorSave while keeping subsequent column saves runnable.
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  async apply(next: Frame, label: string, history = true) {
+    if (this.conflict) throw new Error('다른 곳에서 바뀌었어요. 초안을 복사하고 최신 본문을 여세요.');
+    if (!verified(next.columns)) throw new Error(boundaryError);
+    const text = columnText(this.header, next.columns);
+    if (text !== this.expected) {
+      try {
+        await this.data.commit(label, [{ path: this.path, text, expected: this.expected }]);
+      } catch (error) {
+        const actual = await this.data.read(this.path);
+        if (actual !== text) {
+          this.conflict = actual !== this.expected;
+          throw error;
+        }
+      }
+      this.expected = text;
+    }
+    if (history) {
+      this.past.push(this.frame);
+      if (this.past.length > 20) this.past.shift();
+      this.future.length = 0;
+    }
+    this.frame = next;
+    if (!this.retired) this.status('');
+  }
+
+  async replace(before: string, after: string) {
+    const { header, columns } = columnDocument(after);
+    if (this.failed || this.text !== before || this.expected !== before || header !== this.header ||
+        JSON.stringify(columns.separators) !== JSON.stringify(this.frame.columns.separators)) throw Error(boundaryError);
+    if (after !== before) await this.apply({ ...this.frame, columns }, '노트 바꾸기');
+  }
+
+  async replay(undo: boolean, grid?: { index: number; text: string }) {
+    const [from, to] = undo ? [this.past, this.future] : [this.future, this.past];
+    const current = this.frame;
+    let i = from.length - 1;
+    // Several grid restores may share one debounced save. Match the exact
+    // snapshot without crossing a layout change or editing another column.
+    if (grid) {
+      for (; i >= 0; i--) {
+        const frame = from[i];
+        if (frame.ids !== current.ids || frame.layout !== current.layout ||
+            frame.columns.parts.some((part, j) => j !== grid.index && part !== current.columns.parts[j])) return false;
+        if (frame.columns.parts[grid.index] === grid.text) break;
+      }
+    }
+    if (i < 0) return false;
+    // The global Store history may now belong to another tab. Replay only this note under CAS.
+    await this.apply(from[i], undo ? '노트 되돌리기' : '노트 다시 실행', false);
+    to.push(current, ...from.splice(i + 1).reverse());
+    from.pop();
+    return true;
+  }
+
+  async drain() {
+    // An EditorSave draining a newer edit can enqueue another write after the first resolves.
+    let pending;
+    do {
+      pending = this.queue;
+      await pending;
+    } while (pending !== this.queue);
+  }
+
+  async refresh(force = false) {
+    await this.drain();
+    const pending = this.queue;
+    const text = await this.data.read(this.path);
+    // Never adopt bytes from a read that overlapped a local write.
+    if (pending !== this.queue || text === null || this.retired) return false;
+    if (!force && (this.conflict || this.failed || text === this.expected)) return false;
+    this.expected = text;
+    this.frame = this.parse(text);
+    this.lastLayout = JSON.stringify(this.meta());
+    this.past.length = this.future.length = 0;
+    this.drafts.clear();
+    this.unsaved = this.conflict = this.layoutFailed = false;
+    this.recover();
+    return true;
+  }
+
+  async settled(clean: boolean) {
+    await this.drain();
+    if (clean && !this.conflict && this.failed) {
+      // A child can return to its saved bytes without issuing another commit.
+      this.drafts.clear();
+      if (this.unsaved) {
+        try {
+          await this.apply(this.frame, '노트 초안 복원', false);
+          this.unsaved = false;
+        } catch (error) {
+          this.status(error instanceof Error ? error.message : '초안을 저장하지 못했어요. 다시 시도하세요.');
+        }
+      }
+      this.recover();
+    }
+    return clean && !this.failed && !this.conflict;
+  }
+}

@@ -1,0 +1,95 @@
+import type { Context, Note } from '../contract';
+import { safeHref } from '../core/markdown/sanitize';
+
+export interface LinkCandidate { target: string; label: string }
+
+function notes(ctx: Context): Note[] { return [...ctx.data.notes.values()]; }
+
+const normalize = (target: string) => target.replace(/\.md$/i, '').trim().normalize('NFC').toLowerCase();
+function findNote(ctx: Context, target: string): Note | undefined {
+  const value = normalize(target.split('#')[0]);
+  return notes(ctx).find(note => [note.path, note.title, note.id, note.path.split('/').pop() || '']
+    .some(key => normalize(key) === value));
+}
+
+const limit = 8;
+const collator = new Intl.Collator('ko');
+
+function matchQuality(title: string, word: string): number {
+  if (title.startsWith(word)) return 3;
+  let quality = 0;
+  for (let i = title.indexOf(word); i >= 0; i = title.indexOf(word, i + 1)) {
+    if (/[\s\p{P}]/u.test(title[i - 1])) return 2;
+    quality = 1;
+  }
+  return quality;
+}
+
+export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
+  const results: (LinkCandidate & { recent: number; quality: number })[] = [];
+  const words = normalize(query).split(/\s+/).filter(Boolean);
+  function consider(path: string, target: string, label: string): void {
+    const info = ctx.data.linkInfo(path);
+    if (!info || (results.length === limit && info.recent < results[limit - 1].recent)) return;
+    let quality = 0;
+    for (const word of words) {
+      if (!info.search.includes(word)) return;
+      quality += matchQuality(info.title, word);
+    }
+    if (info.duplicate) target = path.replace(/\.md$/i, '');
+    if (/[\[\]\\|\r\n]/.test(target)) return;
+    // Keep only the visible choices, even when an empty query matches the whole vault.
+    let index = results.length;
+    while (index > 0) {
+      const prev = results[index - 1];
+      if ((prev.recent - info.recent || prev.quality - quality || collator.compare(target, prev.target)) >= 0) break;
+      index--;
+    }
+    if (index === limit) return;
+    results.splice(index, 0, { target, label, recent: info.recent, quality });
+    if (results.length > limit) results.pop();
+  }
+  for (const issue of ctx.data.issues.values()) consider(issue.path, issue.id, issue.title);
+  for (const note of ctx.data.notes.values()) consider(note.path, note.title, note.title);
+  for (const [date, path] of ctx.data.journals) consider(path, path.replace(/\.md$/i, ''), date);
+  return results.map(({ target, label }) => ({ target, label }));
+}
+
+function journalDate(ctx: Context, target: string): string | undefined {
+  const path = target.replace(/\.md$/i, '') + '.md';
+  for (const [date, journal] of ctx.data.journals) if (journal === path) return date;
+}
+
+export function completionQuery(text: string, offset: number): { start: number; query: string } | null {
+  const match = /\[\[([^[\]\r\n|]*)$/.exec(text.slice(0, offset));
+  return match ? { start: match.index, query: match[1] } : null;
+}
+
+export function followLink(ctx: Context, target: string): void {
+  if (ctx.data.issues.has(target)) {
+    ctx.select({ issue: target });
+    ctx.open('inspector', target);
+  } else if (/^S-[0-9A-Z]{4,}$/.test(target)) {
+    ctx.select({ step: target });
+    ctx.open('inspector', target);
+  } else if (safeHref(target)) {
+    ctx.action('open-link', target);
+  } else {
+    const date = journalDate(ctx, target);
+    if (date) return ctx.open('day', date);
+    const note = findNote(ctx, target);
+    if (note) ctx.open('note', note.id);
+    else ctx.notify('링크 대상을 찾지 못했어요. 노트 이름을 확인하세요.');
+  }
+}
+
+export function previewLink(ctx: Context, target: string): { title: string; detail: string } {
+  const issue = ctx.data.issues.get(target);
+  if (issue) return { title: issue.title, detail: [target, issue.due && '납기 ' + issue.due].filter(Boolean).join(' · ') };
+  const date = journalDate(ctx, target);
+  if (date) return { title: date, detail: '일지 · ' + ctx.data.journals.get(date) };
+  const note = findNote(ctx, target);
+  if (note) return { title: note.title, detail: '노트 · ' + note.path };
+  if (safeHref(target) || /^S-/.test(target)) return { title: target, detail: '' };
+  return { title: target, detail: '링크 대상을 찾지 못했어요.' };
+}

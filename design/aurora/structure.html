@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ko" data-mode="dark" data-density="normal">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>구조 · MI Aurora</title>
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="targets.css">
+<script defer src="frame.js"></script>
+<body data-screen="structure">
+<section class="screen">
+<div class="vh"><h1>구조</h1><span class="sub tnum">이슈 21 · 하위가 있는 이슈 11</span><span class="sp"></span>
+<div class="seg" id="smode"><button data-m="tree" class="on" aria-pressed="true">이슈 계층</button><button data-m="class" class="" aria-pressed="false">분류 기준</button><button data-m="free" class="" aria-pressed="false">자유 배치</button></div><button class="btn pri" data-a="add"><svg class="i s" aria-hidden="true"><use href="#glyph-0"></use></svg>이슈 추가</button></div>
+<div class="tb"><span class="meta">계층</span><span class="lvchip" style="--c:var(--violet)"><svg class="i s" aria-hidden="true"><use href="#glyph-2"></use></svg>에픽</span><span class="arr">›</span><span class="lvchip" style="--c:var(--mint)"><svg class="i s" aria-hidden="true"><use href="#glyph-3"></use></svg>유형</span><span class="arr">›</span><span class="lvchip" style="--c:var(--peach)"><svg class="i s" aria-hidden="true"><use href="#glyph-4"></use></svg>프로젝트</span><span class="arr">›</span><span class="lvchip" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg>이슈</span><button class="btn ghost" data-a="lvedit"><svg class="i s" aria-hidden="true"><use href="#glyph-6"></use></svg>계층 편집</button></div>
+<div class="tb"><button class="btn" data-a="expand"><svg class="i s" aria-hidden="true"><use href="#glyph-7"></use></svg>모두 펼치기</button><button class="btn" data-a="collapse"><svg class="i s" aria-hidden="true"><use href="#glyph-8"></use></svg>모두 접기</button><button class="btn" data-a="focus"><svg class="i s" aria-hidden="true"><use href="#glyph-9"></use></svg>하위 이슈만</button><span class="vsep"></span><button class="btn" data-a="copy"><svg class="i s" aria-hidden="true"><use href="#glyph-10"></use></svg>복사</button><button class="btn" data-a="move"><svg class="i s" aria-hidden="true"><use href="#glyph-11"></use></svg>이동…</button><button class="btn danger" data-a="del"><svg class="i s" aria-hidden="true"><use href="#glyph-12"></use></svg>삭제</button><button class="btn" data-a="undo"><svg class="i s" aria-hidden="true"><use href="#glyph-13"></use></svg>되돌리기</button><span class="sp"></span><span class="meta"></span></div>
+<div class="st" id="st" tabindex="0" aria-label="구조 표">
+<div class="sth">
+<div>계층 / 이슈</div>
+<div class="clv">수준</div>
+<div>상태 · 완료</div>
+<div class="cpath">상위 경로</div>
+<div>제품 · Step</div>
+<div>요청자</div>
+<div style="text-align:right">납기</div></div>
+<div id="stb">
+<div class="str lv0" data-iss="T-0501" draggable="true" style="--lvl:0"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--violet)"><svg class="i s" aria-hidden="true"><use href="#glyph-2"></use></svg></span><span class="no">T-0501</span><button class="t" data-a="title">DEMO-HBM12 셋업</button></div>
+<div class="meta clv">에픽</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/5</span></button>
+<div class="path cpath">최상위</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv1" data-iss="T-0502" draggable="true" style="--lvl:1"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--mint)"><svg class="i s" aria-hidden="true"><use href="#glyph-3"></use></svg></span><span class="no">T-0502</span><button class="t" data-a="title">검사 조건</button></div>
+<div class="meta clv">유형</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/4</span></button>
+<div class="path cpath">DEMO-HBM12 셋업</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv2" data-iss="T-0503" draggable="true" style="--lvl:2"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--peach)"><svg class="i s" aria-hidden="true"><use href="#glyph-4"></use></svg></span><span class="no">T-0503</span><button class="t" data-a="title">TSV Reveal CMP 검출력</button></div>
+<div class="meta clv">프로젝트</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/3</span></button>
+<div class="path cpath">DEMO-HBM12 셋업 › 검사 조건</div>
+<div><button class="pslink" data-a="step" title="S-28JT97"><svg class="i xs" aria-hidden="true"><use href="#glyph-17"></use></svg><span>R12A · 300010</span></button></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv3 sel cur" data-iss="T-0509" draggable="true" style="--lvl:3"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0509</span><button class="t" data-a="title">설비사 간 검출력 비교</button></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-18"></use></svg>진행</button>
+<div class="path cpath">검사 조건 › TSV Reveal CMP 검출력</div>
+<div><button class="pslink" data-a="step" title="S-28JT97"><svg class="i xs" aria-hidden="true"><use href="#glyph-17"></use></svg><span>R12A · 300010</span></button></div>
+<div>정TD</div>
+<div style="text-align:right"><span class="due">12/17 · D-2</span></div></div>
+<div class="str lv3" data-iss="T-0510" draggable="true" style="--lvl:3"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0510</span><button class="t" data-a="title">외곽 오검출 원인 분류</button><span class="mk star" title="중요">★</span></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일</button>
+<div class="path cpath">검사 조건 › TSV Reveal CMP 검출력</div>
+<div><button class="pslink" data-a="step" title="S-28JT97"><svg class="i xs" aria-hidden="true"><use href="#glyph-17"></use></svg><span>R12A · 300010</span></button></div>
+<div>정TD</div>
+<div style="text-align:right"><span class="due today">내일</span></div></div>
+<div class="str lv3" data-iss="T-0511" draggable="true" style="--lvl:3"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0511</span><button class="t" data-a="title">임계값 28→35 검증</button></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일</button>
+<div class="path cpath">검사 조건 › TSV Reveal CMP 검출력</div>
+<div><button class="pslink" data-a="step" title="S-28JT97"><svg class="i xs" aria-hidden="true"><use href="#glyph-17"></use></svg><span>R12A · 300010</span></button></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="due">12/18 · D-3</span></div></div>
+<div class="str lv2" data-iss="T-0504" draggable="true" style="--lvl:2"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--peach)"><svg class="i s" aria-hidden="true"><use href="#glyph-4"></use></svg></span><span class="no">T-0504</span><button class="t" data-a="title">Pad Height 계측</button></div>
+<div class="meta clv">프로젝트</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/1</span></button>
+<div class="path cpath">DEMO-HBM12 셋업 › 검사 조건</div>
+<div><button class="pslink" data-a="step" title="S-KB6CQ6"><svg class="i xs" aria-hidden="true"><use href="#glyph-17"></use></svg><span>R12A · 300020</span></button></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv3" data-iss="T-0512" draggable="true" style="--lvl:3"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0512</span><button class="t" data-a="title">MT-03 반복도 평가</button></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-18"></use></svg>진행</button>
+<div class="path cpath">검사 조건 › Pad Height 계측</div>
+<div><button class="pslink" data-a="step" title="S-KB6CQ6"><svg class="i xs" aria-hidden="true"><use href="#glyph-17"></use></svg><span>R12A · 300020</span></button></div>
+<div>김도윤</div>
+<div style="text-align:right"><span class="due">12/19 · D-4</span></div></div>
+<div class="str lv1" data-iss="T-0505" draggable="true" style="--lvl:1"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--mint)"><svg class="i s" aria-hidden="true"><use href="#glyph-3"></use></svg></span><span class="no">T-0505</span><button class="t" data-a="title">셋업 일정</button></div>
+<div class="meta clv">유형</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/1</span></button>
+<div class="path cpath">DEMO-HBM12 셋업</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv3" data-iss="T-0513" draggable="true" style="--lvl:2"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0513</span><button class="t" data-a="title">R12B 첫 Lot 대응 준비</button><span class="mk urgent" title="긴급">!</span></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일</button>
+<div class="path cpath">DEMO-HBM12 셋업 › 셋업 일정</div>
+<div><button class="pslink" data-a="step" title="S-ZBGJ09"><svg class="i xs" aria-hidden="true"><use href="#glyph-17"></use></svg><span>R12B · 400010</span></button></div>
+<div>정TD</div>
+<div style="text-align:right"><span class="due">12/22 · D-7</span></div></div>
+<div class="str lv0" data-iss="T-0506" draggable="true" style="--lvl:0"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--violet)"><svg class="i s" aria-hidden="true"><use href="#glyph-2"></use></svg></span><span class="no">T-0506</span><button class="t" data-a="title">검사 기술</button></div>
+<div class="meta clv">에픽</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">1/2</span></button>
+<div class="path cpath">최상위</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv1" data-iss="T-0514" draggable="true" style="--lvl:1"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--mint)"><svg class="i s" aria-hidden="true"><use href="#glyph-3"></use></svg></span><span class="no">T-0514</span><button class="t" data-a="title">광학</button></div>
+<div class="meta clv">유형</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">1/2</span></button>
+<div class="path cpath">검사 기술</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv2" data-iss="T-0515" draggable="true" style="--lvl:2"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--peach)"><svg class="i s" aria-hidden="true"><use href="#glyph-4"></use></svg></span><span class="no">T-0515</span><button class="t" data-a="title">편광 조건 비교</button></div>
+<div class="meta clv">프로젝트</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">1/2</span></button>
+<div class="path cpath">검사 기술 › 광학</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv3 done" data-iss="T-0517" draggable="true" style="--lvl:3"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0517</span><button class="t" data-a="title">기준 시편 이미지 정리</button></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-19"></use></svg>완료</button>
+<div class="path cpath">광학 › 편광 조건 비교</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv3" data-iss="T-0518" draggable="true" style="--lvl:3"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0518</span><button class="t" data-a="title">조명 방향별 차이 검토</button></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일</button>
+<div class="path cpath">광학 › 편광 조건 비교</div>
+<div><span class="meta">—</span></div>
+<div>이서진</div>
+<div style="text-align:right"><span class="due">12/23 · D-8</span></div></div>
+<div class="str lv0" data-iss="T-0507" draggable="true" style="--lvl:0"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--violet)"><svg class="i s" aria-hidden="true"><use href="#glyph-2"></use></svg></span><span class="no">T-0507</span><button class="t" data-a="title">운영 · 협업</button></div>
+<div class="meta clv">에픽</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/2</span></button>
+<div class="path cpath">최상위</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv1" data-iss="T-0519" draggable="true" style="--lvl:1"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--mint)"><svg class="i s" aria-hidden="true"><use href="#glyph-3"></use></svg></span><span class="no">T-0519</span><button class="t" data-a="title">설비사 요청</button></div>
+<div class="meta clv">유형</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/1</span></button>
+<div class="path cpath">운영 · 협업</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv3" data-iss="T-0520" draggable="true" style="--lvl:2"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0520</span><button class="t" data-a="title">정기 점검 일정 회신</button><span class="mk urgent" title="긴급">!</span></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-20"></use></svg>보류</button>
+<div class="path cpath">운영 · 협업 › 설비사 요청</div>
+<div><span class="meta">—</span></div>
+<div>박민준</div>
+<div style="text-align:right"><span class="due over">3일 지남</span></div></div>
+<div class="str lv3" data-iss="T-0521" draggable="true" style="--lvl:1"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0521</span><button class="t" data-a="title">신규 인력 교육 자료</button></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일</button>
+<div class="path cpath">운영 · 협업</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="due">12/30 · D-15</span></div></div>
+<div class="str lv0" data-iss="T-0508" draggable="true" style="--lvl:0"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><button class="tw open" data-a="fold" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="lvi" style="--c:var(--violet)"><svg class="i s" aria-hidden="true"><use href="#glyph-2"></use></svg></span><span class="no">T-0508</span><button class="t" data-a="title">개인 연구</button></div>
+<div class="meta clv">에픽</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일<span class="meta tnum">0/1</span></button>
+<div class="path cpath">최상위</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div>
+<div class="str lv3" data-iss="T-0522" draggable="true" style="--lvl:1"><span class="grip" aria-hidden="true"><svg class="i xs" aria-hidden="true"><use href="#glyph-14"></use></svg></span>
+<div class="nm"><span class="tw"></span><span class="lvi" style="--c:var(--accent)"><svg class="i s" aria-hidden="true"><use href="#glyph-5"></use></svg></span><span class="no">T-0522</span><button class="t" data-a="title">이미지 분석 스터디</button></div>
+<div class="meta clv">이슈</div><button class="stc"><svg class="ring" aria-hidden="true"><use href="#glyph-16"></use></svg>할일</button>
+<div class="path cpath">개인 연구</div>
+<div><span class="meta">—</span></div>
+<div><span class="meta">—</span></div>
+<div style="text-align:right"><span class="meta">—</span></div></div></div></div>
+<div class="hint"><span><kbd>↑↓</kbd>이동(상세가 따라옴)</span><span><kbd>Enter</kbd>제목</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd>같은 위치 추가</span><span><kbd>Shift</kbd>+<kbd>Enter</kbd>하위 추가</span><span><kbd>Alt</kbd>+<kbd>→</kbd><kbd>←</kbd>안으로·밖으로</span><span>끌어서 가운데=하위 · 가장자리=같은 수준</span><span><kbd>Del</kbd>휴지통</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd>되돌리기</span></div></section>
+</body>
+</html>

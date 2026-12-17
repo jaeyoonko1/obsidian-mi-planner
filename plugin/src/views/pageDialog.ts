@@ -1,0 +1,245 @@
+import type { Context, Issue, Note, RecordFields } from '../contract';
+import { createIssuePage } from '../actions';
+import { addDays } from '../core/dates';
+import { nextSequentialId } from '../core/ids';
+import { assertMove, dirname, logicalPath, nodePath, notesRoot, noteTree, treePath } from '../core/noteTree';
+import { DEFINITIONS_PATH, fieldList, type Definitions } from '../core/structure/definitions';
+import { ancestors, buildTree } from '../core/structure/tree';
+import { ensureFolderNote, expanded, moveEntry } from '../data/folderNotes';
+import { serializeExcelTable } from '../editor/excel/bridge.js';
+import { esc } from '../util/dom';
+import { getStepIndex } from './palette';
+import { pageFolder, pageName, placement, previewFolders, systemRoot } from './pageModel';
+import { showDialog } from './structure';
+
+// MI_Planner f04aa8c web/js/pagedialog.js:16–261 and main.js:396–433.
+export function pageHost(doc = document): HTMLElement {
+  const root = doc.activeElement?.closest<HTMLElement>('.mi-root:not(.mi-status)') ||
+    doc.querySelector<HTMLElement>('[data-type="mi-nav"] .mi-root,.mod-root .mi-root');
+  if (!root) throw Error('MI 화면에서 다시 시도하세요.');
+  return root;
+}
+
+export async function pageNodes(ctx: Context) {
+  return noteTree(ctx.data.notes.values(), JSON.parse(await ctx.data.read(treePath) ?? '{}'));
+}
+
+export function pageError(ctx: Context, error: unknown) {
+  console.error('MI Planner page operation failed.', error);
+  ctx.notify(error instanceof Error ? error.message : '페이지를 변경하지 못했어요. 위치와 이름을 확인하세요.');
+}
+
+const choice = (name: string, value: string, label: string, selected = false) =>
+  '<button type="button" class="chip" data-choice="' + esc(name) + '" value="' + esc(value) +
+  '" aria-pressed="' + selected + '">' + esc(label) + '</button>';
+const group = (label: string, body: string) => '<div class="mrow"><span>' + esc(label) +
+  '</span><div class="page-options" role="group" aria-label="' + esc(label) + '">' + body + '</div></div>';
+
+function tableBody() {
+  const table = serializeExcelTable({ version: 1, id: crypto.randomUUID(), columns: ['c1','c2','c3'],
+    rows: Array.from({ length: 4 }, (_, index) => ({ id: 'r' + (index + 1), cells: index ? [null, null, null] :
+      ['열 1','열 2','열 3'].map(displayText => ({displayText, value: null})) })) }, '\n');
+  if (!table) throw Error('표를 만들지 못했어요. 다시 시도하세요.');
+  return table + '\n';
+}
+
+export function showNewPage(ctx: Context, folder = ''): void {
+  void openSheet(ctx, { folder }).catch(error => pageError(ctx, error));
+}
+
+export function showIssuePage(ctx: Context, issue?: Issue, relocate = false): void {
+  const existing = issue && [...ctx.data.notes.values()].find(note => note.issue === issue.id);
+  if (existing && !relocate) { ctx.open('note', existing.id); return; }
+  void openSheet(ctx, { issue, existing, task: true }).catch(error => pageError(ctx, error));
+}
+
+interface Options { issue?: Issue; existing?: Note; task?: boolean; folder?: string }
+
+async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: Options) {
+  const { data, today } = ctx;
+  if (folder && !folder.startsWith(notesRoot + '/')) throw Error('노트 트리에서 상위 페이지를 선택하세요.');
+  const host = pageHost();
+  const create = task && !issue;
+  const initial = existing?.title ?? issue?.title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '_').replace(/[. ]+$/, '') ?? '';
+  const [nodes, definitions, ids, steps] = await Promise.all([
+    pageNodes(ctx), data.read(DEFINITIONS_PATH), create ? data.read('MI/.mi/ids.json') : null,
+    issue?.step ? getStepIndex(data) : [],
+  ]);
+  const config: Definitions = JSON.parse(definitions ?? '{}');
+  const automatic = new Set(data.state<string[]>('autoPageFolders', []));
+  const draftId = create ? nextSequentialId('T', JSON.parse(ids ?? '{}').T ?? 0, data.issues.keys()).id : '';
+  const type = issue && ancestors(buildTree(data.issues.values()), issue.id).find(parent => parent.level === 'type')?.title;
+  const plan = data.plans.get(steps.find(item => item.step === issue?.step)?.plan ?? '');
+  const fields = create ? fieldList(config.fields).filter(f => f.options?.length) : [];
+  const props: RecordFields = {};
+  const defaults = data.state('quickAddRemember', true) ? data.state<RecordFields>('quickAddDefaults', {}) : {};
+  const state: Record<string, string> = { kind: 'note', mode: folder ? 'folder' : 'auto', planned: today };
+  const heading = existing ? '페이지 위치 변경' : create ? '할일 페이지 추가' : issue ? '페이지로 확장' :
+    folder ? '하위 페이지 추가' : '새 페이지';
+  const apply = existing ? '여기로 이동' : create ? '이슈와 페이지 만들기' : issue ? '페이지 만들기' : '만들기';
+  const titleLabel = create ? '이슈 제목' : '페이지 제목';
+  const title = '<label class="mi-dialog-label">' + titleLabel + '<input name="title" required aria-label="' + titleLabel +
+    '" value="' + esc(initial) + '"' + (existing ? ' readonly' : '') + '></label>';
+  const kinds = group('종류', choice('kind','note','노트',true) + choice('kind','html','HTML') + choice('kind','table','표'));
+  const values = group('하기로 한 날', choice('planned','','없음') + choice('planned',today,'오늘',true) +
+    choice('planned',addDays(today,1),'내일')) + fields.map(field => {
+      const value = defaults[field.key] ?? (field.key === 'f_product' ? defaults.product : undefined);
+      const selected = field.options!.filter(option => Array.isArray(value) ? value.includes(option) : option === value);
+      if (selected.length) props[field.key] = field.list ? selected : selected[0];
+      return group(field.name, (field.list ? '' : choice(field.key,'','없음',!selected.length)) +
+        field.options!.map(option => choice(field.key,option,option,selected.includes(option))).join(''));
+    }).join('');
+  const modes = group('페이지 위치', choice('mode','auto','규칙에 따라 자동',!folder) +
+    choice('mode','journal','일지 아래') + choice('mode','folder','폴더 지정',!!folder));
+  const folders = '<div data-folders><label class="mi-dialog-label">폴더 경로<input name="folder" aria-label="폴더 경로" value="' +
+    esc(logicalPath(folder)) + '" placeholder="없는 폴더는 새로 만들어요"></label><div class="page-folders" role="group" aria-label="폴더 고르기"></div></div>';
+  const taskAction = !task && !folder ? '<button type="button" class="btn ghost" data-new-task>할일 페이지 추가 <kbd>Alt+N</kbd></button>' : '';
+  const dialog = showDialog(host, heading, title + (create ? values : '') + (!existing && !task ? kinds : '') +
+    modes + folders + '<div class="page-preview" aria-live="polite"></div>' +
+    (existing ? '<p class="meta">지금 위치 · ' + esc(existing.path) + '</p>' :
+      '<p class="meta">분류를 바꿔도 페이지는 자동으로 이동하지 않아요. 위치 변경으로 옮기세요.</p>') + taskAction,
+    submit, apply);
+  dialog.classList.add('mi-page-dialog');
+  dialog.querySelector('[data-new-task]')?.addEventListener('click', () => {
+    dialog.close();
+    showIssuePage(ctx);
+  });
+  const input = dialog.querySelector<HTMLInputElement>('[name=title]')!;
+  const path = dialog.querySelector<HTMLInputElement>('[name=folder]')!;
+  const list = dialog.querySelector<HTMLElement>('.page-folders')!;
+  const picker = dialog.querySelector<HTMLElement>('[data-folders]')!;
+  const preview = dialog.querySelector<HTMLElement>('.page-preview')!;
+  const ok = dialog.querySelector<HTMLButtonElement>('[type=submit]')!;
+  let submitting = false;
+  let selectedPath = folder;
+  // The shared dialog treats a disabled submit button as an in-flight write.
+  // An incomplete preview must still allow Cancel and Escape.
+  dialog.addEventListener('cancel', () => { if (!submitting && ok.disabled) dialog.close(); });
+  dialog.addEventListener('click', event => {
+    if (!submitting && ok.disabled && (event.target as Element).closest('[data-close]')) dialog.close();
+  });
+  function draft(): Partial<Issue> {
+    return issue ?? { id: draftId, title: input.value.trim(), planned: state.planned, fields: props,
+      requester: typeof defaults.requester === 'string' ? defaults.requester : '' };
+  }
+  function destination() {
+    const target = placement(state.mode, path.value, today, draft(), config, type, plan);
+    if (existing && dirname(nodePath(existing.path)) !== target.folder) {
+      assertMove(nodePath(existing.path), target.folder);
+      if (existing.path === target.folder + '.md') throw Error('자기 자신을 상위로 지정할 수 없어요.');
+    }
+    return target;
+  }
+  function refresh() {
+    picker.hidden = state.mode !== 'folder';
+    ok.disabled = true;
+    try {
+      const target = destination();
+      const name = input.value.trim() ? pageName(input.value) : '제목';
+      const missing = previewFolders(target.folder, nodes);
+      const next = target.folder + '/' + (existing && existing.path !== nodePath(existing.path) ? name + '/' : '') + name + '.md';
+      preview.innerHTML = '<span class="meta">' + target.by + '</span><strong>' + esc(next) + '</strong>' +
+        (missing.length ? '<span>새 폴더 ' + missing.length + '개 · ' + esc(missing.join(' › ')) + '</span>' : '');
+      ok.disabled = submitting || !input.value.trim();
+    } catch (error) {
+      preview.textContent = error instanceof Error ? error.message : '폴더 경로를 확인하세요.';
+    }
+  }
+  function renderFolders() {
+    const items: string[] = [];
+    function visit(parent: string) {
+      for (const child of nodes.get(parent)?.children ?? []) {
+        if (existing && child.path === nodePath(existing.path)) continue;
+        const depth = child.path.split('/').length - 3;
+        items.push('<button type="button" data-folder="' + esc(child.path) + '" aria-pressed="' +
+          (child.path === selectedPath) + '" style="--mi-depth:' + depth + '" title="' + esc(logicalPath(child.path)) +
+          '">' + esc(child.name) + (automatic.has(child.path) ? '<span class="meta">자동</span>' : '') + '</button>');
+        visit(child.path);
+      }
+    }
+    visit(notesRoot);
+    list.innerHTML = items.join('') || '<p class="meta">폴더 경로를 입력하면 새로 만들어요.</p>';
+  }
+  dialog.addEventListener('input', event => {
+    if (event.target === path) {
+      selectedPath = '';
+      list.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+    }
+    refresh();
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && (event.isComposing || event.keyCode === 229)) event.preventDefault();
+  });
+  dialog.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-choice],[data-folder]');
+    if (!button || submitting) return;
+    const key = button.dataset.choice;
+    const field = fields.find(f => f.key === key);
+    const multi = field?.list;
+    const pressed = button.getAttribute('aria-pressed') === 'true';
+    if (!multi) button.parentElement?.querySelectorAll('[aria-pressed=true]').forEach(b => b.setAttribute('aria-pressed','false'));
+    button.setAttribute('aria-pressed', String(!multi || !pressed));
+    if (key && field) {
+      props[key] = multi ? [...button.parentElement!.querySelectorAll<HTMLButtonElement>('[aria-pressed=true]')].map(b => b.value) :
+        button.value || null;
+    } else if (key) state[key] = button.value;
+    else { selectedPath = button.dataset.folder!; path.value = logicalPath(selectedPath); }
+    if (key === 'mode' && state.mode === 'folder' && !list.childElementCount) renderFolders();
+    refresh();
+    if (key === 'mode' && !picker.hidden) path.focus();
+  });
+  if (folder) renderFolders();
+  refresh();
+  (existing ? ok : input).focus();
+  if (!existing) input.select();
+
+  async function submit() {
+    submitting = true;
+    try {
+      const title = pageName(input.value);
+      let target = pageFolder(destination().folder);
+      const selected = state.mode === 'folder' && selectedPath ? selectedPath :
+        !data.tree?.kind(target) && nodes.has(target + '.md') ? target + '.md' : target;
+      const current = issue && [...data.notes.values()].find(n => n.issue === issue.id);
+      if (issue && !data.issues.has(issue.id)) throw Error('이슈가 사라졌어요. 구조에서 다시 확인하세요.');
+      if (current && !existing) { ctx.open('note',current.id); return; }
+      if (existing && current?.path !== existing.path) throw Error('페이지가 이동했어요. 다시 선택하세요.');
+      if (!existing && selected === target + '.md' && selected.endsWith('/' + title + '.md')) {
+        throw Error('상위 노트와 다른 제목을 입력하세요.');
+      }
+      if (!existing && data.tree?.kind(target + '/' + title + '.md')) throw Error('같은 이름의 노트가 있어요. 제목을 바꾸세요.');
+      if (selectedPath && state.mode === 'folder' && nodes.has(selectedPath) && !systemRoot(selectedPath) && !data.tree?.kind(selectedPath)) {
+        throw Error('상위 항목을 찾을 수 없어요. 폴더 경로를 다시 확인하세요.');
+      }
+      const generated: string[] = [];
+      if (state.mode === 'auto') {
+        for (let dir = target; dir.startsWith(notesRoot + '/') && !data.tree?.kind(dir) && !nodes.has(dir + '.md'); dir = dirname(dir)) {
+          generated.push(dir);
+        }
+      }
+      if (data.tree?.kind(selected) === 'file') target = await ensureFolderNote(ctx, selected);
+      let note: Note;
+      if (existing) {
+        const source = nodePath(existing.path);
+        if (dirname(source) !== target) {
+          if (target !== notesRoot && !data.tree?.kind(target)) await ensureFolderNote(ctx, target);
+          await moveEntry(ctx, source, target, 'in');
+        } else ctx.notify('이미 그 위치예요.');
+        note = existing;
+      } else {
+        note = await createIssuePage(ctx, title, target, issue?.id ?? (create ? draft() : ''),
+          state.kind === 'html' ? 'html' : undefined, state.kind === 'table' ? tableBody() : '');
+      }
+      if (generated.length) {
+        const folders = new Set([...data.state<string[]>('autoPageFolders',[]), ...generated]);
+        await data.remember('autoPageFolders',[...folders]).catch(error => pageError(ctx,error));
+      }
+      const open = expanded.get(data);
+      for (let dir = target; open && dir.startsWith(notesRoot + '/'); dir = dirname(dir)) open.add(dir);
+      if (open) await data.remember('navigationOpen', [...open]).catch(error => pageError(ctx, error));
+      ctx.refresh();
+      ctx.open('note', note.id);
+      if (!existing) ctx.notify((note.issue ? note.issue + ' · ' : '') + '페이지를 만들었어요.');
+    } finally { submitting = false; }
+  }
+}

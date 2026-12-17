@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EditorSave, recoverEditorDraft, type Draft } from '../src/editor/save';
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function fixture(options: { initial?: string | null; delay?: number;
+  commit?: (before: string | null, after: string) => Promise<void> } = {}) {
+  const initial = options.initial === undefined ? '원본' : options.initial;
+  let file = initial;
+  let recovery: Draft | undefined;
+  const applied: (string | null)[] = [];
+  const writes: Draft[] = [];
+  const save = new EditorSave({
+    initial, delay: options.delay ?? 60000,
+    read: async () => file,
+    commit: async (before, after) => {
+      writes.push({ before, text: after });
+      if (before !== file) throw new Error('이미 바뀌었어요.');
+      if (options.commit) await options.commit(before, after);
+      else file = after;
+    },
+    apply: data => applied.push(data),
+    status: () => {},
+    recover: draft => { recovery = draft; },
+  });
+  return {
+    save, writes, applied,
+    get file() { return file; }, set file(value) { file = value; },
+    get recovery() { return recovery; },
+  };
+}
+
+test('debounces a burst of edits and refreshes after a clean external change', async () => {
+  const env = fixture({ delay: 5 });
+  env.save.edit('편집');
+  env.save.edit('최종');
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(await env.save.flush(), true);
+  assert.deepEqual(env.writes, [{ before: '원본', text: '최종' }]);
+  env.file = '외부';
+  await env.save.changedOutside();
+  assert.deepEqual(env.applied, ['외부']);
+  assert.equal(env.save.draft, '외부');
+  assert.equal(env.recovery, undefined);
+});
+
+test('flush waits for the latest draft, including edits during an in-flight write', async () => {
+  const entered = deferred();
+  const release = deferred();
+  const env = fixture({ commit: async (_before, after) => {
+    if (after === '첫 번째') { entered.resolve(); await release.promise; }
+    env.file = after;
+  } });
+  env.save.edit('첫 번째');
+  const saving = env.save.flush();
+  await entered.promise;
+  env.save.edit('마지막');
+  assert.equal(env.save.flush(), saving);
+  release.resolve();
+  assert.equal(await saving, true);
+  assert.deepEqual(env.writes, [{ before: '원본', text: '첫 번째' }, { before: '첫 번째', text: '마지막' }]);
+  assert.equal(env.file, '마지막');
+  assert.equal(env.recovery, undefined);
+});
+
+test('conflict compares bytes and deliberate overwrite still checks the observed external version', async () => {
+  const env = fixture();
+  env.save.edit('내 초안');
+  env.file = '바깥 첫째';
+  await env.save.changedOutside();
+  assert.equal(env.save.state, 'conflict');
+  assert.equal(await env.save.flush(), false);
+  assert.deepEqual(env.writes, []);
+  assert.deepEqual(env.recovery, { before: '원본', text: '내 초안' });
+  env.file = '바깥 둘째';
+  assert.equal(await env.save.flush(true), false);
+  assert.equal(env.save.outside, '바깥 둘째');
+  assert.equal(env.file, '바깥 둘째');
+  assert.equal(await env.save.flush(true), true);
+  assert.equal(env.file, '내 초안');
+  assert.equal(env.recovery, undefined);
+});
+
+test('a competing create keeps the new journal draft intact', async () => {
+  const env = fixture({ initial: null });
+  env.save.edit('일지 첫 줄');
+  env.file = '다른 창에서 만든 일지';
+  assert.equal(await env.save.close(), false);
+  assert.equal(env.file, '다른 창에서 만든 일지');
+  assert.equal(env.save.state, 'conflict');
+  assert.deepEqual(env.recovery, { before: null, text: '일지 첫 줄' });
+  env.save.useOutside();
+  assert.equal(env.save.draft, env.file);
+});
+
+test('a failed write retains the draft and a late acknowledgement does not duplicate the write', async () => {
+  let calls = 0;
+  const env = fixture({ commit: async (_before, after) => {
+    if (++calls === 2) env.file = after;
+    throw new Error('저장 응답 없음');
+  } });
+  env.save.edit('초안');
+  assert.equal(await env.save.flush(), false);
+  assert.equal(env.save.state, 'failed');
+  assert.deepEqual(env.recovery, { before: '원본', text: '초안' });
+  assert.equal(await env.save.flush(), true);
+  assert.equal(env.save.state, 'saved');
+  assert.equal(calls, 2);
+});
+
+test('a normalized save is adopted only when no newer local edits would be overwritten', async () => {
+  const stored = '정규화된 파일';
+  const entered = deferred();
+  const release = deferred();
+  const env = fixture({ commit: async () => {
+    entered.resolve();
+    await release.promise;
+    env.file = stored;
+  } });
+  env.save.edit('초안');
+  const saving = env.save.flush();
+  await entered.promise;
+  env.save.edit('다음 초안');
+  release.resolve();
+  assert.equal(await saving, false);
+  assert.equal(env.save.draft, '다음 초안');
+  assert.equal(env.save.outside, stored);
+  assert.deepEqual(env.applied, []);
+  env.save.useOutside();
+  assert.deepEqual(env.applied, [stored]);
+});
+
+test('detached editors hand off separate drafts for the same path without stealing from active editors', () => {
+  const scope = {};
+  const path = 'MI/노트/합성.md';
+  const one = recoverEditorDraft(scope, path);
+  one.update({ before: '', text: '첫째' });
+  const two = recoverEditorDraft(scope, path);
+  assert.equal(two.draft, undefined);
+  two.update({ before: '', text: '둘째' });
+  one.retire();
+  two.retire();
+  const reopened = recoverEditorDraft(scope, path);
+  assert.deepEqual(reopened.draft, { before: '', text: '둘째' });
+  two.update({ before: '둘째', text: '늦은 응답' });
+  assert.deepEqual(recoverEditorDraft(scope, path).draft, { before: '', text: '첫째' });
+});

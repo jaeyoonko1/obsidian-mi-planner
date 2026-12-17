@@ -1,0 +1,23 @@
+id	code	name	kind	method	tool_group	tool	ppid	stage	owner	next_lot	note
+G-100000	100000	Via-middle TSV	proc								
+S-M9S346	100010	2D INSP	mi	광학 검사	OP	OP-12	VIA_02	6	김도윤		
+S-Q3D25V	100020	Thickness	mi	박막 계측	TH	TH-02	THK_09	6	최유진		
+G-200000	200000	Back Grinding	proc								
+S-T4F5V3	200010	Edge INSP	mi	광학 검사	OP	OP-07	EDGE_03	5	김도윤		
+S-7E3S3E	200020	Warp	mi	형상 계측	MT	MT-03	WRP_12	5	박민준		
+G-300000	300000	TSV Reveal CMP	proc								
+S-28JT97	300010	2D INSP	mi	광학 검사	OP	OP-12	RVL_04	4	나	2026-12-17	
+S-KB6CQ6	300020	Pad Height	mi	형상 계측	MT	MT-03	PHT_11	3	나	2026-12-14	
+S-43DZVM	300030	Film Thickness	mi	박막 계측	TH	TH-02	OX_07	5	최유진		
+G-400000	400000	Post-CMP Clean	proc								
+S-F5KZNW	400010	Surface INSP	mi	광학 검사	OP	OP-07	CLN_01	2	나	2026-12-22	
+S-J47TAN	400020	Particle INSP	mi	결함 검사	DF	DF-01	PTC_08	1	이서진	2026-12-22	
+G-500000	500000	Backside Passivation	proc								
+S-9ZT24M	500010	Film Thickness	mi	박막 계측	TH	TH-02	THK_13	6	최유진		
+S-NPZX45	500020	Pattern INSP	mi	광학 검사	OP	OP-12	PTN_02	5	김도윤		
+G-600000	600000	Backside Microbump	proc								
+S-HY43KW	600010	Bump Height	mi	형상 계측	MT	MT-05	BMP_03	3	나	2026-12-29	
+S-JRP1XP	600020	Bump 2D INSP	mi	광학 검사	OP	OP-12	BMP_07	2	김도윤	2026-12-29	
+S-A7Z3DJ	600030	Bump 3D	mi	형상 계측	MT	MT-05	B3D_01	1	박민준	2027-01-05	
+G-900000	900000	Final	proc								
+S-8FSSZ5	900010	Final Visual	mi	결함 검사	DF	DF-02	FIN_02	1	이서진	2027-01-12	

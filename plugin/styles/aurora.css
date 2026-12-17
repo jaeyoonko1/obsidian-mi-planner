@@ -1,0 +1,302 @@
+/* The Appearance picker swaps theme stylesheets without changing the body classes.
+   The inherited marker keeps Aurora overrides out of Graphite and other themes. */
+@container style(--mi-aurora: 1) {
+  body:is(.theme-dark, .theme-light) .mi-root {
+    --mi-bg: var(--bg);
+    --mi-bg-side: var(--vib-2);
+    --mi-bg-tab: var(--vib);
+    --mi-bg-elev: var(--panel);
+    --mi-bg-input: var(--panel-2);
+    --mi-bg-grp: var(--bg-2);
+    --mi-hover: var(--hover);
+    --mi-active: var(--seg-bg);
+    --mi-line: var(--line);
+    --mi-line-2: var(--line-2);
+    --mi-text: var(--text);
+    --mi-text-2: var(--text-2);
+    --mi-muted: var(--muted);
+    --mi-dim: var(--dim);
+    --mi-accent: var(--blue);
+    --mi-accent-strong: var(--blue-s);
+    --mi-cyan: var(--cyan);
+    --mi-sel: var(--sel-bg);
+    --mi-sel-bd: var(--sel-bd);
+    --mi-sel-fg: var(--sel-fg);
+    --mi-red: var(--red);
+    --mi-orange: var(--orange);
+    --mi-green: var(--green);
+    --mi-violet: var(--violet);
+    --mi-mint: var(--lv-mint);
+    --mi-peach: var(--lv-peach);
+    --mi-hl: var(--le-hl);
+    --mi-guide: var(--le-guide);
+    --mi-scrim: var(--scrim);
+    --mi-shadow: var(--shadow-pop);
+    --mi-segment-shadow: var(--mi-seg-edge);
+    --mi-meta-fg: var(--mi-ink-secondary);
+    --mi-link-fg: var(--blue);
+    --mi-error-fg: var(--red);
+    --mi-warning-fg: var(--orange);
+    --mi-success-fg: var(--green);
+    --mi-on-accent: var(--on-blue);
+    --mi-on-success: var(--bg);
+    --mi-stage-plan: var(--dim);
+    --mi-stage-sample: var(--violet);
+    --mi-stage-recipe: var(--blue);
+    --mi-stage-validate: var(--orange);
+    --mi-stage-link: var(--lv-mint);
+    --mi-stage-stable: var(--green);
+    --mi-primary-bg: var(--blue-s);
+    --mi-primary-hover: var(--interactive-accent-hover);
+    --mi-font: var(--font-interface-theme);
+    --mi-font-d: var(--font-d);
+    --mi-mono: var(--mono);
+    --mi-ease: var(--ease);
+    --mi-motion: var(--mi-duration);
+    --mi-fs: var(--fs);
+    --mi-row: var(--row);
+    --mi-srh: var(--row);
+    --mi-nav: var(--row);
+    --mi-pad: var(--pad);
+    --mi-rb: var(--rb);
+    --mi-ctl: var(--rb);
+    --mi-em-tracking: -.012em;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--mi-em-tracking);
+  }
+
+  /* Keep the original swatches intact. Small labels also sit on tinted rows. */
+  body.theme-light .mi-root {
+    --mi-link-fg: color-mix(in srgb, var(--blue), var(--text) 12%);
+    --mi-error-fg: color-mix(in srgb, var(--red), var(--text) 10%);
+    --mi-warning-fg: color-mix(in srgb, var(--orange), var(--text) 18%);
+    --mi-success-fg: color-mix(in srgb, var(--green), var(--text) 10%);
+  }
+  body .mi-root :is(.mstar, .mk.star) { color: var(--le-star); }
+  body .mi-root :is(.murg, .mk.urgent) { color: var(--le-urgent); }
+  body .mi-root .mbox.done {
+    background-color: var(--le-done);
+    border-color: var(--le-done);
+  }
+
+  /* The native dock supplies the material. Keep overlays and sticky rows opaque. */
+  .workspace .mi-host-content > .mi-root,
+  .workspace :is(.mod-left-split, .mod-right-split) .mi-root > :is(#side, #insp) {
+    background-color: transparent;
+  }
+  .status-bar .mi-root.mi-status {
+    flex: 1 1 auto;
+    width: auto;
+    height: auto;
+    flex-wrap: wrap;
+    background: transparent;
+    color: var(--mi-muted);
+    font-size: var(--mi-px-11-5);
+    line-height: 1.25;
+  }
+  .status-bar .mi-root.mi-status button.btn {
+    height: var(--mi-px-20);
+    font-size: inherit;
+    color: inherit;
+  }
+
+  body .mi-root :is(.vh h1, .vh input[data-note-title], .vhead .title) {
+    font: 650 var(--mi-px-24)/1.25 var(--mi-font-d);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: calc(-1 * var(--mi-em-0-025));
+  }
+  body .mi-root .vh input[data-note-title] {
+    min-height: var(--mi-px-38);
+  }
+  body .mi-root :is(.mh h2, .doc h2, .ititle:not([data-note-title])) {
+    font: 650 var(--mi-px-17)/1.4 var(--mi-font-d);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: calc(-1 * var(--mi-em-0-02));
+  }
+  body .mi-root kbd {
+    border-radius: var(--mi-px-5);
+    border-bottom-width: var(--mi-px-2);
+  }
+  body .mi-root :focus-visible {
+    outline-color: var(--mi-cyan);
+    outline-offset: var(--mi-px-2);
+  }
+  body .mi-root ::-webkit-scrollbar-thumb {
+    background-color: var(--scroll-thumb);
+  }
+
+  body .mi-root .seg {
+    border-radius: var(--mi-px-9);
+    background: var(--seg-bg);
+    max-width: var(--mi-pct-100);
+  }
+  body .mi-root .seg > button {
+    height: var(--mi-px-24);
+    padding-inline: var(--mi-px-10);
+    border-radius: var(--mi-px-7);
+    font-weight: 500;
+    transition: background-color 180ms var(--mi-ease), box-shadow 180ms var(--mi-ease),
+      color var(--mi-motion) var(--mi-ease), translate 180ms var(--mi-ease);
+  }
+  body .mi-root .seg > button:is(.on, [aria-pressed="true"], [aria-selected="true"]) {
+    color: var(--mi-seg-ink);
+    background: var(--mi-seg-fill);
+    box-shadow: var(--mi-segment-shadow);
+  }
+  body .mi-root :is(.seg, .rseg) > button:is(.on, [aria-pressed="true"], [aria-selected="true"]) {
+    animation: mi-aurora-segment 180ms var(--mi-ease);
+  }
+  body .mi-root :is(.seg, .rseg) > button:first-child {
+    --mi-segment-inset: var(--mi-px-2);
+  }
+  body .mi-root .seg > button:active:not(:disabled) {
+    translate: 0 var(--mi-px-1);
+  }
+  body .mi-root .seg > button:focus-visible {
+    outline-offset: calc(-1 * var(--mi-px-2));
+  }
+  body .mi-root .seg .n:not(.warn) {
+    color: inherit;
+  }
+
+  body .mi-root .mi-ribbon .rtab[aria-selected="true"]::after {
+    animation: mi-aurora-underline 180ms var(--mi-ease);
+  }
+  body .mi-root .mi-ribbon .rbody {
+    transition: max-height 220ms var(--mi-ease), opacity 160ms var(--mi-ease),
+      padding-block 220ms var(--mi-ease);
+  }
+  body .mi-root :is(.pop, .mi-popover, [popover]:popover-open) {
+    animation: mi-aurora-open 160ms var(--mi-ease);
+  }
+  body .mi-root :is(.pop, .mi-popover) {
+    border: var(--mi-px-1) solid var(--mi-line);
+    border-radius: var(--mi-px-12);
+    background: var(--mi-bg-elev);
+    box-shadow: var(--mi-shadow);
+  }
+  body .mi-root .toast {
+    bottom: var(--mi-toast-offset);
+    border-radius: var(--mi-px-11);
+    padding: var(--mi-px-9) var(--mi-px-14);
+    transition: opacity 200ms var(--mi-ease), transform 250ms var(--mi-ease);
+  }
+  body .mi-root:has(> .mi-native-inspector) > .toast {
+    position: absolute;
+    inline-size: max-content;
+    max-inline-size: calc(var(--mi-pct-100) - 2 * var(--mi-px-8));
+  }
+  body .mi-root:has(> .mi-native-inspector) > .toast > span {
+    min-inline-size: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  body .mi-root:has(> .mi-native-inspector) > .toast > button {
+    flex: none;
+    white-space: nowrap;
+  }
+  body .notice:has(.mi-undo-toast) {
+    position: fixed;
+    bottom: var(--mi-toast-offset);
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: var(--mi-toast-padding);
+    border-radius: var(--mi-toast-radius);
+    font-size: var(--tab-font-size);
+    background: var(--panel);
+    animation: mi-aurora-toast 250ms var(--ease);
+  }
+  body .notice .mi-root.mi-undo-toast {
+    flex-direction: row;
+    gap: var(--mi-px-12);
+  }
+  body .mi-root.mi-undo-toast button,
+  body .mi-root .toast button {
+    background: transparent;
+    color: var(--mi-link-fg);
+    font-weight: 600;
+  }
+  body .mi-root :is(.tr .tw svg, .str .tw svg, .mi-editor .le-f) {
+    transition: transform 200ms var(--mi-ease), opacity var(--mi-motion) var(--mi-ease);
+  }
+}
+
+@keyframes mi-aurora-underline {
+  from { scale: .4 1; opacity: 0; }
+  to { scale: 1 1; opacity: 1; }
+}
+@keyframes mi-aurora-segment {
+  from { translate: var(--mi-segment-inset, calc(-1 * var(--mi-px-2))) 0; }
+  to { translate: none; }
+}
+@keyframes mi-aurora-toast {
+  from { opacity: 0; translate: 0 var(--size-4-3); }
+  to { opacity: 1; translate: none; }
+}
+
+/* New controls can use the mockup vocabulary even when the user selects Graphite. */
+@container not style(--mi-aurora: 1) {
+  .mi-root {
+    --bg: var(--mi-bg);
+    --bg-2: var(--mi-bg-grp);
+    --panel: var(--mi-bg-elev);
+    --panel-2: var(--mi-bg-input);
+    --raise: var(--mi-bg-elev);
+    --hover: var(--mi-hover);
+    --line: var(--mi-line);
+    --line-2: var(--mi-line-2);
+    --text: var(--mi-text);
+    --text-2: var(--mi-text-2);
+    --muted: var(--mi-muted);
+    --dim: var(--mi-meta-fg);
+    --blue: var(--mi-accent);
+    --blue-s: var(--mi-accent-strong);
+    --cyan: var(--mi-mint);
+    --violet: var(--mi-violet);
+    --red: var(--mi-red);
+    --green: var(--mi-green);
+    --orange: var(--mi-orange);
+    --yellow: var(--mi-warning-fg);
+    --sel-bg: var(--mi-sel);
+    --sel-bd: var(--mi-sel-bd);
+    --sel-fg: var(--mi-text);
+    --nav-on: var(--mi-active);
+    --glow: none;
+    --vib: var(--mi-bg-tab);
+    --vib-2: var(--mi-bg-side);
+    --ribbon: var(--mi-bg-elev);
+    --shadow-pop: var(--mi-shadow);
+    --shadow-1: var(--mi-segment-shadow);
+    --seg-bg: var(--mi-bg-input);
+    --seg-on: var(--mi-bg);
+    --knob-off: var(--mi-muted);
+    --le-star: var(--mi-orange);
+    --le-urgent: var(--mi-red);
+    --le-done: var(--mi-green);
+    --le-hl: var(--mi-hl);
+    --le-guide: var(--mi-guide);
+    --font: var(--mi-font);
+    --font-d: var(--mi-font);
+    --mono: var(--mi-mono);
+    --ease: var(--mi-ease);
+    --fs: var(--mi-fs);
+    --row: var(--mi-nav);
+    --pad: var(--mi-pad);
+    --rb: var(--mi-ctl);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after,
+  .notice:has(.mi-undo-toast) {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+body.mi-qa-no-blur, body.mi-qa-no-blur *, body.mi-qa-no-blur::before,
+body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::after {
+  backdrop-filter: none !important;
+}

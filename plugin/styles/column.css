@@ -1,0 +1,67 @@
+/* Note columns inherit density and palette from their owning MI pane. */
+.mi-root .col-root { container-type: inline-size; }
+.mi-root .col-root [hidden] { display: none; }
+.mi-root .col-bar, .mi-root .col-head, .mi-root .col-toast, .mi-root .col-confirm > div {
+  display: flex; align-items: center; gap: var(--mi-px-6); flex-wrap: wrap;
+}
+.mi-root .col-bar {
+  padding: var(--mi-px-8) var(--mi-pad); border-bottom: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-root .col-head {
+  padding: var(--mi-px-8) var(--mi-pad) 0; color: var(--mi-meta-fg); font-size: var(--mi-px-12);
+}
+.mi-root .col-head b { margin-right: auto; font-weight: 500; white-space: nowrap; }
+.mi-root .col-head button, .mi-root .col-grip {
+  justify-content: center; width: var(--mi-ctl); height: var(--mi-ctl); padding: 0;
+  color: var(--mi-text-2); background: transparent; border: none;
+}
+.mi-root .col-head svg {
+  width: var(--mi-px-16); height: var(--mi-px-16); stroke: currentColor; stroke-width: var(--mi-px-1-4);
+  fill: none; stroke-linejoin: round; stroke-linecap: round;
+}
+.mi-root .col-head button:disabled, .mi-root .col-root .chip:disabled { opacity: .45; cursor: default; }
+.mi-root .col-root [data-column-action="confirm"], .mi-root .col-head [data-column-action="remove"]:hover { color: var(--mi-error-fg); }
+.mi-root .col-root[data-columns="1"] .col-head { padding-top: var(--mi-px-3); }
+.mi-root .col-help {
+  display: grid; grid-template-columns: fit-content(var(--mi-pct-42)) 1fr; padding: var(--mi-px-12) var(--mi-pad);
+  margin: 0; gap: var(--mi-px-6); background: var(--mi-bg-side); font-size: var(--mi-px-12);
+  max-height: var(--mi-px-300); overflow: auto;
+}
+.mi-root .col-help dd { margin: 0; }
+.mi-root .col-help kbd { white-space: normal; }
+.mi-root .col-stack { min-width: 0; }
+.mi-root .col-root[data-mode="scroll"] .col-stack { min-width: calc(var(--mi-column-count) * var(--mi-px-440)); }
+.mi-root .col-grid { display: grid; }
+.mi-root .col-grid + .col-grid { border-top: var(--mi-px-1) solid var(--mi-line); }
+.mi-root .col-cell { min-width: 0; position: relative; }
+.mi-root .col-cell[data-over] { background: var(--mi-sel); outline: var(--mi-px-1) solid var(--mi-sel-bd); }
+.mi-root .col-cell[data-current] .col-head b { color: var(--mi-link-fg); }
+.mi-root .col-root .col-divider {
+  width: var(--mi-px-12); height: auto; min-height: var(--mi-row); padding: 0; display: grid; place-items: center;
+  background: linear-gradient(var(--mi-line),var(--mi-line)) center / var(--mi-px-1) var(--mi-pct-100) no-repeat;
+  border: 0; cursor: col-resize; touch-action: none;
+}
+.mi-root .col-divider::after {
+  content: ""; width: var(--mi-px-3); height: var(--mi-px-20); border-radius: var(--mi-px-3); background: var(--mi-line-2);
+}
+.mi-root .col-divider:is(:hover,:focus-visible)::after { background: var(--mi-accent); }
+.mi-root .col-root .col-grip {
+  position: absolute; left: 0; width: var(--mi-px-16); cursor: grab; touch-action: none; color: var(--mi-meta-fg);
+}
+.mi-root .col-root .col-grip:hover { background: var(--mi-hover); color: var(--mi-link-fg); }
+.mi-root .col-confirm, .mi-root .col-toast {
+  padding: var(--mi-px-12); border: var(--mi-px-1) solid var(--mi-line-2); border-radius: var(--mi-px-9);
+  background: var(--mi-bg-elev); box-shadow: var(--mi-shadow);
+}
+.mi-root .col-confirm { margin: var(--mi-px-6); }
+.mi-root .col-confirm > div { margin-top: var(--mi-px-8); }
+.mi-root .col-confirm button[aria-pressed="true"] { background: var(--mi-sel); border-color: var(--mi-sel-bd); }
+.mi-root .col-toast { position: sticky; bottom: var(--mi-pad); width: fit-content; margin: auto; }
+.mi-root .col-raw .le-source-actions { padding: var(--mi-px-8) var(--mi-pad); }
+.mi-root .col-root .le-t { min-width: 0; overflow-wrap: anywhere; }
+.mi-root .col-root .le-context .chip { height: auto; }
+@container (max-width: 440px) {
+  .mi-root .col-root[data-mode="fit"] .col-grid { display: block; }
+  .mi-root .col-root[data-mode="fit"] .col-divider { display: none; }
+  .mi-root .col-root[data-mode="fit"] .col-cell + .col-divider + .col-cell { border-top: var(--mi-px-1) solid var(--mi-line); }
+}

@@ -1,0 +1,6 @@
+id	code	name	kind	method	tool_group	tool	ppid	stage	owner	next_lot	note
+G-320000	320000	Si Recess Etch	proc								
+S-S3C4DW	320010	Reveal 2D	mi	광학 검사	OP	OP-07	TRV_01	5	최유진		
+S-A7N360	320020	Cu Protrusion	mi	형상 계측	MT	MT-05	CUP_03	4	최유진	2026-12-19	
+G-800000	800000	Hybrid Bond	proc								
+S-96Q14D	800010	Void IR	mi	결함 검사	IR	IR-02	VOID_02	3	박민준	2026-12-26	

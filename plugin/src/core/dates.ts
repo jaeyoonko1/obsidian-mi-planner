@@ -1,0 +1,61 @@
+const DAY_MS = 86_400_000;
+const seoulDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Seoul',
+  calendar: 'gregory',
+  numberingSystem: 'latn',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function dayNumber(date: string): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000-')) return NaN;
+  const ms = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== date) return NaN;
+  return ms / DAY_MS;
+}
+
+function fromDayNumber(day: number): string {
+  const date = new Date(day * DAY_MS).toISOString().split('T')[0];
+  if (!isDateKey(date)) throw new RangeError('Calendar date is outside years 0001–9999.');
+  return date;
+}
+
+export function isDateKey(value: unknown): value is string {
+  return typeof value === 'string' && Number.isFinite(dayNumber(value));
+}
+
+export function todayInSeoul(at: Date | number = Date.now()): string {
+  const parts = seoulDate.formatToParts(at);
+  const year = parts.find(part => part.type === 'year')!.value.padStart(4, '0');
+  const month = parts.find(part => part.type === 'month')!.value;
+  const day = parts.find(part => part.type === 'day')!.value;
+  return `${year}-${month}-${day}`;
+}
+
+export function addDays(date: string, days: number): string {
+  if (!isDateKey(date) || !Number.isSafeInteger(days)) throw new RangeError('Invalid calendar date or day count.');
+  return fromDayNumber(dayNumber(date) + days);
+}
+
+/** Negative when the target has passed. */
+export function dDay(target: string, today: string = todayInSeoul()): number | null {
+  const difference = dayNumber(target) - dayNumber(today);
+  return Number.isFinite(difference) ? difference : null;
+}
+
+export function isoWeek(date: string): { year: number; week: number; monday: string; sunday: string } {
+  if (!isDateKey(date)) throw new RangeError('Invalid calendar date.');
+  const day = dayNumber(date);
+  const weekday = new Date(day * DAY_MS).getUTCDay();
+  const monday = day - ((weekday + 6) % 7);
+  const thursday = new Date((monday + 3) * DAY_MS);
+  const year = thursday.getUTCFullYear();
+  const januaryFirst = dayNumber(`${String(year).padStart(4, '0')}-01-01`);
+  return {
+    year,
+    week: Math.floor((monday + 3 - januaryFirst) / 7) + 1,
+    monday: fromDayNumber(monday),
+    sunday: fromDayNumber(monday + 6),
+  };
+}

@@ -1,0 +1,892 @@
+
+import * as obsidian from 'obsidian';
+import type { RecordFields, Render, Step } from '../contract';
+import { dDay, isDateKey } from '../core/dates';
+import { isStage } from '../core/model';
+import { stepRisk, type StepRisk } from '../core/plan/risk';
+import { splitDocument } from '../data/markdown';
+import { dialog, escapeHtml as h, hydrateIcons, icon, message } from '../import/dialog';
+import { openImport } from '../import/importModal';
+import { stages } from '../import/mapping';
+import { openPack } from '../pack/packModal';
+
+const columns = [
+  ['code', 'Step'], ['name', '이름'], ['meth', '방식'], ['tool', '설비군 · 설비'], ['ppid', 'PPID'],
+  ['stage', '셋업'], ['owner', '담당'], ['lot', '다음 Lot'], ['iss', '이슈'],
+] as const;
+const filters = { all: '전체', warn: '주의', mine: '내 담당', iss: '이슈 있음' } as const;
+const planOrder = new Intl.Collator('ko', { numeric: true });
+const stageColors = ['plan', 'sample', 'recipe', 'validate', 'link', 'stable'];
+const planSizeLimit = 4 * 1024 * 1024;
+const oversize = 'Plan이 4MB를 넘어요. Plan을 나눈 뒤 저장하세요.';
+type Filter = keyof typeof filters;
+type StepChanges = Partial<Step>;
+type Cursor = { id: string; col: number };
+type LocalChange = { id: string; before: StepChanges; after: StepChanges };
+type Editor = { id: string; col: number; value: string; error?: boolean };
+type ViewRow = { step: Step; group?: { total: number; ready: number } };
+type ViewState = { filter: Filter; query: string; folded: Set<string>; cursor?: Cursor; scroll: number; left: number };
+const viewStates = new WeakMap<object, Map<string, ViewState>>();
+let gridSequence = 0;
+
+function planWindow(count: number, scroll: number, height: number, rowHeight: number, buffer = 7) {
+  const top = Math.max(0, Math.min(scroll, count * rowHeight));
+  return {
+    start: Math.max(0, Math.floor(top / rowHeight) - buffer),
+    end: Math.min(count, Math.ceil((top + height) / rowHeight) + buffer),
+  };
+}
+
+function status(row: Step, today: string): StepRisk {
+  const stage = Number(row.stage);
+  return stepRisk({ kind: row.kind === 'proc' ? 'proc' : 'mi', stage: isStage(stage) ? stage : null, next_lot: row.next_lot }, today);
+}
+
+function lot(row: Step, today: string): string {
+  const days = dDay(row.next_lot, today);
+  if (days === null) return row.next_lot || '—';
+  return row.next_lot.slice(5).replace('-', '/') + ' · ' + (days < 0 ? '지남' : days ? 'D-' + days : '오늘');
+}
+
+function stateFor(data: object, id: string, saved: () => { filter?: Filter; query?: string; folded?: string[] }): ViewState {
+  let state = viewStates.get(data);
+  if (!state) { state = new Map(); viewStates.set(data, state); }
+  let current = state.get(id);
+  if (!current) {
+    const previous = saved();
+    const filter = previous.filter && Object.prototype.hasOwnProperty.call(filters, previous.filter) ? previous.filter : 'all';
+    current = { filter, query: typeof previous.query === 'string' ? previous.query : '', folded: new Set(Array.isArray(previous.folded) ? previous.folded : []), scroll: 0, left: 0 };
+    state.set(id, current);
+  }
+  return current;
+}
+
+export const renderPlan: Render = (host, ctx, ref) => {
+  const initial = ctx.data.plans.get(ref);
+  if (!initial) {
+    host.innerHTML = '<div class="empty">Plan을 찾을 수 없어요. 제품 목록에서 다시 여세요.</div>';
+    return;
+  }
+  let plan = initial;
+  let rows: Step[] = [];
+  let shown: ViewRow[] = [];
+  let locations = new Map<string, number>();
+  let positions = new Map<string, number>();
+  let issues = new Map<string, { all: number; open: number }>();
+  let risks = new Map<string, StepRisk>();
+  let parent = new Map<string, string>();
+  let editor: Editor | undefined;
+  let history: LocalChange[] = [];
+  let toastTimer = 0;
+  let savedRows: Step[] = [];
+  let saving: Promise<void> | undefined;
+  let failed = '';
+  let lastRange = '';
+  let frame = 0;
+  let loadRevision = 0;
+  let loaded = false;
+  let lastWritable: boolean | undefined;
+  let deferredMetadata = false;
+  let sidecarPath = '';
+  let packDate = '';
+  let size = 0;
+  const encoder = new TextEncoder();
+  const lineBytes = (cells: string[]) =>
+    encoder.encode(cells.map(value => value.replace(/\\|\t|\r\n?|\n/g, '  ')).join('\t')).length + 1;
+  const doc = host.ownerDocument;
+  const win = doc.defaultView!;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stateKey = 'plan:' + ref;
+  const gridId = ++gridSequence;
+  const cellId = (row: number, col: number) => 'mi-plan-cell-' + gridId + '-' + row + '-' + col;
+  const state = stateFor(ctx.data, ref, () => ctx.data.state(stateKey, {}));
+  const canWrite = () => !!ctx.me.trim() && ctx.data.plans.get(ref)?.owner === ctx.me;
+  const own = (name: string) => !!ctx.me.trim() && name === ctx.me;
+  const readOnly = () => ctx.notify('다른 담당자의 팩이에요. 값 변경은 담당자에게 요청하세요.');
+
+  host.classList.add('mi-plan');
+  host.innerHTML = '<div class="crumb"></div><div class="vh mi-plan-heading"></div>'
+    + '<div class="mi-plan-banner"></div><div class="sum"></div><div class="tb"><div class="mi-plan-filters" role="group" aria-label="Step 필터"></div><span class="sp"></span>'
+    + '<label class="srch">' + icon('search') + '<input id="pq" type="search" aria-label="Step 찾기" placeholder="Step·이름·설비·PPID·담당" value="' + h(state.query) + '"></label></div>'
+    + '<div class="gr" id="gr" tabindex="0" role="grid" aria-label="Step 표" aria-colcount="' + columns.length + '">'
+    + '<div class="grh" role="row" aria-rowindex="1">' + columns.map(([key, title]) => '<div class="c-' + key + '" role="columnheader">' + title + '</div>').join('')
+    + '</div><div id="grb" class="mi-plan-window" role="rowgroup"></div><div class="empty mi-plan-empty" role="status">Plan을 읽고 있어요.</div></div>'
+    + '<div class="hint"><span><kbd>↑↓←→</kbd>셀 이동</span><span><kbd>Enter</kbd>/<kbd>F2</kbd>고치기 · 바로 입력해도 됨</span>'
+    + '<span><kbd>1</kbd>~<kbd>6</kbd>셋업 단계</span><span><kbd>Tab</kbd>다음 칸</span><span><kbd>Esc</kbd>취소</span><span>행을 고르면 오른쪽에 Step 카드</span></div>';
+  const find = <T extends HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
+  const crumb = find('.crumb');
+  const heading = find('.mi-plan-heading');
+  const banner = find('.mi-plan-banner');
+  const summary = find('.sum');
+  const filterBar = find('.mi-plan-filters');
+  const grid = find('.gr');
+  const toolHeader = find('.grh .c-tool');
+  const toolColumn = columns.findIndex(([name]) => name === 'tool');
+  const body = find('.mi-plan-window');
+  const empty = find('.mi-plan-empty');
+  const search = find<HTMLInputElement>('#pq');
+  hydrateIcons(host);
+
+  function remember(): void {
+    void ctx.data.remember(stateKey, { filter: state.filter, query: state.query, folded: [...state.folded] })
+      .catch(error => ctx.notify(message(error)));
+  }
+
+  function drawHeading(): void {
+    const locked = !canWrite();
+    lastWritable = !locked;
+    crumb.innerHTML = icon('box', 'xs') + '제품 › ' + h(plan.productName);
+    heading.innerHTML = '<h1>' + h(plan.productName) + '</h1><div class="seg">'
+      + [...ctx.data.plans.values()].filter(item => item.productId === plan.productId)
+        .sort((a, b) => planOrder.compare(a.plan, b.plan)).map(item =>
+        '<button type="button" data-plan="' + h(item.id) + '" class="' + (item.id === ref ? 'on' : '')
+        + '" aria-pressed="' + (item.id === ref) + '">' + h(item.plan) + '</button>').join('') + '</div>'
+      + '<span class="meta packmeta">' + (locked ? icon('lock', 'xs') : '') + ' 팩 v' + plan.packVer
+      + (packDate ? ' · ' + h(packDate) : '') + ' · 담당 ' + h(plan.owner || '미지정') + '</span><span class="sp"></span>'
+      + '<button type="button" class="btn ghost" data-a="raw">' + icon('code') + '원문</button>'
+      + (locked ? '<button type="button" class="btn pri" data-a="packin">' + icon('pack') + '팩 새로 가져오기</button>'
+        : '<button type="button" class="btn" data-a="packout">' + icon('exp') + '팩 내보내기</button>'
+          + '<button type="button" class="btn pri" data-a="import">' + icon('imp') + '엑셀 가져오기</button>');
+    hydrateIcons(crumb);
+    hydrateIcons(heading);
+    drawBanner();
+  }
+
+  function drawBanner(): void {
+    const locked = !canWrite();
+    banner.innerHTML = (locked ? '<div class="banner">' + icon('lock') + '<span><b>' + h(plan.owner || '담당 미지정')
+      + '</b> 님의 제품 팩 v' + plan.packVer + ' · 읽기 전용이에요. 내 이슈와 노트는 Step에 연결할 수 있고, 값 수정은 담당자에게 요청하세요.</span></div>' : '')
+      + (failed ? '<div class="banner" role="alert"><span>' + h(failed) + '</span><span class="sp"></span>'
+        + '<button type="button" class="btn" data-a="compare">비교</button><button type="button" class="btn" data-a="reload">바깥 것으로</button></div>' : '');
+    hydrateIcons(banner);
+  }
+
+  function readIssues(): void {
+    issues = new Map();
+    for (const issue of ctx.data.issues.values()) {
+      if (!issue.step) continue;
+      const count = issues.get(issue.step) ?? { all: 0, open: 0 };
+      count.all++;
+      if (issue.status !== 'done') count.open++;
+      issues.set(issue.step, count);
+    }
+  }
+
+  function build(): void {
+    const query = state.query.trim().toLowerCase();
+    const segments = [0, 0, 0, 0, 0, 0];
+    const counts = { all: 0, warn: 0, mine: 0, iss: 0 };
+    let warn = 0, bad = 0;
+    let current: ViewRow | undefined;
+    let groupRows: ViewRow[] = [];
+    shown = [];
+    const flush = () => {
+      if (current && (groupRows.length || (!query && state.filter === 'all'))) shown.push(current);
+      if (!current || !state.folded.has(current.step.id)) shown.push(...groupRows);
+      groupRows = [];
+    };
+    for (const row of rows) {
+      if (row.kind === 'proc') {
+        flush();
+        current = { step: row, group: { total: 0, ready: 0 } };
+        continue;
+      }
+      const ready = Number(row.stage) >= 5;
+      if (current?.group) { current.group.total++; if (ready) current.group.ready++; }
+      const risk = risks.get(row.id);
+      const mine = own(row.owner), linked = (issues.get(row.id)?.all ?? 0) > 0;
+      const attention = risk === 'warn' || risk === 'bad';
+      if (risk === 'warn') warn++;
+      if (risk === 'bad') bad++;
+      if (mine) counts.mine++;
+      if (linked) counts.iss++;
+      if (attention) counts.warn++;
+      counts.all++;
+      if (/^[1-6]$/.test(row.stage)) segments[Number(row.stage) - 1]++;
+      if ((state.filter === 'warn' && !attention) || (state.filter === 'mine' && !mine) || (state.filter === 'iss' && !linked)) continue;
+      if (query && ![row.code, row.name, row.tool_group, row.tool, row.ppid, row.owner, row.method, current?.step.name]
+        .some(value => value?.toLowerCase().includes(query))) continue;
+      groupRows.push({ step: row });
+    }
+    flush();
+    locations = new Map(shown.map(({ step }, index) => [step.id, index]));
+    if (editor && !locations.has(editor.id)) editor = undefined;
+    if ((!state.cursor || !locations.has(state.cursor.id)) && shown.length) {
+      state.cursor = { id: shown[0].step.id, col: state.cursor?.col ?? 0 };
+    }
+    const ready = segments[4] + segments[5];
+    const ratio = counts.all ? Math.round(ready / counts.all * 100) : 0;
+    summary.innerHTML = '<div><div class="big">' + ratio + '%</div><div class="meta">셋업률 · 연동+안정 ' + ready + '/' + counts.all
+      + '</div></div><div><div class="bar" aria-label="셋업 단계 분포">' + segments.map((count, index) => count
+        ? '<i class="mi-stage-' + stageColors[index] + '" style="flex:' + count + '" title="' + stages[index] + ' ' + count + '"></i>' : '').join('')
+      + '</div><div class="legend">' + segments.map((count, index) => '<span><i class="mi-stage-' + stageColors[index] + '"></i>'
+        + stages[index] + ' ' + count + '</span>').join('') + '</div></div><span class="sp"></span>'
+      + '<div class="meta"><b class="' + (bad ? 'red' : '') + '">Lot 지남 ' + bad + '</b> · <b class="' + (warn ? 'orange' : '')
+      + '">D-3 이내 ' + warn + '</b></div>';
+    filterBar.innerHTML = (Object.keys(filters) as Filter[]).map(key => '<button type="button" class="chip'
+      + (key === state.filter ? ' on' : '') + '" data-f="' + key + '" aria-pressed="' + (key === state.filter) + '">'
+      + filters[key] + ' <span class="n">' + counts[key] + '</span></button>').join('');
+    grid.setAttribute('aria-rowcount', String(shown.length + 1));
+    empty.hidden = shown.length > 0;
+    if (loaded) empty.textContent = '조건에 맞는 Step이 없어요.';
+    lastRange = '';
+    drawVisible();
+  }
+
+  function rowHeight(): number {
+    return Number.parseFloat(win.getComputedStyle(grid).getPropertyValue('--mi-srh')) || 26;
+  }
+
+  function rowHtml(entry: ViewRow, index: number): string {
+    const row = entry.step;
+    const rowIndex = index + 2;
+    const active = state.cursor?.id === row.id;
+    const selected = ctx.selection.step === row.id && (!ctx.selection.plan || ctx.selection.plan === ref);
+    if (entry.group) {
+      const folded = state.folded.has(row.id);
+      return '<div class="grr grp' + (active ? ' mi-group-active' : '') + '" role="row" aria-rowindex="' + rowIndex + '" data-g="' + h(row.id) + '" data-row="' + index
+        + '"><div class="cell' + (active ? ' act' : '') + '" role="gridcell" id="' + cellId(index, 0) + '">'
+        + '<button type="button" class="mi-group-fold" tabindex="-1" data-a="fold" aria-label="' + h(row.name + (folded ? ' 펼치기' : ' 접기'))
+        + '" aria-expanded="' + !folded + '">' + icon(folded ? 'chev' : 'chevd', 'xs') + '</button><span class="mono mi-plan-code">' + h(row.code)
+        + '</span></div><div role="gridcell">' + h(row.name) + '</div><div class="gsum" role="gridcell" aria-colspan="7">MI '
+        + entry.group.total + ' · 연동·안정 ' + entry.group.ready + '/' + entry.group.total + '</div></div>';
+    }
+    const risk = risks.get(row.id) ?? 'none';
+    const count = issues.get(row.id)?.open ?? 0;
+    const measurement = /계측|measure|metrology/i.test(row.method);
+    const cell = (col: number, markup: string) => {
+      const [key, title] = columns[col];
+      const editing = editor?.id === row.id && editor.col === col;
+      const current = active && state.cursor?.col === col;
+      return '<div class="cell c-' + key + (current ? ' act' : '') + '" role="gridcell"' + (current ? ' id="' + cellId(index, col) + '"' : '')
+        + ' data-col="' + col + '"' + (key === 'code' || key === 'iss' || !canWrite() ? ' aria-readonly="true"' : '') + '>'
+        + (editing ? '<input data-edit type="text" spellcheck="false" aria-label="' + title + ' 편집"'
+          + (editor?.error ? ' aria-invalid="true"' : '') + ' value="' + h(editor!.value) + '">' : markup) + '</div>';
+    };
+    const dots = '<span class="dots ' + risk + '">' + stages.map((label, index) =>
+      '<button type="button" class="' + (index < Number(row.stage) ? 'f' : '') + '" tabindex="-1" data-stage="' + (index + 1)
+      + '" title="' + label + '" aria-label="셋업 ' + label + '" aria-pressed="' + (index + 1 === Number(row.stage)) + '"></button>').join('') + '</span>';
+    const code = '<span class="mono mi-plan-code">' + h(row.code) + '</span>';
+    return '<div class="grr' + (selected ? ' sel' : '') + '" role="row" aria-rowindex="' + rowIndex + '" aria-selected="' + selected
+      + '" data-step="' + h(row.id) + '" data-row="' + index + '">' + cell(0, code)
+      + cell(1, '<span title="' + h(row.name) + '">' + h(row.name) + '</span>'
+        + (row.stale === 'true' ? '<span class="meta mi-plan-stale" title="파일에 없음">파일에 없음</span>' : ''))
+      + cell(2, '<span class="mth' + (measurement ? ' ms' : '') + '" title="' + h(row.method) + '">' + icon(measurement ? 'wave' : 'scan', 'xs') + '<span class="mtx">' + h(row.method) + '</span></span>')
+      + cell(3, '<span class="meta">' + h(row.tool_group) + '</span><span title="' + h(row.tool) + '">' + h(row.tool) + '</span>')
+      + cell(4, '<span class="mono" title="' + h(row.ppid) + '">' + h(row.ppid) + '</span>')
+      + cell(5, dots + '<span class="stg ' + risk + '">' + (stages[Number(row.stage) - 1] ?? '미지정') + '</span>')
+      + cell(6, own(row.owner) ? '<b>' + h(row.owner) + '</b>' : h(row.owner))
+      + cell(7, '<span class="due ' + (risk === 'bad' ? 'over' : risk === 'warn' ? 'today' : '') + '" title="' + h(row.next_lot) + '">' + h(lot(row, ctx.today)) + '</span>')
+      + cell(8, count ? '<button type="button" class="cnt" tabindex="-1" aria-label="열린 이슈 ' + count + '개">' + count + '</button>' : '<span class="meta">—</span>') + '</div>';
+  }
+
+  // Reuse matching cell layouts on large jumps while retaining actual row IDs and editable markup.
+  let windowStart = 0;
+  function recycle(start: number, end: number): void {
+    const template = doc.createElement('template');
+    const set = (el: Element, text: string, title = false) => {
+      if (el.firstChild?.nodeType === 3 && !el.firstChild.nextSibling) el.firstChild.nodeValue = text;
+      else if (el.textContent !== text) el.textContent = text;
+      if (title && el.getAttribute('title') !== text) el.setAttribute('title', text);
+    };
+    for (let i = start; i < end; i++) {
+      const entry = shown[i], row = entry.step;
+      const offset = i - start;
+      const node = body.children[offset] as HTMLElement | undefined;
+      const prev = shown[windowStart + offset]?.step;
+      // Reuse the cell tree in place only while the layout and decorations match.
+      if (!node || !prev || node.dataset.step !== prev.id || !node.classList.contains('grr')
+          || entry.group || row.id === state.cursor?.id || row.id === ctx.selection.step
+          || node.classList.contains('sel') || node.querySelector('.act, [data-edit]')
+          || row.method !== prev.method || row.stale !== prev.stale || row.next_lot !== prev.next_lot
+          || issues.get(row.id)?.open !== issues.get(prev.id)?.open
+          || own(row.owner) !== own(prev.owner)) {
+        template.innerHTML = rowHtml(entry, i);
+        hydrateIcons(template.content);
+        if (node) node.replaceWith(template.content);
+        else body.append(template.content);
+        continue;
+      }
+      node.dataset.step = row.id;
+      node.dataset.row = String(i);
+      node.setAttribute('aria-rowindex', String(i + 2));
+      const c = node.children;
+      // Inactive cells keep no id. Only the active descendant needs an accessibility target.
+      if (prev.code !== row.code) set(c[0].children[0], row.code);
+      if (prev.name !== row.name) set(c[1].children[0], row.name, true);
+      if (prev.tool_group !== row.tool_group) set(c[3].children[0], row.tool_group);
+      if (prev.tool !== row.tool) set(c[3].children[1], row.tool, true);
+      if (prev.ppid !== row.ppid) set(c[4].children[0], row.ppid, true);
+      if (risks.get(row.id) !== risks.get(prev.id)) {
+        const risk = risks.get(row.id) ?? 'none';
+        c[5].children[0].className = 'dots ' + risk;
+        c[5].children[1].className = 'stg ' + risk;
+        c[7].children[0].className = 'due ' + (risk === 'bad' ? 'over' : risk === 'warn' ? 'today' : '');
+      }
+      if (prev.stage !== row.stage) {
+        const dots = c[5].children[0].children;
+        for (let j = 0; j < dots.length; j++) {
+          if ((j < Number(row.stage)) !== (j < Number(prev.stage))) dots[j].classList.toggle('f', j < Number(row.stage));
+          if (j + 1 === Number(row.stage) || j + 1 === Number(prev.stage)) dots[j].setAttribute('aria-pressed', String(j + 1 === Number(row.stage)));
+        }
+        set(c[5].children[1], stages[Number(row.stage) - 1] ?? '미지정');
+      }
+      if (prev.owner !== row.owner) set(c[6].firstElementChild ?? c[6], row.owner);
+    }
+    while (body.children.length > end - start) body.lastElementChild!.remove();
+  }
+
+  function drawVisible(): void {
+    if (signal.aborted) return;
+    const height = rowHeight();
+    const usable = Math.max(0, grid.clientHeight - find('.grh').offsetHeight);
+    const { start, end } = planWindow(shown.length, grid.scrollTop, usable, height, shown.length > 1000 ? 2 : 7);
+    const key = start + ':' + end + ':' + height;
+    if (lastRange === key) return;
+    const reuse=!!lastRange && !editor && shown.length>200;
+    lastRange = key;
+    const focused = doc.activeElement as HTMLInputElement | null;
+    const restore = focused?.hasAttribute('data-edit') && body.contains(focused)
+      ? { start: focused.selectionStart, end: focused.selectionEnd } : undefined;
+    body.style.paddingTop = start * height + 'px';
+    body.style.paddingBottom = (shown.length - end) * height + 'px';
+    if (reuse) recycle(start,end);
+    else {
+      body.innerHTML = shown.slice(start, end).map((entry, index) => rowHtml(entry, start + index)).join('');
+      hydrateIcons(body);
+    }
+    windowStart=start;
+    const selected = state.cursor ? locations.get(state.cursor.id) : undefined;
+    if (selected !== undefined && selected >= start && selected < end) {
+      grid.setAttribute('aria-activedescendant', cellId(selected, shown[selected].group ? 0 : state.cursor!.col));
+    } else grid.removeAttribute('aria-activedescendant');
+    if (restore) {
+      const input = body.querySelector<HTMLInputElement>('[data-edit]');
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(restore.start, restore.end);
+      } else grid.focus({ preventScroll: true });
+    }
+  }
+
+  function choose(index: number, col: number, focus = true): void {
+    const entry = shown[index];
+    if (!entry) return;
+    state.cursor = { id: entry.step.id, col };
+    const height = rowHeight();
+    const visibleHeight = grid.clientHeight - find('.grh').offsetHeight;
+    if (focus) {
+      if (index * height < grid.scrollTop) grid.scrollTop = index * height;
+      else if ((index + 1) * height > grid.scrollTop + visibleHeight) grid.scrollTop = (index + 1) * height - visibleHeight;
+    }
+    if (!entry.group && (ctx.selection.step !== entry.step.id || ctx.selection.plan !== ref)) {
+      ctx.select({ step: entry.step.id, plan: ref });
+    }
+    drawVisible();
+    const active = body.children[index - windowStart]?.children[entry.group ? 0 : col] as HTMLElement | undefined;
+    if (active) active.id = cellId(index, entry.group ? 0 : col);
+    for (const cell of Array.from(body.querySelectorAll('.cell.act'))) {
+      cell.classList.remove('act');
+      if (cell !== active) cell.removeAttribute('id');
+    }
+    active?.classList.add('act');
+    if (active) grid.setAttribute('aria-activedescendant', active.id);
+    for (const row of Array.from(body.querySelectorAll<HTMLElement>('[data-step]'))) {
+      const selected = row.dataset.step === ctx.selection.step && ctx.selection.plan === ref;
+      row.classList.toggle('sel', selected);
+      row.setAttribute('aria-selected', String(selected));
+    }
+    if (focus) {
+      grid.focus({ preventScroll: true });
+      if (active) {
+        const visible = grid.getBoundingClientRect();
+        const rect = active.getBoundingClientRect();
+        if (rect.right > visible.right) grid.scrollLeft += rect.right - visible.right;
+        else if (rect.left < visible.left) grid.scrollLeft -= visible.left - rect.left;
+      }
+    }
+  }
+
+  function toggle(id: string): void {
+    if (state.folded.delete(id) === false) state.folded.add(id);
+    state.cursor = { id, col: state.cursor?.col ?? 0 };
+    remember();
+    build();
+    grid.focus({ preventScroll: true });
+  }
+
+  function revealSelection(): void {
+    if (lastWritable !== canWrite()) drawHeading();
+    const selection = ctx.selection;
+    const id = selection.step;
+    if (!id || (selection.plan && selection.plan !== ref) || !positions.has(id) || state.cursor?.id === id) return;
+    const group = parent.get(id);
+    if (group && state.folded.delete(group)) build();
+    if (!locations.has(id)) {
+      state.filter = 'all';
+      state.query = '';
+      search.value = '';
+      build();
+    }
+    const index = locations.get(id);
+    if (index === undefined) return;
+    state.cursor = { id, col: state.cursor?.col ?? 0 };
+    const height = rowHeight();
+    const viewport = grid.clientHeight - find('.grh').offsetHeight;
+    if (index * height < grid.scrollTop || (index + 1) * height > grid.scrollTop + viewport) grid.scrollTop = index * height;
+    lastRange = '';
+    drawVisible();
+  }
+
+  function install(next: Step[]): void {
+    rows = next;
+    size = lineBytes(Object.keys(next[0] ?? {})) + next.reduce((total, row) => total + lineBytes(Object.values(row)), 0);
+    savedRows = next.slice();
+    positions = new Map(rows.map((row, index) => [row.id, index]));
+    risks = new Map(rows.map(row => [row.id, status(row, ctx.today)]));
+    parent = new Map();
+    let group = '';
+    for (const row of rows) {
+      if (row.kind === 'proc') group = row.id;
+      else if (group) parent.set(row.id, group);
+    }
+    readIssues();
+    const selected = ctx.selection.step;
+    if (selected && positions.has(selected) && (!ctx.selection.plan || ctx.selection.plan === ref)) {
+      const owner = parent.get(selected);
+      if (owner) state.folded.delete(owner);
+      state.cursor = { id: selected, col: state.cursor?.col ?? 0 };
+      if (state.filter !== 'all' || state.query) {
+        build();
+        if (!locations.has(selected)) { state.filter = 'all'; state.query = ''; search.value = ''; }
+      }
+    }
+    loaded = true;
+    build();
+    if (selected && locations.has(selected) && state.cursor?.id === selected) {
+      const index = locations.get(selected)!;
+      const height = rowHeight();
+      const viewport = grid.clientHeight - find('.grh').offsetHeight;
+      if (index * height < grid.scrollTop || (index + 1) * height > grid.scrollTop + viewport) grid.scrollTop = index * height;
+      drawVisible();
+    }
+  }
+
+  async function reload(force = false): Promise<void> {
+    const ticket = ++loadRevision;
+    const latest = ctx.data.plans.get(ref);
+    const incoming = latest ?? plan;
+    try {
+      if (!latest) throw new Error('Plan 파일을 찾을 수 없어요. 제품 목록을 확인하세요.');
+      const [next, raw] = await Promise.all([ctx.data.steps(ref), ctx.data.read(incoming.path)]);
+      if (ticket !== loadRevision || signal.aborted || saving || (failed && !force)) return;
+      if (raw === null) throw new Error('Plan 파일을 찾을 수 없어요. 제품 목록을 확인하세요.');
+      const fields = splitDocument(raw).fields;
+      const meta = fields.mi_pack as RecordFields | undefined;
+      const productFile = typeof meta?.exported === 'string' ? '' : incoming.path.slice(0, incoming.path.lastIndexOf('/') + 1) + '_제품.md';
+      let exported: unknown = meta?.exported;
+      if (productFile) {
+        const product = await ctx.data.read(productFile);
+        if (product) exported = (splitDocument(product).fields.mi_pack as RecordFields | undefined)?.exported;
+      }
+      if (ticket !== loadRevision || signal.aborted || saving || (failed && !force)) return;
+      plan = incoming;
+      packDate = typeof exported === 'string' ? exported.slice(0, 10) : '';
+      sidecarPath = typeof fields.steps_file === 'string' ? incoming.path.slice(0, incoming.path.lastIndexOf('/') + 1) + fields.steps_file : '';
+      const same = rows.length === next.length && rows.every((row, index) =>
+        Object.keys(row).length === Object.keys(next[index]).length && Object.keys(row).every(key => row[key] === next[index][key]));
+      if (force || !loaded || !same) {
+        history = [];
+        clearToast();
+        if (editor && loaded) {
+          failed = '편집 중에 Plan이 바뀌었어요. 편집을 끝내거나 바깥 값을 다시 불러오세요.';
+          drawBanner();
+          return;
+        }
+        failed = '';
+        install(next);
+      }
+      drawHeading();
+    } catch (error) {
+      if (ticket !== loadRevision || signal.aborted) return;
+      if (!loaded) empty.textContent = message(error);
+      else { failed = message(error); drawBanner(); }
+    }
+  }
+
+  function submit(): void {
+    if (size > planSizeLimit) {
+      failed = oversize;
+      drawBanner();
+      ctx.notify(failed);
+      return;
+    }
+    const sent = rows.slice();
+    const pending = ctx.data.writeSteps(ref, sent);
+    saving = pending;
+    pending.then(() => {
+      if (saving !== pending) return;
+      saving = undefined;
+      savedRows = sent;
+      if (!signal.aborted && ctx.selection.plan === ref && ctx.selection.step) ctx.refresh();
+      if (deferredMetadata && !signal.aborted) { deferredMetadata = false; void reload(); }
+    }, error => {
+      if (saving !== pending) return;
+      saving = undefined;
+      failed = 'Plan 변경을 저장하지 못했어요. ' + message(error);
+      if (!signal.aborted) drawBanner();
+      ctx.notify(failed);
+    });
+  }
+
+  function clearToast(): void {
+    win.clearTimeout(toastTimer);
+    host.querySelector('.toast')?.remove();
+  }
+
+  function undoCell(): void {
+    if (!canWrite()) { readOnly(); return; }
+    if (failed) { ctx.notify('저장 상태를 먼저 확인하세요.'); return; }
+    clearToast();
+    const previous = history.at(-1);
+    if (previous) {
+      if (change(previous.id, previous.before, false)) history.pop();
+    } else void ctx.data.undo().then(() => { ctx.refresh(); return reload(); }, error => ctx.notify(message(error)));
+  }
+
+  function showChange(previous: Step, next: Step, key: string): void {
+    clearToast();
+    const label = columns.find(([name]) => name === (key === 'method' ? 'meth' : key === 'next_lot' ? 'lot'
+      : key === 'tool_group' ? 'tool' : key))?.[1];
+    const value = (row: Step) => (key === 'stage' ? stages[Number(row.stage) - 1] : row[key]) || '—';
+    const toast = doc.createElement('div');
+    toast.className = 'toast show';
+    toast.setAttribute('role', 'status');
+    toast.innerHTML = '<span>' + h(previous.code + ' ' + label + ' ' + value(previous) + ' → ' + value(next))
+      + '</span><button type="button" class="btn" data-a="undo-cell">되돌리기</button>';
+    host.append(toast);
+    toastTimer = win.setTimeout(clearToast, 4000);
+  }
+
+  function change(id: string, patch: StepChanges, record = true, save = true): boolean {
+    if (!canWrite()) { readOnly(); return false; }
+    if (failed && save) { ctx.notify('저장 상태를 먼저 확인하세요.'); return false; }
+    const index = positions.get(id);
+    if (index === undefined) return false;
+    const previous = rows[index];
+    const before: StepChanges = {};
+    for (const key of Object.keys(patch)) if (patch[key] !== previous[key]) before[key] = previous[key];
+    if (!Object.keys(before).length) return true;
+    const next = { ...previous, ...patch } as Step;
+    const nextSize = size + lineBytes(Object.values(next)) - lineBytes(Object.values(previous));
+    if (nextSize > planSizeLimit) { ctx.notify(oversize); return false; }
+    if (record) {
+      history.push({ id, before, after: patch });
+      if (history.length > 50) history.shift();
+      showChange(previous, next, Object.keys(before)[0]);
+    }
+    size = nextSize;
+    rows[index] = next;
+    risks.set(id, status(rows[index], ctx.today));
+    build();
+    if (save) submit();
+    return true;
+  }
+
+  function startEdit(initialValue?: string): void {
+    const cursor = state.cursor;
+    const index = cursor ? positions.get(cursor.id) : undefined;
+    if (!cursor || index === undefined || rows[index].kind === 'proc') return;
+    if (!canWrite()) { readOnly(); return; }
+    if (failed) { ctx.notify('저장 상태를 먼저 확인하세요.'); return; }
+    const key = columns[cursor.col][0];
+    if (key === 'code' || key === 'iss') return;
+    clearToast();
+    const row = rows[index];
+    const value = key === 'meth' ? row.method : key === 'lot' ? row.next_lot : key === 'tool'
+      ? row.tool_group ? row.tool_group + ' · ' + row.tool : row.tool : row[key];
+    editor = { id: row.id, col: cursor.col, value: initialValue ?? value };
+    lastRange = '';
+    drawVisible();
+    const input = body.querySelector<HTMLInputElement>('[data-edit]');
+    input?.focus({ preventScroll: true });
+    if (initialValue === undefined) input?.select();
+  }
+
+  function commitEditor(): boolean {
+    if (!editor) return true;
+    const edit = editor;
+    const key = columns[edit.col][0];
+    const value = edit.value.trim();
+    let patch: StepChanges = {};
+    if (!canWrite()) { readOnly(); return false; }
+    if (key === 'stage' && value && !/^[1-6]$/.test(value)) {
+      ctx.notify('셋업 단계는 1부터 6까지 입력하세요.');
+      edit.error = true;
+      body.querySelector('[data-edit]')?.setAttribute('aria-invalid', 'true');
+      return false;
+    }
+    if (key === 'lot' && value && !isDateKey(value)) {
+      ctx.notify('다음 Lot 날짜는 YYYY-MM-DD 형식으로 입력하세요.');
+      edit.error = true;
+      body.querySelector('[data-edit]')?.setAttribute('aria-invalid', 'true');
+      return false;
+    }
+    if (key === 'tool') {
+      const split = value.indexOf('·');
+      patch = split < 0 ? { tool: value } : { tool_group: value.slice(0, split).trim(), tool: value.slice(split + 1).trim() };
+    } else patch = { [key === 'meth' ? 'method' : key === 'lot' ? 'next_lot' : key]: value };
+    editor = undefined;
+    if (!change(edit.id, patch, true, !failed)) { editor = edit; return false; }
+    lastRange = '';
+    drawVisible();
+    return true;
+  }
+
+  function move(vertical: number, horizontal: number, wrap = false): void {
+    if (!shown.length) return;
+    let index = state.cursor ? locations.get(state.cursor.id) ?? 0 : 0;
+    let col = state.cursor?.col ?? 0;
+    if (shown[index].group && horizontal && wrap) {
+      index += horizontal;
+      col = horizontal > 0 ? 0 : columns.length - 1;
+    } else {
+      col += horizontal;
+      if (col === toolColumn && !toolHeader.offsetWidth) col += horizontal < 0 ? -1 : 1;
+      index += vertical;
+      if (wrap && col < 0) { index--; col = columns.length - 1; }
+      else if (wrap && col >= columns.length) { index++; col = 0; }
+    }
+    choose(Math.max(0, Math.min(index, shown.length - 1)), Math.max(0, Math.min(col, columns.length - 1)));
+  }
+
+  async function compare(): Promise<void> {
+    if (!commitEditor()) return;
+    const ui = dialog('Plan 변경 비교', 'cols', plan.plan);
+    const draft = new Map(rows.map(row => [row.id, row]));
+    const previous = new Map(savedRows.map(row => [row.id, row]));
+    try {
+      const external = await ctx.data.steps(ref);
+      if (!ui.overlay.open) return;
+      const changes = external.flatMap(row => {
+        const local = draft.get(row.id), base = previous.get(row.id);
+        if (!local || !base) return [];
+        return Object.keys(local).filter(key => local[key] !== base[key]).map(key => ({ id: row.id, key, code: row.code, local: local[key], external: row[key] }));
+      });
+      ui.content.innerHTML = changes.length ? '<table class="dt"><thead><tr><th>Step</th><th>열</th><th>바깥 값</th><th>내 값</th></tr></thead><tbody>'
+        + changes.map(change => '<tr><td>' + h(change.code) + '</td><td>' + h(change.key) + '</td><td>' + h(change.external ?? '')
+          + '</td><td>' + h(change.local) + '</td></tr>').join('') + '</tbody></table>'
+        : '<div class="meta">비교할 셀 변경이 없어요. 바깥 값을 다시 불러오세요.</div>';
+      ui.footer.innerHTML = '<button type="button" class="btn" data-close>닫기</button>'
+        + (changes.length ? '<button type="button" class="btn pri" data-mine>내 것으로</button>' : '');
+      ui.footer.querySelector('button[data-mine]')?.addEventListener('click', async () => {
+        if (!canWrite()) { readOnly(); return; }
+        ui.busy(true);
+        try {
+          const current = await ctx.data.steps(ref);
+          const latest = new Map(current.map(row => [row.id, row]));
+          if (changes.some(item => latest.get(item.id)?.[item.key] !== item.external)) {
+            throw new Error('비교하는 동안 값이 다시 바뀌었어요. 비교를 다시 여세요.');
+          }
+          failed = '';
+          editor = undefined;
+          install(current);
+          for (const item of changes) {
+            const index = positions.get(item.id);
+            if (index === undefined) continue;
+            const previous = rows[index];
+            rows[index] = { ...previous, [item.key]: item.local };
+            size += lineBytes(Object.values(rows[index])) - lineBytes(Object.values(previous));
+            risks.set(item.id, status(rows[index], ctx.today));
+          }
+          drawBanner();
+          build();
+          submit();
+          ui.busy(false);
+          ui.close();
+        } catch (error) {
+          ui.content.textContent = message(error);
+          ui.busy(false);
+        }
+      }, { once: true });
+    } catch (error) {
+      if (ui.overlay.open) ui.content.textContent = message(error);
+    }
+  }
+
+  host.addEventListener('click', event => {
+    const target = event.target as HTMLElement;
+    const button = target.closest<HTMLButtonElement>('button');
+    const action = button?.dataset.a;
+    if (action === 'undo-cell') {
+      if (!editor) { undoCell(); grid.focus({ preventScroll: true }); }
+      return;
+    }
+    if (action === 'raw') { if (commitEditor()) ctx.source(plan.path); return; }
+    if (action === 'reload') { editor = undefined; void reload(true); return; }
+    if (action === 'compare') { void compare(); return; }
+    if (button?.dataset.plan || action === 'packin' || action === 'packout' || action === 'import') {
+      if (!commitEditor()) return;
+      const activate = () => {
+        if (signal.aborted) return;
+        if (button?.dataset.plan) ctx.open('plan', button.dataset.plan);
+        else if (action === 'import') openImport(ctx, ref);
+        else openPack(ctx, action === 'packin' ? 'in' : 'out', ref);
+      };
+      if (saving && !button?.dataset.plan) void saving.then(activate, error => ctx.notify(message(error)));
+      else activate();
+      return;
+    }
+    if (button?.dataset.f) {
+      if (!commitEditor()) return;
+      state.filter = button.dataset.f as Filter;
+      grid.scrollTop = 0;
+      remember();
+      build();
+      filterBar.querySelector<HTMLButtonElement>('[data-f="' + state.filter + '"]')?.focus();
+      return;
+    }
+    const gridRow = target.closest<HTMLElement>('[data-row]');
+    if (!gridRow || target.closest('[data-edit]') || !commitEditor()) return;
+    const index = Number(gridRow.dataset.row);
+    const row = shown[index];
+    if (!row) return;
+    if (row.group) { toggle(row.step.id); return; }
+    const cell = target.closest<HTMLElement>('[data-col]');
+    choose(index, Number(cell?.dataset.col ?? 0));
+    if (button?.dataset.stage) change(row.step.id, { stage: button.dataset.stage });
+  }, { signal });
+
+  host.addEventListener('dblclick', event => {
+    if (!(event.target as HTMLElement).closest('[data-col]') || (event.target as HTMLElement).closest('button,[data-edit]')) return;
+    startEdit();
+  }, { signal });
+
+  search.addEventListener('input', event => {
+    if ((event as InputEvent).isComposing) return;
+    if (!commitEditor()) return;
+    state.query = search.value;
+    grid.scrollTop = 0;
+    build();
+  }, { signal });
+  search.addEventListener('compositionend', () => {
+    state.query = search.value; grid.scrollTop = 0; build();
+  }, { signal });
+  search.addEventListener('change', remember, { signal });
+  grid.addEventListener('input', event => {
+    const input = event.target as HTMLInputElement;
+    if (editor && input.hasAttribute('data-edit')) { editor.value = input.value; editor.error = false; input.removeAttribute('aria-invalid'); }
+  }, { signal });
+  grid.addEventListener('focusout', event => {
+    if (editor && (event.target as HTMLElement).hasAttribute('data-edit')
+        && event.relatedTarget && !host.contains(event.relatedTarget as Node)) commitEditor();
+  }, { signal });
+
+  // Obsidian handles F2 (rename file) before the grid receives the key.
+  const app = (win as Window & { app?: obsidian.App }).app;
+  if (app) {
+    const { Scope } = obsidian;
+    const scope = new Scope(app.scope);
+    let pushed = false;
+    scope.register([], 'F2', event => {
+      if (event.target !== grid || event.isComposing || event.keyCode === 229) return;
+      startEdit();
+      return false;
+    });
+    const leave = () => {
+      if (pushed) app.keymap.popScope(scope);
+      pushed = false;
+    };
+    grid.addEventListener('focus', () => queueMicrotask(() => {
+      if (!signal.aborted && !pushed && doc.activeElement === grid) {
+        app.keymap.pushScope(scope);
+        pushed = true;
+      }
+    }), { signal });
+    grid.addEventListener('blur', leave, { signal });
+    signal.addEventListener('abort', leave, { once: true });
+  }
+
+  grid.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    const { key } = event;
+    const input = (event.target as HTMLElement).closest('[data-edit]');
+    if (input && editor) {
+      if (!['Enter', 'Tab', 'Escape'].includes(key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (key === 'Escape') { editor = undefined; lastRange = ''; drawVisible(); grid.focus({ preventScroll: true }); }
+      else {
+        const cursor = state.cursor;
+        if (!commitEditor()) return;
+        if (cursor && locations.has(cursor.id)) state.cursor = cursor;
+        move(key === 'Enter' ? 1 : 0, key === 'Tab' ? event.shiftKey ? -1 : 1 : 0, key === 'Tab');
+      }
+      return;
+    }
+    if ((event.target as HTMLElement).closest('button') && (key === ' ' || key === 'Enter')) return;
+    const cursor = state.cursor;
+    const active = cursor ? locations.get(cursor.id) : undefined;
+    const entry = active === undefined ? undefined : shown[active];
+    const undoKey = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key.toLowerCase() === 'z';
+    if (undoKey) undoCell();
+    else if (event.altKey || event.ctrlKey || event.metaKey) return;
+    else if (key === 'ArrowDown') move(1, 0);
+    else if (key === 'ArrowUp') move(-1, 0);
+    else if (key === 'ArrowLeft') move(0, -1);
+    else if (key === 'ArrowRight') move(0, 1);
+    else if (key === 'Tab') {
+      if (!cursor || (active === 0 && (cursor.col === 0 || entry?.group) && event.shiftKey)
+          || (active === shown.length - 1 && (cursor.col === columns.length - 1 || entry?.group) && !event.shiftKey)) return;
+      move(0, event.shiftKey ? -1 : 1, true);
+    } else if (key === ' ' && entry?.group) toggle(entry.step.id);
+    else if (key === 'Enter' || key === 'F2') startEdit();
+    else if (/^[1-6]$/.test(key) && entry && !entry.group && cursor?.col === 5) change(entry.step.id, { stage: key });
+    else if (key.length === 1 && key !== ' ') startEdit(key);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { signal });
+
+  grid.addEventListener('scroll', () => {
+    if (loaded) { state.scroll = grid.scrollTop; state.left = grid.scrollLeft; }
+    if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; drawVisible(); });
+  }, { signal, passive: true });
+  const observer = new ResizeObserver(() => {
+    if (!editor && state.cursor?.col === toolColumn && !toolHeader.offsetWidth) state.cursor.col++;
+    lastRange = '';
+    drawVisible();
+  });
+  observer.observe(grid);
+  host.closest('.mi-root')?.addEventListener('focusin', event => {
+    if (event.target === event.currentTarget) revealSelection();
+  }, { signal });
+  const unsubscribe = ctx.data.subscribe(path => {
+    if (signal.aborted) return;
+    if (!path || path.startsWith('MI/이슈/')) {
+      readIssues();
+      if (loaded) build();
+    }
+    if (!path || path === plan.path || path === sidecarPath || path === plan.path.slice(0, plan.path.lastIndexOf('/') + 1) + '_제품.md') {
+      if (saving) deferredMetadata = true;
+      else if (!failed) void reload();
+    }
+  });
+  drawHeading();
+  const scroll = state.scroll, left = state.left;
+  void reload().then(() => {
+    if (signal.aborted) return;
+    if (!ctx.selection.step || !positions.has(ctx.selection.step)) grid.scrollTop = scroll;
+    grid.scrollLeft = left;
+    drawVisible();
+  });
+  return () => {
+    controller.abort();
+    clearToast();
+    observer.disconnect();
+    unsubscribe();
+    if (frame) win.cancelAnimationFrame(frame);
+    host.classList.remove('mi-plan');
+  };
+};

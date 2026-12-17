@@ -1,0 +1,55 @@
+// Public boundary between MI surfaces and the native workspace. No vault access in views.
+export type Kind = 'today'|'tasks'|'week'|'month'|'day'|'note'|'structure'|'plan'|'evaluation'|'navigator'|'inspector'
+type Status = 'todo'|'doing'|'hold'|'done'
+type Mark = ''|'star'|'urgent'
+export type RecordFields = Record<string, unknown>
+export interface Issue {
+ id:string; path:string; title:string; level:string; parent:string; order:number;
+ status:Status; priority:'high'|'normal'|'low'; mark:Mark; planned:string; due:string;
+ requester:string; step:string; fields:RecordFields
+}
+export interface Note { page?:'html'|'table'; id:string; path:string; title:string; order:number; step:string; issue:string }
+export interface Plan { id:string; path:string; productId:string; productName:string; plan:string; owner:string; packVer:number }
+export interface Step { [key:string]:string; id:string; code:string; name:string; kind:string; stage:string; owner:string; next_lot:string; tool_group:string; method:string; tool:string; ppid:string; note:string }
+export interface Level { key:string; name:string; icon:string; color:string; rank:number }
+export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
+export type Write = {path:string; text:string; expected:string|null} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
+export interface TreeMove { from:string; to:string; create?:string }
+interface TreeFiles {
+ kind(path:string):'file'|'folder'|undefined;
+ moving():boolean;
+ canReplay(redo:boolean):boolean;
+ apply(moves:TreeMove[], writes:()=>Promise<Write[]>):Promise<void>;
+ plain(path:string):Promise<void>;
+ prune(path:string):Promise<void>;
+}
+export interface Data {
+ listBoardIds():Promise<string[]>;
+ reviewBoardViews():Promise<boolean>;
+ tree?: TreeFiles;
+ captureUndo?(): { label: string; run(): Promise<void> } | undefined;
+ issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
+ linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
+ read(path:string):Promise<string|null>;
+ steps(planId:string):Promise<Step[]>;
+ writeSteps(planId:string,rows:Step[]):Promise<void>;
+ commit(label:string,writes:Write[]):Promise<void>;
+ undo():Promise<void>; redo():Promise<void>;
+ state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
+ attach(file:Blob,name:string):Promise<string>; resource(path:string):string;
+ move(path:string,to:string):Promise<void>;
+ subscribe(fn:(path:string)=>void):()=>void
+}
+export interface Context {
+ data:Data; today:string; me:string; selection:Selection;
+ open(view:Kind,ref?:string):void; source(path:string):void; select(value:Selection):void;
+ refresh():void; notify(message:string):void; action(name:string,ref?:string):void;
+ levels():Level[];
+ createIssue(fields:Partial<Issue>):Promise<Issue>;
+ patchIssue(id:string,fields:Partial<Issue>,source?:{path:string;text:string}):Promise<void>;
+ trashIssue(id:string):Promise<void>;
+ newNote(title:string,issue?:string,folder?:string,page?:'html'):Promise<Note>;
+}
+export type Cleanup = void|(()=>void)
+export type Render = (host:HTMLElement,ctx:Context,ref:string)=>Cleanup|Promise<Cleanup>
+

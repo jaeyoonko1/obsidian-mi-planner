@@ -1,0 +1,95 @@
+# 0.1.0 통합 시험 목록
+
+MI_PRODUCT_BROWSER_TEST=1 · npm.cmd --prefix plugin test · 91 통과 · 0 실패 · 0 생략
+
+- ok 1 - sequential IDs honor both saved sequence and the indexed maximum
+- ok 2 - random IDs have Crockford form and retry collisions
+- ok 3 - Seoul calendar days and ISO week-year boundaries
+- ok 4 - hash accepts UTF-8 text and binary bytes
+- ok 5 - native issue frontmatter preserves keys and synchronizes the title alias
+- ok 6 - note and plan frontmatter retain native links and unknown metadata
+- ok 7 - Plan Markdown round-trips stable IDs, escapes, extra columns and memo
+- ok 8 - risk covers D-3, today, overdue, stabilized and grouped rows
+- ok 9 - 9,549 synthetic Plan rows parse within 150 ms
+- ok 10 - Index handles create, metadata change, rename and trash while excluding backups and hidden files
+- ok 11 - Hidden adapter-only state persists, merges external keys and supports board undo
+- ok 12 - Grouped writes roll back and retain the draft when an external write wins the CAS
+- ok 13 - Plan writes coalesce for 500ms, preserve the memo and reject a stale second edit
+- ok 14 - Attachments stay inside the vault attachment directory and keep both colliding files
+- ok 15 - A Plan declaring steps_file edits Step TSV without changing Plan Markdown
+- ok 16 - Synthetic 6,000-file metadata index and BSP lookup
+- ok 17 - Tab shifts the complete subtree and preserves the selection
+- ok 18 - Enter splits formatting and retains list depth, while new rows have no task link
+- ok 19 - Backspace peels mark, kind and depth, then merges; read-only blocks stop a merge
+- ok 20 - Alt+arrows move same-depth siblings with children and keep final newline state
+- ok 21 - cycles all marks and toggles checkboxes
+- ok 22 - selected rows exclude the next row if the selection stops at its start
+- ok 23 - folded descendants are hidden and line bytes are unaffected
+- ok 24 - IME, modifier precedence and approved shortcuts are mapped without a DOM
+- ok 25 - preserves Markdown bytes for synthetic document 1
+- ok 26 - preserves Markdown bytes for synthetic document 2
+- ok 27 - preserves Markdown bytes for synthetic document 3
+- ok 28 - preserves Markdown bytes for synthetic document 4
+- ok 29 - preserves Markdown bytes for synthetic document 5
+- ok 30 - preserves Markdown bytes for synthetic document 6
+- ok 31 - preserves Markdown bytes for synthetic document 7
+- ok 32 - preserves Markdown bytes for synthetic document 8
+- ok 33 - preserves Markdown bytes for synthetic document 9
+- ok 34 - preserves Markdown bytes for synthetic document 10
+- ok 35 - preserves Markdown bytes for synthetic document 11
+- ok 36 - preserves Markdown bytes for synthetic document 12
+- ok 37 - preserves Markdown bytes for synthetic document 13
+- ok 38 - preserves Markdown bytes for synthetic document 14
+- ok 39 - preserves Markdown bytes for synthetic document 15
+- ok 40 - preserves Markdown bytes for synthetic document 16
+- ok 41 - preserves Markdown bytes for synthetic document 17
+- ok 42 - preserves Markdown bytes for synthetic document 18
+- ok 43 - preserves Markdown bytes for synthetic document 19
+- ok 44 - preserves Markdown bytes for synthetic document 20
+- ok 45 - editing one row preserves source spelling, gaps, headers and read-only blocks
+- ok 46 - parses numbered lists, headings and four journal marks with links
+- ok 47 - counts physical body lines through blanks, fenced blocks and frontmatter
+- ok 48 - splits columns outside fences and preserves mixed separators
+- ok 49 - reads versioned Excel cells and rejects an overlapping merge without rewriting source
+- ok 50 - supports old image widths and writes safe local Obsidian syntax
+- ok 51 - eight formats, selection-free whole-line fallback and nested runs
+- ok 52 - exposes only allowed generated HTML and link targets
+- ok 53 - pasted lines drop only issue ownership tails and preserve ordinary references
+- ok 54 - debounces a burst of edits and refreshes after a clean external change
+- ok 55 - flush waits for the latest draft, including edits during an in-flight write
+- ok 56 - conflict compares bytes and deliberate overwrite still checks the observed external version
+- ok 57 - a competing create keeps the new journal draft intact
+- ok 58 - a failed write retains the draft and a late acknowledgement does not duplicate the write
+- ok 59 - a normalized save is adopted only when no newer local edits would be overwritten
+- ok 60 - detached editors hand off separate drafts for the same path without stealing from active editors
+- ok 61 - tokens use valid Seoul calendar keys and preserve literal title words
+- ok 62 - promotion uses physical body indices, links an ancestor, and serializes repeated requests
+- ok 63 - issue changes synchronize every linked line, move children and keep due dates in one undo
+- ok 64 - clearing a plan retains parents with children, trash removes only links, and due-only edits leave files byte-identical
+- ok 65 - journal saves preserve frontmatter and opaque blocks while syncing title and marks by ID
+- ok 66 - quick add creates a journal and remembers defaults; creating a note uses its own sequence
+- ok 67 - inserting a link uses the indexed title and mark and retains only one link per saved day
+- ok 68 - Chromium parses OOXML variants and two Excel HTML clipboard shapes offline
+- ok 69 - Chromium drives a 9,549-row Plan, keyboard editing, lock and Excel preview/apply
+- ok 70 - Excel header aliases, carry-forward and first row of a new product
+- ok 71 - Excel preview classifies changes and keeps stable IDs, local fields and absent rows
+- ok 72 - Excel explicit assignments clear cell values and invalid dates do not alter stored values
+- ok 73 - Excel allocates and retains distinct process groups, and stamps missing rows only from a valid source
+- ok 74 - Excel TSV quotes, CRLF and serial dates
+- ok 75 - The native Plan writer coalesces ten Step changes into one TSV write
+- ok 76 - ZIP store reads exact bytes and rejects path aliases and damaged CRC
+- ok 77 - ZIP inflate checks raw deflate, descriptors and declared decompressed length
+- ok 78 - Product pack round-trip preserves UTF-8 BOM and CRLF byte for byte
+- ok 79 - Product pack rejects changed SHA-256 even if the ZIP CRC was rebuilt
+- ok 80 - Product pack preview checks local changes and retains optimistic snapshots for a single commit
+- ok 81 - generator reproduces the checked-in vault and enables MI-Planner
+- ok 82 - issues preserve the mockup IDs and frontmatter, with T-0516 isolated to QA
+- ok 83 - journal and note serialization preserve issue links, inline formatting, and attachments
+- ok 84 - Plan sidecars retain the mockup Step IDs and architecture header
+- ok 85 - folding, focused branches, ancestors and descendant completion preserve original view state
+- ok 86 - rootless data stays reachable and walks terminate
+- ok 87 - drop edges resolve positions and inside drops cannot create a cycle
+- ok 88 - near-equal orders renumber destination siblings and board placement is isolated
+- ok 89 - classification validates built-ins and updates the grouping value of a custom field
+- ok 90 - location preview prefers a matching safe rule and level insertion respects ranks
+- ok 91 - a 1,000-row index and projection compute without a depth limit

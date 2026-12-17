@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko" data-mode="dark" data-density="normal">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12월 14일 월요일 · MI Aurora</title>
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="targets.css">
+<script defer src="frame.js"></script>
+<body data-screen="day">
+<section class="screen">
+<div class="crumb">일지 › 2026 › 12월</div>
+<div class="vh"><h1>12월 14일 월요일</h1><span class="sp"></span>
+<div class="seg"><button class="on">MI 편집</button><button>원문</button></div></div>
+<div class="ribbon" id="ribbon">
+<div class="rtabs" role="tablist">
+          <button class="rtab on" data-rp="home">홈</button>
+          <button class="rtab" data-rp="insert">삽입</button>
+          <button class="rtab ctx" data-rp="table" id="tabTable" hidden="">표</button>
+          <button class="rtab" data-rp="view">보기</button>
+          <span class="grow"></span>
+          <span class="hint">선택 없으면 줄 전체에 적용</span>
+          <button class="sw-toggle" role="switch" aria-checked="true" id="kbSw"><span class="knob"></span>단축키</button>
+          <button class="ib" id="rmin" aria-label="리본 접기 (Ctrl+F1)" title="리본 접기 Ctrl+F1"><svg class="i s"><use href="#i-min"></use></svg></button>
+        </div>
+<div class="rbody">
+          <!-- 홈 -->
+<div class="rpane on" data-rp="home">
+<div class="grp">
+<div class="gb">
+              <button class="rb big" data-cmd="paste" title="붙여넣기 Ctrl+V"><svg class="i"><use href="#i-paste"></use></svg><span class="lbl">붙여넣기</span></button>
+<div class="gcol">
+                <button class="rb" data-cmd="cut" title="잘라내기 Ctrl+X" aria-label="잘라내기 Ctrl+X"><svg class="i"><use href="#i-cut"></use></svg></button>
+                <button class="rb" data-cmd="copy" title="복사 Ctrl+C" aria-label="복사 Ctrl+C"><svg class="i"><use href="#i-copy"></use></svg></button>
+              </div>
+<div class="gcol">
+                <button class="rb" data-cmd="undo" title="실행 취소 Ctrl+Z" aria-label="실행 취소 Ctrl+Z"><svg class="i"><use href="#i-undo"></use></svg></button>
+                <button class="rb" data-cmd="redo" title="다시 실행 Ctrl+Shift+Z" aria-label="다시 실행 Ctrl+Shift+Z"><svg class="i"><use href="#i-redo"></use></svg></button>
+              </div>
+              <button class="rb" data-cmd="painter" title="서식 복사" aria-label="서식 복사"><svg class="i"><use href="#i-brush"></use></svg></button>
+            </div>
+<div class="gl">클립보드</div></div>
+<div class="grp">
+<div class="gb" style="flex-direction:column;align-items:flex-start;gap:2px">
+<div style="display:flex;gap:2px;align-items:center">
+                <span class="sizebox"><b id="fsz">14</b><button class="rb" data-cmd="smaller" title="작게 Ctrl+Shift+,">A−</button><button class="rb" data-cmd="bigger" title="크게 Ctrl+Shift+.">A+</button></span>
+                <button class="rb colorbtn" style="--c:var(--red)" id="fcolor" title="글자색"><span style="font-weight:700">가</span><u></u></button>
+                <button class="rb colorbtn" style="--c:var(--le-hl)" id="hcolor" title="형광펜" aria-label="형광펜"><svg class="i s"><use href="#i-hl"></use></svg><u></u></button>
+                <button class="rb" data-cmd="clear" title="서식 지우기 Ctrl+\" aria-label="서식 지우기 Ctrl+\"><svg class="i"><use href="#i-eraser"></use></svg></button>
+              </div>
+<div style="display:flex;gap:2px">
+                <button class="rb" data-cmd="bold" aria-pressed="false" title="굵게 Ctrl+B"><b>B</b></button>
+                <button class="rb" data-cmd="italic" aria-pressed="false" title="기울임 Ctrl+I"><i style="font-family:Georgia,serif">I</i></button>
+                <button class="rb" data-cmd="underline" aria-pressed="false" title="밑줄 Ctrl+U"><u>U</u></button>
+                <button class="rb" data-cmd="strikeThrough" aria-pressed="false" title="취소선 Ctrl+Shift+X"><s>S</s></button>
+                <span style="width:4px"></span>
+                <button class="rb sw" style="--c:var(--text)" aria-pressed="true" data-col="" title="기본" aria-label="기본"></button>
+                <button class="rb sw" style="--c:#ff6b81" data-col="#ff6b81" title="빨강" aria-label="빨강"></button>
+                <button class="rb sw" style="--c:#ffb36b" data-col="#ffb36b" title="주황" aria-label="주황"></button>
+                <button class="rb sw" style="--c:#64e4ae" data-col="#64e4ae" title="초록" aria-label="초록"></button>
+                <button class="rb sw" style="--c:#729eff" data-col="#729eff" title="파랑" aria-label="파랑"></button>
+                <button class="rb sw" style="--c:#ac91ff" data-col="#ac91ff" title="보라" aria-label="보라"></button>
+              </div>
+            </div>
+<div class="gl">글꼴</div></div>
+<div class="grp">
+<div class="gb" style="flex-direction:column;align-items:flex-start;gap:2px">
+<div style="display:flex;gap:2px">
+                <button class="rb" title="글머리" aria-label="글머리"><svg class="i"><use href="#i-list"></use></svg></button>
+                <button class="rb" title="체크 Ctrl+Enter" aria-label="체크 Ctrl+Enter"><svg class="i"><use href="#i-todo"></use></svg></button>
+                <button class="rb" title="내어쓰기 Shift+Tab" aria-label="내어쓰기 Shift+Tab"><svg class="i"><use href="#i-out"></use></svg></button>
+                <button class="rb" title="들여쓰기 Tab" aria-label="들여쓰기 Tab"><svg class="i"><use href="#i-in"></use></svg></button>
+              </div>
+<div style="display:flex;gap:2px">
+                <button class="rb" title="접기 전체" aria-label="접기 전체"><svg class="i"><use href="#i-fold"></use></svg></button>
+                <button class="rb" title="날짜 Alt+Shift+D" aria-label="날짜 Alt+Shift+D"><svg class="i"><use href="#i-cal"></use></svg></button>
+                <button class="rb" title="시간 Alt+Shift+T" aria-label="시간 Alt+Shift+T"><svg class="i"><use href="#i-clock"></use></svg></button>
+                <button class="rb" title="링크 [[" aria-label="링크 [["><svg class="i"><use href="#i-link"></use></svg></button>
+              </div>
+            </div>
+<div class="gl">단락</div></div>
+<div class="grp">
+<div class="gb">
+<div class="stylegrid">
+              <button class="rb style h1">제목 1</button>
+              <button class="rb style h2">제목 2</button>
+              <button class="rb style h3">제목 3</button>
+              <button class="rb style">본문</button>
+            </div><button class="rb big stylecmp" data-popbtn="pStyle" title="스타일"><span style="font:650 17px var(--font-d)">가</span><span>제목 ▾</span></button></div>
+<div class="gl">스타일</div></div>
+<div class="grp">
+<div class="gb">
+              <button class="rb big" id="promote" title="할일로 올리기 Ctrl+Shift+Enter"><svg class="i" style="color:var(--blue)"><use href="#i-up"></use></svg><span class="lbl">할일로</span></button>
+<div class="gcol">
+                <button class="rb" title="중요 ★ Alt+8" style="color:var(--le-star)" aria-label="중요 ★ Alt+8"><svg class="i"><use href="#i-star"></use></svg></button>
+                <button class="rb" title="긴급 ! Alt+1" style="color:var(--le-urgent)" aria-label="긴급 ! Alt+1"><svg class="i"><use href="#i-bang"></use></svg></button>
+              </div>
+            </div>
+<div class="gl">할일</div></div>
+          </div>
+          <!-- 삽입 -->
+<div class="rpane" data-rp="insert">
+<div class="grp">
+<div class="gb">
+              <button class="rb big" data-ins="table"><svg class="i"><use href="#i-table"></use></svg>Excel 표</button>
+              <button class="rb big"><svg class="i"><use href="#i-chart"></use></svg>차트</button>
+              <button class="rb big"><svg class="i"><use href="#i-cols"></use></svg>두 단</button>
+            </div>
+<div class="gl">표 · 배치</div></div>
+<div class="grp">
+<div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-img"></use></svg>이미지</button>
+              <button class="rb big"><svg class="i"><use href="#i-link"></use></svg>링크</button>
+              <button class="rb big"><svg class="i"><use href="#i-code"></use></svg>HTML</button>
+            </div>
+<div class="gl">개체</div></div>
+<div class="grp">
+<div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-file"></use></svg>하위 노트</button>
+              <button class="rb big"><svg class="i"><use href="#i-box"></use></svg>Step 연결</button>
+            </div>
+<div class="gl">MI</div></div>
+          </div>
+          <!-- 표 (컨텍스트) -->
+<div class="rpane" data-rp="table">
+<div class="grp">
+<div class="gb">
+<div class="gcol"><button class="rb"><svg class="i"><use href="#i-rowin"></use></svg>위에 행</button><button class="rb"><svg class="i"><use href="#i-rowin"></use></svg>아래 행</button></div>
+<div class="gcol"><button class="rb"><svg class="i"><use href="#i-colin"></use></svg>왼쪽 열</button><button class="rb"><svg class="i"><use href="#i-colin"></use></svg>오른쪽 열</button></div>
+              <button class="rb big"><svg class="i"><use href="#i-del"></use></svg>삭제</button>
+            </div>
+<div class="gl">행 · 열</div></div>
+<div class="grp">
+<div class="gb">
+<div class="gcol">
+<div style="display:flex;gap:2px"><button class="rb" aria-pressed="false" aria-label="왼쪽 맞춤"><svg class="i"><use href="#i-al"></use></svg></button><button class="rb" aria-pressed="false" aria-label="가운데 맞춤"><svg class="i"><use href="#i-ac"></use></svg></button><button class="rb" aria-pressed="true" aria-label="오른쪽 맞춤"><svg class="i"><use href="#i-ar"></use></svg></button></div>
+<div style="display:flex;gap:2px"><button class="rb"><svg class="i"><use href="#i-merge"></use></svg>병합</button><button class="rb">줄 바꿈</button></div></div>
+            </div>
+<div class="gl">맞춤</div></div>
+<div class="grp">
+<div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-fit"></use></svg>열 맞춤</button>
+              <button class="rb big"><svg class="i"><use href="#i-sort"></use></svg>정렬</button>
+<div class="gcol"><button class="rb">머리글 행</button><button class="rb">합계 Σ</button></div>
+            </div>
+<div class="gl">셀</div></div>
+<div class="grp">
+<div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-chart"></use></svg>차트로</button>
+            </div>
+<div class="gl">그래프</div></div>
+          </div>
+          <!-- 보기 -->
+<div class="rpane" data-rp="view">
+<div class="grp">
+<div class="gb">
+<div class="seg" id="densSeg"><button data-den="compact">촘촘</button><button data-den="normal" class="on">보통</button><button data-den="cozy">여유</button></div></div>
+<div class="gl">밀도 Ctrl+Shift+.</div></div>
+<div class="grp">
+<div class="gb">
+<div class="seg" id="modeSeg"><button data-mode="system">시스템</button><button data-mode="light">라이트</button><button data-mode="dark" class="on">다크</button></div></div>
+<div class="gl">모양</div></div>
+<div class="grp">
+<div class="gb"><button class="rb"><svg class="i"><use href="#i-fold"></use></svg>모두 접기</button><button class="rb">폭 넓게</button></div>
+<div class="gl">본문</div></div>
+          </div>
+        </div>
+      </div>
+<article class="paper">
+<div class="le">
+<div class="le-l k-b m-none" data-id="l4" style="--d:0"><button class="le-f" data-a="fold" tabindex="-1" aria-label="접기"><svg class="i xs" aria-hidden="true"><use href="#glyph-15"></use></svg></button><span class="le-m"><span class="bul b0"></span></span>
+<div class="le-t" contenteditable="true" spellcheck="false">300020 Pad Height 첫 Lot 도착 — 측정 보류</div></div>
+<div class="le-l k-b m-none" data-id="l5" style="--d:1"><span class="le-m"><span class="bul b1"></span></span>
+<div class="le-t" contenteditable="true" spellcheck="false">MT-03 반복도 먼저 확인</div></div>
+<div class="le-l k-b m-todo" data-id="l6" style="--d:0"><span class="le-m"><button class="mbox" data-a="mark" title="Ctrl+1 표시 순환 · Ctrl+Enter 완료" aria-label="Ctrl+1 표시 순환 · Ctrl+Enter 완료"></button></span>
+<div class="le-t" contenteditable="true" spellcheck="false">MT-03 반복도 평가</div><button class="tchip" data-a="task" tabindex="-1" title="연결된 이슈 · 상세 열기">T-0512</button></div>
+<div class="le-l k-p m-none" data-id="l7" style="--d:0"><span class="le-m"></span>
+<div class="le-t" contenteditable="true" spellcheck="false">정TD와 TSV Reveal 비교 범위 합의 (외곽 5mm 링)</div></div></div></article></section>
+</body>
+</html>

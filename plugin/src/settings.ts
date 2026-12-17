@@ -1,0 +1,144 @@
+import { Modal, PluginSettingTab, Setting, type Plugin } from 'obsidian';
+
+export type Density = 'compact' | 'normal' | 'cozy';
+type Start = 'today' | 'plan';
+export interface MiSettings {
+  name: string;
+  start: Start;
+  density: Density;
+  appearance?: 'system' | 'dark' | 'light';
+  editorShortcuts: boolean;
+  quickAddRemember: boolean;
+  explorerVaultWide: boolean;
+  explorerDrag: boolean;
+  explorerAutoCreate: boolean;
+  firstRunDone: boolean;
+}
+
+export const DENSITIES: Record<Density, string> = { compact: '촘촘', normal: '보통', cozy: '여유' };
+export const STARTS: Record<Start, string> = { today: '오늘', plan: '제품' };
+
+export function readSettings(value: unknown): MiSettings {
+  const data = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return {
+    name: typeof data.name === 'string' ? data.name : typeof data.me === 'string' ? data.me : '나',
+    start: data.start === 'plan' ? 'plan' : 'today',
+    density: data.density === 'normal' || data.density === 'cozy' ? data.density : 'compact',
+    appearance: data.appearance === 'system' || data.appearance === 'light' || data.appearance === 'dark' ? data.appearance : undefined,
+    editorShortcuts: data.editorShortcuts !== false,
+    quickAddRemember: data.quickAddRemember !== false,
+    explorerVaultWide: data.explorerVaultWide === true,
+    explorerDrag: data.explorerDrag !== false,
+    explorerAutoCreate: data.explorerAutoCreate !== false,
+    firstRunDone: data.firstRunDone === true || data.setupComplete === true,
+  };
+}
+
+interface SettingActions {
+  conflicts(): string[];
+  settings(): MiSettings;
+  update(change: Partial<MiSettings>): Promise<void>;
+  openStructure(): void;
+  rebuild(): Promise<void>;
+  notify(message: string): void;
+}
+
+export class MiSettingTab extends PluginSettingTab {
+  constructor(private readonly plugin: Plugin, private readonly actions: SettingActions) {
+    super(plugin.app, plugin);
+  }
+
+  display(): void {
+    const actions = this.actions;
+    const current = actions.settings();
+    const { containerEl } = this;
+    const update = (change: Partial<MiSettings>) => void actions.update(change).catch(error => {
+      console.error('MI Planner could not save settings.', error);
+      actions.notify('설정을 저장하지 못했어요. 다시 시도하세요.');
+    });
+    containerEl.empty();
+    const conflicts = actions.conflicts();
+    if (conflicts.length) new Setting(containerEl).setName('Obsidian과 겹치는 단축키').setDesc(conflicts.join(' · '));
+    new Setting(containerEl).setName('내 이름').addText(text => text.setValue(current.name).onChange(name => update({ name })));
+    const segment = <T extends string>(name:string, choices:Record<T,string>, selected:string, save:(value:T)=>Promise<void>) => {
+      const group = new Setting(containerEl).setName(name).controlEl.createDiv({cls:'mi-setting-segment'});
+      group.setAttribute('role','group');
+      group.setAttribute('aria-label',name);
+      const buttons = (Object.keys(choices) as T[]).map(key => {
+        const button = group.createEl('button',{text:choices[key],attr:{type:'button','aria-pressed':String(key === selected)}});
+        button.onclick = async () => {
+          buttons.forEach(el => el.disabled = true);
+          try {
+            await save(key);
+            buttons.forEach(el => el.setAttribute('aria-pressed',String(el === button)));
+          } catch (error) {
+            console.error('MI Planner setting change failed',name,error);
+            actions.notify(name+' 변경에 실패했어요. 설치 및 설정을 확인하세요.');
+          } finally { buttons.forEach(el => el.disabled = false); }
+        };
+        return button;
+      });
+    };
+    const css = (this.app as unknown as {customCss?:{theme:string; setTheme?(name:string):void}}).customCss;
+    if (typeof css?.setTheme === 'function') {
+      segment('테마',{'MI Aurora':'MI Aurora','MI Graphite':'MI Graphite'},css.theme,async name => {
+        if (!await this.app.vault.adapter.exists(this.app.vault.configDir+'/themes/'+name+'/theme.css')) {
+          throw new Error('Missing installed theme '+name);
+        }
+        css.setTheme!(name);
+      });
+    } else new Setting(containerEl).setName('테마').setDesc('Obsidian 설정 → 모양 → 테마에서 변경하세요.');
+    segment('모양',{system:'시스템',light:'라이트',dark:'다크'},current.appearance ?? 'system',appearance => actions.update({appearance}));
+    segment('밀도',DENSITIES,current.density,density => actions.update({density}));
+    segment('시작 화면',STARTS,current.start,start => actions.update({start}));
+    new Setting(containerEl).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
+      .setValue(current.editorShortcuts).onChange(editorShortcuts => update({ editorShortcuts })));
+    new Setting(containerEl).setName('빠른 추가 마지막 값 기억').addToggle(toggle => toggle
+      .setValue(current.quickAddRemember).onChange(quickAddRemember => update({ quickAddRemember })));
+    new Setting(containerEl).setName('수준·필드·위치 규칙').addButton(button => button.setButtonText('구조 열기').onClick(actions.openStructure));
+    new Setting(containerEl).setName('색인').addButton(button => button.setButtonText('색인 다시 만들기').onClick(async () => {
+      button.setDisabled(true);
+      try { await actions.rebuild(); }
+      catch (error) {
+        console.error('MI Planner could not rebuild its index.', error);
+        actions.notify('색인을 다시 만들지 못했어요. 볼트 상태를 확인하세요.');
+      } finally { button.setDisabled(false); }
+    }));
+    new Setting(containerEl).setName('버전').setDesc(this.plugin.manifest.version);
+    const adapter = this.app.vault.adapter;
+    const path = 'getBasePath' in adapter && typeof adapter.getBasePath === 'function' ? String(adapter.getBasePath()) : this.app.vault.getName();
+    new Setting(containerEl).setName('볼트 경로').setDesc(path);
+    const guide = new Setting(containerEl).setName('MI_Planner에서 가져오기')
+      .setDesc('원본과 Obsidian을 닫은 후 새 설치 폴더에서 미리보기를 실행하세요. ');
+    const command = 'python ".\\tools\\migrate\\mi_planner_to_obsidian.py" --src "원본 폴더" --vault "' + path.replace(/"/g,'') + '"';
+    const link = guide.descEl.createEl('a', { text:'README 열기', href:'#mi-migrate' });
+    link.onclick = event => {
+      event.preventDefault();
+      const modal = new Modal(this.app);
+      modal.setTitle('README · MI_Planner에서 옮기기');
+      const body = modal.contentEl;
+      body.createEl('p', {text:'1. 원본을 백업하고 MI_Planner와 Obsidian을 종료하세요.'});
+      body.createEl('p', {text:'2. 새 ZIP을 푼 폴더에서 명령 프롬프트를 열고 원본 폴더를 실제 위치로 바꿔 실행하세요. Python 3.9 이상이 필요합니다.'});
+      body.createEl('code', {text:command});
+      body.createEl('p', {text:'3. 미리보기 건수를 확인하고 명령 끝에 --apply를 붙이세요. 변경된 파일은 건너뜁니다. 보관 폴더에 원본 DB 사본이 생기므로 외부 공유하지 마세요.'});
+      body.createEl('p', {text:'4. 볼트를 다시 열어 구조, 일지, 노트를 확인하세요. 자세한 절차는 설치 폴더의 tools/migrate/README.md에 있습니다.'});
+      modal.open();
+    };
+    guide.addButton(button => button.setButtonText('명령줄 복사').onClick(async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        actions.notify('미리보기 명령을 복사했어요. 원본 폴더를 바꿔 실행하세요.');
+      } catch (error) {
+        console.warn('Cannot copy migration command', error);
+        actions.notify('복사할 수 없어요. README에서 명령을 직접 선택하세요.');
+      }
+    }));
+    new Setting(containerEl).setName('파일 탐색기 · 폴더 노트').setHeading();
+    new Setting(containerEl).setName('볼트 전체에 적용').setDesc('기본 범위는 MI/노트 아래입니다. 켜면 다른 폴더에도 이름 동기화와 자동 생성 설정이 적용됩니다.')
+      .addToggle(toggle => toggle.setValue(current.explorerVaultWide).onChange(explorerVaultWide => update({ explorerVaultWide })));
+    new Setting(containerEl).setName('노트 위로 끌어 넣기').setDesc('대상 노트를 폴더 노트로 바꾸고 끌어온 노트를 그 아래에 넣습니다.')
+      .addToggle(toggle => toggle.setValue(current.explorerDrag).onChange(explorerDrag => update({ explorerDrag })));
+    new Setting(containerEl).setName('새 폴더에 폴더 노트 자동 생성')
+      .addToggle(toggle => toggle.setValue(current.explorerAutoCreate).onChange(explorerAutoCreate => update({ explorerAutoCreate })));
+  }
+}

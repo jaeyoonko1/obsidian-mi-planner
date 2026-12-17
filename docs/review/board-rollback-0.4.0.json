@@ -1,0 +1,25 @@
+{
+  "dryRun": {
+    "changes": [
+      "MI/.mi/state.json"
+    ],
+    "hashes": {
+      "MI/.mi/state.json": "feb86fe17637509c37f66358dbef517b616df3b277b92af71de395d77d75344a",
+      "MI/.mi/boards/default.json": "6f60c4cda7b46ada4f7108f96442d39bc94e8b43fddf44b104723e8808fc1902",
+      "MI/이슈/T-0001.md": "e4f62b1006415f3cb535077e34443ab2ed082a3dd5c6f94b6bb7215ed2d43290"
+    }
+  },
+  "secondChanges": 0,
+  "rejectedStalePlan": true,
+  "candidatePreserved": {
+    "MI/.mi/state.json": "54081117825854072f8e0e342a185984d3b995e122d47e68285226e61218813a",
+    "MI/.mi/boards/default.json": "6f60c4cda7b46ada4f7108f96442d39bc94e8b43fddf44b104723e8808fc1902",
+    "MI/이슈/T-0001.md": "40de05f973e17ab7ab751a1698cb594c944b8fa0e212a60c19ab4c5e1a55a3d8",
+    "MI/.mi/boards/next.json": "ab7f26881b5059593b0bbd8fe761a76a1218d5e75cc2725efcba7c5161acfcbf"
+  },
+  "restored": {
+    "MI/.mi/state.json": "feb86fe17637509c37f66358dbef517b616df3b277b92af71de395d77d75344a",
+    "MI/.mi/boards/default.json": "6f60c4cda7b46ada4f7108f96442d39bc94e8b43fddf44b104723e8808fc1902",
+    "MI/이슈/T-0001.md": "e4f62b1006415f3cb535077e34443ab2ed082a3dd5c6f94b6bb7215ed2d43290"
+  }
+}

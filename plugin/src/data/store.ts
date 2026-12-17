@@ -1,0 +1,400 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { App } from 'obsidian';
+import type { TreeMove, Write } from '../contract';
+import { todayInSeoul } from '../core/dates';
+import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
+import { replaceFrontmatter, splitDocument, type Yaml } from './document';
+
+type Change = { path: string; before: string | null; after: string | null };
+type HistoryEntry = { label: string; changes: Change[]; moves?: TreeMove[] };
+// The adapter has no create-if-absent primitive. Serialize state creation across views of the same vault.
+const stateWrites = new WeakMap<App['vault']['adapter'], Promise<void>>();
+const HISTORY_LIMIT = 50;
+const RECOVERY_PATH = 'MI/.mi/recovery.json';
+
+function hidden(path: string): boolean {
+  return path.split('/').some(part => part.startsWith('.'));
+}
+
+export class Store {
+  private queue = Promise.resolve();
+  private readonly past: HistoryEntry[] = [];
+  private readonly future: HistoryEntry[] = [];
+
+  constructor(
+    private readonly app: App,
+    private readonly changed: (path: string, text: string | null) => void,
+    private readonly yaml: Yaml,
+  ) {}
+
+  enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(work);
+    this.queue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  async read(path: string): Promise<string | null> {
+    assertVaultPath(path);
+    if (hidden(path)) {
+      const { adapter } = this.app.vault;
+      return await adapter.exists(path) ? adapter.read(path) : null;
+    }
+    const file = this.app.vault.getFileByPath(path);
+    return file ? this.app.vault.read(file) : null;
+  }
+
+  async ensureParent(path: string): Promise<void> {
+    const parts = path.split('/').slice(0, -1);
+    let folder = '';
+    for (const part of parts) {
+      folder = folder ? `${folder}/${part}` : part;
+      if (hidden(folder)) {
+        const { adapter } = this.app.vault;
+        if (!await adapter.exists(folder)) {
+          try { await adapter.mkdir(folder); }
+          catch (error) { if (!await adapter.exists(folder)) throw error; }
+        }
+        continue;
+      }
+      if (!this.app.vault.getFolderByPath(folder)) {
+        try {
+          await this.app.vault.createFolder(folder);
+        } catch (error) {
+          if (!this.app.vault.getFolderByPath(folder)) throw error;
+        }
+      }
+    }
+  }
+
+  async saveInternal(path: string, value: unknown): Promise<void> {
+    assertVaultPath(path);
+    await this.ensureParent(path);
+    const text = JSON.stringify(value);
+    if (hidden(path)) {
+      const { adapter } = this.app.vault;
+      if (await adapter.exists(path)) await adapter.process(path, () => text);
+      else await adapter.write(path, text);
+      return;
+    }
+    const file = this.app.vault.getFileByPath(path);
+    if (file) await this.app.vault.process(file, () => text);
+    else await this.app.vault.create(path, text);
+  }
+
+  async loadInternal<T>(path: string, fallback: T): Promise<T> {
+    const text = await this.read(path);
+    return text === null ? fallback : JSON.parse(text) as T;
+  }
+
+  async updateInternal(path: string, update: (current: unknown) => unknown): Promise<void> {
+    assertVaultPath(path);
+    const { adapter } = this.app.vault;
+    const transform = (text: string) => JSON.stringify(update(JSON.parse(text)));
+    await this.ensureParent(path);
+    if (await adapter.exists(path)) await adapter.process(path, transform);
+    else await adapter.write(path, transform('{}'));
+  }
+
+  enqueueState(work: () => Promise<void>): Promise<void> {
+    return this.enqueue(() => {
+      const { adapter } = this.app.vault;
+      const result = (stateWrites.get(adapter) ?? Promise.resolve()).then(work);
+      stateWrites.set(adapter, result.catch(() => undefined));
+      return result;
+    });
+  }
+
+  async updateBackedState(path: string, update: (current: unknown) => boolean, assertTarget: () => void): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      const before = await this.read(path);
+      const current: unknown = before === null ? {} : JSON.parse(before);
+      assertTarget();
+      if (!update(current)) return;
+      if (before !== null) await this.backup(path, before, randomUUID());
+      try {
+        assertTarget();
+        await this.replace(path, before, JSON.stringify(current));
+        return;
+      } catch (error) {
+        // Re-apply the key guard to fresh state if another writer won the file CAS.
+        if (!(error instanceof Conflict) || attempt !== 0) throw error;
+      }
+    }
+  }
+
+  private async replace(path: string, before: string | null, after: string | null): Promise<void> {
+    if (hidden(path)) {
+      const { adapter } = this.app.vault;
+      if (before !== null && after !== null && await adapter.exists(path)) {
+        await adapter.process(path, current => {
+          assertExact(path, before, current);
+          return after;
+        });
+      } else {
+        assertExact(path, before, await this.read(path));
+        if (after !== null) {
+          await this.ensureParent(path);
+          assertExact(path, null, await this.read(path));
+          await adapter.write(path, after);
+        } else if (before !== null && !await adapter.trashSystem(path)) {
+          await adapter.trashLocal(path);
+        }
+      }
+      return;
+    }
+    const file = this.app.vault.getFileByPath(path);
+    if (!file) {
+      assertExact(path, before, null);
+      if (after !== null) {
+        await this.ensureParent(path);
+        await this.app.vault.create(path, after);
+      }
+    } else if (after === null) {
+      assertExact(path, before, await this.app.vault.read(file));
+      const removed = await this.app.fileManager.trashFile(file);
+      // Some desktop builds resolve without a boolean even after moving the file.
+      if (!removed && (this.app.vault.getFileByPath(path) || await this.app.vault.adapter.exists(path))) throw new Error(`휴지통 이동을 확인하세요. (${path})`);
+    } else {
+      await this.app.vault.process(file, current => {
+        assertExact(path, before, current);
+        return after;
+      });
+    }
+  }
+
+  async backup(path: string, text: string, id: string): Promise<void> {
+    const backup = `MI/보관/${todayInSeoul()}/${id}/${path}`;
+    await this.replace(backup, null, text);
+  }
+
+  private async recordRecovery(id: string, entry: unknown): Promise<void> {
+    await this.updateInternal(RECOVERY_PATH, records => {
+      if (!records || typeof records !== 'object' || Array.isArray(records)) {
+        throw new Error('저장 복구 기록의 형식을 확인하세요.');
+      }
+      const entries = records as Record<string, unknown>;
+      if (entry === null) delete entries[id];
+      else entries[id] = entry;
+      return entries;
+    });
+  }
+
+  private async apply(write: Write, before: string | null): Promise<string | null> {
+    if ('text' in write || 'trash' in write) {
+      const after = 'text' in write ? write.text : null;
+      await this.replace(write.path, before, after);
+      return after;
+    }
+    const file = this.app.vault.getFileByPath(write.path);
+    if (!file || before === null) throw new Conflict(write.path, before, null);
+    const snapshot = splitDocument(before, this.yaml).fields;
+    const patch = (fields: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(write.fields)) {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+          throw new Error('파일 속성 이름을 확인하세요.');
+        }
+        if (value === undefined) delete fields[key];
+        else fields[key] = value;
+      }
+    };
+    if (write.expected !== undefined) {
+      return this.app.vault.process(file, current => {
+        assertExact(write.path, before, current);
+        const fields = { ...snapshot };
+        patch(fields);
+        return replaceFrontmatter(current, fields, this.yaml);
+      });
+    }
+    assertExact(write.path, before, await this.app.vault.read(file));
+    await this.app.fileManager.processFrontMatter(file, (fields: Record<string, unknown>) => {
+      if (!isDeepStrictEqual(fields, snapshot)) throw new Conflict(write.path, before, null);
+      patch(fields);
+    });
+    return this.app.vault.read(file);
+  }
+
+  commit(label: string, writes: Write[]): Promise<void> {
+    const submitted = structuredClone(writes);
+    return this.enqueue(() => this.commitQueued(label, submitted));
+  }
+
+  async saveDraft(label: string, draft: unknown): Promise<void> {
+    await this.recordRecovery(randomUUID(), { label, draft });
+  }
+
+  /** Called by jobs already inside the store queue. */
+  async commitQueued(label: string, writes: Write[], moves?: TreeMove[]): Promise<void> {
+    if (!writes.length && !moves?.length) return;
+    const paths = new Set<string>();
+    for (const write of writes) {
+      assertVaultPath(write.path);
+      if (write.path === RECOVERY_PATH || write.path.startsWith('MI/보관/')) {
+        throw new Error(`내부 복구 경로에는 편집 내용을 저장할 수 없어요. (${write.path})`);
+      }
+      if (paths.has(write.path)) throw new Error(`한 작업에 같은 파일을 두 번 쓸 수 없어요. (${write.path})`);
+      paths.add(write.path);
+    }
+    const id = randomUUID();
+    // Persist the user's intended edits before checking for conflicts or changing files.
+    await this.recordRecovery(id, { label, writes });
+    const snapshots = await Promise.all(writes.map(async write => {
+      const before = await this.read(write.path);
+      if (write.expected !== undefined) assertCurrent(write.path, write.expected, before);
+      return before;
+    }));
+    for (const [index, write] of writes.entries()) {
+      const before = snapshots[index];
+      if (before !== null) await this.backup(write.path, before, id);
+    }
+    await this.recordRecovery(id, { label, writes, before: snapshots });
+    const changes: Change[] = [];
+    try {
+      for (const [index, write] of writes.entries()) {
+        const before = snapshots[index];
+        const after = await this.apply(write, before);
+        if (before !== after) changes.push({ path: write.path, before, after });
+      }
+    } catch (error) {
+      await this.rollback(changes, error);
+      throw error;
+    }
+    if (changes.length || moves?.length) {
+      this.past.push({ label, changes, moves });
+      if (this.past.length > HISTORY_LIMIT) this.past.shift();
+      this.future.length = 0;
+    }
+    for (const change of changes) this.changed(change.path, change.after);
+    await this.clearRecovery(id);
+  }
+
+  private async clearRecovery(id: string): Promise<void> {
+    try {
+      await this.recordRecovery(id, null);
+    } catch (error) {
+      console.warn('MI Planner could not clear a completed recovery record.', error);
+    }
+  }
+
+  private async rollback(changes: Change[], cause: unknown): Promise<void> {
+    const errors: unknown[] = [];
+    for (const change of [...changes].reverse()) {
+      try {
+        await this.replace(change.path, change.after, change.before);
+        this.changed(change.path, change.before);
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length) {
+      throw Object.assign(new Error('일부 변경을 복원하지 못했어요. 보관 파일과 복구 기록을 확인하세요.'), { cause, errors });
+    }
+  }
+
+  private relocating = false;
+  get moving(): boolean { return this.relocating; }
+  canReplayTree(redo:boolean):boolean {
+    const stack = redo ? this.future : this.past;
+    return !!stack[stack.length-1]?.moves;
+  }
+
+  private async relocate(moves: TreeMove[], backwards: boolean, action: () => Promise<void>): Promise<void> {
+    const done: TreeMove[] = [];
+    const vault = this.app.vault;
+    const step = async (move:TreeMove, reverse:boolean) => {
+      const {from, to, create} = move;
+      const src = reverse ? to : from, dst = reverse ? from : to;
+      for (const path of [src, dst, ...(create ? [create] : [])]) {
+        if (path.split('/').some(part => !part || part.startsWith('.')) || /[\\:\x00-\x1f]/.test(path)
+          || /^MI\/(보관|첨부)\//.test(path)) throw new Error('노트 경로를 확인하세요.');
+      }
+      const file = vault.getAbstractFileByPath(src);
+      if (!file || vault.getAbstractFileByPath(dst)) throw new Error('이동할 파일 또는 같은 이름의 항목을 확인하세요. (' + dst + ')');
+      const created = create && !reverse ? await vault.createFolder(create) : undefined;
+      try { await this.app.fileManager.renameFile(file, dst); }
+      catch (error) {
+        if (created && !created.children.length) await this.app.fileManager.trashFile(created);
+        throw error;
+      }
+      if (reverse && create) {
+        const folder = vault.getFolderByPath(create);
+        if (folder && !folder.children.length) {
+          try { await this.app.fileManager.trashFile(folder); }
+          catch (error) {
+            await this.app.fileManager.renameFile(file, src);
+            throw error;
+          }
+        }
+      }
+    };
+    this.relocating = true;
+    try {
+      for (const move of backwards ? [...moves].reverse() : moves) {
+        await step(move, backwards);
+        done.push(move);
+      }
+      await action();
+    } catch (cause) {
+      const errors: unknown[] = [];
+      for (const move of done.reverse()) {
+        try { await step(move, !backwards); } catch (error) { errors.push(error); }
+      }
+      if (errors.length) throw Object.assign(new Error('경로 복원에 실패했어요. 이동한 파일과 보관 내역을 확인하세요.'), {cause, errors});
+      throw cause;
+    } finally { this.relocating = false; }
+  }
+
+  treeCommit(moves: TreeMove[], writes: () => Promise<Write[]>): Promise<void> {
+    return this.enqueue(() => this.relocate(moves, false, async () => {
+      await this.commitQueued('노트 트리 편집', await writes(), moves);
+    }));
+  }
+
+  captureUndo() {
+    const entry = this.past[this.past.length - 1];
+    if (entry) return { label: entry.label, run: () => this.replay(this.past, this.future, true, entry) };
+  }
+
+  undo(): Promise<void> { return this.replay(this.past, this.future, true); }
+  redo(): Promise<void> { return this.replay(this.future, this.past, false); }
+
+  private replay(from: HistoryEntry[], to: HistoryEntry[], backwards: boolean, expected?: HistoryEntry): Promise<void> {
+    return this.enqueue(async () => {
+      const entry = from[from.length - 1];
+      if (expected && entry !== expected) throw new Error('그 뒤에 편집한 내용이 있어요. 최근 변경부터 되돌리세요.');
+      if (!entry) return;
+      const id = randomUUID();
+      const desired = backwards
+        ? [...entry.changes].reverse().map(({ path, before, after }) => ({ path, before: after, after: before }))
+        : entry.changes;
+      const applied: Change[] = [];
+      const replayWrites = async () => {
+        for (const change of desired) assertExact(change.path, change.before, await this.read(change.path));
+        await this.recordRecovery(id, { label: entry.label, changes: desired });
+        try {
+          for (const change of desired) {
+            if (change.before !== null) await this.backup(change.path, change.before, id);
+            await this.replace(change.path, change.before, change.after);
+            applied.push(change);
+          }
+          if (backwards && entry.moves?.length) await this.relocate(entry.moves, true, async () => {});
+        } catch (error) {
+          await this.rollback(applied, error);
+          throw error;
+        }
+      };
+      if (!backwards && entry.moves?.length) await this.relocate(entry.moves, false, replayWrites);
+      else await replayWrites();
+      from.pop();
+      to.push(entry);
+      for (const change of applied) {
+        let path = change.path;
+        if (backwards && entry.moves) for (const move of [...entry.moves].reverse()) {
+          if (path === move.to || path.startsWith(move.to + '/')) path = move.from + path.slice(move.to.length);
+        }
+        this.changed(path, change.after);
+      }
+      await this.clearRecovery(id);
+    });
+  }
+}

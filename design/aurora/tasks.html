@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko" data-mode="dark" data-density="normal">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>할일 · MI Aurora</title>
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="targets.css">
+<script defer src="frame.js"></script>
+<body data-screen="tasks">
+<section class="screen">
+<div class="vh"><h1>할일</h1><span class="sub">이슈 수준 10개</span><span class="sp"></span><button class="btn pri" data-a="add"><svg class="i s" aria-hidden="true"><use href="#glyph-0"></use></svg>할일<kbd>N</kbd></button></div>
+<div class="tb">
+<div class="seg" id="fseg"><button data-f="open" class="on" aria-pressed="true">열림 <span class="n">9</span></button><button data-f="today" class="" aria-pressed="false">오늘 <span class="n">5</span></button><button data-f="week" class="" aria-pressed="false">7일 내 납기 <span class="n">6</span></button><button data-f="over" class="" aria-pressed="false">지남 <span class="n warn">1</span></button><button data-f="mark" class="" aria-pressed="false">★ ! <span class="n">3</span></button><button data-f="done" class="" aria-pressed="false">완료 <span class="n">1</span></button></div><span class="sp"></span><label class="srch"><svg class="i s" aria-hidden="true"><use href="#glyph-1"></use></svg><input id="tq" value="" placeholder="제목·번호·요청자·Step" aria-label="제목·번호·요청자·Step"></label></div>
+<div class="pscroll" id="tl2" tabindex="0" style="border-top:1px solid var(--line);outline:none">
+<div class="ir" data-iss="T-0520"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><span class="mk urgent" title="긴급">!</span><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">정기 점검 일정 회신</button><span class="meta">T-0520 · @박민준 · 계획 12/15</span></div><span class="due over">3일 지남</span></div>
+<div class="ir" data-iss="T-0510"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><span class="mk star" title="중요">★</span><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">외곽 오검출 원인 분류</button><span class="meta">T-0510 · @정TD · 300010 2D INSP · 계획 12/15</span></div><span class="due today">내일</span></div>
+<div class="ir sel" data-iss="T-0509"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">설비사 간 검출력 비교</button><span class="meta">T-0509 · @정TD · 300010 2D INSP · 계획 12/15</span></div><span class="due">12/17 · D-2</span></div>
+<div class="ir" data-iss="T-0511"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">임계값 28→35 검증</button><span class="meta">T-0511 · 300010 2D INSP · 계획 12/15</span></div><span class="due">12/18 · D-3</span></div>
+<div class="ir" data-iss="T-0512"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">MT-03 반복도 평가</button><span class="meta">T-0512 · @김도윤 · 300020 Pad Height · 계획 12/14</span></div><span class="due">12/19 · D-4</span></div>
+<div class="ir" data-iss="T-0513"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><span class="mk urgent" title="긴급">!</span><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">R12B 첫 Lot 대응 준비</button><span class="meta">T-0513 · @정TD · 400010 Surface INSP · 계획 12/17</span></div><span class="due">12/22 · D-7</span></div>
+<div class="ir" data-iss="T-0518"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">조명 방향별 차이 검토</button><span class="meta">T-0518 · @이서진</span></div><span class="due">12/23 · D-8</span></div>
+<div class="ir" data-iss="T-0521"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">신규 인력 교육 자료</button><span class="meta">T-0521</span></div><span class="due">12/30 · D-15</span></div>
+<div class="ir" data-iss="T-0522"><button class="ck" data-a="toggle" aria-label="완료"><span class="box"></span></button>
+<div class="ti"><button class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">이미지 분석 스터디</button><span class="meta">T-0522</span></div><span class="due">—</span></div></div>
+<div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div></section>
+</body>
+</html>

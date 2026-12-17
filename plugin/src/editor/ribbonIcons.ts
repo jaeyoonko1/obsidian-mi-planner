@@ -1,0 +1,43 @@
+// Inline paths from design/aurora/mi-aurora-mockup.html, scoped to the owning editor.
+const paths = {
+  cal: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  file: '<path d="M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"/><path d="M14 3v5h5"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/>',
+  paste: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+  cut: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8 16.5L18 4M16 16.5L6 4"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
+  brush: '<path d="M14 4l6 6-8 8H6v-6z"/><path d="M11 7l6 6"/>',
+  eraser: '<path d="M8 20h12M5.5 14.5l8-8a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L12 18H8z"/>',
+  hl: '<path d="M9 15l-3 3h4l1.5-1.5M9 15l8-8 3 3-8 8z"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+  todo: '<rect x="3.5" y="4.5" width="6" height="6" rx="1.5"/><path d="M5 7.5l1 1 2-2M13 7.5h7.5M13 16.5h7.5"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.5"/>',
+  in: '<path d="M10 6h10M10 12h10M10 18h10M3.5 9l3 3-3 3"/>',
+  out: '<path d="M10 6h10M10 12h10M10 18h10M6.5 9l-3 3 3 3"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+  bang: '<path d="M12 4v10M12 19v.5"/>',
+  up: '<path d="M12 19V6M6 11l6-6 6 6"/>',
+  table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M3.5 14.8h17M9.5 4.5v15M15 4.5v15"/>',
+  cols: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15"/>',
+  img: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 16l-5-5-8.5 8.5"/>',
+  link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+  chart: '<path d="M4 20V4M4 20h16"/><path d="M7.5 15l4-4 3 3 5-6"/>',
+  rowin: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 12h17M12 7v2M11 8h2"/>',
+  colin: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15M7 11v2M6 12h2"/>',
+  del: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
+  merge: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M8 12h8M10 10l-2 2 2 2M14 10l2 2-2 2"/>',
+  sort: '<path d="M7 4v16M4 17l3 3 3-3M14 6h6M14 11h4.5M14 16h3"/>',
+  al: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
+  ac: '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
+  ar: '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
+  fit: '<path d="M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3M4 5v14M20 5v14"/>',
+  fold: '<path d="M7 8l5 5 5-5M7 14l5 5 5-5"/>',
+  min: '<path d="M6 15l6-6 6 6"/>',
+};
+
+export function glyph(name: keyof typeof paths) {
+  return '<svg viewBox="0 0 24 24" aria-hidden="true">' + paths[name] + '</svg>';
+}

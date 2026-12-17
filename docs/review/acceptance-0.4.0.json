@@ -1,0 +1,1004 @@
+{
+ "int24-a": {
+  "pass": 64,
+  "fail": 13,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · dark normal",
+    "time": "21.6s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · light normal",
+    "time": "17.8s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · dark compact",
+    "time": "10.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · light compact",
+    "time": "10.1s"
+   },
+   {
+    "status": "x",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · dark cozy",
+    "time": "10.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · light cozy",
+    "time": "10.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora native appearance · switch and reopen settings",
+    "time": "5.9s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-table.spec.ts",
+    "test": "Aurora table · contextual tab, insert and delete rows and columns",
+    "time": "17.1s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-table.spec.ts",
+    "test": "Aurora table · alignment, wrap, header, fit, sort and sum",
+    "time": "23.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-table.spec.ts",
+    "test": "Aurora insert · Excel table and contextual merge",
+    "time": "7.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-table.spec.ts",
+    "test": "Aurora table · chart from selection and from Insert",
+    "time": "5.4s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "Aurora detail · D U R, date and requester persistence",
+    "time": "5.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora matrix dark compact",
+    "time": "9.5s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora matrix dark normal",
+    "time": "10.1s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora matrix dark cozy",
+    "time": "9.2s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora matrix light compact",
+    "time": "9.5s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora matrix light normal",
+    "time": "10.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora matrix light cozy",
+    "time": "10.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora home · clicks, selection, saved format, undo redo",
+    "time": "37.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora settings · controls, hotkeys, collapse, IME guard",
+    "time": "6.9s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "Aurora insertion · image, link, step and columns",
+    "time": "11.9s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "Aurora create html",
+    "time": "10.3s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora create child",
+    "time": "5.9s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora promotion · real issue, undo and journal",
+    "time": "5.9s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora clipboard · selected text cut copy paste and saved content",
+    "time": "6.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora calendar · mini home, month save, zoom, issue memo",
+    "time": "6.5s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · font",
+    "time": "12.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · color",
+    "time": "12.1s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "12.2s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · paragraph",
+    "time": "16.1s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · task",
+    "time": "12.5s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "CR-028 · 계획 전체와 미완료, 취소와 날짜 변경",
+    "time": "5.7s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "CR-029 · 그룹별 확장, 정확한 ID, 빈 결과, 조합과 Esc",
+    "time": "3.4s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C1 · 가운데 놓기, 폴더 노트 접기·열기와 기존 A·B 링크",
+    "time": "4.2s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C2 · Ctrl+Z 한 번으로 원래 경로·본문·순서 복원",
+    "time": "3.7s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C3 · 하위 맨 뒤 추가와 순환 이동 거부",
+    "time": "3.9s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C4 · 실제 이관 결과에서 기준/기준.md를 한 행으로 열기",
+    "time": "4.0s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C5 · 일반 노트 위·아래 놓기와 형제 순서 저장",
+    "time": "4.1s"
+   },
+   {
+    "status": "x",
+    "file": "note-tree.spec.ts",
+    "test": "C6 · 기본 탐색기 접기·열기, 메뉴, 두 방향 이름 동기화와 링크",
+    "time": "11.0s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C6 · 기본 탐색기에서 새 폴더 생성 시 본문 자동 생성",
+    "time": "4.3s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C6 · 탐색기에서 연 폴더 노트 제목을 변경하고 기존 링크로 열기",
+    "time": "6.4s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C6 · 기본 탐색기 노트 가운데 놓기 후 폴더는 선택되고 본문은 숨김",
+    "time": "4.9s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C7 · 탐색기 DOM 실패 시 드래그만 중단, 한 번 알리고 표시·열기·메뉴·동기화 유지",
+    "time": "8.1s"
+   },
+   {
+    "status": "x",
+    "file": "note-tree.spec.ts",
+    "test": "C6·C8 · 같은 드래그를 MI와 기본 탐색기에서 실행하고 디스크 트리 비교",
+    "time": "7.4s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C8 · MI 우클릭·상세와 탐색기 새 하위 노트의 경로 비교",
+    "time": "8.3s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "Visual QA · 노트 drop-in, 폴더 노트와 기본 탐색기 · light",
+    "time": "5.7s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "Visual QA · 노트 drop-in, 폴더 노트와 기본 탐색기 · dark",
+    "time": "6.1s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "O-28 · 탐색기 드롭 직후 한 번에 취소하고 다시 실행",
+    "time": "4.0s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "O-28 · 기본 범위, 볼트 전체 선택과 자동 생성·드롭 끄기",
+    "time": "5.3s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "O-27 · 방금 편집한 본문 보존, 기존 폴더 병합과 충돌 번호",
+    "time": "5.1s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "O-27 · 키보드 순회와 선택한 경로 복사",
+    "time": "4.7s"
+   },
+   {
+    "status": "ok",
+    "file": "storage.spec.ts",
+    "test": "S16/S17 Data conflict, normal restart, interrupted group and explicit replay",
+    "time": "7.6s"
+   },
+   {
+    "status": "ok",
+    "file": "storage.spec.ts",
+    "test": "O-22 Data persists 9,549-row TSV on 30 measured saves",
+    "time": "20.9s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S6 · 3구역 이동, 순환 거부, 들여쓰기와 되돌리기·다시 실행",
+    "time": "6.8s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S6 · 접힘 복원, 방향키, Esc 순서, 다중 선택과 이동 창",
+    "time": "4.6s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S6 · 키보드 형제·하위 추가, 제목 편집, 하위 포함 휴지통과 복원",
+    "time": "10.1s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S6 · 분류 머리로 상태 변경, 묶기 편집, 자유 배치 파일 격리",
+    "time": "6.8s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S6 · 수준 편집과 역순, 하위 복사와 원본 불변",
+    "time": "6.3s"
+   },
+   {
+    "status": "x",
+    "file": "tree011.spec.ts",
+    "test": "S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 저장",
+    "time": "12.0s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "상세 · 위치 규칙 미리보기, 노트 확장과 재열기",
+    "time": "4.6s"
+   },
+   {
+    "status": "x",
+    "file": "tree011.spec.ts",
+    "test": "페이지 트리 · 최상위 정렬, 폴더 안으로, 순환 거부, 접힘 영속화",
+    "time": "9.7s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "구조 시각 검증 · dark",
+    "time": "4.2s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "구조 시각 검증 · light",
+    "time": "4.0s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S4 · 구조 상태 버튼과 토스트 복원, 상세와 일지 동기화",
+    "time": "5.8s"
+   },
+   {
+    "status": "x",
+    "file": "workflow.spec.ts",
+    "test": "S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복",
+    "time": "9.3s"
+   },
+   {
+    "status": "x",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노트·일지 왕복과 재시작을 복원한다",
+    "time": "12.9s"
+   },
+   {
+    "status": "x",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 보드 저장 직전의 외부 배치를 보존하고 불러오기 초안을 유지한다",
+    "time": "5.5s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 기존 default 보드와 단일 보기 상태를 읽고 전체 이슈를 계속 표시한다",
+    "time": "6.5s"
+   },
+   {
+    "status": "x",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 dark에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "10.3s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 light에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "7.6s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-storage.spec.ts",
+    "test": "Step 선택 · 외부 Step, 본문, 같은 경로의 ID 교체, 쓰기 직전 변경",
+    "time": "5.2s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-storage.spec.ts",
+    "test": "S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault를 재시작한다",
+    "time": "9.9s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 월간 조합키와 셀 재생성",
+    "time": "6.4s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버튼으로 복귀한다",
+    "time": "5.4s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 월간 드롭은 계획일과 일지 줄을 옮기고 취소로 원본을 복원한다",
+    "time": "4.8s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 상세 저장 토스트는 300px 패널에서 문구와 되돌리기를 보여 준다",
+    "time": "8.6s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 상세 저장 토스트는 다음 쓰기와 5초 뒤에 만료된다",
+    "time": "6.3s"
+   }
+  ]
+ },
+ "rc24": {
+  "pass": 19,
+  "fail": 4,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora detail · D U R, date and requester persistence",
+    "time": "5.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora insertion · image, link, step and columns",
+    "time": "9.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora create html",
+    "time": "4.4s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "11.1s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "CR-028 · 계획 전체와 미완료, 취소와 날짜 변경",
+    "time": "7.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "CR-029 · 그룹별 확장, 정확한 ID, 빈 결과, 조합과 Esc",
+    "time": "3.3s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C6 · 기본 탐색기 접기·열기, 메뉴, 두 방향 이름 동기화와 링크",
+    "time": "6.5s"
+   },
+   {
+    "status": "ok",
+    "file": "note-tree.spec.ts",
+    "test": "C6·C8 · 같은 드래그를 MI와 기본 탐색기에서 실행하고 디스크 트리 비교",
+    "time": "8.1s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 저장",
+    "time": "12.1s"
+   },
+   {
+    "status": "x",
+    "file": "tree011.spec.ts",
+    "test": "페이지 트리 · 최상위 정렬, 폴더 안으로, 순환 거부, 접힘 영속화",
+    "time": "9.3s"
+   },
+   {
+    "status": "ok",
+    "file": "workflow.spec.ts",
+    "test": "S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복",
+    "time": "11.2s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노트·일지 왕복과 재시작을 복원한다",
+    "time": "21.2s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 보드 저장 직전의 외부 배치를 보존하고 불러오기 초안을 유지한다",
+    "time": "4.4s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 기존 default 보드와 단일 보기 상태를 읽고 전체 이슈를 계속 표시한다",
+    "time": "4.3s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 dark에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "6.0s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 light에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "6.3s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-storage.spec.ts",
+    "test": "Step 선택 · 외부 Step, 본문, 같은 경로의 ID 교체, 쓰기 직전 변경",
+    "time": "4.7s"
+   },
+   {
+    "status": "x",
+    "file": "wp24-storage.spec.ts",
+    "test": "S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault를 재시작한다",
+    "time": "9.1s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 월간 조합키와 셀 재생성",
+    "time": "6.1s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버튼으로 복귀한다",
+    "time": "5.5s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 월간 드롭은 계획일과 일지 줄을 옮기고 취소로 원본을 복원한다",
+    "time": "4.3s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 상세 저장 토스트는 300px 패널에서 문구와 되돌리기를 보여 준다",
+    "time": "7.5s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 상세 저장 토스트는 다음 쓰기와 5초 뒤에 만료된다",
+    "time": "6.4s"
+   }
+  ]
+ },
+ "audit24": {
+  "pass": 6,
+  "fail": 2,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · dark normal",
+    "time": "22.3s"
+   },
+   {
+    "status": "x",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · light normal",
+    "time": "29.8s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · dark compact",
+    "time": "14.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · light compact",
+    "time": "12.2s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · dark cozy",
+    "time": "12.9s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora-secondary.spec.ts",
+    "test": "Aurora secondary visual · light cozy",
+    "time": "16.9s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "11.3s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "CR-028 · 계획 전체와 미완료, 취소와 날짜 변경",
+    "time": "5.8s"
+   }
+  ]
+ },
+ "format24-c": {
+  "pass": 1,
+  "fail": 2,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "11.5s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "9.4s"
+   },
+   {
+    "status": "x",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "9.2s"
+   }
+  ]
+ },
+ "format24-d": {
+  "pass": 3,
+  "fail": 0,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "11.3s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "11.1s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "10.9s"
+   }
+  ]
+ },
+ "release24": {
+  "pass": 25,
+  "fail": 1,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora detail · D U R, date and requester persistence",
+    "time": "5.0s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora home · clicks, selection, saved format, undo redo",
+    "time": "35.8s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora insertion · image, link, step and columns",
+    "time": "7.5s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora create html",
+    "time": "4.2s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · font",
+    "time": "10.4s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · color",
+    "time": "11.7s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "11.2s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · paragraph",
+    "time": "14.3s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · task",
+    "time": "12.1s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "CR-028 · 계획 전체와 미완료, 취소와 날짜 변경",
+    "time": "4.8s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "CR-029 · 그룹별 확장, 정확한 ID, 빈 결과, 조합과 Esc",
+    "time": "3.2s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 저장",
+    "time": "10.5s"
+   },
+   {
+    "status": "x",
+    "file": "tree011.spec.ts",
+    "test": "페이지 트리 · 최상위 정렬, 폴더 안으로, 순환 거부, 접힘 영속화",
+    "time": "4.5s"
+   },
+   {
+    "status": "ok",
+    "file": "workflow.spec.ts",
+    "test": "S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복",
+    "time": "8.7s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노트·일지 왕복과 재시작을 복원한다",
+    "time": "16.2s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 보드 저장 직전의 외부 배치를 보존하고 불러오기 초안을 유지한다",
+    "time": "4.4s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 기존 default 보드와 단일 보기 상태를 읽고 전체 이슈를 계속 표시한다",
+    "time": "4.3s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 dark에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "6.2s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 light에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "6.3s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-storage.spec.ts",
+    "test": "Step 선택 · 외부 Step, 본문, 같은 경로의 ID 교체, 쓰기 직전 변경",
+    "time": "4.6s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-storage.spec.ts",
+    "test": "S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault를 재시작한다",
+    "time": "8.4s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 월간 조합키와 셀 재생성",
+    "time": "3.7s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버튼으로 복귀한다",
+    "time": "3.9s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 월간 드롭은 계획일과 일지 줄을 옮기고 취소로 원본을 복원한다",
+    "time": "3.9s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 상세 저장 토스트는 300px 패널에서 문구와 되돌리기를 보여 준다",
+    "time": "6.9s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-ui.spec.ts",
+    "test": "WP-24 상세 저장 토스트는 다음 쓰기와 5초 뒤에 만료된다",
+    "time": "4.4s"
+   }
+  ]
+ },
+ "review24": {
+  "pass": 14,
+  "fail": 1,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "Aurora saved history · size",
+    "time": "11.2s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "CR-028 · 계획 전체와 미완료, 취소와 날짜 변경",
+    "time": "4.9s"
+   },
+   {
+    "status": "ok",
+    "file": "aurora.spec.ts",
+    "test": "CR-029 · 그룹별 확장, 정확한 ID, 빈 결과, 조합과 Esc",
+    "time": "3.3s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S6 · 키보드 형제·하위 추가, 제목 편집, 하위 포함 휴지통과 복원",
+    "time": "8.7s"
+   },
+   {
+    "status": "x",
+    "file": "tree011.spec.ts",
+    "test": "S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 저장",
+    "time": "11.3s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "페이지 트리 · 최상위 정렬, 폴더 안으로, 순환 거부, 접힘 영속화",
+    "time": "5.3s"
+   },
+   {
+    "status": "ok",
+    "file": "workflow.spec.ts",
+    "test": "S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복",
+    "time": "7.8s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노트·일지 왕복과 재시작을 복원한다",
+    "time": "15.7s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 보드 저장 직전의 외부 배치를 보존하고 불러오기 초안을 유지한다",
+    "time": "4.4s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 기존 default 보드와 단일 보기 상태를 읽고 전체 이슈를 계속 표시한다",
+    "time": "3.9s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 dark에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "6.1s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 Visual QA · 1440×900 light에서 공동 검토와 보드별 위치를 대조한다",
+    "time": "6.1s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-boards.spec.ts",
+    "test": "CR-027 · 다른 창의 보기 변경은 보드 쓰기 전에 멈추고 사용자가 재적용한다",
+    "time": "4.0s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-storage.spec.ts",
+    "test": "Step 선택 · 외부 Step, 본문, 같은 경로의 ID 교체, 쓰기 직전 변경",
+    "time": "4.8s"
+   },
+   {
+    "status": "ok",
+    "file": "wp24-storage.spec.ts",
+    "test": "S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault를 재시작한다",
+    "time": "8.5s"
+   }
+  ]
+ },
+ "finish24": {
+  "pass": 4,
+  "fail": 0,
+  "tests": [
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 저장",
+    "time": "12.3s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "페이지 트리 · 최상위 정렬, 폴더 안으로, 순환 거부, 접힘 영속화",
+    "time": "5.2s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 저장",
+    "time": "11.5s"
+   },
+   {
+    "status": "ok",
+    "file": "tree011.spec.ts",
+    "test": "페이지 트리 · 최상위 정렬, 폴더 안으로, 순환 거부, 접힘 영속화",
+    "time": "5.3s"
+   }
+  ]
+ }
+}

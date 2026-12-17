@@ -1,0 +1,166 @@
+/* Native Obsidian variables for the Graphite palette. */
+
+.theme-dark {
+  --background-primary: #0c0f15;
+  --background-secondary: #10141c;
+  --tab-container-background: #10141c;
+  --background-primary-alt: #161c28;
+  --background-modifier-form-field: #131925;
+  --background-secondary-alt: #0f131b;
+  --background-modifier-hover: rgba(255,255,255,.045);
+  --background-modifier-border: rgba(255,255,255,.07);
+  --background-modifier-border-hover: rgba(255,255,255,.13);
+  --text-normal: #e7ecf5;
+  --text-muted: #919cb0;
+  --text-faint: #7d889d;
+  --text-accent: #7ea4ff;
+  --interactive-accent: #4a7cf0;
+  --color-red: #ff8b9d;
+  --color-orange: #f4b45e;
+  --color-green: #5ed39b;
+  --text-highlight-bg: rgba(255,206,110,.3);
+  --ribbon-background: #0a0d12;
+  --ribbon-background-collapsed: #0a0d12;
+  --titlebar-background: #10141c;
+  --titlebar-background-focused: #10141c;
+  --tab-background-active: #0c0f15;
+  --tab-text-color: #919cb0;
+  --tab-text-color-active: #e7ecf5;
+  --tab-text-color-focused-active-current: #e7ecf5;
+  --interactive-normal: #131925;
+  --interactive-hover: #161c28;
+  --interactive-accent-hover: #5c8bfd;
+  --text-on-accent: #0c0f15;
+  --text-accent-hover: #7ea4ff;
+  --text-selection: rgba(126,164,255,.14);
+  --background-modifier-form-field-hover: #131925;
+  --status-bar-background: #10141c;
+  --nav-item-background-active: rgba(255,255,255,.08);
+  --nav-item-background-selected: rgba(126,164,255,.14);
+  --nav-item-color: #bac4d4;
+  --nav-item-color-active: #e7ecf5;
+  --nav-item-color-selected: #e7ecf5;
+  --nav-item-color-hover: #e7ecf5;
+  --nav-heading-color: #7d889d;
+}
+
+.theme-dark .mi-root, .mi-root.theme-dark {
+  --mi-graphite-meta-weight: 18%;
+  --mi-graphite-link-weight: 0%;
+  --mi-graphite-error-weight: 0%;
+  --mi-graphite-warning-weight: 0%;
+  --mi-graphite-success-weight: 0%;
+  --mi-graphite-primary-weight: 100%;
+}
+
+.theme-light {
+  --background-primary: #ffffff;
+  --background-secondary: #f6f7f9;
+  --tab-container-background: #f3f4f7;
+  --background-primary-alt: #ffffff;
+  --background-modifier-form-field: #f2f4f7;
+  --background-secondary-alt: #f8f9fb;
+  --background-modifier-hover: rgba(15,23,42,.045);
+  --background-modifier-border: #e8eaef;
+  --background-modifier-border-hover: #d6dae2;
+  --text-normal: #151a24;
+  --text-muted: #566074;
+  --text-faint: #667084;
+  --text-accent: #2f6be0;
+  --interactive-accent: #2f6be0;
+  --color-red: #cf2e52;
+  --color-orange: #b25f00;
+  --color-green: #14804c;
+  --text-highlight-bg: #ffe7a3;
+  --ribbon-background: #eef0f4;
+  --ribbon-background-collapsed: #eef0f4;
+  --titlebar-background: #f3f4f7;
+  --titlebar-background-focused: #f3f4f7;
+  --tab-background-active: #ffffff;
+  --tab-text-color: #566074;
+  --tab-text-color-active: #151a24;
+  --tab-text-color-focused-active-current: #151a24;
+  --interactive-normal: #f2f4f7;
+  --interactive-hover: #ffffff;
+  --interactive-accent-hover: #285fcb;
+  --text-on-accent: #fff;
+  --text-accent-hover: #2f6be0;
+  --text-selection: #e8effd;
+  --background-modifier-form-field-hover: #f2f4f7;
+  --status-bar-background: #f3f4f7;
+  --nav-item-background-active: rgba(15,23,42,.075);
+  --nav-item-background-selected: #e8effd;
+  --nav-item-color: #384152;
+  --nav-item-color-active: #151a24;
+  --nav-item-color-selected: #151a24;
+  --nav-item-color-hover: #151a24;
+  --nav-heading-color: #667084;
+}
+
+.theme-light .mi-root, .mi-root.theme-light {
+  --mi-graphite-meta-weight: 18%;
+  --mi-graphite-primary-weight: 100%;
+}
+
+
+body:is(.theme-dark, .theme-light) {
+  --font-interface-theme: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic";
+  --font-text-theme: var(--font-interface-theme);
+  --font-monospace-theme: "Cascadia Code", Consolas;
+  --font-ui-small: 13px;
+  --font-ui-smaller: 11.5px;
+  --ribbon-width: 44px;
+  --header-height: 36px;
+  --mi-graphite-nav-height: 26px;
+  --nav-item-padding: 0 var(--size-4-2) 0 var(--size-4-6);
+}
+
+body:is(.theme-dark, .theme-light).mi-density-normal {
+  --header-height: 38px;
+  --mi-graphite-nav-height: 28px;
+  --font-ui-small: 13.5px;
+}
+
+body:is(.theme-dark, .theme-light).mi-density-cozy {
+  --header-height: 40px;
+  --mi-graphite-nav-height: 30px;
+  --font-ui-small: 14px;
+}
+
+body:is(.theme-dark, .theme-light) .nav-files-container :is(.nav-file-title, .nav-folder-title) {
+  min-height: var(--mi-graphite-nav-height);
+  align-items: center;
+}
+
+/* Preserve Obsidian's task hit target and focus treatment. */
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="*"], [data-task="*"] > input, [data-task="*"] > p > input, .HyperMD-task-line[data-task="*"] input) {
+  --mi-graphite-task-mark: "★";
+  --mi-graphite-task-color: var(--color-orange);
+}
+
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="!"], [data-task="!"] > input, [data-task="!"] > p > input, .HyperMD-task-line[data-task="!"] input) {
+  --mi-graphite-task-mark: "!";
+  --mi-graphite-task-color: var(--color-red);
+}
+
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="*"], [data-task="!"], [data-task="*"] > input, [data-task="!"] > input, [data-task="*"] > p > input, .HyperMD-task-line[data-task="*"] input, [data-task="!"] > p > input, .HyperMD-task-line[data-task="!"] input) {
+  background: transparent;
+  border-color: transparent;
+}
+
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="*"], [data-task="!"], [data-task="*"] > input, [data-task="!"] > input, [data-task="*"] > p > input, .HyperMD-task-line[data-task="*"] input, [data-task="!"] > p > input, .HyperMD-task-line[data-task="!"] input)::after {
+  content: var(--mi-graphite-task-mark);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--mi-graphite-task-color);
+  background: none;
+  mask: none;
+  font-weight: 800;
+  line-height: 1;
+}

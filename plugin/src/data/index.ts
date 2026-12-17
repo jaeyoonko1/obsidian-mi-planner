@@ -1,0 +1,11 @@
+import { parseYaml, stringifyYaml, type App, type Plugin } from 'obsidian';
+import type { Data } from '../contract';
+import { createWorkspaceData } from './workspace';
+
+export { issueBacklinks, stepBacklinks } from './backlinks';
+export { Conflict } from './conflict';
+export { searchIndex } from './workspace';
+
+export async function createData(app: App, plugin: Plugin): Promise<Data> {
+  return createWorkspaceData(app, plugin, { parse: parseYaml, stringify: stringifyYaml });
+}

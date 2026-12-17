@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import test, { type TestContext } from 'node:test';
+import type { App, Plugin } from 'obsidian';
+import type { Context } from '../src/contract';
+import { createWorkspaceData } from '../src/data/workspace';
+import { followLink, linkCandidates, previewLink } from '../src/editor/links';
+
+const note = (title: string, id: number, mtime = 1, aliases?: string | string[]) => ({
+  path: 'MI/노트/' + title + '.md', stat: { mtime },
+  frontmatter: { mi_type: 'note', mi_id: 'N-' + (1000 + id), aliases },
+});
+
+async function fixture(t: TestContext, files: { path: string; stat: { mtime: number }; frontmatter: object }[],
+                       recent: string[] = []) {
+  const workspace = Object.assign(new EventEmitter(), { getLastOpenFiles: () => recent });
+  const app = {
+    workspace,
+    vault: Object.assign(new EventEmitter(), {
+      adapter: { exists: async () => false },
+      getMarkdownFiles: () => files,
+      getFileByPath: (path: string) => files.find(file => file.path === path),
+    }),
+    metadataCache: Object.assign(new EventEmitter(), { getFileCache: (file: object) => file }),
+  } as unknown as App;
+  const plugin = { registerEvent() {}, register: (fn: () => void) => t.after(fn) } as unknown as Plugin;
+  const data = await createWorkspaceData(app, plugin, { parse: JSON.parse, stringify: JSON.stringify });
+  const opened: string[][] = [];
+  const ctx = { data, open: (...args: string[]) => opened.push(args) } as unknown as Context;
+  return { ctx, workspace, opened, vault: app.vault as unknown as EventEmitter,
+    targets: (query: string) => linkCandidates(ctx, query).map(item => item.target) };
+}
+
+test('Recent opens and edits outrank eight prefix hits, including for an empty query', async t => {
+  const files = Array.from({ length: 8 }, (_, i) => note('HBM ' + i, i));
+  const last = note('오늘 평가 hbm', 8, 10);
+  const { targets, workspace } = await fixture(t, [...files, last], [last.path, files[5].path]);
+  assert.equal(targets('hbm').length, 8);
+  assert.deepEqual(targets('hbm').slice(0, 2), ['오늘 평가 hbm', 'HBM 5']);
+  workspace.emit('file-open', files[7]);
+  assert.deepEqual(targets('  ').slice(0, 2), ['HBM 7', '오늘 평가 hbm']);
+  last.stat.mtime = Date.now() + 100;
+  assert.equal(targets('hbm')[0], '오늘 평가 hbm');
+});
+
+test('Equal timestamps favor title, word and interior matches, then aliases', async t => {
+  const { targets } = await fixture(t, [
+    note('가hbm', 1), note('다 HBM', 2), note('hBm 시작', 3), note('가나다', 4, 1, 'HBM'),
+  ]);
+  assert.deepEqual(targets('hbM'), ['hBm 시작', '다 HBM', '가hbm', '가나다']);
+});
+
+test('All words must match across normalized titles, paths, aliases and issue IDs', async t => {
+  const { targets } = await fixture(t, [
+    note('A/오늘 평가 hbm', 1, 2, ['합성 별명', '비교']), note('B/오늘 평가 hbm', 2),
+    note('평가', 3), note('평가[검사]', 4),
+    { path: 'MI/이슈/T-1001.md', stat: { mtime: 3 },
+      frontmatter: { mi_type: 'issue', mi_id: 'T-1001', title: '일정', aliases: ['기한'], level: 'issue', status: 'todo' } },
+  ]);
+  assert.deepEqual(targets('HBM   평가'.normalize('NFD')), ['MI/노트/A/오늘 평가 hbm', 'MI/노트/B/오늘 평가 hbm']);
+  assert.deepEqual(targets('별명 비교 오늘'), ['MI/노트/A/오늘 평가 hbm']);
+  assert.deepEqual(targets('A/오늘'), ['MI/노트/A/오늘 평가 hbm']);
+  assert.deepEqual(targets('기한 t-1001'), ['T-1001']);
+  assert.deepEqual(targets('검사'), []);
+});
+
+test('An alias selects the right note even when another title differs only in case', async t => {
+  const first = note('A/HBM', 1);
+  const { targets, ctx, opened, vault } = await fixture(t, [first, note('B/hbm', 2, 1, ['합성별명'])]);
+  const [target] = targets('합성별명');
+  followLink(ctx, target);
+  assert.deepEqual(opened, [['note', 'N-1002']]);
+  assert.equal(target, 'MI/노트/B/hbm');
+  assert.deepEqual(targets('HBM').sort(), ['MI/노트/A/HBM', 'MI/노트/B/hbm']);
+  vault.emit('delete', first);
+  assert.deepEqual(targets('합성별명'), ['hbm']);
+});
+
+test('Journal links use the indexed path for insertion, preview and day navigation', async t => {
+  const path = 'MI/일지/2026/2026-12-15.md';
+  const { targets, ctx, opened } = await fixture(t, [
+    { path, stat: { mtime: 5 }, frontmatter: { mi_type: 'journal', mi_id: 'jr/2026-12-15', aliases: '기록' } },
+  ]);
+  const target = 'MI/일지/2026/2026-12-15';
+  assert.deepEqual(targets('기록 12-15'), [target]);
+  assert.equal(previewLink(ctx, target).title, '2026-12-15');
+  followLink(ctx, target);
+  assert.deepEqual(opened, [['day', '2026-12-15']]);
+});
+
+test('Link completion stays capped on a 6000-document index without reading files', async t => {
+  const files = Array.from({ length: 6000 }, (_, i) => note('합성 평가 HBM ' + i, i, i, ['별명 ' + i]));
+  const { targets } = await fixture(t, files);
+  const samples: number[] = [];
+  for (let i = 0; i < 60; i++) {
+    const start = performance.now();
+    const results = targets(['', 'hbm', 'HBM 평가', '별명'][i % 4]);
+    samples.push(performance.now() - start);
+    assert.equal(results.length, 8);
+    assert.equal(results[0], '합성 평가 HBM 5999');
+  }
+  samples.sort((a, b) => a - b);
+  t.diagnostic('6000 docs / 60 queries (ms): p95=' + samples[56].toFixed(2) + ', max=' + samples[59].toFixed(2));
+});

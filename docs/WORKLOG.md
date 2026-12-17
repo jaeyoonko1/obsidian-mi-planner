@@ -1,0 +1,226 @@
+# 작업 기록
+
+## 2026-12-17 · WP-26 · 0.4.3 성능·정리
+
+- Codex 3갈래 병렬(perf gpt-6.3-astra high, clean gpt-6.3-astra medium, split gpt-6.2-sol high), 각 워크트리에서 작업 후 `wp/26-perf-cleanup`에 병합. 충돌 없음.
+- 검증 — build, tsc 미사용 검사 0건, 단위 185/185, bench `{"bundleBytes":917360,"warmIndexMs":13.51,"coldIndexMs":27.28}`, verify-release 통과. editor011 실앱: 새 빌드 35/38, 0.4.2 기준 36/38. 실패는 양쪽 모두 `illegal access` 콘솔 검사뿐이다.
+
+## 2026-12-17 · WP-25 F 병합 2차 · 0.4.2 로컬 ZIP
+
+- 통합 — D 병합 커밋 `f1f2872`에 F `6a45a19`를 합친 작업 파일에서 `docs/CURRENT.md`, 이 기록, `qa/editor011.spec.ts`의 충돌을 해결했다. D 시험 전체와 F의 링크 추천 시험을 양쪽 원본과 대조했다. [계획](plans/WP-25.md) 7·8절과 O-33 단축키·O-34 아이콘을 유지했다. F의 `plugin/src/contract.ts`, `plugin/src/data/workspace.ts`, `plugin/src/editor/links.ts`, `plugin/test/editor-links.test.ts`, [UX](ux.md)를 반영했다. 편집 중과 중앙 탭 0개에서 Ctrl+K·Ctrl+Space·Ctrl+F의 분리, 전체 결과의 동명 노트별 아이콘과 경로를 확인했다.
+- 판정 — CR-029는 `qa/auroraHarness.ts`가 이미 소스 manifest를 읽어 첫 통과했다. 같은 버전을 0.4.0으로 고정한 `qa/wp24-boardHelpers.ts`도 manifest와 대조하게 했다. WP-21의 서식 띠 0개는 리본을 펼친 시험 조건 때문이었다. `LineEditor.ts`는 리본을 접어야 서식 띠를 표시한다. 기존 접기 후 12개 검사와 S13 모두 통과했다.
+- 추가 회귀 — `qa/wp21.spec.ts`에서 숨은 단 배치 버튼 클릭으로 180초 시간 초과가 두 번 발생했다. Ctrl+Alt+/ 도구로 바꾸고 단축키 안내 25개와 열 선택 키를 확인한다. 저장 도중 빈 JSON을 읽은 두 건은 너비 값까지 한 번에 재검사한다. 이후 단 추가와 취소 뒤에 우클릭 메뉴의 잘라내기 버튼이 다음 클릭을 막았다. 열린 메뉴가 1개 남는 실패를 재현하고 `plugin/src/editor/columnEditor.ts`에서 해당 메뉴를 닫아 조작·이력·삭제 검사를 통과했다. `qa/aurora.spec.ts`의 Step 실행 취소는 파일 변경 후에도 대화상자가 포커스를 점유할 수 있어 닫힘까지 확인한다. 원문 전체 비교를 유지했다.
+- 성능 — WP-20의 1,000행×20열 편집 p95가 96ms, 재시도 88ms였다. 격리 비교에서 0.4.1은 51ms, 변경 전 후보는 113ms, 후보에서 찾기 강조 규칙만 제외하면 60ms였다. `plugin/styles/find.css`의 모든 하위 요소에 걸린 강조 규칙을 편집기에서 상속하도록 바꿨다. 별도 실험은 66ms, 수정 빌드의 재검사는 47ms로 기준 50ms를 충족했다. 측정 편차가 남는다. WP-21 1,000줄 입력 p95는 6.8ms였다. 최종 단위 시험에서 6천 문서 추천 계산 60회 p95 8.36ms·최대 14.91ms였다.
+- 검증 — 충돌 표시 0개. `npm --prefix plugin run build`와 `MI_PRODUCT_BROWSER_TEST=1`로 `npm --prefix plugin test` 183/183 통과. 별도 lint 스크립트 없음. 격리 Obsidian 1.13.7 시험 앱에만 기존 GPU 우회 옵션을 적용했다. 실앱 7개 파일의 첫 실행 92건 통과, 자동 재시도 17건 추가 통과, 수정·개별 재검사로 11건 추가 통과. 기능 90/91, 화면 30/30이다. WP25-* 52/52는 전체에 포함된다.
+
+| 실앱 시험 | 첫 통과 | 재검사 포함 |
+| --- | ---: | ---: |
+| note-tree | 27 | 28/28 |
+| access011 | 6 | 10/11 |
+| editor011 | 31 | 38/38 |
+| aurora | 15 | 22/22 |
+| wp20 | 6 | 7/7 |
+| wp21 | 7 | 9/9 |
+| wp24-boards | 0 | 6/6 |
+| 합계 | 92 | 120/121 |
+
+- 재시도 — [4D](review/WP-24-startup.md)의 `qa/access011.spec.ts:9`는 최초·재시도 모두 `illegal access` 3회로 실패했다. 예외 검사를 유지했다. 같은 문구가 나온 다른 시험은 재검사 통과했다. C7 폴더 조회 중 ENOENT도 재시도 통과했다. 최종 빌드에서 범위·단축키, 현재 찾기, 전체 바꾸기, 링크 추천 2건과 WP-21 선택 서식 6건을 다시 검사했다. 전체 바꾸기만 같은 예외로 재시도해 통과했다. 관측된 외부 요청 시도는 0건이다.
+- 화면 — [WP-25](../qa/screens/WP-25/) 1440×900 다크·라이트 28장. 시안의 노트 화면과 대조해 추천 목록, 아이콘, 이미지 경계선, 팔레트와 찾기 결과를 확인했다. Aurora·Graphite 양쪽에서 강조 변경 전후 현재 일치와 다른 일치의 색 구분이 유지됐다. 오른쪽 위 찾기 막대가 리본·상세 일부를 덮는 기존 배치는 유지된다. 다른 WP의 재촬영분은 로컬 `qa/.tmp/f25-run/screens/`에 분리했다.
+- 배포 — `plugin/manifest.json`, `plugin/package.json`, `tools/release/package.mjs`, `tools/orchestra/pilot-check.mjs`, `tools/orchestra/update-check.mjs`와 [설치 안내](../README.md#설치와-복귀)·[릴리스 노트](RELEASE-NOTES.md)를 갱신했다. `node tools/build-release.mjs` 2회 동일한 [ZIP](../release/MI-Planner-0.4.2.zip) SHA-256 `1c39c911c4059df0322082a7e9a9eda6d687d86d81757eeb38eab76f08ecc613`. `verify-release.mjs`로 0.4.1과 0.4.2를 검증했다. [0.4.1 → 0.4.2 → 0.4.1 파일 검사](review/update-0.4.2.json)에서 플러그인 3개 교체, 테마 2개 비교, 백업 1개, 합성 사용자 파일 2개 보존, 기존 파일 26개 복원을 확인했다. 외부 API·DB·저장 형식·환경 변수·배포 매니페스트·CI 변경 없음.
+- 미실행·다음 — ZIP을 연속 기동하는 실앱 왕복, 물리 Windows 한글 IME·OS 키 선점, 실제 리프 0개, 다른 앱 붙여넣기와 회사 설치는 미실행이다. 파일별 수정 후 관련 시험만 다시 실행했다. 요청대로 Git 인덱스·커밋·태그·원격을 변경하지 않았다. 조정자의 병합 확정이 남았다.
+
+## 2026-12-16 · WP-25 D 병합 1차 · 본문 찾기와 바꾸기
+
+- 한 일 — `wp/25-editing-fixes`의 B·C·E와 `wp/25d-find-replace`만 통합했다. `plugin/src/host.ts`와 `plugin/src/editor/LineEditor.ts`에서 팔레트와 본문 찾기의 키 처리, 아이콘·전체 접기·이미지 명령과 활성 조건을 보존했다. `plugin/test/data-wp04-05.test.ts`와 `plugin/test/editor-markdown.test.ts`의 양쪽 시험을 합쳤다. O-33·O-34 번호 충돌은 없었다.
+- 통합 회귀 — `qa/access011.spec.ts`에서 편집 중과 탭 0개에 Ctrl+K·Ctrl+Space·Ctrl+F를 연속 확인한다. HTML 원본에서 Ctrl+K로 팔레트가 열리지 않는 실패를 두 번 재현했다. `plugin/src/editor/findBar.ts`의 추가 Scope를 찾기 막대에만 적용하고 HTML 원본은 뷰의 공통 Scope를 사용하게 했다. Ctrl+K·Ctrl+Space와 수정한 HTML 본문 Ctrl+F를 다시 확인했다. 탭 0개 Ctrl+F는 [계획 6절](plans/WP-25.md)의 초기 제외 조건보다 [오너의 D 지시](../tools/orchestra/briefs/WP-25-impl-D-resume.md)를 우선해 전체 노트를 연다.
+- 아이콘 — `qa/editor011.spec.ts`의 동명 노트에서 지정 아이콘 누락을 재현했다. 전체 검색 그룹에 노트 ID별 아이콘과 변경 구독·해제를 연결했다. 기본 파일과 청록색 현미경을 각각 검사했다. 시안과 나란히 본 1440×900 [Aurora 다크](../qa/screens/WP-25/find-groups-aurora-dark.png)·[라이트](../qa/screens/WP-25/find-groups-aurora-light.png), [Graphite 다크](../qa/screens/WP-25/find-groups-graphite-dark.png)·[라이트](../qa/screens/WP-25/find-groups-graphite-light.png)에서 아이콘·경로·건수를 구분했다. 우측 막대가 리본과 상세 일부를 덮는 기존 배치는 유지했다. 다른 재촬영본은 로컬 `qa/.tmp/d-merge-screens/`에 보관했다.
+- 기존 실패 확인 — B의 `8b97252`에서 두 시험을 이미 수정했다. CR-029가 사용하는 `qa/auroraHarness.ts`는 `plugin/manifest.json`에서 버전을 읽고 비활성 시에는 null을 기대한다. 공통 조상·HEAD·D 모두 `LineEditor.ts`에서 리본을 펼치면 서식 띠를 숨긴다. D의 이전 WP-21 시험은 리본을 펼친 채 12개를 기대했다. 현재 `qa/wp21.spec.ts`는 먼저 리본을 접고 기존 12개 단언을 유지한다. 이번 `editor011` S13에서 리본 접힘과 12개 버튼을 확인했다.
+- 검증 — 충돌 표시 0개, `npm --prefix plugin run build` 통과, `MI_PRODUCT_BROWSER_TEST=1`로 `npm --prefix plugin test` 177/177 통과. 격리 Obsidian 1.13.7에서 WP25-6과 나머지를 나눠 실행했다. 기본 기동에서 GPU 종료를 확인한 뒤 시험 앱에만 `--in-process-gpu --disable-gpu`를 적용했다. 외부 요청 시도 0건.
+- 실앱 — 최초 WP25-6 7/9, 나머지 59/64. 수정 및 재시도 후 note-tree 28/28, editor011 34/34, access011 10/11로 합계 72/73이다. WP25-6은 이 중 9건으로, 최초 HTML·긴 문서의 `illegal access`는 재시도 통과했고 Scope 수정 후 재검사에서는 8건 첫 통과·긴 문서 1건 재시도 통과였다. 빈 탭 Ctrl+K, S13 이미지, Aurora 라이트 화면도 재시도 통과했다. [설정 창 종료 예외](review/WP-24-startup.md)는 `qa/access011.spec.ts:9` 한 시험에서 최초·재시도 모두 `illegal access` 3회로 실패했다. 예외 검사는 유지했다.
+- 미실행·다음 — 1차 지시에 따라 별도 aurora(CR-029)·wp20·wp21·wp24-boards, F 병합, 버전 변경·ZIP·업데이트와 복귀, Git 스테이징·커밋은 미실행이다. API·저장 형식·환경 설정·배포·CI 변경은 없다. `docs/CURRENT.md`에 다음 병합 순서와 미검증 범위를 남겼다.
+
+## 2026-12-16 · WP-25 C 병합 · 작업 파일 통합, 실앱 1건 실패
+
+- 한 일 — 중단 전 해결한 파일을 HEAD와 MERGE_HEAD 양쪽에 대조했다. `plugin/src/views/palette.ts`의 찾기·포커스 복원과 노트 아이콘 표시·구독 해제를 함께 유지했다. `docs/`의 CURRENT·WORKLOG·decisions·ux를 통합하고 architecture·spec·plans/WP-25의 아이콘 참조를 O-34로 맞췄다. O-33은 단축키다. 병합에 따른 추가 API·DB·설정·배포·CI 변경은 없다.
+- 검증 — docs·plugin/src 충돌 표시 0개, `npm --prefix plugin run build` 통과, `npm --prefix plugin test` 165 통과·2 건너뜀. 격리 Obsidian에서 재시험 포함 note-tree 28/28, editor011 22/22, access011 9/10. GPU 오류 확인 후 시험 프로세스에만 `--in-process-gpu --disable-gpu`를 사용했다. 설정 창 유지 시 가려진 찾기·알림 등 실패 20건 중 19건은 기본 창 동작으로 통과했다.
+- 남은 실패 — `qa/access011.spec.ts:9` S12/S14는 원문 보존 확인 후 예외 목록에 `illegal access`가 남았다. 추적 실행에서 설정 창을 닫을 때 3건을 기록했다. 기존 하네스 방식으로 닫아도 재현돼 시험 변경은 되돌렸다. [MI 비활성 대조 기록](review/WP-24-startup.md)과 증상이 같으며 발생 주체는 미확인이다.
+- 화면과 미실행 — 재검사 화면은 로컬 `qa/.tmp/merge-resume-screens/`에 보관하고 기존 화면을 복원했다. 시안과 수동 재비교, Git 스테이징·커밋은 미실행이다.
+
+## 2026-12-16 · WP-25 D · 6절 본문 찾기와 바꾸기
+
+- 한 일 — 노트의 모든 단과 포커스된 일지에서 Ctrl+F로 미저장 본문을 찾는다. Ctrl+Shift+F 또는 범위 버튼으로 전체 노트를 검색한다. 오너 지시로 [6절](plans/WP-25.md)의 탭 0개 제외 조건을 변경했다. 빈 작업 영역의 Ctrl+F는 전체 노트를 열고 기본 Markdown과 다른 입력은 기존 키를 유지한다. 대소문자, 한글 정규화, 순환 이동, 선택·스크롤 복귀, 동명 노트 경로와 더 보기를 지원한다.
+- 저장 — 하나·모두 바꾸기는 일반 본문만 대상으로 한다. 전체 노트 일괄 치환은 노트별 경로·건수·보호 제외 수를 확인받는다. 열린 모델과 저장 원문을 다시 대조하고 Store로 보관·저장한다. 실패 시 중단하고 성공한 노트만 적용본을 대조해 개별 복원한다. 일지는 연결 행과 이슈를 보존한다. 링크·서식 경계의 ID와 빈 줄을 포함한 HTML 보호 누락은 추가 시험 2건이 실패한 뒤 수정했다.
+- 바뀐 파일 — `plugin/src/core/markdown/{bodyFind.ts,inline.ts,excel/note-table-model.d.ts}`, `plugin/src/editor/{findBar,findDocuments,LineEditor,columnEditor,columnSession,selection,keys}.ts`, `plugin/src/{actions,host,views/htmlPage,views/palette}.ts`, `plugin/styles/find.css`, `plugin/test/{column21,data-wp04-05,editor-markdown,journal-actions}.test.ts`, `qa/{access011,editor011}.spec.ts`, 화면 12장과 이 기록·현재 상태. API·DB·볼트 형식·설정·배포·CI 변경 없음. 기존 키 판정은 유지하고 `isFindKey`만 추가했다.
+- 검증 — 중단 전 막대 부재로 실패한 화면 시험 3건과 모델·저장 모듈 부재 기록을 확인했다. 최종 `npm --prefix plugin run build`와 `MI_PRODUCT_BROWSER_TEST=1` 환경의 `npm --prefix plugin test` 167건 통과, 건너뜀 0건. 6천 합성 노트 단위 시험에서 요청 전 본문 읽기 0회, 이전 검색 취소와 경로별 재읽기를 확인했다. 격리 Obsidian 1.13.7에서 `editor011.spec.ts access011.spec.ts -g WP25-6` 9건, 기존 A4·S2·S13 2건·WP-21 외부 동기화 총 5건 통과. 시험 앱에만 `--in-process-gpu --disable-gpu`를 적용했다. 통과한 실행에서 외부 요청 시도 0건.
+- 기존 회귀 차이 — 원본 `aurora.spec.ts -g CR-029`는 `auroraHarness.ts:106`에서 `- "0.4.0", + "0.4.1"`로 중단됐다. `wp21.spec.ts:279`는 리본이 펼쳐진 상태에서 `.ftb:visible button`이 `Expected: 12`, `Received: 0`이었다. 임시 사본에서 버전 기대값만 0.4.1로 맞춘 CR-029와 리본을 접고 단·표 도구로 일반 표를 추가한 WP-21은 같은 단언으로 2건 통과했다. 원본 시험·공유 하네스는 유지했다.
+- 화면 — [현재 찾기](../qa/screens/WP-25/find-local-aurora-dark.png) · [전체 결과](../qa/screens/WP-25/find-groups-graphite-light.png) · [치환 확인](../qa/screens/WP-25/find-confirm-aurora-light.png). `qa/screens/WP-25/find-*.png`에 Aurora·Graphite 다크·라이트 1440×900 각 3장. 기본·Aurora 시안과 나란히 비교해 입력 포커스, 강조 구분, 동명 경로 줄바꿈과 확인 버튼을 확인했다. 우측 상단 막대가 리본·상세 일부를 덮는다. Visual QA 3건 통과 후 Aurora 다크는 렌더러 검사에서 `illegal access`가 발생해 `MI_QA_KEEP_SETTINGS=1`로 해당 1건을 재검증해 통과했다. 기존 회귀 임시 사본에서도 설정 창 유지 시 `TimeoutError: locator.fill: Timeout 5000ms exceeded.`가 발생했고 닫을 때 간헐적으로 같은 렌더러 오류가 발생했다.
+- 미실행·남은 일 — 물리 Windows 한글 IME 후보 확정, 기본 GPU 경로, 6천 노트 실앱 메모리·입력 지연 측정은 미실행이다. 조합 검사는 합성 이벤트로 했다. 통합 시 공통 키와 명령 등록, 원본 회귀 시험의 버전·리본 전제, [설정 창 오류](review/WP-24-startup.md)를 확인한다. 커밋·버전 변경·ZIP 배포는 하지 않았다.
+
+## 2026-12-16 · WP-25 C · 4·5절 전체 접기와 노트별 아이콘
+
+- 한 일 — 노트 헤더와 명령에서 전체 폴더·폴더 노트를 접고 펼친다. 제품·일지·보드, 선택과 편집기를 유지한다. 아이콘은 6개 그룹 48개 모양, 12색, 검색·미리보기·기본값을 지원한다. 트리·복수 탭·제목·상세·팔레트·기본 탐색기를 ID별로 갱신한다. O-34 선택 키만 추가했다. Markdown·첨부·외부 API·DB·설정·배포·CI 변경 없음.
+- 바뀐 파일 — `plugin/src/` 아래 `contract.ts`, `core/noteTree.ts`, `data/workspace.ts`, `data/store.ts`, `data/explorerNotes.ts`, `host.ts`, `ui/icons.ts`, `util/dom.ts`, `views/`의 navigator·note·pageMenu·palette·inspector·explorer, `plugin/styles/`의 tokens·panel·explorer, `plugin/test/data-wp04-05.test.ts`, `plugin/test/product-browser.test.ts`, `qa/note-tree.spec.ts`, 화면 8장, README와 현재 상태·결정·아키텍처·UX·사양·이 기록.
+- 실패 재현 — 기준판에서 대상 함수와 두 버튼 부재, 초기화 후 키 잔존, 동일 키 충돌 미거부를 확인했다. 일지 조작이 실패한 접기를 다시 저장하는 경우, 충돌 후 옛 아이콘 표시, 같은 경로의 ID 교체, 최초 파일 생성 경쟁, 보관 도중 삭제, 표·HTML에서 색만 바꿀 때의 모양 변경도 실패 시험으로 확인하고 수정했다.
+- 검증 — `npm --prefix plugin run build` 통과. `npm --prefix plugin test` 161 통과·2 건너뜀, `MI_PRODUCT_BROWSER_TEST=1` 163 통과·0 실패. 별도 lint 스크립트 없음. 격리 Obsidian 1.13.7 최종 13/13(WP25-4 2건, WP25-5 기능 3건, Visual 4건, C6·C7·O-27·페이지 메뉴). 선행 트리·페이지 회귀 18건 통과. WP25-4가 쓰기 중 JSON을 읽어 `SyntaxError: Unexpected end of JSON input`이 발생해 저장 완료 뒤 검사하도록 수정했다. WP25-1 재검사에서 노트·일지 모두 행 분리 0회와 스크롤 3970 유지를 확인했다. 312개 노트 가상화, 플러그인 재시작 두 번, 실패 원복, 동명 노트 두 ID, 두 탭, 폴더 전환·이름 변경, 해제, 노트와 첨부 SHA-256 불변을 확인했다.
+- 환경·호환 — 최초 기동 오류는 `Error: page.waitForFunction: Target page, context or browser has been closed`였다. 시험 프로세스에만 `--in-process-gpu --disable-gpu`를 적용했다. CR-029는 기존 하네스의 버전 단언(기대 0.4.0, 실제 0.4.1)에서 중단됐다. 기대 버전만 바꾼 임시 복사본에서 같은 검색 시험 통과. SHA-256을 확인한 0.4.0 ZIP의 플러그인으로 합성 MI 폴더 사본을 열어 개별 펼침을 저장하고 후보판에서 다시 열었다. 세 번의 앱 기동에서 접힘·아이콘 키·본문 보존을 확인했다. 외부 요청 시도 0건.
+- Visual QA — 1440×900에서 Aurora 시안과 대조했다. 펼친 트리와 선택기, 접은 트리와 적용 탭에서 헤더 생성 버튼 3개와 제목·리본을 유지했다. 접기 버튼은 항상 표시한다. 다크·라이트 각각 Aurora 아이콘 최저 대비 6.78·5.46, Graphite 6.22·5.62, 그룹명 최저 6.02. [Aurora 다크](../qa/screens/WP-25/icons-dark.png) · [라이트](../qa/screens/WP-25/icons-light.png) · [접기 다크](../qa/screens/WP-25/collapsed-dark.png) · [라이트](../qa/screens/WP-25/collapsed-light.png) · [Graphite 다크](../qa/screens/WP-25/icons-graphite-dark.png) · [라이트](../qa/screens/WP-25/icons-graphite-light.png) · [접기 다크](../qa/screens/WP-25/collapsed-graphite-dark.png) · [라이트](../qa/screens/WP-25/collapsed-graphite-light.png).
+- 미실행·남은 것 — 별도 OS 프로세스의 동시 최초 생성, 물리 IME, 다른 Obsidian 버전, 병렬 작업 통합과 전체 배포 왕복은 미실행이다. 탭 색은 호스트 DOM에 의존한다. 6절 전체 검색 그룹 헤더는 통합 시 연결한다. 버전 변경·ZIP 생성·커밋은 하지 않았다.
+
+## 2026-12-16 · WP-25 F · `[[` 부분 일치와 최근 순
+
+- 원인 — `626c247`의 `plugin/src/editor/LineEditor.ts:369–380`이 호출하는 `plugin/src/editor/links.ts:15–31`은 연속 부분 문자열만 찾고 접두사·가나다순 8개로 잘랐다. 구현 전 단위 4건과 격리 앱의 빈 검색어 순서 검사에서 실패를 확인했다.
+- 한 일 — 색인 갱신 시 제목·별칭·경로 또는 이슈 번호를 정규화하고 중복 제목 수를 기록한다. 추천은 공백으로 나눈 모든 단어가 일치하는 후보 중 최근 열림과 파일 수정 시각의 최댓값으로 8개를 고른다. 빈 입력에도 같은 순서를 쓴다. 동률이면 제목 시작·단어 시작·중간 일치 순이다. 일지 미리보기와 날짜 이동을 연결했다. 검토에서 발견한 대소문자만 다른 제목의 오연결을 재현하고 경로로 구분했다. 조합 처리와 후보 선택 UI는 유지했다.
+- 바뀐 파일 — `plugin/src/contract.ts`, `plugin/src/data/workspace.ts`, `plugin/src/editor/links.ts`, `plugin/test/editor-links.test.ts`, `qa/editor011.spec.ts`, `docs/plans/WP-25.md` 8절, `docs/ux.md`, `docs/CURRENT.md`, 이 기록과 아래 화면 2장. 외부 API·DB·저장 형식·설정·배포·CI 변경 없음.
+- 검증 — `npm --prefix plugin run build` 통과. `MI_PRODUCT_BROWSER_TEST=1`로 `npm --prefix plugin test` 최종 166/167, 링크 6건 통과. 기존 Chromium Plan 시험에서 `locator.click: Timeout 30000ms exceeded.`가 발생해 `plugin`에서 `node --test --test-name-pattern="Chromium drives" dist/test/product-browser.test.cjs`로 해당 1건 재실행 통과. 앞선 실행의 9,549행 파서 제한 초과는 단독·최종 실행 모두 통과했다. 별도 lint 스크립트 없음.
+- 성능 — 6천 합성 노트에서 빈 검색어·부분 일치·역순 단어·별칭 60회. 중복 제목 집계를 입력 시점에서 색인 갱신으로 옮겼다. 최종 `node --test --test-name-pattern=6000 dist/test/editor-links.test.cjs` 단독 p95 7.00ms·최대 10.96ms, 병렬 단위 실행 p95 7.21ms·최대 16.16ms로 16ms 목표를 일부 초과했다. 추천 계산만 측정했으며 DOM 렌더링은 제외했다.
+- 실앱 — 격리 Obsidian 1.13.7에서 WP25-8 기능 2건과 S13 회귀 2건 통과. 별도 화면 검사 다크 통과, 라이트는 화면 단언 후 `Renderer error editor illegal access` 3회로 실패해 동일 조건 단독 재실행 통과. [기존 호스트 오류](review/WP-24-startup.md)와 같은 문구이며 원인은 미확정이다. 외부 요청 0건. 기본 기동 시 `Error: page.waitForFunction: Target page, context or browser has been closed`가 발생해 시험 프로세스에만 `--in-process-gpu --disable-gpu` 적용.
+- 화면 — [다크](../qa/screens/WP-25/links-dark.png) · [라이트](../qa/screens/WP-25/links-light.png) 1440×900. 시안에서 링크를 Ctrl+클릭해 노트 이동을 확인했다. 시안에 추천 팝업은 없어 편집 화면과 나란히 놓고 입력 줄 가림·잘림 여부와 첫 후보 강조를 별도 확인했다.
+- 미실행·남은 위험 — 실제 Windows 한글 IME와 6천 문서 실앱 입력부터 화면 표시까지의 지연은 미실행이다. 합성 조합 이벤트는 통과했다. 시작 전 열림 시각은 Obsidian이 제공하는 최근 목록 순서로 추정한다. 초성 검색은 범위 밖이다. 버전·ZIP·커밋은 변경하지 않았다.
+
+## 2026-12-16 · WP-25 E · 이미지 잘라내기·복사·붙여넣기와 이동
+
+- 한 일 — 노트·일지의 선택 이미지를 Ctrl+X/C로 위키 임베드와 가능한 PNG로 기록한다. PNG가 거부되면 텍스트로 재시도하고 기록 성공 후에만 2절 삭제를 실행한다. Ctrl+V는 같은 첨부와 폭을 재사용한다. 같은 편집기 안에서 끌 때 줄 경계에 선을 표시하고 Esc로 취소한다. 잘라내기·붙여넣기·이동은 직전 입력과 이력을 분리한다.
+- 바뀐 파일 — `plugin/src/editor/LineEditor.ts`, `plugin/src/editor/images.ts`, `plugin/styles/editor-extra.css`, `plugin/test/editor-markdown.test.ts`, `qa/editor011.spec.ts`, `docs/plans/WP-25.md` 7절, `docs/ux.md`, `docs/CURRENT.md`, 이 기록과 아래 화면 2장. API·DB·저장 형식·설정·배포·CI 변경 없음. 커밋과 통합은 조정자가 맡는다.
+- 실패 재현 — 기준판 Ctrl+X 이후 이미지 1개 잔존, 끌기 표시선 없음. 단위 시험은 `No matching export in "src/editor/images.ts" for import "moveImageRow"`로 시작했다. 구현 중 Esc 후 표시선 잔존과 일지의 할일 앞에 붙여넣을 때 체크박스 소실을 재현해 수정했다.
+- 검증 — `npm --prefix plugin run build` 통과. `npm --prefix plugin test` 159 통과·2 건너뜀, `MI_PRODUCT_BROWSER_TEST=1`로 161 통과. 별도 lint 스크립트 없음. 격리 Obsidian 1.13.7 `editor011.spec.ts` WP25-2 회귀 7/7, WP25-7 최종 8/8. 노트·일지의 Ctrl+Z와 Ctrl+Shift+Z, 노트→일지 붙여넣기, 첨부 목록·SHA-256 불변, 실제 클립보드의 위키 텍스트·PNG, PNG 거부, 양쪽 쓰기 거부, 텍스트 범위와 합성 IME를 확인했다. 외부 요청 0건.
+- 시험 환경 — 기본 기동은 `Error: page.waitForFunction: Target page, context or browser has been closed`, `GPU process isn't usable. Goodbye.`로 종료됐다. 시험 프로세스에만 `--in-process-gpu --disable-gpu`를 적용했다. 설정 창 유지 시 첫 합산 14/15. Obsidian이 시험용 writeText를 다시 바꿔 쓰기 거부 조건이 풀렸다. 격리 시험에서만 거부 조건을 고정해 단독 2/2를 확인했다. 설정 창을 닫은 시험에서는 실패 안내도 확인했다.
+- 화면 — [다크](../qa/screens/WP-25/image-move-dark.png) · [라이트](../qa/screens/WP-25/image-move-light.png). 1440×900 화면을 시안과 나란히 비교해 줄 경계 표시선, 선택 테두리와 크기 조절 손잡이를 확인했다.
+- 미실행·남은 위험 — 물리 Windows 한글 IME와 다른 앱에서 PNG 붙여넣기는 미실행. 드래그는 같은 편집기 안에서만 지원하며 다단의 단 사이와 다른 노트로 끌기는 지원하지 않는다. 버전·ZIP은 그대로다.
+
+## 2026-12-16 · WP-25 B · 편집 중과 빈 작업 영역에서 찾기
+
+- 한 일 — 노트·일지·다단·제목·HTML 원본·표에서 Ctrl+K와 Ctrl+Space가 같은 팔레트를 연다. Esc는 선택 방향·스크롤·표 범위를 복원하고 셀 입력은 기존 blur 확정을 거친다. 결과를 실행하면 이전 위치로 돌아가지 않는다. 빈 화면의 Obsidian 링크 명령 선점을 확인해 빈 화면에만 우선 Scope를 두었다. 탭을 만들지 않고 취소할 수 있고 선택한 노트만 열린다. [O-33](decisions.md)에 승인 내용을 기록했다.
+- 바뀐 파일 — `plugin/src/host.ts`, `plugin/src/views/palette.ts`, `plugin/src/editor/`의 `keys.ts`, `LineEditor.ts`, `columnEditor.ts`, `columnTools.ts`, `excelEditor.ts`, `excel/bridge.d.ts`, `excel/note-excel.js`, `excel/note-table.js`. 단위 시험은 `plugin/test/editor-keys.test.ts`, 실앱 시험은 `qa/access011.spec.ts`, `qa/auroraHarness.ts`, `qa/wp20.spec.ts`, `qa/wp21.spec.ts`. README·UX·결정·현재 상태와 이 기록을 갱신했다. API·저장 형식·DB·설정·배포·CI·버전 변경 없음.
+- 실패 재현 — 기준 커밋 `af78210`에서 Ctrl+K는 본문에서 팔레트 0개, Ctrl+Space는 굵게 제거 또는 Excel 열 전체 선택이었다. 빈 셸에서 명령 ID 호출은 성공하고 두 키는 실패했다. 독립 검토 후 Markdown 표 범위 축소와 BODY에서 Esc 직후 Ctrl+K 재호출 누락도 재현하고 수정했다.
+- 검증 — `npm --prefix plugin run build` 통과. `npm --prefix plugin test` 157 통과·2 건너뜀, `MI_PRODUCT_BROWSER_TEST=1`로 159 통과. 합성 볼트 Obsidian 1.13.7에서 WP25-3·3B, 기존 access011, Aurora 표, WP-20·21 표, WP-24 월간 총 22건 중 16건 첫 통과·6건 재시도 통과. 외부 요청 0건. 시험 프로세스에서만 `--in-process-gpu --disable-gpu`를 사용했다. [다크](../qa/screens/WP-25/palette-dark.png)·[라이트](../qa/screens/WP-25/palette-light.png) 1440×900을 시안과 별도 비교해 입력·결과·키 안내 표시를 확인했다.
+- 회귀 시험 조정 — 0.4.1 ZIP에서도 이전 시험의 차트 대화상자·서식 띠·표 추가 대기가 실패했다. 현재 리본·우클릭·행 추가 단축키·차트 버튼 Enter로 진입하고 기존 결과 검사는 유지했다. Aurora의 버전 검사는 소스 manifest와 대조한다. 재시도 원인은 설정 창 종료 시 [호스트 오류](review/WP-24-startup.md) `illegal access`와 노트가 준비되기 전 접근이었다. WP-20은 메타데이터 색인 준비를 기다리도록 보완하고 전체 7건을 재실행했다. 6건 첫 통과·다크 화면 1건 재시도 통과, 1000행×20열 셀 편집 p95 40ms(기준 50ms 이하).
+- 미실행·남은 일 — 물리 Windows 한글 IME와 OS 키 선점, 실제 리프 0개는 미실행이다. 호스트가 마지막 `empty` 리프 하나를 유지해 빈 목록은 단위 시험으로 확인했다. 원본 저장소의 `.git/index.lock` 생성 권한이 없어 별도 로컬 복사본에서 커밋을 준비했다. 0.4.1 ZIP은 그대로다.
+
+## 2026-12-16 · WP-25 1·2절 · 0.4.1 로컬 배포
+
+- 한 일 — 노트·일지 자동 저장 때 좌측 탐색기가 깜빡이던 문제 수정과 이미지 임베드 삭제·실행 취소를 0.4.1로 패키징했다. [ZIP](../release/MI-Planner-0.4.1.zip) · [SHA-256](../release/MI-Planner-0.4.1.zip.sha256)
+- 바뀐 파일 — 아래 WP-25 구현·QA에 플러그인 버전 2곳, `tools/release/package.mjs`, `tools/orchestra`의 업데이트 검증 도구 2개, 릴리스 노트·현재 상태·설치 안내를 포함했다. ZIP은 0.4.0의 Aurora 기본 테마와 소개 화면을 사용한다. API·DB·볼트 형식·환경 변수·CI 변경 필요 여부를 확인했다. 로컬 패키징 구성을 갱신했다.
+- 검증 — `npm --prefix plugin run build` 통과. `npm --prefix plugin test` 기본 155 통과·2 건너뜀, `MI_PRODUCT_BROWSER_TEST=1`로 157 통과·0 실패. `build-release.mjs` 재실행 시 동일 ZIP·체크섬을 확인했고 `verify-release.mjs`로 0.4.1과 0.4.0을 검증했다. [업데이트·복귀 파일 검사](review/update-0.4.1.json)는 플러그인 3개 교체, Aurora 테마 2개 비교, 합성 사용자 파일 2개 보존, 이전 파일 26개 복원을 확인했다.
+- 기존 QA 근거 — WP25-1, WP25-2와 노트 트리·편집기 회귀 결과는 아래 구현 기록을 참고한다. [다크](../qa/screens/WP-25/image-dark.png) · [라이트](../qa/screens/WP-25/image-light.png)
+- 미실행·남은 일 — 0.4.0 → 0.4.1 → 0.4.0의 실앱 확인은 미실행이다. `pilot-check.mjs` 첫 시도에서 루프백 CDP의 HTTP 응답이 없었고, 재시도에서도 시작 버전 0.4.0이 `GPU process isn't usable` 오류를 내며 작업 영역 준비 단계에서 멈췄다. [실앱 시도 기록](../qa/screens/pilot/d73f42391a/upgrade/install.json) · `.git/index.lock` 생성이 권한 제한으로 거부되어 커밋과 태그가 남았다. 다음 작업은 WP-25 3절 이후다.
+
+## 2026-12-16 · WP-25 A · 본문 저장 시 탐색 유지와 이미지 한 건 삭제
+
+- 한 일 — 400ms 자동 저장을 유지했다. 저장 경로를 프레임별로 모아 표시값이 같은 노트와 기존 일지는 탐색 트리를 건드리지 않는다. 구조 변경은 ID·경로·날짜로 행을 대조하고 선택·접힘·포커스와 첫 가시 행의 위치를 유지한다. 이미지 선택 후 Backspace·Delete·우클릭·명령으로 본문 임베드 한 건만 지운다. 앞선 입력과 삭제를 따로 저장하고 다른 단으로 이동하거나 대상이 바뀌면 선택을 무효화한다. 첨부 파일은 유지한다.
+- 바뀐 파일 — `plugin/src/host.ts`, `plugin/src/views/navigator.ts`, `plugin/src/core/noteTree.ts`, `plugin/src/editor/LineEditor.ts`, `plugin/src/editor/images.ts`, `plugin/styles/editor-extra.css`, `plugin/test/editor-markdown.test.ts`, `qa/note-tree.spec.ts`, `qa/editor011.spec.ts`, 이 기록과 아래 화면 2장. API·저장 형식·DB·설정·배포·CI 변경 없음. 계획서와 3절 이후 기능은 변경하지 않았다.
+- 실패 재현 — 기준판에서 노트·일지 첫 저장 후 각각 기존 탐색 DOM 분리 1회, 행 참조 불일치. 이미지 키 삭제 후 1개가 남고 일지 메뉴가 없었다. 단위 시험은 `No matching export in "src/editor/images.ts" for import "removeImageRow"`로 시작했다. 검토에서 다른 단으로 이동해도 남는 선택과 잘리는 선택 테두리도 각각 실패 확인 후 수정했다.
+- 검증 — `npm --prefix plugin run build` 통과. `npm --prefix plugin test` 155 통과·0 실패·2 건너뜀, `MI_PRODUCT_BROWSER_TEST=1`로 157 통과·0 실패. 별도 lint 스크립트 없음. 격리 Obsidian 1.13.7에서 `note-tree.spec.ts` 19/19, `editor011.spec.ts` 전체 13/14(기존 7/7). WP25-1 단독 1/1. 317개 노트 환경에서 노트와 일지 모두 DOM 분리 0회, 같은 행·스크롤 3970 유지. 같은 프레임의 생성·배지·이슈 완료·본문 변경과 이름 변경·삭제·드롭·늦은 Step 집계를 확인했다. WP25-2 단독은 설정 창 유지 시 두 차례 모두 7/7. 단일·다단·일지에서 직전 입력, 취소·다시 실행, 재열기, 첨부 목록·SHA-256 불변 확인. 외부 요청 시도 0건.
+- 시험 환경과 차이 — 기본 기동은 `Error: page.waitForFunction: Target page, context or browser has been closed` 및 `FATAL:content\browser\gpu\gpu_data_manager_impl_private.cc:416] GPU process isn't usable. Goodbye.`로 중단됐다. 시험 프로세스에만 `--in-process-gpu --disable-gpu`를 적용했다. 설정 창을 유지한 초기 회귀에서는 알림·모달을 찾지 못해 기존 회귀는 창을 닫고 검사했다. S13은 0.4.0 ZIP에서도 펼친 리본 상태로 서식 띠를 기다려 실패했다. 기존 Aurora 동작대로 리본을 접은 뒤 같은 단언을 실행했다.
+- 화면 — [다크](../qa/screens/WP-25/image-dark.png) · [라이트](../qa/screens/WP-25/image-light.png). 1440×900으로 시안과 나란히 비교했다. 이미지 테두리가 프레임 안쪽에 표시되고 크기 손잡이와 왼쪽 선택 행이 보인다.
+- 미실행·남은 위험 — 기본 GPU 경로와 물리 한글 IME는 미실행. 설정 창을 닫을 때 발생 이력이 있는 [`illegal access`](review/WP-24-startup.md)가 전체 실행 중 단일 Backspace에서, 같은 조건의 WP25-2 재실행에서는 누락 이미지와 다크 화면에서 발생했다(5 통과·2 실패). 각각 기능 단언 후 렌더러 오류 0건 검사에서 실패했다. `MI_QA_KEEP_SETTINGS=1` 검증과 구분한다. 원인은 미확정이며 오류 검사를 그대로 유지했다.
+
+## 2026-12-16 · WP-24 · 복수 Structure와 저장 안전성
+
+Orca 작업 8건을 기존 실행에서 통합했다. CR-027~029 승인과 화면·저장·성능·복귀 검사는 [WP-24 검토](review/WP-24.md)와 [0.4.0 결과](review/0.4.0.md)에 기록한다.
+
+## 2026-12-15 · 0.3.0 배포 후 검증
+
+두 ZIP과 로컬 태그를 재확인했다. qa/aurora.spec.ts에서 입력한 문서 전체와 생성된 파일을 취소·재실행 후 대조했다. 격리 Obsidian 1.13.7에서 [추가 11건](review/qa-history-0.3.0.json) 모두 통과, 변경 명령 38개를 확인했다. [최종 보고서](review/0.3.0.md)에 반영했다. 배포물·제품 소스와 기존 태그 변경 없음. 성능 재측정과 물리 키보드 시험은 이번에 실행하지 않았다. CR-025·026은 대기 상태다.
+
+## 2026-12-15 · WP-19 · 0.3.0 MI Aurora
+
+O-20·O-29. MI_Planner f04aa8c web/css/theme.css 3–56행과 design/aurora/mi-aurora-mockup.html을 기준으로 앱과 테마, 리본, 상세 패널, 달력 편집, 구조 렌더링, 설치·복귀를 갱신했다. [인수표](review/0.3.0.md) · [클릭 수](review/0.3.0-parity.md) · [화면 대조](review/0.3.0-visual.md). 기존 데이터 형식과 원격 저장소는 그대로 둔다.
+
+## 2026-12-15 · WP-05 · 0.2.1 폴더 노트와 페이지 트리
+
+O-27·O-28. MI 탐색과 기본 탐색기에서 노트의 본문·하위, 순서와 이동을 공유한다. core/noteTree.ts, data/folderNotes.ts, store.ts와 workspace.ts, explorer.ts 및 페이지 메뉴·편집기, host.ts, 설정, 설명서·배포 검사를 갱신했다. MI_Planner f04aa8c web/js/tree.js 8–330, pagedialog.js 16–261, note-menu.js 8–71, note.js 73–801 중 페이지·트리 관련 구간을 대조했다. 행별 근거와 추가 참조는 [대조표](m2/page-tree-parity.md)에 기록했다. 합성 앱·단위·복귀 결과와 미실행 범위는 [0.2.1](review/0.2.1.md)에 기록했다. 단위 130건 및 배포 후보의 트리·메뉴 실앱 25건 통과. 격리 시험 실행기의 제한 포트 재배정 후 저장·왕복 3건 통과. 실볼트·물리 IME 미실행. 메모리 여유와 이전 빌드의 간헐적 렌더러 오류를 추적한다.
+
+## 2026-12-15 · WP-20 WP-21 WP-22 WP-23 · 0.2.0-beta
+
+MI/평가/평가-<id>.md 메모와 평가 저장 연동을 포함한 베타를 통합했다. 이전 실행기에서 베타 판독이 실패해 Update-Pilot.ps1에서 Pilot.Common.ps1도 .NET SHA256으로 확인하고 백업·교체했다. 0.1.2 → 베타 → 복귀 실앱 확인. 중간 측정과 배포본, 초과 표본과 재측정은 [최종 보고](review/FINAL-0.2.0-beta.md)에 분리했다. CR-022·023·024 대기. 원격 전송 없음.
+
+## 2026-12-15 · WP-23 · WP-20 WP-21 WP-22 통합
+평가 현황판, 오늘 연동과 선택 이관. MI_Planner f04aa8c web/js/eval-board.js 1–1089, today.js 28–84, 모델·편집기·테스트·SQL의 전체 원본 줄 범위는 docs/review/WP-23.md 이식 근거와 docs/m2/WP-23-parity.md 참조. 합성 7개 테이블, 실앱, 성능 통과. CR-023 판정 대기. 물리 Office 미실행.
+
+## 2026-12-15 · WP-22
+HTML 격리, 페이지 상태·초안, 선택 이관. MI_Planner f04aa8c web/js/htmlpage.js 1–111 및 app/html_page.py 1–끝. 실앱 양 테마·외부 차단·충돌 시험 통과, CR-022 대기. docs/review/stage-WP-22.md 참조.
+
+## 2026-12-15 · WP-21
+단 편집, 너비, 줄 이동, 묶음 저장과 원문 전환. MI_Planner f04aa8c web/js/note-column-layout.js 1–202, note-columns.js 13–664, note-table.js 21–36, web/test/run_note_columns.mjs 1–106. 실앱 9건 및 S13 재검증, 물리 IME 미실행. docs/review/stage-WP-21.md 참조.
+
+## 2026-12-15 · WP-20
+표와 차트 모델·줄 편집기·실앱 시험. 원본 MI_Planner f04aa8c web/js/note-table.js, note-table-model.js, note-table-range.js, note-excel.js, excel-table-block.js, excel-chart-block.js, excel-chart-data.js, paste-excel.js 등 이식 줄 범위는 docs/m2/WP-20-parity.md 44행과 각 모듈 머리말에 기록했다. 실앱 6건, 물리 장비 미실행. docs/review/stage-WP-20.md 참조.
+
+## 2026-12-15 · WP-19 후속 0.1.2
+최상위 비노트 보관 누락, 동명 폴더 본문 유실, files 폴더 오인식을 수정했다. 설정 안내, O-26, 가상 표 최적화, 이관 시험 및 설치·복귀 결과는 docs/review/stage-0.1.2.md 참조.
+
+## 2026-12-15 · 1단계
+설계 변경 보존, .tmp-*/ 제외, 상태 이력 분리. 경로·제외 검사 완료. 코드 검증은 2단계에서 수행한다.
+
+## 2026-12-15 · 0.1.1 통합 검증
+- 기반 WP-00 WP-01 WP-02 WP-03 WP-04 WP-05 · 배포한 0.1.0 위에서 O-24·O-25 적용, 자동 설명서·스키마와 사용자 수정 보존.
+- 편집·일지 WP-06 WP-07 WP-08 WP-09 WP-10 WP-11 · 반복 저장 문구, 완료 체크, 담당 Step과 일지·할일 키 수정.
+- 구조·제품 WP-12 WP-13 WP-14 WP-15 WP-16 · 이동·상세·분류, 코드 폭·순서·가상 스크롤·가져오기 검증.
+- 통합 WP-17 WP-18 WP-19 · 검색·표시·실행기 분리, 실제 앱 18조합 234쌍과 성능 30회. 판정은 docs/review/0.1.1.md에 기록.
+- 기존 0.1.0 ZIP 유지. 회사 배포·실데이터 연결·원격 push 없음.
+
+## 2026-12-15 · WP-00 (Codex)
+
+- 한 일 — 기존 WP-00 구현을 현재 0.1.1 작업 트리에서 재검증했다. 원래 WP-00의 `minAppVersion` 0.9.7 근거는 `Plugin.addCommand`, `Plugin.manifest`, `Vault.getName`, `Notice`의 타입 선언이다. 현재 매니페스트의 1.7.2는 후속 작업의 값이다.
+- 바뀐 파일 — `docs/WORKLOG.md`, `docs/CURRENT.md`. 코드, API 명세, DB, 설정, 배포·CI 변경은 없었다.
+- 실행한 명령과 결과 — `plugin/`에서 `npm run build` 종료 0. `npm test` 두 번 모두 91개 중 통과 88, 실패 1, 건너뜀 2. 실패는 후속 WP-02의 9,549행 파싱 150ms 제한이다. `node --test dist/test/sample.test.cjs`는 WP-00 테스트 4개 모두 통과했다.
+- 실제 앱 QA — `npx --no-install playwright test qa/smoke.spec.ts qa/perf-plan.spec.ts`는 두 시도 모두 통과 0, 실패 2. 첫 시도에서 양쪽 모두 `Error: page.waitForFunction: Target page, context or browser has been closed`를 반환했다. 별도 격리 기동에서 CDP가 열린 직후 아래 오류로 프로세스가 종료됐다. GPU 비활성화 옵션을 시험했으나 두 QA 모두 CDP 연결 또는 레이아웃 대기에서 실패해 해당 옵션을 제거했다. 종료 전 집계는 시험별 프록시 0건, 렌더러 0건이다.
+
+  ```text
+  FATAL:content\browser\gpu\gpu_data_manager_impl_private.cc:416] GPU process isn't usable. Goodbye.
+  ```
+
+- 미실행 — 실제 앱의 상태 명령·Notice와 전체 시험 구간의 외부 요청 0건 확인, `qa/screens/WP-00/smoke.png` 재촬영, O-22 재실측(각 0/30회). 기존 실측에 따른 TSV 판정은 `docs/decisions.md`에 기록돼 있다.
+- 남은 것 — 정상 기동하는 Windows 세션에서 두 앱 QA와 150ms 단위 테스트를 확인한다. 시안과 정식 샘플의 이슈는 21개이며 격리 smoke만 `T-0516`을 추가해 22개다. 두 수량 요구의 우선 기준을 확인해야 한다.
+
+## 2026-12-15 · 0.1.0 로컬 파일럿
+- WP-00 WP-01 WP-02 WP-03 WP-04 WP-05 · 로컬 실행, 테마, 모델, 문법, 색인, 저장
+- WP-06 WP-07 WP-08 WP-09 WP-10 WP-11 · 편집기, 이슈 동기화와 일지
+- WP-12 WP-13 WP-14 WP-15 WP-16 · 구조·상세와 제품 데이터
+- WP-17 WP-18 WP-19 · 찾기, 설치, 통합 검증과 사용자 문서
+- Orca run_ba500705f18e. 설계 Astra, 구현 Sol, 통합 후 배포, Opus 검토 ctx_7dc841684d2c. 격리 합성본 사용과 이번 작업 종료는 Opus 승인. M1 정식 인수는 보류.
+- [검증 결과 및 미실행](review/release-0.1.0.md). 병렬 작업은 파일을 분리해 동일 후보 브랜치에서 통합했다. WP별 완전 인수와 단계 승인은 기록하지 않았다.
+- MI_Planner의 web/js/mdblocks.js 16–153, lineeditor-core.js 4–181, lineeditor.js 136–224 및 374–510과 [추가 원본·줄 범위](review/editor.md)를 참고했다. 엑셀 규칙은 app/plan_import.py 14–40, 49–87, 112–187 참고.
+
+## 2026-12-15 · WP-00 (Codex)
+
+- 한 일 — 시도 3에서 `node --test`의 리포터를 TAP으로 지정했다. 기존 4개 테스트가 검사하는 항목은 이슈 frontmatter와 부모 링크, Plan의 Step ID와 순서, 일지 서식과 연결, 노트·첨부와 플러그인 활성화 설정이다.
+- 바뀐 파일 — `plugin/esbuild.config.mjs`, `docs/WORKLOG.md`, `docs/CURRENT.md`. API·DB·환경 변수·배포·CI 및 플러그인 문서의 변경 필요성을 확인했다. 수정 범위는 테스트 출력과 작업 기록이다.
+- 실행한 명령과 결과 — `plugin/`에서 `npm install --offline --no-audit --no-fund`와 `npm run build` 종료 0. `npm test`는 TAP으로 `# tests 4`, `# pass 4`, `# fail 0`을 출력했다. `npx playwright test qa/smoke.spec.ts qa/perf-plan.spec.ts`는 통과 0·실패 2. 두 시험 모두 Obsidian 1.13.7 초기화 중 CDP 연결 전에 아래 오류로 끝났다.
+
+  ```text
+  Error: Obsidian startup failed: Uncaught Exception SystemError [ERR_SYSTEM_ERROR]: A system error occurred: uv_os_get_passwd returned ENOMEM (not enough memory)
+      at Object.userInfo (node:os:306:11)
+  ```
+
+- 검문 — `bash tools/orchestra/gate.sh WP-00`가 테스트 4개 통과와 합성 이슈 21개를 확인했다. 종료 1. 실패 항목은 O-22 결과와 스크린샷 2건이다.
+- 미실행 — 플러그인 로드·상태 Notice·외부 요청 수 확인, `qa/screens/WP-00/smoke.png` 촬영, O-22 실측(1,000행 0/30회, 9,549행 0/30회).
+- 남은 것 — 별도 Node 프로세스의 `os.userInfo()`에서도 동일 오류가 재현됐다. Windows 사용자 프로필 조회가 가능한 세션에서 두 QA를 재실행해야 한다. 저장 형식은 실측 후 결정한다. 시안의 초기 이슈 21개와 원래 요구 수량 22개의 차이는 그대로 남아 있다.
+
+## 2026-12-15 · WP-00 (Codex)
+
+- 한 일 — `plugin/`과 상태 명령, 빌드·감시·단위 테스트, 합성 볼트 생성기, 루프백 CDP 격리 실행기, smoke·성능 시험을 구현했다. `minAppVersion`은 0.9.7로 정했다. 설치한 Obsidian 타입 선언에서 `Plugin.addCommand`, `Plugin.manifest`, `Vault.getName`, `Notice`가 모두 `@since 0.9.7`이다. 실제 앱의 이 최저 버전에서 실행한 결과는 없다.
+- 바뀐 파일 — `plugin/`, `sample-vault/`, `tools/{gen-sample,gen-perf,launch-obsidian,sample-data,vault-fixture}.mjs`, `tools/fixtures/w03-edge-compare.png`, `qa/{obsidian.ts,smoke.spec.ts,perf-plan.spec.ts,package.json}`, `.gitignore`, `docs/{CURRENT,WORKLOG}.md`. 외부 API·DB·배포·CI 변경은 없다.
+- 검증 — `Test-Path -PathType Container plugin`이 True. `plugin/`에서 `npm run build` 종료 0, `npm test` 통과 4·실패 0. 런타임 의존성 0개. `node tools/gen-sample.mjs` 실행 후 파일을 세어 이슈 21·일지 5·노트 4·제품 3·Plan 4를 확인했다. `node tools/gen-perf.mjs` 실행 후 노트 5,000·이슈 1,000개, Plan 데이터 행 1,000·9,549개를 확인했다.
+- 실제 앱 — `plugin/`에서 `npx playwright test qa/smoke.spec.ts qa/perf-plan.spec.ts`를 두 번 실행했다. 두 실행 모두 통과 0·실패 2. 설치된 Obsidian이 프로필을 초기화하다가 CDP 연결 전에 오류를 냈다. 마지막 실행의 오류 원문은 다음과 같다.
+
+  ```text
+  Error: Obsidian startup failed: Uncaught Exception SystemError [ERR_SYSTEM_ERROR]: A system error occurred: uv_os_get_passwd returned ENOMEM (not enough memory)
+  ```
+
+- 미실행 — 앱 내부 플러그인 로드와 Notice 확인, 외부 요청 수 확인, 스크린샷 촬영, O-22 실측(각 0/30회). 같은 환경의 독립 Node 프로세스에서도 `os.userInfo()`가 같은 ENOMEM을 반환했다.
+- 남은 것 — 사용자 프로필을 읽을 수 있는 Windows 세션에서 두 QA를 다시 실행해 `qa/screens/WP-00/smoke.png`와 O-22 결과를 남긴다. 실측 전까지 저장 형식 판정은 보류한다. 샘플은 시안에 있는 이슈 21개를 보존했다. 22번째 이슈는 원본 기준 확정이 필요하다.
+
+## 2026-12-15 · WP-00 (Codex)
+- 한 일: 샘플 이슈 개수와 시안 일치 조건이 충돌해 저장소 규칙에 따라 구현 전 중단했다.
+- 바뀐 파일: `docs/CURRENT.md`, `docs/WORKLOG.md`.
+- 실행한 명령과 결과: PowerShell `Select-String`으로 초기 이슈 선언을 세어 21개를 확인했다(WP-00 요구 22개). `rg`로 이후 이슈 생성 경로가 사용자 조작임을 확인했다.
+- 미실행: 빌드, 단위 테스트, 실제 Obsidian smoke 및 O-22 측정. 스크린샷과 측정값은 없다.
+- 남은 것: 샘플 기준 확정 후 WP-00 구현 및 검증.
+
+## 2026-12-15 · 설계 v1.0 (Claude)
+- 한 일: MI-Studio(GPT) 산출물 진단, 2라운드 인터뷰로 M1 범위 확정, 사양서 v1.0·결정·아키텍처·화면 명세·작업 패키지·에이전트 규칙 작성, Obsidian 프레임 시안 v1 제작.
+- 바뀐 파일: `AGENTS.md`, `README.md`, `docs/{spec,decisions,architecture,ux,work-packages,CURRENT,WORKLOG}.md`, `docs/archive/spec-v0.1.md`, `design/mi-obsidian-mockup.html`, `design/screens/*.png`.
+- 검증: 시안을 Chrome 1440×900에서 Playwright로 열어 콘솔 오류 0건을 확인했다. 줄 편집 키, 할일 올리기, 목록 체크 ↔ 일지 동기화, 구조 키보드 이동·Alt+←·되돌리기·끌어 놓기, 그리드 셀 편집·셋업 단계, 팔레트, 엑셀 가져오기 반영, 서식 띠를 자동으로 실행했다. 다크·라이트·여유 밀도 스크린샷도 확인했다.
+- 미실행: 실제 Obsidian에서의 동작(구현 전), 물리 한글 IME.
+- 남은 것: 시안 승인, Q-1~Q-5.

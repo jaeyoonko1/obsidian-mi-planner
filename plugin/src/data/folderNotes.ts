@@ -1,0 +1,197 @@
+import type { Context, Data, TreeMove, Write } from '../contract';
+import { sha256 } from '../core/hash';
+import {
+  assertMove, available, basename, conversion, dirname, folderBody, isBody, join, nodePath,
+  notesRoot, noteTree, remap, treePath, type FolderOrder, type Zone,
+} from '../core/noteTree';
+
+export const expanded = new WeakMap<Data, Set<string>>();
+export const isTreeMoving = (data:Data) => data.tree?.moving() ?? false;
+type OpenNote = { path: () => string; flush: () => Promise<boolean> };
+const editors = new WeakMap<Data,Set<OpenNote>>();
+export function watchNote(data:Data, editor:OpenNote) {
+  const entries = editors.get(data) ?? new Set<OpenNote>();
+  editors.set(data,entries);
+  entries.add(editor);
+  return () => entries.delete(editor);
+}
+async function saveOpenNotes(data:Data, ...paths:string[]) {
+  for (const editor of [...editors.get(data) ?? []]) {
+    const file = editor.path();
+    if (paths.some(path => path === file || file.startsWith(path + '/')) && !await editor.flush()) {
+      throw new Error('편집 내용을 먼저 저장하거나 충돌을 해결한 뒤 다시 시도하세요.');
+    }
+  }
+}
+const managed = (path:string) => path.startsWith(notesRoot + '/');
+const files = (data:Data) => {
+  if (!data.tree) throw new Error('볼트가 준비된 뒤 다시 시도하세요.');
+  return data.tree;
+};
+
+async function snapshot(data: Data) {
+  const text = await data.read(treePath);
+  const order: FolderOrder = text ? JSON.parse(text) : {};
+  return { order, nodes: noteTree(data.notes.values(), order),
+    write: (next:FolderOrder):Write => ({path:treePath, text:JSON.stringify(next,null,2)+'\n', expected:text === null ? null : sha256(text)}) };
+}
+
+async function refresh(ctx:Context, from:string, to:string, reveal?:string) {
+  const data = ctx.data;
+  const open = expanded.get(data) ?? new Set(data.state<string[]>('navigationOpen', ['journals']));
+  if (from !== to) for (const path of [...open]) {
+    if (path !== from && !path.startsWith(from + '/')) continue;
+    open.delete(path);
+    if (to) open.add(to + path.slice(from.length));
+  }
+  if (reveal) open.add(reveal);
+  expanded.set(data, open);
+  ctx.refresh();
+  try {
+    if (from !== to) {
+      const automatic = data.state<string[]>('autoPageFolders',[]);
+      if (automatic.some(path => path === from || path.startsWith(from+'/'))) {
+        const next = automatic.flatMap(path => path === from || path.startsWith(from+'/') ?
+          (to ? [to + path.slice(from.length)] : []) : [path]);
+        await data.remember('autoPageFolders',next);
+      }
+    }
+    await data.remember('navigationOpen', [...open]);
+  }
+  catch (error) {
+    console.error('MI Planner failed to persist expanded nodes.', error);
+    ctx.notify('트리 펼침 상태를 저장하지 못했어요.');
+  }
+}
+
+function convert(data:Data, from:string, moves:TreeMove[], order:FolderOrder) {
+  const tree = files(data);
+  const plan = conversion(from, tree.kind);
+  moves.push({from, to:plan.body, create:plan.created ? plan.folder : undefined});
+  if (managed(from)) {
+    const note = [...data.notes.values()].find(n => n.path === from);
+    order[plan.folder] = note?.order ?? order[plan.folder] ?? 0;
+  }
+  return plan.folder;
+}
+
+function addMove(data:Data, moves:TreeMove[], source:string, dest:string) {
+  if (source === dest) return;
+  const tree = files(data);
+  moves.push({from:source, to:dest});
+  if (tree.kind(source) === 'folder' && basename(source) !== basename(dest) && tree.kind(folderBody(source)) === 'file') {
+    if (tree.kind(join(source, basename(dest) + '.md'))) throw new Error('폴더 안에 같은 이름의 노트가 있어요.');
+    moves.push({from:join(dest, basename(source)+'.md'), to:folderBody(dest)});
+  }
+}
+
+export async function moveEntry(ctx:Context, source:string, target:string, zone:Zone):Promise<string> {
+  const data = ctx.data, tree = files(data);
+  if (isBody(source) && tree.kind(source) === 'file') source = nodePath(source);
+  if (isBody(target) && tree.kind(target) === 'file') target = nodePath(target);
+  assertMove(source, target);
+  await saveOpenNotes(data,source,target);
+  const {order, nodes, write} = await snapshot(data);
+  const moves:TreeMove[] = [];
+  const file = tree.kind(source) === 'file';
+  if (!tree.kind(source) || !tree.kind(target)) throw new Error('옮길 항목과 대상 경로를 확인하세요.');
+  const convertTarget = zone === 'in' && tree.kind(target) === 'file';
+  const parent = zone !== 'in' ? dirname(target) : convertTarget ? convert(data,target,moves,order) : target;
+  assertMove(source, parent);
+  const desired = join(parent, basename(source));
+  const path = available(desired, p => (p !== source && !!tree.kind(p)) || moves.some(move => move.to === p)
+    || (!file && !!tree.kind(folderBody(source)) && basename(source) !== basename(p) && !!tree.kind(join(source, basename(p)+'.md'))), file);
+  addMove(data, moves, source, path);
+  const siblings = (nodes.get(parent)?.children ?? []).filter(n => n.path !== source);
+  const offset = zone === 'in' ? siblings.length : siblings.findIndex(n=>n.path === target) + Number(zone === 'a');
+  const next = remap(order, source, path);
+  const src = nodes.get(source);
+  const children = siblings.map(n => ({path:n.path, folder:n.note?.path !== n.path, order:n.order}));
+  children.splice(offset, 0, {path, folder:!file, order:src?.order ?? -1});
+  await tree.apply(moves, async () => {
+    const writes:Write[] = [];
+    if (managed(source) && !managed(path)) for (const key of Object.keys(next)) {
+      if (key === path || key.startsWith(path+'/')) delete next[key];
+    }
+    if (managed(path)) for (const [index, child] of children.entries()) {
+      if (child.folder) next[child.path] = index;
+      else if (child.order !== index && (child.path !== path || src?.note)) {
+        const text = await data.read(child.path);
+        if (text === null) throw new Error('노트가 이동됐어요. 새로 고친 뒤 다시 시도하세요.');
+        writes.push({path:child.path, fields:{mi_order:index}, expected:sha256(text)});
+      }
+    }
+    if (managed(source) || managed(path)) writes.push(write(next));
+    return writes;
+  });
+  if (desired !== path || (convertTarget && parent !== target.slice(0,-3))) {
+    ctx.notify('같은 이름이 있어 번호를 붙였어요. ' + (desired !== path ? basename(path) : basename(parent)));
+  }
+  if (managed(source) || managed(path)) await refresh(ctx,source,path,zone === 'in' ? parent : undefined);
+  return path;
+}
+
+export async function ensureFolderNote(ctx:Context, path:string):Promise<string> {
+  const data = ctx.data, tree = files(data);
+  if (tree.kind(path) === 'file' && isBody(path)) return dirname(path);
+  let folder = path;
+  if (tree.kind(path) === 'file') {
+    await saveOpenNotes(data,path);
+    const {order,write} = await snapshot(data);
+    const moves: TreeMove[] = [];
+    folder = convert(data,path,moves,order);
+    await tree.apply(moves,async () => managed(path) ? [write(order)] : []);
+    if (folder !== path.slice(0,-3)) ctx.notify('같은 이름이 있어 번호를 붙였어요. ' + basename(folder));
+  } else if (!tree.kind(folderBody(folder))) {
+    if (managed(folder)) await ctx.newNote(basename(folder), undefined, folder);
+    else await tree.plain(folderBody(folder));
+  }
+  if (managed(folder)) await refresh(ctx,path,folder,folder);
+  return folder;
+}
+
+export async function newChild(ctx:Context, path:string):Promise<void> {
+  const tree = files(ctx.data);
+  const convert = tree.kind(path) === 'file';
+  const folder = convert ? await ensureFolderNote(ctx,path) : path;
+  if (!convert && managed(folder)) await refresh(ctx,folder,folder,folder);
+  ctx.action(managed(folder) || folder === notesRoot ? 'newnote' : 'child-plain', folder);
+}
+
+export async function renameEntry(ctx:Context,path:string,title:string):Promise<string> {
+  const data = ctx.data, tree = files(data);
+  if (tree.kind(path) === 'file' && isBody(path)) path = dirname(path);
+  title = title.trim();
+  if (!title || /^[.]|[. ]$|[\\/:*?"<>|\x00-\x1f]/.test(title)) throw new Error('사용할 수 있는 이름을 입력하세요.');
+  const folder = tree.kind(path) === 'folder';
+  const dest = join(dirname(path), title + (folder ? '' : '.md'));
+  if (path === dest) return path;
+  if (tree.kind(dest)) throw new Error('같은 이름이 있어요. 다른 이름을 입력하세요.');
+  await saveOpenNotes(data,path);
+  const {order,write} = await snapshot(data);
+  const moves:TreeMove[] = [];
+  addMove(data,moves,path,dest);
+  await tree.apply(moves,async () => folder ? [write(remap(order,path,dest))] : []);
+  await refresh(ctx,path,dest);
+  return dest;
+}
+
+export async function trashEntry(ctx:Context,path:string):Promise<void> {
+  if (!managed(path)) throw new Error('노트 트리 안에서 선택하세요.');
+  const data = ctx.data, tree = files(data);
+  await saveOpenNotes(data,path);
+  const {order,write,nodes} = await snapshot(data);
+  const inside = (p:string) => p === path || p.startsWith(path+'/');
+  const writes:Write[] = [];
+  for (const note of data.notes.values()) if (inside(note.path)) {
+    const text = await data.read(note.path);
+    if (text === null) throw new Error('노트가 이동됐어요. 트리를 확인하세요.');
+    writes.push({path:note.path,trash:true,expected:sha256(text)});
+  }
+  for (const key of Object.keys(order)) if (inside(key)) delete order[key];
+  await data.commit('페이지 휴지통', [...writes,write(order)]);
+  for (const key of [...nodes.keys()].filter(inside).sort((a,b) => b.length-a.length)) {
+    if (tree.kind(key) === 'folder') await tree.prune(key);
+  }
+  await refresh(ctx,path,'');
+}

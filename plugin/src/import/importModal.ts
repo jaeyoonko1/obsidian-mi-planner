@@ -1,0 +1,354 @@
+
+import type { Context, Plan, RecordFields, Write } from '../contract';
+import { nextRandomId } from '../core/ids';
+import { splitDocument } from '../data/markdown';
+import { dialog, escapeHtml as h, hydrateIcons, icon, message } from './dialog';
+import { parseClipboard } from './clipboard';
+import { detectHeader, fields, fieldKeys, guessColumns, type Columns, type Field } from './headers';
+import { mapRows, previewImport, targetKey, type KindRule, type Result } from './mapping';
+import { frontmatter, importWrites, pathSegment, snapshotPlan, type Snapshot } from './planFile';
+import { parseXlsx, type Sheet } from './xlsx';
+
+const labels: Record<Result, string> = { new: '새로', changed: '바뀜', same: '같음', missing: '파일에 없음', review: '확인 필요' };
+const categories = Object.keys(labels) as Result[];
+const pageSize = 50;
+
+function showImportResult(ctx: Context, doc: Document, plan: Plan, count: number): void {
+  const root = doc.createElement('div');
+  root.className = 'mi-root mi-overlay-root';
+  root.innerHTML = '<div class="toast show mi-import-toast" role="status"><span>'
+    + h(count + '개 반영 · ' + plan.productName + ' ' + plan.plan + ' · 가져오기 기록 저장')
+    + '</span><button type="button" class="btn">되돌리기</button></div>';
+  doc.body.append(root);
+  const clear = () => {
+    clearTimeout(timer);
+    unsubscribe();
+    root.remove();
+  };
+  // Undo is workspace-wide. Retire this action when a subsequent edit arrives.
+  const unsubscribe = ctx.data.subscribe(path => {
+    if (path && !path.startsWith('MI/.mi/') && !path.startsWith('MI/보관/')) clear();
+  });
+  const timer = setTimeout(clear, 4000);
+  root.querySelector('button')!.addEventListener('click', () => {
+    clear();
+    void ctx.data.undo().then(() => ctx.refresh(), error => ctx.notify(message(error)));
+  }, { once: true });
+}
+
+interface Pending {
+  plan: Plan;
+  snapshot?: Snapshot;
+  productWrite?: Write;
+  preview: ReturnType<typeof previewImport>;
+}
+
+async function importTarget(ctx: Context, product: string, name: string): Promise<Pick<Pending, 'plan' | 'snapshot' | 'productWrite'>> {
+  const records = Array.from(ctx.data.plans.values());
+  const matching = records.find(plan => plan.productName === product && plan.plan === name);
+  if (matching) {
+    const snapshot = await snapshotPlan(ctx.data, matching);
+    const meta = splitDocument(snapshot.original).fields.mi_pack as RecordFields | undefined;
+    if (matching.owner !== ctx.me || meta?.owner !== ctx.me) throw new Error('다른 담당자의 Plan이에요. 팩 가져오기를 사용하세요.');
+    return { plan: matching, snapshot };
+  }
+
+  if (!pathSegment(product) || !pathSegment(name) || name.toLowerCase() === '_제품') {
+    throw new Error('파일에 쓸 수 없는 제품 또는 Plan 이름이에요. 열 지정을 확인하세요.');
+  }
+  const directory = 'MI/제품/' + product + '/';
+  const productPath = directory + '_제품.md';
+  const productFile = await ctx.data.read(productPath);
+  const previous = records.find(plan => plan.productName === product);
+  let productId: string;
+  let packVer = 0;
+  let productWrite: Write | undefined;
+  if (productFile !== null) {
+    const { fields: props } = splitDocument(productFile);
+    const pack = props.mi_pack as RecordFields | undefined;
+    if (props.mi_type !== 'product' || typeof props.mi_id !== 'string' || props.name !== product || pack?.owner !== ctx.me
+        || (previous && previous.productId !== props.mi_id)) {
+      throw new Error('제품 정보 또는 담당자가 달라요. 기존 제품 원문을 확인하세요.');
+    }
+    productId = props.mi_id;
+    packVer = Number(pack.ver) || 0;
+  } else {
+    if (previous) throw new Error('기존 제품의 _제품.md 파일을 복구한 뒤 다시 시도하세요.');
+    productId = nextRandomId('P', id => records.some(plan => plan.productId === id));
+    productWrite = { path: productPath, expected: null, text: frontmatter({
+      mi_type: 'product', mi_id: productId, name: product, mi_pack: { owner: ctx.me, ver: 0 },
+    }) };
+  }
+  const id = nextRandomId('PL', candidate => ctx.data.plans.has(candidate));
+  return { plan: { id, path: directory + name + '.md', productId, productName: product, plan: name, owner: ctx.me, packVer }, productWrite };
+}
+
+export function openImport(ctx: Context, planId?: string): void {
+  const initial = planId ? ctx.data.plans.get(planId) : undefined;
+  if (!ctx.me.trim()) { ctx.notify('설정에서 내 이름을 입력한 뒤 가져오세요.'); return; }
+  if (initial && initial.owner !== ctx.me) { ctx.notify('다른 담당자의 Plan이에요. 팩 가져오기를 사용하세요.'); return; }
+
+  const ui = dialog('엑셀에서 Step 가져오기', 'imp', initial ? initial.productName + ' · ' + initial.plan : '');
+  let sheets: Sheet[] = [], selectedSheet = 0, headerIndex = 0, score = 0;
+  let columns: Columns = {}, rule: KindRule = 'method', fileName = '', fileSize = 0;
+  let productDefault = initial?.productName ?? '', target = '', error = '', loading = false;
+  let pending: Pending | undefined;
+  let revision = 0;
+  let category: Result | '' = '', page = 0;
+
+  const current = () => sheets[selectedSheet];
+  const controls = () => current()?.rows[headerIndex] ?? [];
+  const mapHeader = () => {
+    columns = guessColumns(controls());
+    score = Object.keys(columns).length;
+    // Personal assignments and setup progress require explicit mapping.
+    delete columns.owner;
+    delete columns.stage;
+  };
+  const scan = () => {
+    const header = detectHeader(current()?.rows ?? []);
+    headerIndex = header.index;
+    mapHeader();
+    rule = 'method';
+    target = '';
+  };
+
+  function render(): void {
+    const sheet = current();
+    const headers = controls();
+    const result = pending?.preview.results ?? [];
+    const counts = result.reduce((out, entry) => { out[entry.result]++; return out; },
+      { new: 0, changed: 0, same: 0, missing: 0, review: 0 });
+    const entries = category ? result.filter(entry => entry.result === category) : result;
+    const pageRows = entries.slice(page * pageSize, (page + 1) * pageSize);
+    const targets = sheet ? distinctTargets(mapRows(sheet, headerIndex, columns, productDefault, rule)) : new Map();
+    const active = ui.overlay.ownerDocument.activeElement as HTMLElement | null;
+    const focusKey = active?.getAttribute('data-focus');
+    const scrollTop = ui.content.scrollTop;
+    ui.content.innerHTML = '<div class="drop" data-drop>' + icon('table', 'lg') + '<div><b>'
+      + h(fileName || '.xlsx 파일') + '</b>'
+      + (fileName ? ' <span class="meta">· ' + (fileSize ? h(Math.ceil(fileSize / 1024)) + ' KB · ' : '') + sheets.length + '개 시트</span>' : '')
+      + '<div class="meta">끌어 놓거나 고르세요. Excel에서 복사한 범위를 Ctrl+V로 붙여 넣을 수 있어요.</div></div>'
+      + '<span class="sp"></span><button type="button" class="btn" data-pick data-focus="pick">' + (fileName ? '다른 파일' : '파일 고르기')
+      + '</button><input type="file" hidden accept=".xlsx"></div>'
+      + (sheet ? '<div class="mrow"><span>시트</span><div class="cnts">' + sheets.map((item, index) =>
+        '<button type="button" class="chip' + (index === selectedSheet ? ' on' : '') + '" data-sheet="' + index + '" data-focus="sheet-' + index
+        + '" aria-pressed="' + (index === selectedSheet) + '">' + h(item.name) + '</button>').join('') + '</div></div>'
+        + '<div class="mrow"><label for="mi-import-header">머리글 줄</label><div class="cnts">'
+        + '<input id="mi-import-header" type="number" data-header data-focus="header" min="1" max="' + (sheet.rowNumbers.at(-1) ?? 1)
+        + '" value="' + (sheet.rowNumbers[headerIndex] ?? 1) + '"> <span class="meta">자동 탐지 · 별칭 ' + score + '개 일치</span>'
+        + '<button type="button" class="chip" data-change-header>바꾸기</button></div></div>'
+        + '<div class="mrow"><span>열 지정</span><div class="maps">' + fieldKeys.map(field =>
+          '<div><label for="mi-import-' + field + '">' + fields[field] + '</label><select class="mono" id="mi-import-' + field
+          + '" data-column="' + field + '" data-focus="col-' + field + '"><option value="">지정 안 함</option>'
+          + headers.map((value, index) => value?.trim() ? '<option value="' + index + '"' + (columns[field] === index ? ' selected' : '')
+            + '>' + h(value) + ' (' + (index + 1) + '열)</option>' : '').join('') + '</select></div>').join('')
+        + '<div><b>기타 열 ' + headers.filter((name, index) => name?.trim() && !Object.values(columns).includes(index)).length
+        + '</b><span class="meta">가져오기 메모로 보존</span></div></div></div>'
+        + '<div class="mrow"><label for="mi-import-rule">행 구분</label><div class="cnts">'
+        + '<select id="mi-import-rule" data-rule data-focus="rule">' + [
+          ['method', '방식 열이 채워진 행은 MI Step'], ['all-mi', '모든 행을 MI Step으로 가져오기'], ['group-code', '코드가 000으로 끝나는 행은 공정 묶음'],
+        ].map(([key, title]) => '<option value="' + key + '"' + (rule === key ? ' selected' : '') + '>' + title + '</option>').join('') + '</select></div></div>'
+        + '<div class="mrow"><label for="mi-import-product">제품·Plan</label><div class="cnts">'
+        + '<input id="mi-import-product" data-product data-focus="product" placeholder="기본 제품 이름" value="' + h(productDefault) + '">'
+        + '<select data-target data-focus="target" aria-label="반영할 제품과 Plan"><option value="">대상 선택</option>'
+        + [...targets].map(([key, value]) => '<option value="' + h(key) + '"' + (key === target ? ' selected' : '') + '>'
+          + h(value.product + ' · ' + value.plan) + '</option>').join('') + '</select></div></div>'
+        + '<div class="mrow"><span>결과</span><div class="cnts">' + categories.map(key =>
+          '<button type="button" class="chip' + (category === key ? ' on' : '') + '" data-category="' + key + '" data-focus="result-' + key
+          + '" aria-pressed="' + (category === key) + '">' + labels[key] + ' ' + counts[key] + '</button>').join('') + '</div></div>'
+        + (result.length ? '<table class="dt"><thead><tr><th>Step</th><th>이름</th><th>바뀌는 값</th><th>결과</th></tr></thead><tbody>'
+          + pageRows.map(item => '<tr><td class="mono">' + h(item.code) + '</td><td>' + h(item.name) + '</td><td class="mi-import-detail">'
+            + h(item.detail || '—') + '</td><td>' + labels[item.result] + '</td></tr>').join('') + '</tbody></table>' : '')
+        + (entries.length > pageSize ? '<div class="cnts mi-product-pages"><button type="button" class="btn" data-page="-1"'
+          + (page ? '' : ' disabled') + '>이전</button><span class="meta">' + (page + 1) + ' / ' + Math.ceil(entries.length / pageSize)
+          + '</span><button type="button" class="btn" data-page="1"' + ((page + 1) * pageSize >= entries.length ? ' disabled' : '') + '>다음</button></div>' : '') : '')
+      + (sheet ? '<div class="meta">제품·Plan·Step 코드로 맞춰요. 셋업과 담당은 직접 지정할 때만 바뀌어요. 이슈 연결은 유지하고 빠진 Step은 파일에 없음으로 표시해요.</div>' : '')
+      + (loading ? '<div class="meta" role="status">미리보기를 준비 중이에요.</div>' : '')
+      + (error ? '<div class="banner red" role="alert">' + h(error) + '</div>' : '');
+    ui.footer.innerHTML = '<span class="meta">반영 전에는 아무것도 저장하지 않아요. 반영 후에는 되돌릴 수 있어요.</span><span class="sp"></span>'
+      + '<button type="button" class="btn" data-close>취소</button><button type="button" class="btn pri" data-apply'
+      + (pending?.preview.changed && !loading ? '' : ' disabled') + '>' + (pending?.preview.affected ?? 0) + '개 반영</button>';
+    hydrateIcons(ui.content);
+    ui.content.scrollTop = scrollTop;
+    if (focusKey) Array.from(ui.content.querySelectorAll<HTMLElement>('[data-focus]'))
+      .find(element => element.dataset.focus === focusKey)?.focus({ preventScroll: true });
+  }
+
+  async function recalculate(): Promise<void> {
+    const ticket = ++revision;
+    const sheet = current();
+    pending = undefined;
+    category = '';
+    page = 0;
+    loading = !!sheet;
+    error = '';
+    render();
+    if (!sheet) return;
+    try {
+      if (columns.code === undefined) throw new Error('Step 코드 열을 지정하세요.');
+      const rows = mapRows(sheet, headerIndex, columns, productDefault, rule);
+      const targets = distinctTargets(rows);
+      const initialKey = initial ? targetKey(initial.productName, initial.plan) : '';
+      if (!targets.has(target)) target = targets.has(initialKey) ? initialKey : targets.size === 1 ? [...targets.keys()][0] : '';
+      const selected = targets.get(target);
+      if (!selected) throw new Error(targets.size ? '반영할 제품과 Plan을 선택하세요.' : '제품 이름과 머리글을 확인하세요.');
+      const resolved = await importTarget(ctx, selected.product, selected.plan);
+      if (ticket !== revision || !ui.overlay.open) return;
+      pending = { ...resolved, preview: previewImport(rows.filter(row => targetKey(row.product, row.plan) === target), resolved.snapshot?.rows ?? []) };
+    } catch (failure) {
+      if (ticket === revision) error = message(failure);
+    } finally {
+      if (ticket === revision && ui.overlay.open) { loading = false; render(); }
+    }
+  }
+
+  async function receive(file: File): Promise<void> {
+    const ticket = ++revision;
+    pending = undefined;
+    loading = true;
+    error = '';
+    render();
+    try {
+      if (file.size > 128 * 1024 * 1024 || !/\.xlsx$/i.test(file.name)) throw new Error('128MB 이하의 .xlsx 파일을 고르세요.');
+      const parsed = await parseXlsx(new Uint8Array(await file.arrayBuffer()));
+      if (ticket !== revision || !ui.overlay.open) return;
+      sheets = parsed;
+      fileName = file.name;
+      fileSize = file.size;
+      selectedSheet = Math.max(0, sheets.findIndex(sheet => sheet.name === initial?.plan));
+      scan();
+      await recalculate();
+    } catch (failure) {
+      if (ticket !== revision || !ui.overlay.open) return;
+      sheets = [];
+      fileName = '';
+      error = message(failure);
+      loading = false;
+      render();
+    }
+  }
+
+  let committing = false;
+  async function apply(): Promise<void> {
+    const job = pending;
+    if (!job?.preview.changed || loading || committing) return;
+    committing = true;
+    ui.busy(true);
+    const button = ui.footer.querySelector<HTMLButtonElement>('[data-apply]');
+    if (button) button.disabled = true;
+    ui.content.inert = true;
+    try {
+      const latest = ctx.data.plans.get(job.plan.id);
+      if (job.snapshot && (!latest || latest.owner !== ctx.me)) throw new Error('Plan 담당자가 바뀌었어요. 가져오기를 다시 열어 주세요.');
+      const writes = importWrites(job.plan, job.snapshot, job.preview.rows, {
+        file: fileName || '클립보드', sheet: current().name, header_row: current().rowNumbers[headerIndex], imported: new Date().toISOString(),
+      });
+      if (job.productWrite) writes.unshift(job.productWrite);
+      await ctx.data.commit('엑셀에서 Step 가져오기', writes);
+      ui.busy(false);
+      ui.close();
+      showImportResult(ctx, ui.overlay.ownerDocument, job.plan, job.preview.affected);
+      ctx.open('plan', job.plan.id);
+      ctx.refresh();
+    } catch (failure) {
+      error = message(failure);
+      render();
+    } finally {
+      committing = false;
+      ui.busy(false);
+      ui.content.inert = false;
+    }
+  }
+
+  ui.overlay.addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (!button || committing) return;
+    if (button.hasAttribute('data-change-header')) {
+      const input = ui.content.querySelector<HTMLInputElement>('[data-header]');
+      input?.focus();
+      input?.select();
+    }
+    if (button.hasAttribute('data-pick')) ui.content.querySelector<HTMLInputElement>('input[type=file]')?.click();
+    if (button.dataset.sheet !== undefined) {
+      selectedSheet = Number(button.dataset.sheet);
+      scan();
+      void recalculate();
+    }
+    if (button.dataset.category) {
+      category = category === button.dataset.category ? '' : button.dataset.category as Result;
+      page = 0;
+      render();
+    }
+    if (button.dataset.page) { page += Number(button.dataset.page); render(); }
+    if (button.hasAttribute('data-apply')) void apply();
+  });
+  ui.content.addEventListener('change', event => {
+    if (committing) return;
+    const input = event.target as HTMLInputElement;
+    if (input.type === 'file') {
+      const file = input.files?.[0];
+      if (file) void receive(file);
+      return;
+    }
+    if (input.hasAttribute('data-header')) {
+      const index = current().rowNumbers.indexOf(Number(input.value));
+      if (index < 0) {
+        revision++;
+        pending = undefined;
+        loading = false;
+        error = '표시된 행 번호를 입력하세요.';
+        render();
+        return;
+      }
+      headerIndex = index;
+      mapHeader();
+    } else if (input.dataset.column) {
+      const field = input.dataset.column as Field;
+      delete columns[field];
+      if (input.value !== '') {
+        const index = Number(input.value);
+        for (const previous of fieldKeys) if (columns[previous] === index) delete columns[previous];
+        columns[field] = index;
+      }
+    } else if (input.hasAttribute('data-rule')) rule = input.value as KindRule;
+    else if (input.hasAttribute('data-product')) { productDefault = input.value.trim(); target = ''; }
+    else if (input.hasAttribute('data-target')) target = input.value;
+    else return;
+    void recalculate();
+  });
+  ui.content.addEventListener('dragover', event => { if ((event.target as HTMLElement).closest('[data-drop]')) event.preventDefault(); });
+  ui.content.addEventListener('drop', event => {
+    if (!(event.target as HTMLElement).closest('[data-drop]')) return;
+    event.preventDefault();
+    const file = event.dataTransfer?.files[0];
+    if (file && !committing) void receive(file);
+  });
+  ui.overlay.addEventListener('paste', event => {
+    if (committing || !event.clipboardData) return;
+    const html = event.clipboardData.getData('text/html');
+    const plain = event.clipboardData.getData('text/plain');
+    if ((event.target as HTMLElement).closest('input') && !html && !/[\t\r\n]/.test(plain)) return;
+    event.preventDefault();
+    try {
+      sheets = [parseClipboard(html, plain, initial?.plan ?? '가져온 Plan', ui.overlay.ownerDocument)];
+      selectedSheet = 0;
+      fileName = '클립보드';
+      fileSize = 0;
+      scan();
+      void recalculate();
+    } catch (failure) {
+      revision++;
+      pending = undefined;
+      loading = false;
+      error = message(failure);
+      render();
+    }
+  });
+  render();
+}
+
+function distinctTargets(rows: ReturnType<typeof mapRows>) {
+  return new Map(rows.filter(row => row.product && row.plan).map(row =>
+    [targetKey(row.product, row.plan), { product: row.product, plan: row.plan }]));
+}

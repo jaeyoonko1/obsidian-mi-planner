@@ -1,0 +1,449 @@
+/* Aurora mockup palette. Additional colors from MI_Planner f04aa8c, web/css/theme.css lines 3–56. */
+body.theme-dark {
+  color-scheme:dark;
+  --bg:#02040a; --bg-2:#070c18; --panel:#0d1421; --panel-2:#101a2b; --raise:#152137; --hover:#16233a;
+  --line:rgba(145,174,255,.13); --line-2:rgba(132,166,255,.32);
+  --text:#edf4ff; --text-2:#c3d0e6; --muted:#9aa9c3; --dim:#75849e;
+  --blue:#729eff; --blue-s:#376ee8; --cyan:#5ee6f4; --violet:#ac91ff; --green:#64e4ae; --red:#ff8ba1; --yellow:#ffd27b; --orange:#ffb36b;
+  --sel-bg:rgba(114,158,255,.16); --sel-bd:rgba(114,158,255,.5); --sel-fg:#dbe7ff;
+  --nav-on:linear-gradient(90deg,rgba(55,110,232,.28),rgba(55,110,232,.04));
+  --glow:radial-gradient(ellipse at 82% -10%,rgba(51,82,164,.22),transparent 52%),radial-gradient(ellipse at 18% 105%,rgba(51,49,124,.14),transparent 46%);
+  --vib:rgba(9,14,26,.62); --vib-2:rgba(13,20,33,.72); --ribbon:rgba(13,20,33,.78);
+  --shadow-pop:0 18px 50px rgba(0,0,0,.55),0 0 0 1px rgba(145,174,255,.1);
+  --shadow-1:0 1px 2px rgba(0,0,0,.35);
+  --seg-bg:rgba(255,255,255,.05); --seg-on:rgba(255,255,255,.1);
+  --knob-off:#3a4962; --le-star:#f5b73d; --le-urgent:#ef5a78; --le-done:#34c98a; --le-hl:rgba(255,210,123,.3); --le-guide:rgba(150,168,205,.16);
+  --rail-bg:#080c16; --top-bg:rgba(6,10,19,.8); --pop-bg:#0e1625;
+  --weekend-bg:rgba(255,139,161,.05); --today-bg:rgba(94,230,244,.06);
+  --warn-bg:rgba(255,210,123,.1); --warn-fg:#ffd27b; --warn-bd:rgba(255,210,123,.35);
+  --check-bd:#5d6f8d; --scrim:rgba(0,4,12,.55); --scroll-thumb:#2c3b57;
+  --lv-violet:#b8a2ff; --lv-mint:#5de1dc; --lv-blue:#8cb5ff; --lv-peach:#ffbf84; --lv-pink:#f5a9ce; --lv-yellow:#e5d580;
+  --le-hover:rgba(114,158,255,.07); --le-ring:rgba(114,158,255,.32);
+  --mi-seg-fill:rgba(114,158,255,.18);
+  --mi-seg-ink:var(--sel-fg);
+  --mi-seg-edge:inset 0 0 0 1px var(--sel-bd);
+}
+
+body.theme-light {
+  color-scheme:light;
+  --bg:#f3f5f9; --bg-2:#eef1f6; --panel:#ffffff; --panel-2:#f7f9fc; --raise:#fff; --hover:#eef3fb;
+  --line:rgba(24,44,84,.11); --line-2:rgba(24,44,84,.22);
+  --text:#101828; --text-2:#344054; --muted:#556179; --dim:#6b7488;
+  --blue:#2f6be0; --blue-s:#2f6be0; --cyan:#0b7a8a; --violet:#6a46d8; --green:#14804c; --red:#cf2e52; --yellow:#8a5800; --orange:#b8620a;
+  --sel-bg:#e3ecfc; --sel-bd:#8eaee6; --sel-fg:#173a7a;
+  --nav-on:linear-gradient(90deg,rgba(47,107,224,.16),rgba(47,107,224,.03));
+  --glow:radial-gradient(ellipse at 82% -10%,rgba(47,107,224,.09),transparent 52%);
+  --vib:rgba(246,248,252,.7); --vib-2:rgba(255,255,255,.75); --ribbon:rgba(255,255,255,.82);
+  --shadow-pop:0 18px 50px rgba(16,24,40,.18),0 0 0 1px rgba(24,44,84,.08);
+  --shadow-1:0 1px 2px rgba(16,24,40,.12);
+  --seg-bg:rgba(16,24,40,.05); --seg-on:#fff;
+  --knob-off:#c5ccd6; --le-star:#d27a00; --le-urgent:#d92d20; --le-done:#1a9d5b; --le-hl:#ffe9a8; --le-guide:rgba(60,80,120,.14);
+  --rail-bg:#f7f9fc; --top-bg:rgba(255,255,255,.82); --pop-bg:#ffffff;
+  --weekend-bg:#fbf6f7; --today-bg:#f1fafb;
+  --warn-bg:#fff6dc; --warn-fg:#7a5a00; --warn-bd:#e6c85c;
+  --check-bd:#9aa7bd; --scrim:rgba(15,23,42,.3); --scroll-thumb:#c3cbd9;
+  --lv-violet:#6a46d8; --lv-mint:#0b8a86; --lv-blue:#2f6be0; --lv-peach:#b8620a; --lv-pink:#c2397a; --lv-yellow:#8a6d00;
+  --le-hover:rgba(47,107,224,.06); --le-ring:rgba(47,107,224,.24);
+  --mi-seg-fill:var(--seg-on);
+  --mi-seg-ink:var(--text);
+  --mi-seg-edge:var(--shadow-1);
+}
+
+body:is(.theme-dark, .theme-light) {
+  --mi-aurora: 1;
+  --on-blue: #fff;
+  --scroll-track: transparent;
+  --le-hl-text: inherit;
+  --accent: var(--blue);
+  --accent-weak: var(--sel-bg);
+  --font:"Segoe UI Variable Text","Segoe UI",-apple-system,"SF Pro Text","Pretendard","Malgun Gothic",system-ui,sans-serif;
+  --font-d:"Segoe UI Variable Display","Segoe UI",-apple-system,"SF Pro Display","Malgun Gothic",system-ui,sans-serif;
+  --mono:"Cascadia Code",Consolas,ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --fs:14px; --row:30px; --pad:18px; --rb:30px;
+  --mi-blur-bar: saturate(1.6) blur(20px);
+  --mi-blur-side: saturate(1.5) blur(24px);
+  --mi-blur-rail: blur(20px);
+  --mi-duration: 150ms;
+  --mi-round: 8px;
+  --mi-tab-height: 28px;
+  --mi-tab-min-width: 72px;
+  --mi-dock-tab-min: 24px;
+  --mi-dock-icon: 16px;
+  --mi-stroke: 1px;
+  --mi-gap: 2px;
+  --mi-toast-offset: 44px;
+  --mi-toast-radius: 11px;
+  --mi-toast-padding: 9px 14px;
+  --mi-ink-secondary: color-mix(in srgb, var(--dim), var(--text) 22%);
+
+  --font-interface-theme: var(--font);
+  --font-text-theme: var(--font);
+  --font-monospace-theme: var(--mono);
+  --font-ui-medium: var(--fs);
+  --font-ui-small: 13px;
+  --font-ui-smaller: 11.5px;
+  --inline-title-font: var(--font-d);
+  --inline-title-weight: 650;
+  --inline-title-size: 24px;
+  --h1-font: var(--font-d);
+  --h2-font: var(--font-d);
+  --h1-weight: 650;
+  --h2-weight: 650;
+  --radius-s: 7px;
+  --radius-m: 9px;
+  --radius-l: 12px;
+  --radius-xl: 14px;
+  --background-primary: var(--bg);
+  --background-secondary: var(--panel);
+  --background-primary-alt: var(--panel);
+  --background-secondary-alt: var(--panel-2);
+  --background-modifier-form-field: var(--panel-2);
+  --background-modifier-form-field-hover: var(--hover);
+  --background-modifier-hover: var(--hover);
+  --background-modifier-active-hover: var(--sel-bg);
+  --background-modifier-border: var(--line);
+  --background-modifier-border-hover: var(--line-2);
+  --background-modifier-border-focus: var(--cyan);
+  --background-modifier-cover: var(--scrim);
+  --background-modifier-message: var(--raise);
+  --text-normal: var(--text);
+  --text-muted: var(--muted);
+  --text-faint: var(--mi-ink-secondary);
+  --text-accent: var(--blue);
+  --text-accent-hover: var(--cyan);
+  --text-on-accent: var(--on-blue);
+  --text-selection: var(--sel-bg);
+  --text-highlight-bg: var(--le-hl);
+  --color-red: var(--red);
+  --color-orange: var(--orange);
+  --color-yellow: var(--yellow);
+  --color-green: var(--green);
+  --color-cyan: var(--cyan);
+  --color-blue: var(--blue);
+  --color-purple: var(--violet);
+  --color-pink: var(--lv-pink);
+  --color-accent: var(--blue);
+  --color-accent-1: var(--blue-s);
+  --color-accent-2: var(--cyan);
+  --interactive-normal: var(--panel-2);
+  --interactive-hover: var(--hover);
+  --interactive-accent: var(--blue-s);
+  --interactive-accent-hover: color-mix(in srgb, var(--blue-s) 90%, black);
+  --input-shadow: var(--shadow-1), inset 0 0 0 var(--mi-stroke) var(--line);
+  --input-shadow-hover: var(--shadow-1), inset 0 0 0 var(--mi-stroke) var(--line-2);
+  --icon-color: var(--muted);
+  --icon-color-hover: var(--text);
+  --icon-color-active: var(--blue);
+  --toggle-thumb-color: var(--on-blue);
+  --checkbox-border-color: var(--check-bd);
+  --indentation-guide-color: var(--le-guide);
+  --caret-color: var(--cyan);
+
+  --header-height: 38px;
+  --titlebar-background: var(--vib);
+  --titlebar-background-focused: var(--vib);
+  --titlebar-border-color: var(--line);
+  --titlebar-text-color: var(--muted);
+  --titlebar-text-color-focused: var(--text);
+  --tab-container-background: var(--vib);
+  --tab-background-active: var(--panel);
+  --tab-text-color: var(--muted);
+  --tab-text-color-active: var(--text);
+  --tab-text-color-focused: var(--muted);
+  --tab-text-color-focused-active: var(--text);
+  --tab-text-color-focused-active-current: var(--text);
+  --tab-font-size: 12.5px;
+  --tab-radius: var(--mi-round);
+  --tab-radius-active: var(--mi-round);
+  --tab-curve: 0px;
+  --tab-divider-color: transparent;
+  --tab-outline-color: var(--line);
+  --ribbon-background: var(--vib);
+  --ribbon-background-collapsed: var(--vib);
+  --ribbon-padding: 10px 0;
+  --status-bar-background: var(--vib);
+  --status-bar-border-color: var(--line);
+  --status-bar-border-width: var(--mi-stroke) 0 0;
+  --status-bar-font-size: var(--font-ui-smaller);
+  --status-bar-text-color: var(--mi-ink-secondary);
+  --status-bar-radius: 0;
+  --nav-item-size: var(--font-ui-small);
+  --nav-item-radius: var(--radius-s);
+  --nav-item-color: var(--text-2);
+  --nav-item-color-active: var(--text);
+  --nav-item-color-hover: var(--text);
+  --nav-item-color-selected: var(--sel-fg);
+  --nav-item-background-active: var(--sel-bg);
+  --nav-item-background-hover: var(--hover);
+  --nav-item-background-selected: var(--sel-bg);
+  --nav-heading-color: var(--mi-ink-secondary);
+
+  --modal-background: var(--panel);
+  --modal-sidebar-background: var(--panel-2);
+  --modal-shadow: var(--shadow-pop);
+  --modal-border-color: var(--line);
+  --prompt-background: var(--panel);
+  --prompt-border-color: var(--line);
+  --settings-background: var(--bg);
+  --settings-home-background: var(--panel-2);
+  --setting-group-heading-size: 17px;
+  --setting-group-heading-weight: 650;
+  --setting-items-background: var(--panel);
+  --setting-items-radius: var(--radius-xl);
+  --setting-items-border-width: var(--mi-stroke);
+  --setting-items-border-color: var(--line);
+  --menu-background: var(--panel);
+  --menu-shadow: var(--shadow-pop);
+  --menu-radius: var(--radius-l);
+  --menu-border-color: var(--line);
+  --scrollbar-bg: var(--scroll-track);
+  --scrollbar-thumb-bg: var(--scroll-thumb);
+  --scrollbar-active-thumb-bg: var(--muted);
+  --scrollbar-width: 10px;
+  --scrollbar-height: 10px;
+
+  /* The native explorer is outside .mi-root. */
+  --mi-accent: var(--blue);
+  --mi-sel: var(--sel-bg);
+  --mi-sel-bd: var(--sel-bd);
+  --mi-px-1: 1px;
+  --mi-px-2: 2px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.012em;
+}
+
+/* An installed Pretendard would otherwise take precedence over the Windows Korean face. */
+body.mod-windows:is(.theme-dark, .theme-light) {
+  --font-interface-theme: "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --font-text-theme: var(--font-interface-theme);
+}
+
+/* Follow the host's density without requiring a plugin when the theme runs alone. */
+body:is(.mi-density-compact, :has(.mi-status[data-density="compact"])),
+.mi-root[data-density="compact"] {
+  --fs:13.5px; --row:26px; --pad:14px; --rb:26px;
+}
+body:is(.mi-density-cozy, :has(.mi-status[data-density="cozy"])),
+.mi-root[data-density="cozy"] {
+  --fs:14.5px; --row:34px; --pad:22px; --rb:34px;
+}
+.mi-root[data-density="normal"] {
+  --fs:14px; --row:30px; --pad:18px; --rb:30px;
+}
+
+/* One continuous glow behind the workspace. Only chrome and docks need blur. */
+.app-container {
+  background: var(--glow) var(--bg);
+}
+.workspace .workspace-split,
+.workspace :is(.mod-left-split, .mod-right-split) .workspace-tabs .workspace-leaf,
+.workspace .workspace-split.mod-root .view-content.mi-host-content,
+.workspace .mod-root .workspace-leaf:has(> [data-type^="mi-"]) {
+  background-color: transparent;
+}
+body:not(.is-mobile) .workspace-split.mod-left-split .workspace-sidedock-vault-profile {
+  background-color: transparent;
+}
+.workspace :is(.mod-left-split, .mod-right-split) {
+  background-color: var(--vib-2);
+  backdrop-filter: var(--mi-blur-side);
+}
+/* In the integrated Windows/Linux frame, the transparent titlebar overlays the
+   tabs. A second blur there filters the tab labels and the dock buttons. */
+body:not(.is-hidden-frameless) .titlebar,
+.workspace-tab-header-container {
+  backdrop-filter: var(--mi-blur-bar);
+}
+body.is-hidden-frameless:is(.mod-windows, .mod-linux) .titlebar {
+  backdrop-filter: none;
+}
+/* Restore the native strip if a legacy workspace rule collapsed it. Leave
+   stacked tabs and explicitly hidden panes under Obsidian's control. */
+body:not(.is-mobile) .workspace .workspace-tabs:not(.mod-stacked) > .workspace-tab-header-container:not([hidden]) {
+  display: flex !important;
+  height: var(--header-height) !important;
+  min-height: var(--header-height);
+  max-height: none;
+  visibility: visible;
+  opacity: 1;
+}
+.workspace .workspace-tab-header-container .workspace-tab-header-container-inner {
+  margin-block: 0;
+  padding-block: 0;
+  align-items: center;
+  gap: var(--mi-gap);
+}
+.workspace .mod-root .workspace-tabs:not(.mod-stacked) .workspace-tab-header-container .workspace-tab-header {
+  /* Native inline-size containment otherwise forces equal widths for all titles. */
+  container-type: normal;
+  flex: 0 1 auto;
+  width: max-content;
+  min-width: var(--mi-tab-min-width);
+}
+.workspace .workspace-tab-header-container .workspace-tab-header {
+  height: var(--mi-tab-height);
+  padding-block: 0;
+  border-radius: var(--tab-radius);
+  transition: background-color var(--mi-duration) var(--ease), color var(--mi-duration) var(--ease),
+    box-shadow var(--mi-duration) var(--ease);
+}
+/* On Windows the right dock shares its strip with the native window controls. */
+.workspace :is(.mod-left-split, .mod-right-split) .workspace-tab-header-container .workspace-tab-header {
+  flex: 0 1 var(--mi-tab-height);
+  min-width: var(--mi-dock-tab-min);
+}
+.workspace :is(.mod-left-split, .mod-right-split) .workspace-tab-header-container .workspace-tab-header-inner {
+  padding-inline: var(--mi-gap);
+}
+.workspace :is(.mod-left-split, .mod-right-split) .workspace-tab-header-inner-icon .svg-icon {
+  --icon-size: var(--mi-dock-icon);
+}
+.workspace .workspace-tab-header-container .workspace-tab-header.is-active {
+  color: var(--text);
+  background-color: var(--tab-background-active);
+  box-shadow: var(--shadow-1), inset 0 0 0 var(--mi-stroke) var(--line);
+}
+.workspace .workspace-tab-header-container .workspace-tab-header:not(.is-active):hover {
+  background-color: var(--hover);
+  color: var(--text);
+}
+.workspace-ribbon.mod-left {
+  margin-top: 0;
+  padding-top: calc(var(--header-height) + 10px);
+  backdrop-filter: var(--mi-blur-rail);
+}
+/* Filtering the rail makes it the containing block for Obsidian's draggable cap. */
+.workspace-ribbon.mod-left::before {
+  background: transparent;
+}
+.workspace-ribbon .side-dock-actions {
+  gap: var(--size-4-1);
+}
+.workspace-ribbon .side-dock-ribbon-action {
+  height: var(--mi-tab-height);
+  width: var(--mi-tab-height);
+  border-radius: var(--mi-round);
+  transition: color var(--mi-duration) var(--ease), background-color var(--mi-duration) var(--ease);
+}
+.workspace-ribbon .side-dock-ribbon-action:is(.is-active, [aria-pressed="true"]) {
+  color: var(--blue);
+  background: var(--sel-bg);
+}
+.status-bar {
+  backdrop-filter: var(--mi-blur-rail);
+  min-height: 26px;
+  padding: var(--mi-gap) var(--size-4-3);
+  align-items: center;
+}
+.app-container > .status-bar {
+  position: relative;
+  flex: none;
+  margin-inline-start: var(--ribbon-width);
+}
+
+.nav-files-container :is(.nav-file-title, .nav-folder-title) {
+  min-height: var(--row);
+  border-radius: var(--nav-item-radius);
+  font-size: var(--nav-item-size);
+  align-items: center;
+  transition: background-color var(--mi-duration) var(--ease), color var(--mi-duration) var(--ease);
+}
+.nav-files-container :is(.nav-file-title, .nav-folder-title):is(.is-active, .mi-folder-note-active):not(.mi-explorer-drop-in) {
+  background: var(--nav-on);
+  color: var(--text);
+  box-shadow: inset var(--mi-gap) 0 0 var(--blue);
+}
+.nav-folder-title.mi-folder-note .nav-folder-title-content::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline-start: var(--size-4-1);
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--cyan);
+}
+.nav-files-container .collapse-icon svg {
+  transition: transform 200ms var(--ease);
+}
+
+body :is(.tooltip, .notice) {
+  background-color: var(--raise);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
+body :is(.modal, .prompt) {
+  box-shadow: var(--shadow-pop);
+}
+body .prompt {
+  border-radius: var(--radius-l);
+}
+body :is(.menu-item, .suggestion-item, .vertical-tab-nav-item) {
+  border-radius: var(--radius-s);
+}
+body :is(.menu-item.selected:not(.mod-warning), .suggestion-item.is-selected, .vertical-tab-nav-item.is-active) {
+  color: var(--sel-fg);
+  background: var(--sel-bg);
+}
+body :is(.setting-item-heading, .setting-group-heading, .modal-title) {
+  font-family: var(--font-d);
+  font-weight: 650;
+}
+body .checkbox-container:not(.is-enabled) {
+  background-color: var(--knob-off);
+}
+body :is(.clickable-icon, .nav-file-title, .nav-folder-title, .workspace-tab-header, .menu-item, .suggestion-item, .vertical-tab-nav-item):focus-visible {
+  outline: var(--mi-gap) solid var(--cyan);
+  outline-offset: calc(-1 * var(--mi-gap));
+}
+
+@keyframes mi-aurora-open {
+  from { opacity: 0; transform: translateY(calc(-1 * var(--size-4-1))) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+body :is(.menu, .prompt, .suggestion-container) {
+  animation: mi-aurora-open 160ms var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body :is(.workspace-tab-header, .side-dock-ribbon-action, .nav-file-title, .nav-folder-title,
+    .collapse-icon svg, .menu, .prompt, .suggestion-container, .notice, .tooltip, .modal, .checkbox-container),
+  body .checkbox-container::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Preserve Obsidian's task hit target and focus treatment. */
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="*"], [data-task="*"] > input, [data-task="*"] > p > input, .HyperMD-task-line[data-task="*"] input) {
+  --mi-aurora-task-mark: "★";
+  --mi-aurora-task-color: var(--le-star);
+}
+
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="!"], [data-task="!"] > input, [data-task="!"] > p > input, .HyperMD-task-line[data-task="!"] input) {
+  --mi-aurora-task-mark: "!";
+  --mi-aurora-task-color: var(--le-urgent);
+}
+
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="*"], [data-task="!"], [data-task="*"] > input, [data-task="!"] > input, [data-task="*"] > p > input, .HyperMD-task-line[data-task="*"] input, [data-task="!"] > p > input, .HyperMD-task-line[data-task="!"] input) {
+  background: transparent;
+  border-color: transparent;
+}
+
+:is(.theme-dark, .theme-light) :is(.markdown-preview-view, .markdown-source-view)
+  input.task-list-item-checkbox:is([data-task="*"], [data-task="!"], [data-task="*"] > input, [data-task="!"] > input, [data-task="*"] > p > input, .HyperMD-task-line[data-task="*"] input, [data-task="!"] > p > input, .HyperMD-task-line[data-task="!"] input)::after {
+  content: var(--mi-aurora-task-mark);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--mi-aurora-task-color);
+  background: none;
+  mask: none;
+  font-weight: 800;
+  line-height: 1;
+}

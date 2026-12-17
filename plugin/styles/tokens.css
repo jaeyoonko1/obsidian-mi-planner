@@ -1,0 +1,237 @@
+/* Theme and density tokens belong to each MI ItemView or MI overlay root. */
+.mi-root {
+  color-scheme: light;
+  --mi-html-paper: #fff;
+  --mi-font: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --mi-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --mi-ease: cubic-bezier(.2,.8,.2,1);
+  --mi-motion: 150ms;
+  --mi-segment-shadow: 0 1px 2px rgba(0,0,0,.16), 0 0 0 1px var(--mi-line);
+
+  --mi-stage-plan: #7b86a0;
+  --mi-stage-sample: #9a8cff;
+  --mi-stage-recipe: #5aa9ff;
+  --mi-stage-validate: #f0b350;
+  --mi-stage-link: #4fc3a1;
+  --mi-stage-stable: #3fae6a;
+  --mi-d: 0;
+  --mi-lvl: 0;
+  --mi-c: var(--mi-accent);
+
+  --mi-fs: 13px;
+  --mi-row: 30px;
+  --mi-srh: 26px;
+  --mi-nav: 26px;
+  --mi-ctl: 26px;
+  --mi-tab: 36px;
+  --mi-pad: 18px;
+
+  /* Fixed mockup dimensions. Density-dependent values are defined separately. */
+  --mi-pct-42: 42%;
+  --mi-pct-50: 50%;
+  --mi-pct-100: 100%;
+  --mi-em-0-011: .011em;
+  --mi-em-0-02: .02em;
+  --mi-em-0-025: .025em;
+  --mi-em-0-03: .03em;
+  --mi-em-0-035: .035em;
+  --mi-em-0-92: .92em;
+  --mi-em-1-05: 1.05em;
+  --mi-em-1-18: 1.18em;
+  --mi-em-1-42: 1.42em;
+  --mi-em-1-5: 1.5em;
+  --mi-px-1: 1px;
+  --mi-px-1-4: 1.4px;
+  --mi-px-1-5: 1.5px;
+  --mi-px-2: 2px;
+  --mi-px-3: 3px;
+  --mi-px-4: 4px;
+  --mi-px-5: 5px;
+  --mi-px-6: 6px;
+  --mi-px-7: 7px;
+  --mi-px-8: 8px;
+  --mi-px-9: 9px;
+  --mi-px-10: 10px;
+  --mi-px-10-5: 10.5px;
+  --mi-px-11: 11px;
+  --mi-px-11-5: 11.5px;
+  --mi-px-12: 12px;
+  --mi-px-12-5: 12.5px;
+  --mi-px-13: 13px;
+  --mi-px-14: 14px;
+  --mi-px-15: 15px;
+  --mi-px-16: 16px;
+  --mi-px-17: 17px;
+  --mi-px-18: 18px;
+  --mi-px-19: 19px;
+  --mi-px-20: 20px;
+  --mi-px-22: 22px;
+  --mi-px-24: 24px;
+  --mi-px-26: 26px;
+  --mi-px-28: 28px;
+  --mi-px-30: 30px;
+  --mi-px-31: 31px;
+  --mi-px-34: 34px;
+  --mi-px-36: 36px;
+  --mi-px-38: 38px;
+  --mi-px-40: 40px;
+  --mi-px-46: 46px;
+  --mi-px-48: 48px;
+  --mi-px-50: 50px;
+  --mi-px-52: 52px;
+  --mi-px-54: 54px;
+  --mi-px-72: 72px;
+  --mi-px-74: 74px;
+  --mi-px-78: 78px;
+  --mi-px-80: 80px;
+  --mi-px-84: 84px;
+  --mi-px-86: 86px;
+  --mi-px-88: 88px;
+  --mi-px-90: 90px;
+  --mi-px-92: 92px;
+  --mi-px-96: 96px;
+  --mi-px-100: 100px;
+  --mi-px-110: 110px;
+  --mi-px-116: 116px;
+  --mi-px-128: 128px;
+  --mi-px-132: 132px;
+  --mi-px-140: 140px;
+  --mi-px-200: 200px;
+  --mi-px-220: 220px;
+  --mi-px-240: 240px;
+  --mi-px-300: 300px;
+  --mi-px-330: 330px;
+  --mi-px-400: 400px;
+  --mi-px-440: 440px;
+  --mi-px-640: 640px;
+  --mi-px-760: 760px;
+  --mi-px-780: 780px;
+  --mi-vh-11: 11vh;
+  --mi-vh-80: 80vh;
+  --mi-vw-92: 92vw;
+  --mi-vw-94: 94vw;
+}
+
+.mi-root {
+  color-scheme: light;
+  --mi-bg: var(--background-primary, #ffffff);
+  --mi-bg-side: var(--background-secondary, #f6f7f9);
+  --mi-bg-tab: var(--tab-container-background, #f3f4f7);
+  --mi-bg-elev: var(--background-primary-alt, #ffffff);
+  --mi-bg-input: var(--background-modifier-form-field, #f2f4f7);
+  --mi-bg-grp: var(--background-secondary-alt, #f8f9fb);
+  --mi-hover: var(--background-modifier-hover, rgba(15,23,42,.045));
+  --mi-active: rgba(15,23,42,.075);
+  --mi-line: var(--background-modifier-border, #e8eaef);
+  --mi-line-2: var(--background-modifier-border-hover, #d6dae2);
+  --mi-text: var(--text-normal, #151a24);
+  --mi-text-2: #384152;
+  --mi-muted: var(--text-muted, #566074);
+  --mi-dim: var(--text-faint, #667084);
+  --mi-accent: var(--text-accent, #2f6be0);
+  --mi-accent-strong: var(--interactive-accent, #2f6be0);
+  --mi-sel: #e8effd;
+  --mi-sel-bd: #97b4ec;
+  --mi-red: var(--color-red, #cf2e52);
+  --mi-orange: var(--color-orange, #b25f00);
+  --mi-green: var(--color-green, #14804c);
+  --mi-violet: #6a46d8;
+  --mi-mint: #0b8a86;
+  --mi-peach: #b8620a;
+  --mi-hl: var(--text-highlight-bg, #ffe7a3);
+  --mi-guide: rgba(60,80,120,.13);
+  --mi-scrim: rgba(15,23,42,.28);
+  --mi-shadow: 0 18px 48px rgba(16,24,40,.16),0 0 0 1px rgba(16,24,40,.09);
+  --mi-meta-fg: color-mix(in srgb, var(--mi-dim), var(--mi-text) var(--mi-graphite-meta-weight, 68%));
+  --mi-link-fg: color-mix(in srgb, var(--mi-accent), var(--mi-text) var(--mi-graphite-link-weight, 28%));
+  --mi-error-fg: color-mix(in srgb, var(--mi-red), var(--mi-text) var(--mi-graphite-error-weight, 27%));
+  --mi-warning-fg: color-mix(in srgb, var(--mi-orange), var(--mi-text) var(--mi-graphite-warning-weight, 42%));
+  --mi-success-fg: color-mix(in srgb, var(--mi-green), var(--mi-text) var(--mi-graphite-success-weight, 46%));
+  --mi-on-accent: #fff;
+  --mi-on-success: #0c0f15;
+  --mi-primary-bg: color-mix(in srgb, var(--mi-accent-strong) var(--mi-graphite-primary-weight, 75%), #000);
+  --mi-primary-hover: color-mix(in srgb, var(--mi-primary-bg) 94%, #000);
+}
+
+.theme-dark .mi-root, .mi-root.theme-dark {
+  color-scheme: dark;
+  --mi-bg: var(--background-primary, #0c0f15);
+  --mi-bg-side: var(--background-secondary, #10141c);
+  --mi-bg-tab: var(--tab-container-background, #10141c);
+  --mi-bg-elev: var(--background-primary-alt, #161c28);
+  --mi-bg-input: var(--background-modifier-form-field, #131925);
+  --mi-bg-grp: var(--background-secondary-alt, #0f131b);
+  --mi-hover: var(--background-modifier-hover, rgba(255,255,255,.045));
+  --mi-active: rgba(255,255,255,.08);
+  --mi-line: var(--background-modifier-border, rgba(255,255,255,.07));
+  --mi-line-2: var(--background-modifier-border-hover, rgba(255,255,255,.13));
+  --mi-text: var(--text-normal, #e7ecf5);
+  --mi-text-2: #bac4d4;
+  --mi-muted: var(--text-muted, #919cb0);
+  --mi-dim: var(--text-faint, #7d889d);
+  --mi-accent: var(--text-accent, #7ea4ff);
+  --mi-accent-strong: var(--interactive-accent, #4a7cf0);
+  --mi-sel: rgba(126,164,255,.14);
+  --mi-sel-bd: rgba(126,164,255,.5);
+  --mi-red: var(--color-red, #ff8b9d);
+  --mi-orange: var(--color-orange, #f4b45e);
+  --mi-green: var(--color-green, #5ed39b);
+  --mi-violet: #b39dff;
+  --mi-mint: #59d6cf;
+  --mi-peach: #ffb47d;
+  --mi-hl: var(--text-highlight-bg, rgba(255,206,110,.3));
+  --mi-guide: rgba(160,178,210,.15);
+  --mi-scrim: rgba(3,6,12,.55);
+  --mi-shadow: 0 18px 48px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.07);
+  --mi-meta-fg: color-mix(in srgb, var(--mi-dim), var(--mi-text) var(--mi-graphite-meta-weight, 68%));
+  --mi-link-fg: color-mix(in srgb, var(--mi-accent), var(--mi-text) var(--mi-graphite-link-weight, 43%));
+  --mi-error-fg: color-mix(in srgb, var(--mi-red), var(--mi-text) var(--mi-graphite-error-weight, 62%));
+  --mi-warning-fg: color-mix(in srgb, var(--mi-orange), var(--mi-text) var(--mi-graphite-warning-weight, 21%));
+  --mi-success-fg: color-mix(in srgb, var(--mi-green), var(--mi-text) var(--mi-graphite-success-weight, 10%));
+  --mi-on-accent: #080b10;
+  --mi-on-success: #0c0f15;
+  --mi-primary-bg: var(--mi-accent-strong);
+  --mi-primary-hover: color-mix(in srgb, var(--mi-primary-bg) 94%, #fff);
+}
+
+.mi-root[data-density="normal"] {
+  --mi-fs:13.5px;
+  --mi-row:38px;
+  --mi-srh:32px;
+  --mi-nav:28px;
+  --mi-ctl:28px;
+  --mi-tab:38px;
+  --mi-pad:22px;
+}
+
+.mi-root[data-density="cozy"] {
+  --mi-fs:14px;
+  --mi-row:48px;
+  --mi-srh:40px;
+  --mi-nav:30px;
+  --mi-ctl:30px;
+  --mi-tab:40px;
+  --mi-pad:26px;
+}
+
+/* Native tab and explorer icons live outside the MI view roots. */
+:is(.mi-root, .mi-explorer-icon, .workspace-tab-header-inner-icon[data-note-icon]) {
+  --mi-note-lightness: 45%;
+  --mi-note-ink: var(--text-normal);
+  --mi-note-icon-size: 16px;
+  --mi-note-icon-red: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 23) 94%, var(--mi-note-ink));
+  --mi-note-icon-orange: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 51) 94%, var(--mi-note-ink));
+  --mi-note-icon-amber: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 81) 94%, var(--mi-note-ink));
+  --mi-note-icon-lime: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 125) 94%, var(--mi-note-ink));
+  --mi-note-icon-green: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 148) 94%, var(--mi-note-ink));
+  --mi-note-icon-teal: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 180) 94%, var(--mi-note-ink));
+  --mi-note-icon-sky: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 223) 94%, var(--mi-note-ink));
+  --mi-note-icon-blue: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 255) 94%, var(--mi-note-ink));
+  --mi-note-icon-indigo: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 278) 94%, var(--mi-note-ink));
+  --mi-note-icon-violet: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 300) 94%, var(--mi-note-ink));
+  --mi-note-icon-fuchsia: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 325) 94%, var(--mi-note-ink));
+  --mi-note-icon-pink: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 354) 94%, var(--mi-note-ink));
+}
+.theme-dark :is(.mi-root, .mi-explorer-icon, .workspace-tab-header-inner-icon[data-note-icon]) {
+  --mi-note-lightness: 80%;
+}

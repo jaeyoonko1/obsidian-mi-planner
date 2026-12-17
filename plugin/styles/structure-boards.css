@@ -1,0 +1,116 @@
+.mi-root .mi-structure .mi-board-bar {
+  padding-top: var(--mi-px-8);
+  padding-bottom: var(--mi-px-8);
+  border-bottom: var(--mi-px-1) solid var(--mi-line);
+  background: var(--mi-bg);
+}
+.mi-root .mi-board-bar input[type="search"] {
+  width: var(--mi-px-140);
+  height: var(--mi-ctl);
+  font-size: var(--mi-px-12);
+}
+.mi-root .mi-board-bar .btn[aria-pressed="true"] {
+  color: var(--mi-link-fg);
+  border-color: var(--mi-sel-bd);
+  background: var(--mi-sel);
+}
+.mi-root .mi-structure h1[data-board-current] {
+  max-width: var(--mi-pct-100);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mi-root .mi-structure .str button:is(.grip, .no, [data-action="priority"]) {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  height: auto;
+}
+.mi-root .mi-structure .str button.grip {
+  opacity: .65;
+  left: var(--mi-px-2);
+  width: var(--mi-px-20);
+  height: var(--mi-srh);
+  place-items: center;
+  z-index: 1;
+}
+.mi-root .mi-structure .str button:is(.grip, .no, [data-action="priority"]):is(:focus-visible, :hover) {
+  opacity: 1;
+  color: var(--mi-link-fg);
+  background: var(--mi-hover);
+}
+.mi-root .mi-structure .str [data-priority="high"] { color: var(--mi-warning-fg); }
+.mi-root .mi-structure .str [data-priority="low"] { color: var(--mi-meta-fg); }
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) {
+  grid-template-columns: var(--mi-board-grid);
+  min-width: var(--mi-board-min);
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(1) {
+  order: var(--mi-board-order-0);
+  display: var(--mi-board-show-0) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(2) {
+  order: var(--mi-board-order-1);
+  display: var(--mi-board-show-1) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(3) {
+  order: var(--mi-board-order-2);
+  display: var(--mi-board-show-2) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(4) {
+  order: var(--mi-board-order-3);
+  display: var(--mi-board-show-3) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(5) {
+  order: var(--mi-board-order-4);
+  display: var(--mi-board-show-4) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(6) {
+  order: var(--mi-board-order-5);
+  display: var(--mi-board-show-5) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(7) {
+  order: var(--mi-board-order-6);
+  display: var(--mi-board-show-6) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(8) {
+  order: var(--mi-board-order-7);
+  display: var(--mi-board-show-7) !important;
+}
+.mi-root .mi-board-choices {
+  max-height: var(--mi-px-400);
+  overflow: auto;
+  margin-top: var(--mi-px-8);
+}
+.mi-root .mi-board-choices :is(label, [data-column]), .mi-root .mi-board-zones {
+  display: flex;
+  align-items: center;
+  gap: var(--mi-px-8);
+  min-height: var(--mi-ctl);
+}
+.mi-root .mi-board-choices label { flex: 1; }
+.mi-root .mi-board-choices label:hover { background: var(--mi-hover); }
+.mi-root .mi-board-choices [data-column] input[type="number"] { width: var(--mi-px-80); }
+.mi-root .mi-board-zones { border: 0; margin-top: var(--mi-px-8); }
+.mi-root .mi-board-zones label { display: inline-flex; align-items: center; gap: var(--mi-px-4); }
+
+/* Follow the native table's breakpoints until the user chooses explicit widths. */
+@container (max-width: 920px) {
+  .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) {
+    min-width: 0;
+    grid-template-columns: minmax(var(--mi-px-220), 1fr) var(--mi-px-50) var(--mi-px-96)
+      var(--mi-px-116) var(--mi-px-54) var(--mi-px-72) var(--mi-px-54);
+  }
+  .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) > div.cpath { display: none !important; }
+}
+@container (max-width: 700px) {
+  .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) {
+    grid-template-columns: minmax(var(--mi-px-220), 1fr) var(--mi-px-92) var(--mi-px-116)
+      var(--mi-px-72) var(--mi-px-54);
+    min-width: calc(var(--mi-px-220) + var(--mi-px-92) + var(--mi-px-116) + var(--mi-px-72) +
+      var(--mi-px-54) + var(--mi-px-40) + 2 * var(--mi-pad) + var(--mi-px-6));
+  }
+  .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) > div:is(.clv, :nth-of-type(6)) {
+    display: none !important;
+  }
+}

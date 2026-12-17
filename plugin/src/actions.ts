@@ -1,0 +1,366 @@
+import type { Context, Data, Issue, Level, Note, RecordFields, Write } from './contract';
+import { isDateKey } from './core/dates';
+import { Conflict } from './data/conflict';
+import { sha256 } from './core/hash';
+import { nextSequentialId } from './core/ids';
+import { appendLines, issueLine, joinDocument, journalDate, journalPath, linkedText, newJournal, splitDocument, taskLines, unlinkText, type Document } from './core/journal/link';
+import { parentTask, parseTaskTokens, type TaskTokens } from './core/journal/promote';
+import { addIssueLink, changedIssueFields, rewriteLinks, takeLinks } from './core/journal/sync';
+import { DEFAULT_LEVELS, DEFINITIONS_PATH, levelList, type Definitions } from './core/structure/definitions';
+
+const IDS = 'MI/.mi/ids.json';
+const queues = new WeakMap<Data, Promise<unknown>>();
+
+function serial<T>(data: Data, operation: () => Promise<T>): Promise<T> {
+  const result = (queues.get(data) ?? Promise.resolve()).then(operation);
+  const tail = result.catch(() => undefined);
+  queues.set(data, tail);
+  void tail.then(() => { if (queues.get(data) === tail) queues.delete(data); });
+  return result;
+}
+
+function textWrite(path: string, before: string | null, text: string): Write {
+  return { path, text, expected: before === null ? null : sha256(before) };
+}
+
+function frontmatter(fields: RecordFields): string {
+  return `---\n${Object.entries(fields).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n')}\n---\n`;
+}
+
+function titleOf(title: string): string {
+  const value = title.trim();
+  if (!value || /[\r\n]/.test(value)) throw new Error('제목을 한 줄로 입력하세요.');
+  return value;
+}
+
+function customFields(fields?: RecordFields): RecordFields {
+  return Object.fromEntries(Object.entries(fields ?? {}).filter(([key, value]) => /^f_[\w-]+$/u.test(key) && value !== undefined));
+}
+
+function parentId(value: string): string {
+  return /^\[\[(T-\d{4,})\]\]$/.exec(value)?.[1] ?? value;
+}
+
+function issueFields(prev: Issue | null, issue: Issue, changed: Partial<Issue>): RecordFields {
+  const fields: RecordFields = { ...customFields(changed.fields), updated: new Date().toISOString() };
+  if (!prev) Object.assign(fields, { mi_type: 'issue', mi_id: issue.id, created: fields.updated });
+  for (const key of ['title', 'level', 'status', 'priority', 'mark', 'planned', 'due', 'requester', 'step', 'parent', 'order'] as const) {
+    if (prev && (changed[key] === undefined || issue[key] === prev[key])) continue;
+    if (key === 'order') fields.mi_order = issue.order;
+    else if (key === 'parent') fields.parent = issue.parent ? `[[${issue.parent}]]` : '';
+    else fields[key] = issue[key];
+  }
+  if (!prev) fields.aliases = [issue.title];
+  return fields;
+}
+
+function patch(prev: Issue, changed: Partial<Issue>): Issue {
+  const next = { ...prev, ...changed, id: prev.id, path: prev.path, fields: { ...prev.fields, ...customFields(changed.fields) } };
+  if (changed.title !== undefined) next.title = titleOf(changed.title);
+  if (changed.parent !== undefined) next.parent = parentId(changed.parent);
+  for (const value of [next.planned, next.due]) {
+    if (value && !isDateKey(value)) throw new Error('이슈 날짜가 올바르지 않아요. 날짜를 확인하세요.');
+  }
+  return next;
+}
+
+type IdWrite = Extract<Write, { text: string }>;
+async function allocate(data: Data, prefix: 'T' | 'N', pending?: IdWrite): Promise<{ id: string; write: IdWrite }> {
+  const before = pending?.text ?? await data.read(IDS);
+  const saved = before === null ? {} : JSON.parse(before) as Record<string, number>;
+  const existing = prefix === 'T' ? data.issues : data.notes;
+  const { id, sequence } = nextSequentialId(prefix, saved[prefix] ?? 0, existing.keys());
+  const text = JSON.stringify({ ...saved, [prefix]: sequence }, null, 2) + '\n';
+  return { id, write: { path: IDS, text, expected: pending ? pending.expected : before === null ? null : sha256(before) } };
+}
+
+async function prepareIssue(ctx: Context, fields: Partial<Issue>) {
+  const { id, write } = await allocate(ctx.data, 'T');
+  const parent = parentId(fields.parent ?? '');
+  let order = 0;
+  for (const sibling of ctx.data.issues.values()) {
+    if (parentId(sibling.parent) === parent) order = Math.max(order, sibling.order + 1);
+  }
+  const issue = patch({
+    id, path: `MI/이슈/${id}.md`, title: '', level: 'issue', parent, order,
+    status: 'todo', priority: 'normal', mark: '', planned: '', due: '', requester: '', step: '', fields: {},
+  }, { ...fields, title: titleOf(fields.title ?? '') });
+  issue.fields = issueFields(null, issue, fields);
+  const writes: Write[] = [write, textWrite(issue.path, null, frontmatter(issue.fields))];
+  return { issue, writes, ids: write };
+}
+
+interface JournalEdit { path: string; date: string; before: string | null; doc: Document }
+
+function journalEdit(path: string, before: string | null): JournalEdit {
+  const date = journalDate(path);
+  return { path, date, before, doc: splitDocument(before ?? newJournal(date)) };
+}
+
+async function journals(data: Data, ...dates: string[]): Promise<Map<string, JournalEdit>> {
+  const paths = new Set(data.journals.values());
+  for (const date of dates) if (date) paths.add(journalPath(date));
+  const entries = await Promise.all([...paths].map(async path => journalEdit(path, await data.read(path))));
+  return new Map(entries.map(entry => [entry.path, entry]));
+}
+
+function journalWrites(entries: Iterable<JournalEdit>): Write[] {
+  const writes: Write[] = [];
+  for (const { path, date, before, doc } of entries) {
+    const after = joinDocument(doc);
+    if (after !== (before ?? newJournal(date))) writes.push(textWrite(path, before, after));
+  }
+  return writes;
+}
+
+async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<Issue>, source?: {path:string;text:string}): Promise<Write> {
+  if (source && source.path !== prev.path) throw new Conflict(source.path, source.text, null);
+  // Bind the write to the exact Markdown whose ID and title the editor checked.
+  const bytes = source?.text ?? await data.read(prev.path);
+  if (bytes === null) throw new Error('이슈 파일이 없어요. 목록을 다시 여세요.');
+  const fields = issueFields(prev, next, change);
+  if ('title' in fields) {
+    const header = splitDocument(bytes).header;
+    let aliases: unknown = prev.fields.aliases;
+    if (aliases === undefined && /^(?:aliases|["']aliases["'])[\t ]*:/m.test(header)) {
+      // Read only the aliases excluded from the public issue index using the host's YAML parser.
+      const hostModule = 'obsidian';
+      const { parseYaml } = require(hostModule) as Pick<typeof import('obsidian'), 'parseYaml'>;
+      const yaml = header.replace(/^\uFEFF?---[^\r\n]*(?:\r\n|\n|\r)/, '').replace(/(?:---|\.\.\.)[\t ]*(?:\r\n|\n|\r)?$/, '');
+      aliases = (parseYaml(yaml) as RecordFields | null)?.aliases;
+    }
+    fields.aliases = [next.title, ...(Array.isArray(aliases) ? aliases.slice(1) : [])];
+  }
+  return { path: prev.path, fields, expected: sha256(bytes) };
+}
+
+async function writePatch(ctx: Context, id: string, change: Partial<Issue>, source?: {path:string;text:string}): Promise<void> {
+  const { data } = ctx;
+  const prev = data.issues.get(id);
+  if (!prev) throw new Error('이슈를 찾을 수 없어요. 목록을 다시 여세요.');
+  const next = patch(prev, change);
+  if (Object.keys(issueFields(prev, next, change)).length === 1) return;
+  const writes = [await issueWrite(data, prev, next, change, source)];
+  const planChanged = next.planned !== prev.planned;
+  if (planChanged || next.title !== prev.title || next.status !== prev.status || next.mark !== prev.mark) {
+    const entries = await journals(data, prev.planned, next.planned);
+    for (const entry of entries.values()) rewriteLinks(entry.doc, next);
+    if (planChanged) {
+      const dest = next.planned ? entries.get(journalPath(next.planned)) : undefined;
+      const moved = [];
+      const movedChildren = new Set<string>();
+      for (const entry of entries.values()) {
+        if (entry === dest) continue;
+        const blocks = takeLinks(entry.doc, next, !dest);
+        moved.push(...blocks);
+        if (!dest) continue;
+        for (const block of blocks) {
+          for (const [index, task] of taskLines(block)) {
+            if (index === 0 || task.id === id || movedChildren.has(task.id)) continue;
+            const child = data.issues.get(task.id);
+            if (child?.planned !== entry.date) continue;
+            const childChange = { planned: dest.date };
+            writes.push(await issueWrite(data, child, patch(child, childChange), childChange));
+            movedChildren.add(child.id);
+          }
+        }
+      }
+      if (dest) addIssueLink(dest.doc, next, moved);
+    }
+    writes.push(...journalWrites(entries.values()));
+  }
+  await data.commit(`${id} 수정`, writes);
+}
+
+function tokenFields(ctx: Context, tokens: TaskTokens): Partial<Issue> {
+  const epic = tokens.epic && [...ctx.data.issues.values()].find(issue => issue.level === 'epic' && (issue.id === tokens.epic || issue.title === tokens.epic));
+  if (tokens.epic && !epic) throw new Error('에픽을 찾을 수 없어요. 번호나 제목을 확인하세요.');
+  return {
+    title: tokens.title, requester: tokens.requester ?? '', due: tokens.due ?? '',
+    mark: tokens.urgent ? 'urgent' : '', priority: tokens.urgent ? 'high' : 'normal',
+    parent: epic ? epic.id : '', fields: tokens.product ? { f_product: tokens.product } : {},
+  };
+}
+
+export function quickAdd(ctx: Context, text: string): Promise<Issue> {
+  return serial(ctx.data, async () => {
+    const tokens = parseTaskTokens(text, ctx.today);
+    const remember = ctx.data.state('quickAddRemember', true);
+    const defaults = remember ? ctx.data.state('quickAddDefaults', { requester: '', product: '' }) : { requester: '', product: '' };
+    const requester = tokens.requester ?? defaults.requester;
+    const product = tokens.product ?? defaults.product;
+    const { issue, writes } = await prepareIssue(ctx, { ...tokenFields(ctx, { ...tokens, requester, product }), planned: ctx.today });
+    const path = journalPath(ctx.today);
+    const entry = journalEdit(path, await ctx.data.read(path));
+    appendLines(entry.doc, [issueLine(issue, entry.doc.end)]);
+    await ctx.data.commit(`${issue.id} 빠른 추가`, [...writes, ...journalWrites([entry])]);
+    if (remember && (requester !== defaults.requester || product !== defaults.product)) {
+      await ctx.data.remember('quickAddDefaults', { requester, product }).catch(() => ctx.notify('빠른 추가 기본값을 저장하지 못했어요. 설정을 확인하세요.'));
+    }
+    return issue;
+  });
+}
+
+export async function promote(ctx: Context, path: string, index: number): Promise<void> {
+  return serial(ctx.data, async () => {
+    const before = await ctx.data.read(path);
+    const entry = journalEdit(path, before);
+    const tasks = taskLines(entry.doc.lines);
+    const row = tasks.get(index);
+    if (!row || row.id) return;
+    const tokens = parseTaskTokens(row.title, ctx.today);
+    const fields = tokenFields(ctx, { ...tokens, urgent: tokens.urgent || row.mark === '[!]' });
+    const parent = parentTask(entry.doc.lines, tasks, index, row.indent, id => ctx.data.issues.has(id)) || fields.parent;
+    const { issue, writes } = await prepareIssue(ctx, {
+      ...fields, parent, planned: entry.date, status: row.mark === '[x]' ? 'done' : 'todo',
+      mark: fields.mark || (row.mark === '[*]' ? 'star' : ''),
+    });
+    entry.doc.lines[index].text = linkedText(row, issue);
+    await ctx.data.commit(`${issue.id} 할일로 올리기`, [...writes, ...journalWrites([entry])]);
+  });
+}
+
+export async function commitJournal(ctx: Context, path: string, before: string | null, after: string,
+  mode: 'edit' | 'body' = 'edit'): Promise<void> {
+  return serial(ctx.data, async () => {
+    if (before === after) return;
+    const { data } = ctx;
+    const date = journalDate(path);
+    const current = await data.read(path);
+    if (current !== before) {
+      // Let the Store adjudicate the same conflict used for all editor writes.
+      await data.commit('일지 편집', [textWrite(path, before, after)]);
+      return;
+    }
+    const doc = splitDocument(after);
+    if (mode === 'body') {
+      // Normal synchronization repairs duplicate links. A body replacement must leave them byte-identical.
+      const linked = (value: Document) => [...taskLines(value.lines)].filter(([,row])=>row.id)
+        .map(([index])=>[index,value.lines[index]]);
+      const original = splitDocument(before ?? '');
+      if (doc.header !== original.header || JSON.stringify(linked(doc)) !== JSON.stringify(linked(original))) {
+        throw Error('연결된 할 일이 바뀌었어요. 일지를 다시 확인하세요.');
+      }
+      await data.commit('일지 바꾸기',[textWrite(path,before,after)]);
+      return;
+    }
+    const prior = new Map([...taskLines(splitDocument(before ?? '').lines).values()].filter(row => row.id).reverse().map(row => [row.id, row]));
+    const seen = new Set<string>();
+    const changed = new Map<string, { prev: Issue; next: Issue; fields: Partial<Issue>; newLink: boolean }>();
+    for (const [index, row] of taskLines(doc.lines)) {
+      if (!row.id) continue;
+      const issue = data.issues.get(row.id);
+      if (!issue) continue;
+      if (seen.has(row.id)) {
+        doc.lines[index].text = unlinkText(doc.lines[index].text);
+        continue;
+      }
+      seen.add(row.id);
+      const original = prior.get(row.id);
+      const fields = original ? changedIssueFields(issue, original, row) : { planned: date };
+      const next = patch(issue, fields);
+      if (!original || !row.title) doc.lines[index].text = linkedText(row, next);
+      if (Object.keys(issueFields(issue, next, fields)).length > 1) changed.set(issue.id, { prev: issue, next, fields, newLink: !original });
+    }
+    for (const id of prior.keys()) {
+      const issue = data.issues.get(id);
+      if (!seen.has(id) && issue?.planned === date) {
+        const fields = { planned: '' };
+        changed.set(id, { prev: issue, next: patch(issue, fields), fields, newLink: false });
+      }
+    }
+    const writes = [textWrite(path, before, joinDocument(doc))];
+    if (changed.size) {
+      const entries = await journals(data);
+      entries.delete(path);
+      for (const { prev, next, fields, newLink } of changed.values()) {
+        writes.push(await issueWrite(data, prev, next, fields));
+        for (const entry of entries.values()) {
+          if (newLink && entry.date === prev.planned) rewriteLinks(entry.doc, next, true);
+          else if (fields.title || fields.status !== undefined || fields.mark !== undefined) rewriteLinks(entry.doc, next);
+        }
+      }
+      writes.push(...journalWrites(entries.values()));
+    }
+    await data.commit('일지 편집', writes);
+  });
+}
+
+async function issueWithJournal(ctx: Context, fields: Partial<Issue>) {
+  const prepared = await prepareIssue(ctx, fields);
+  const { issue, writes } = prepared;
+  if (issue.planned) {
+    const path = journalPath(issue.planned);
+    const entry = journalEdit(path, await ctx.data.read(path));
+    appendLines(entry.doc, [issueLine(issue, entry.doc.end)]);
+    writes.push(...journalWrites([entry]));
+  }
+  return prepared;
+}
+
+// A new issue, journal line, page and both ID counters share one guarded commit.
+export function createIssuePage(ctx: Context, title: string, folder: string,
+  issueOrDraft: string | Partial<Issue> = '', page?: 'html', body = ''): Promise<Note> {
+  return serial(ctx.data, async () => {
+    title = titleOf(title);
+    if (/[\\/:*?"<>|\u0000-\u001f]/.test(title) || /^\.|[. ]$/.test(title) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(title)) {
+      throw new Error('파일 이름으로 사용할 수 있는 제목을 입력하세요.');
+    }
+    const relative = folder.replace(/^MI\/노트(?:\/|$)/, '').replace(/\/$/, '');
+    if (relative && relative.split('/').some(part => !part || part === '.' || part === '..' || /[\\:*?"<>|]/.test(part))) {
+      throw new Error('노트 폴더 경로를 확인하세요.');
+    }
+    const path = `MI/노트/${relative ? `${relative}/` : ''}${title}.md`;
+    if (await ctx.data.read(path) !== null) throw new Error('같은 이름의 노트가 있어요. 제목을 바꾸세요.');
+    const prepared = typeof issueOrDraft === 'string' ? undefined : await issueWithJournal(ctx, issueOrDraft);
+    if (prepared && typeof issueOrDraft !== 'string' && issueOrDraft.id && prepared.issue.id !== issueOrDraft.id) {
+      throw new Error('미리보기 후 이슈 번호가 바뀌었어요. 창을 다시 열어 위치를 확인하세요.');
+    }
+    const issue = typeof issueOrDraft === 'string' ? issueOrDraft : prepared!.issue.id;
+    const { id, write } = await allocate(ctx.data, 'N', prepared?.ids);
+    let order = 0;
+    for (const note of ctx.data.notes.values()) {
+      if (note.path.slice(0, note.path.lastIndexOf('/')) === path.slice(0, path.lastIndexOf('/'))) order = Math.max(order, note.order + 1);
+    }
+    const note: Note = { id, path, title, order, ...(page ? {page} : {}), issue: parentId(issue), step: '' };
+    const writes = prepared?.writes.filter(item => item !== prepared.ids) ?? [];
+    writes.push(write, textWrite(path, null, frontmatter({
+      mi_type: 'note', mi_id: id, mi_order: order, ...(page ? {mi_page:page} : {}), ...(note.issue ? { mi_issue: note.issue } : {}), tags: body.includes('mi-excel-table') ? ['mi','mi-table'] : ['mi'],
+    }) + body));
+    await ctx.data.commit(prepared ? `${issue} 이슈와 페이지 추가` : `${id} 노트 추가`, writes);
+    return note;
+  });
+}
+
+export function actions(ctx: Context): Pick<Context, 'levels' | 'createIssue' | 'patchIssue' | 'trashIssue' | 'newNote'> {
+  let configured: Level[] | undefined;
+  const readLevels = async () => {
+    const text = await ctx.data.read(DEFINITIONS_PATH);
+    const next = text ? levelList((JSON.parse(text) as Definitions).levels, DEFAULT_LEVELS) : undefined;
+    const changed = JSON.stringify(next) !== JSON.stringify(configured);
+    configured = next;
+    if (changed) ctx.refresh();
+  };
+  const report = () => ctx.notify('수준 정의를 읽지 못했어요. 구조 설정을 확인하세요.');
+  void readLevels().catch(report);
+  ctx.data.subscribe(path => { if (path === DEFINITIONS_PATH) void readLevels().catch(report); });
+  return {
+    levels: () => configured?.length ? configured : ctx.data.state('levels', DEFAULT_LEVELS),
+    createIssue: fields => serial(ctx.data, async () => {
+      const { issue, writes } = await issueWithJournal(ctx, fields);
+      await ctx.data.commit(`${issue.id} 추가`, writes);
+      return issue;
+    }),
+    patchIssue: (id, fields, source) => serial(ctx.data, () => writePatch(ctx, id, fields, source)),
+    trashIssue: id => serial(ctx.data, async () => {
+      const issue = ctx.data.issues.get(id);
+      if (!issue) return;
+      const bytes = await ctx.data.read(issue.path);
+      if (bytes === null) return;
+      const entries = await journals(ctx.data, issue.planned);
+      for (const entry of entries.values()) rewriteLinks(entry.doc, issue, true);
+      await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(entries.values())]);
+    }),
+    newNote: (title, issue = '', folder = '', page) => createIssuePage(ctx, title, folder, issue, page),
+  };
+}

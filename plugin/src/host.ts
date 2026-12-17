@@ -1,0 +1,917 @@
+import { flushEditor, selectedImageAction } from './editor/LineEditor';
+import { emptyWorkspace, routePaletteKey, searchKey, trackComposition } from './editor/keys';
+import { Modal, Notice, Scope, ItemView, TextFileView, WorkspaceLeaf, type Modifier, type Plugin, type ViewState, type ViewStateResult } from 'obsidian';
+import { dismissUndo, undoToast } from './ui/undoToast';
+import { actions } from './actions';
+import { FindController, findShortcut } from './editor/findBar';
+import type { Cleanup, Context, Data, Kind, Render, Selection } from './contract';
+import { isDateKey, todayInSeoul } from './core/dates';
+import { openImport } from './import/importModal';
+import { openPack } from './pack/packModal';
+import { DENSITIES, type Density, type MiSettings } from './settings';
+import { around } from './util/around';
+import { renderDay } from './views/day';
+import { renderInspector } from './views/inspector';
+import { renderMonth } from './views/month';
+import { showIssuePage } from './views/pageMenu';
+import { renderNavigator, updateNavigator } from './views/navigator';
+import { noteIcon, noteIconChanged, paintNoteIcon } from './ui/icons';
+import { renderNote } from './views/note';
+import { GUIDE, SCHEMA } from './core/vaultGuide';
+import { getStepIndex, invalidatePalette, openPalette, type PaletteCommand } from './views/palette';
+import { renderEvaluation } from './views/evaluation';
+import { renderPlan } from './views/plan';
+import { renderStatusbar } from './views/statusbar';
+import { renderStructure } from './views/structure';
+import { renderTasks } from './views/tasks';
+import { renderToday } from './views/today';
+import { renderWeek } from './views/week';
+
+const views: Record<Kind, { label: string; icon: string; draw: Render }> = {
+  today: { label: '오늘', icon: 'sun', draw: renderToday }, tasks: { label: '할일', icon: 'square-check', draw: renderTasks },
+  week: { label: '주간 일지', icon: 'calendar', draw: renderWeek }, month: { label: '월간 일지', icon: 'calendar-days', draw: renderMonth },
+  day: { label: '일지', icon: 'calendar', draw: renderDay }, note: { label: '노트', icon: 'file-text', draw: renderNote },
+  evaluation: { label: '평가 현황판', icon: 'table', draw: renderEvaluation },
+  structure: { label: '구조', icon: 'list-tree', draw: renderStructure }, plan: { label: '제품 · Step', icon: 'box', draw: renderPlan },
+  navigator: { label: 'MI 탐색', icon: 'layout-dashboard', draw: renderNavigator }, inspector: { label: 'MI 상세', icon: 'panel-right', draw: renderInspector },
+};
+const kinds = Object.keys(views) as Kind[];
+const viewType = (kind: Kind) => kind === 'navigator' ? 'mi-nav' : `mi-${kind}`;
+const isFileView = (kind: Kind): kind is 'day' | 'note' | 'plan' => kind === 'day' || kind === 'note' || kind === 'plan';
+const isDock = (kind: Kind) => kind === 'navigator' || kind === 'inspector';
+const isEditing = (target: EventTarget | null) => target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+const readRef = (state: Record<string, unknown>) => typeof state.ref === 'string' ? state.ref : '';
+const isBoardRequest = (kind: Kind, ref: string) => kind === 'structure' && /^(board|board-new):/.test(ref);
+
+interface HostOptions {
+  settings(): MiSettings;
+  update(change: Partial<MiSettings>): Promise<void>;
+}
+
+class Mount {
+  private cleanup?: Cleanup;
+  private version = 0;
+  private notePath?: string;
+  private navigatorData?: Data;
+  private root?: HTMLElement;
+  private slot?: HTMLElement;
+  private unbind?: () => void;
+  private ref = '';
+
+  constructor(readonly kind: Kind, private readonly host: NativeHost, private readonly container: HTMLElement) {}
+
+  attach(): void {
+    this.container.empty();
+    this.container.addClass('mi-host-content');
+    const root = this.container.createDiv({ cls: 'mi-root', attr: { tabindex: '-1' } });
+    this.root = root;
+    this.slot = root.createDiv({ attr: { id: this.kind === 'navigator' ? 'side' : this.kind === 'inspector' ? 'insp' : 'host' } });
+    this.unbind = this.host.bindKeys(root, this.kind);
+    this.host.mounts.add(this);
+  }
+
+  show(ref: string): void {
+    if (this.version && this.ref === ref && this.slot?.childElementCount) return;
+    this.draw(ref);
+  }
+
+  draw(ref: string): void {
+    // Refresh a board being loaded in place, but open its creation dialog only on request.
+    this.ref = this.kind === 'structure' && ref.startsWith('board-new:') ? '' : ref;
+    if (this.kind === 'note') this.notePath = this.host.context.data.notes.get(ref)?.path;
+    this.paintDensity();
+    const { slot } = this;
+    if (!slot || !this.host.ready) return;
+    if(this.kind==='today' && this.host.welcome && this.root) this.root.prepend(this.host.welcome);
+    if (this.kind === 'navigator') {
+      if (this.navigatorData === this.host.context.data) {
+        updateNavigator(slot, new Set(['']));
+        return;
+      }
+      this.navigatorData = this.host.context.data;
+    }
+    const current = ++this.version;
+    this.cleanup?.();
+    this.cleanup = undefined;
+    // An old asynchronous renderer can finish after a tab switch, but only on its detached node.
+    const scroll = slot.querySelector<HTMLElement>('#lbody')?.scrollTop ?? 0;
+    let target: HTMLElement;
+    if (this.kind === 'navigator') target = slot;
+    else if (this.kind === 'inspector') {
+      target = slot.ownerDocument.createElement('div');
+      target.id = slot.id;
+      slot.replaceWith(target);
+      this.slot = target;
+    } else {
+      slot.empty();
+      target = slot.createDiv({ cls: 'view' });
+    }
+    const renderedRef = this.kind === 'navigator' ? this.host.activeKind() : ref;
+    const timed = isDock(this.kind) && this.host.startupDrawBudget > 0;
+    if (timed) this.host.startupDrawBudget--;
+    const start = timed ? performance.now() : undefined;
+    let started = false;
+    void Promise.resolve().then(() => {
+      if (current !== this.version) return;
+      started = true;
+      return views[this.kind].draw(target, this.host.context, renderedRef);
+    }).then(cleanup => {
+      if (current === this.version) {
+        this.cleanup = cleanup;
+        const body = target.querySelector<HTMLElement>('#lbody');
+        if (body) body.scrollTop = scroll;
+        if (this.kind === 'navigator') {
+          this.updateActive(this.host.activeKind());
+        }
+      } else cleanup?.();
+    }).catch(error => {
+      console.error('MI Planner could not render a workspace view.', { view: this.kind, ref, error });
+      if (current === this.version) target.setText('화면을 열지 못했어요. 탭을 닫고 다시 여세요.');
+    }).finally(() => {
+      if (start !== undefined) performance.measure('mi-planner:mount:' + this.kind, {
+        start, detail: { started, current: current === this.version },
+      });
+    });
+  }
+
+  refreshNavigator(paths: ReadonlySet<string>): void {
+    if (this.kind === 'navigator' && this.slot) updateNavigator(this.slot, paths);
+  }
+
+  followMovedNote(): void {
+    if (this.kind !== 'note') return;
+    const path = this.host.context.data.notes.get(this.ref)?.path;
+    if (path && this.notePath && path !== this.notePath) this.redraw();
+  }
+
+  updateActive(kind: Kind | ''): void {
+    if (this.kind !== 'navigator') return;
+    for (const item of this.root?.querySelectorAll<HTMLElement>('[data-nav]') ?? [])
+      item.classList.toggle('on', item.dataset.nav === kind);
+  }
+
+  paintDensity(): void { if (this.root) this.root.dataset.density = this.host.density; }
+  redraw(): void {
+    // A location jump is a one-time request. Background redraws must not
+    // reveal that issue again and undo a user's later collapse or selection.
+    this.draw(this.kind === 'structure' ? this.ref.replace(/^(board:[^:]+):.+$/, '$1') : this.ref);
+  }
+  focus(): void {
+    if (this.root && !this.root.contains(this.root.ownerDocument.activeElement)) this.root.focus({ preventScroll: true });
+  }
+
+  close(): void {
+    this.version++;
+    this.navigatorData = undefined;
+    this.cleanup?.();
+    this.cleanup = undefined;
+    this.unbind?.();
+    this.host.mounts.delete(this);
+    this.root?.remove();
+    this.root = undefined;
+    this.slot = undefined;
+  }
+}
+
+class MiView extends ItemView {
+  private ref = '';
+  private stateRequest = 0;
+  readonly mount: Mount;
+  constructor(leaf: WorkspaceLeaf, readonly kind: Kind, host: NativeHost) {
+    super(leaf);
+    this.mount = new Mount(kind, host, this.contentEl);
+  }
+  getViewType(): string { return viewType(this.kind); }
+  getDisplayText(): string { return views[this.kind].label; }
+  getIcon(): string { return views[this.kind].icon; }
+  getState(): Record<string, unknown> { return { ...super.getState(), ref: this.ref }; }
+  async setState(state: Record<string, unknown>, result: ViewStateResult): Promise<void> {
+    const request = ++this.stateRequest;
+    await super.setState(state, result);
+    if (request !== this.stateRequest) return;
+    const ref = readRef(state);
+    if (isBoardRequest(this.kind, ref)) {
+      this.ref = '';
+      this.mount.draw(ref);
+    } else {
+      this.ref = ref;
+      this.mount.show(ref);
+    }
+  }
+  async onOpen(): Promise<void> { this.mount.attach(); this.mount.show(this.ref); }
+  async onClose(): Promise<void> {
+    this.stateRequest++;
+    this.mount.close();
+  }
+}
+
+class MiFileView extends TextFileView {
+  private ref = '';
+  private document = '';
+  readonly mount: Mount;
+  constructor(leaf: WorkspaceLeaf, readonly kind: 'day' | 'note' | 'plan', private readonly host: NativeHost) {
+    super(leaf);
+    this.allowNoFile = kind === 'day';
+    this.mount = new Mount(kind, host, this.contentEl);
+  }
+  getViewType(): string { return viewType(this.kind); }
+  getDisplayText(): string { return this.host.displayName(this.kind, this.currentRef()) || this.file?.basename || views[this.kind].label; }
+  getIcon(): string {
+    return this.kind === 'note' && this.host.ready && noteIcon(this.host.context.data, this.currentRef())?.shape || views[this.kind].icon;
+  }
+  syncTab(changed?: string, clear = false) {
+    if (this.kind !== 'note') return;
+    const id = this.currentRef();
+    if (changed && changed !== id) return;
+    // WorkspaceLeaf has no public tab colour API. Never resolve tabs by display text.
+    const header = (this.leaf as WorkspaceLeaf & {tabHeaderEl?: unknown}).tabHeaderEl;
+    if (!header || typeof header !== 'object' || !('querySelector' in header) || typeof header.querySelector !== 'function') return;
+    const el: HTMLElement | null = header.querySelector('.workspace-tab-header-inner-icon');
+    if (!el) return;
+    const choice = !clear && this.host.ready ? noteIcon(this.host.context.data, id) : null;
+    if (choice) {
+      el.dataset.noteIcon = id;
+      paintNoteIcon(el, choice);
+    } else if (el.dataset.noteIcon) {
+      delete el.dataset.noteIcon;
+      paintNoteIcon(el, null);
+    }
+  }
+  getState(): Record<string, unknown> { return { ...super.getState(), ref: this.currentRef() }; }
+  async setState(state: Record<string, unknown>, result: ViewStateResult): Promise<void> {
+    this.ref = readRef(state);
+    await super.setState(state, result);
+    this.mount.show(this.currentRef());
+    this.syncTab();
+  }
+  getViewData(): string { return this.document; }
+  setViewData(data: string): void { this.document = data; }
+  clear(): void { this.document = ''; }
+  override async save(clear?: boolean): Promise<void> { if (clear) this.clear(); }
+  private currentRef(): string { return this.file && this.host.refForPath(this.kind, this.file.path) || this.ref; }
+  async onOpen(): Promise<void> { this.mount.attach(); this.mount.show(this.currentRef()); }
+  async onClose(): Promise<void> { this.syncTab(undefined, true); this.mount.close(); }
+}
+
+type Hotkey = { modifiers: Modifier[]; key: string };
+type NativeCommand = { id: string; name: string; hotkeys?: Hotkey[] };
+type NativeApp = Plugin['app'] & {
+  commands?: { commands: Record<string, NativeCommand>; executeCommandById(id: string): boolean };
+  hotkeyManager?: { getHotkeys(id: string): Hotkey[] | undefined };
+  setting?: { open(): void; openTabById(id: string): void };
+};
+
+const shortcuts: [Hotkey, string, string][] = [
+  [{ modifiers: ['Mod'], key: 'K' }, 'palette', '찾기 팔레트'],
+  [{ modifiers: ['Ctrl'], key: 'Space' }, 'palette', '찾기 팔레트'],
+  [{ modifiers: [], key: '/' }, 'palette', '찾기 팔레트'],
+  [{ modifiers: ['Alt'], key: 'N' }, 'issue-page', '이슈와 페이지 만들기'],
+  [{ modifiers: [], key: 'N' }, 'quick', '이슈 추가'],
+  [{ modifiers: [], key: '[' }, 'left', '왼쪽 사이드바'],
+  [{ modifiers: [], key: ']' }, 'right', '오른쪽 상세'],
+  [{ modifiers: ['Mod', 'Shift'], key: '.' }, 'density', '밀도 바꾸기'],
+  [{ modifiers: ['Mod'], key: 'Z' }, 'undo', '되돌리기'],
+  [{ modifiers: ['Mod', 'Shift'], key: 'Z' }, 'redo', '다시 실행'],
+  [{ modifiers: [], key: '?' }, 'help', '단축키 도움말'],
+];
+
+export class NativeHost {
+  readonly mounts = new Set<Mount>();
+  readonly context: Context;
+  startupDrawBudget = 16;
+  private readonly finder: FindController;
+  private data?: Data;
+  private selection: Selection = {};
+  private history: Selection[] = [];
+  private priorToNote: Selection = {};
+  private readonly sourceLeaves = new WeakMap<WorkspaceLeaf, string>();
+  private unsubscribe?: () => void;
+  private queueFrame?: number;
+  private pendingPaths = new Set<string>();
+  private readonly status: HTMLElement;
+  private saving = 0;
+  private saveFailed = false;
+  private disposed = false;
+
+  constructor(private readonly plugin: Plugin, private readonly options: HostOptions) {
+    const host = this;
+    const ctx = {
+      get data() {
+        if (!host.data) throw new Error('MI workspace data is not ready.');
+        return host.data;
+      },
+      get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
+      open: (kind: Kind, ref?: string) => host.run(host.open(kind, ref)),
+      source: (path: string) => host.run(host.source(path)),
+      select: (selection: Selection) => host.select(selection),
+      refresh: () => host.refresh(),
+      notify: (message: string) => { new Notice(message); },
+      action: (name: string, ref?: string) => host.action(name, ref),
+    } as Context;
+    this.context = ctx;
+    this.finder = new FindController(ctx,()=>this.ready,id=>this.open('note',id));
+    this.status = plugin.addStatusBarItem();
+    this.status.classList.add('mi-root', 'mi-status');
+  }
+
+  private get app(): NativeApp { return this.plugin.app; }
+  get ready(): boolean { return !!this.data && !this.disposed; }
+  get density(): Density { return this.options.settings().density; }
+
+  register(): void {
+    const { plugin, app } = this;
+    const doc = app.workspace.containerEl.ownerDocument;
+    const blank = () => {
+      const target = doc.activeElement;
+      if (!target || (target !== doc.body && !target.closest('.mod-root [data-type=empty], .workspace-split.mod-root')) ||
+          target.closest('.mi-root, input, textarea, select, [contenteditable=true], .workspace-sidedock') ||
+          doc.querySelector('.modal-container, dialog[open], .prompt')) return false;
+      const types: string[] = [];
+      app.workspace.iterateRootLeaves(leaf => { types.push(leaf.view.getViewType()); });
+      return emptyWorkspace(types);
+    };
+    const onEmptyKey = (event: KeyboardEvent) => {
+      if (this.ready && event.target === doc.activeElement && searchKey(event) === 'palette' &&
+          blank() && routePaletteKey(event, this.context)) return false;
+    };
+    const emptyKeys = app.scope.register(null, null, onEmptyKey);
+    // Obsidian 1.13 handles insert-link before app.scope handlers, even on its empty tab.
+    const emptyScope = new Scope(app.scope);
+    emptyScope.register(null, null, onEmptyKey);
+    let pushed = false;
+    const syncEmpty = () => {
+      const needed = this.ready && blank();
+      if (needed === pushed) return;
+      pushed = needed;
+      if (pushed) app.keymap.pushScope(emptyScope);
+      else app.keymap.popScope(emptyScope);
+    };
+    plugin.registerDomEvent(doc, 'focusin', syncEmpty);
+    // Closing a modal can leave BODY active without dispatching focusin.
+    plugin.registerDomEvent(doc, 'focusout', event => {
+      if (!event.relatedTarget) queueMicrotask(syncEmpty);
+    });
+    plugin.registerEvent(app.workspace.on('layout-change', syncEmpty));
+    plugin.register(() => {
+      if (pushed) app.keymap.popScope(emptyScope);
+      app.scope.unregister(emptyKeys);
+    });
+    const scheme = app.workspace.containerEl.ownerDocument.defaultView!.matchMedia('(prefers-color-scheme: dark)');
+    const applySystem = () => {
+      if (this.options.settings().appearance === 'system') this.applyAppearance(true);
+    };
+    scheme.addEventListener('change', applySystem);
+    plugin.register(() => scheme.removeEventListener('change', applySystem));
+    app.workspace.onLayoutReady(() => { if (!this.disposed) this.applyAppearance(); });
+    // Obsidian calls getViewType in its base constructor, before parameter properties exist.
+    for (const kind of kinds) {
+      const type = viewType(kind);
+      const View = isFileView(kind)
+        ? class extends MiFileView { override getViewType() { return type; } }
+        : class extends MiView { override getViewType() { return type; } };
+      plugin.registerView(type, leaf => isFileView(kind)
+        ? new (View as typeof MiFileView)(leaf, kind, this)
+        : new (View as typeof MiView)(leaf, kind, this));
+    }
+    this.finder.install(plugin);
+    for (const command of this.commands(true)) {
+      const item = plugin.addCommand({ id: command.id, name: command.title, checkCallback: checking => {
+        if (!this.ready || (command.id === 'remove-image-embed' && !selectedImageAction(this.context))) return false;
+        if (command.id === 'choose-note-icon' && !this.noteButton()) return false;
+        if (command.id === 'toggle-note-branches' && !this.branchButton()) return false;
+        if (command.id.startsWith('find-body') && !this.finder.available()) return false;
+        if (!checking) command.run();
+        return true;
+      } });
+      item.name = `MI: ${command.title}`;
+    }
+    plugin.addRibbonIcon('layout-dashboard', 'MI 탐색', () => this.run(this.open('navigator')));
+    plugin.addRibbonIcon('search', 'MI 찾기', () => this.action('palette'));
+    plugin.addRibbonIcon('sun', 'MI 오늘', () => this.run(this.open('today')));
+    plugin.addRibbonIcon('circle-help', 'MI 단축키 도움말', () => this.action('help'));
+    try {
+      plugin.register(around(WorkspaceLeaf.prototype, 'setViewState', original => {
+        const host = this;
+        return async function (this: WorkspaceLeaf, state, ...args) {
+          const redirected = host.redirect(this, state);
+          if (redirected === state) return original.call(this, state, ...args);
+          try { await original.call(this, redirected, ...args); }
+          catch (error) {
+            console.warn('MI Planner fell back to the native Markdown editor.', error);
+            await original.call(this, state, ...args);
+            host.banner(this);
+          }
+        };
+      }));
+    } catch (error) { console.warn('MI Planner could not intercept native Markdown opens.', error); }
+    plugin.registerEvent(app.workspace.on('layout-change', () => {
+      if (this.ready) for (const leaf of app.workspace.getLeavesOfType('mi-note')) {
+        if (leaf.view instanceof MiFileView) leaf.view.syncTab();
+      }
+    }));
+    plugin.registerEvent(app.workspace.on('file-open', () => {
+      const leaf = app.workspace.getMostRecentLeaf(app.workspace.rootSplit);
+      if (leaf) this.banner(leaf);
+    }));
+    plugin.registerEvent(app.workspace.on('active-leaf-change', leaf => {
+      const kind = this.activeKind();
+      if (this.ready && leaf?.view instanceof MiFileView && leaf.view.kind === 'note') {
+        const ref = readRef(leaf.getViewState().state ?? {});
+        if (this.context.data.notes.has(ref)) this.selectNote(ref);
+      } else if (leaf && this.selection.note && kind && !isDock(kind) && kind !== 'note') {
+        this.select(this.priorToNote);
+      }
+      for (const mount of this.mounts) mount.updateActive(kind);
+    }));
+    const activeWindow = app.workspace.containerEl.ownerDocument.defaultView;
+    if (activeWindow) {
+      let compact = false;
+      let narrow = false;
+      const resize = () => {
+        if (activeWindow.innerWidth < 1180 && !compact) app.workspace.rightSplit.collapse();
+        if (activeWindow.innerWidth < 980 && !narrow) app.workspace.leftSplit.collapse();
+        compact = activeWindow.innerWidth < 1180;
+        narrow = activeWindow.innerWidth < 980;
+      };
+      let shownDate = this.context.today;
+      let checkingDate = false;
+      const syncDate = async () => {
+        if (!this.ready || checkingDate || shownDate === this.context.today) return;
+        checkingDate = true;
+        try {
+          for (const root of Array.from(activeWindow.document.querySelectorAll<HTMLElement>('.mi-today #jrHost > div'))) {
+            if (!await flushEditor(root)) return;
+          }
+          if (!this.ready) return;
+          shownDate = this.context.today;
+          for (const mount of this.mounts) if (mount.kind === 'today' || mount.kind === 'navigator') mount.redraw();
+          this.paintStatus();
+        } finally { checkingDate = false; }
+      };
+      const sync = () => this.run(syncDate());
+      plugin.registerInterval(activeWindow.setInterval(sync, 15000));
+      activeWindow.addEventListener('focus', sync);
+      plugin.register(() => activeWindow.removeEventListener('focus', sync));
+      activeWindow.addEventListener('resize', resize);
+      plugin.register(() => activeWindow.removeEventListener('resize', resize));
+    }
+  }
+
+  setData(data: Data): void {
+    this.unsubscribe?.();
+    const record = async (promise: Promise<void>, label: string) => {
+      await this.track(promise);
+      if (this.disposed || !/할일로 올리기|노트 트리 편집/.test(label)) return;
+      const last = data.captureUndo?.();
+      if (last?.label === label) undoToast(this.context, label, () => this.track(last.run()));
+    };
+    this.data = { ...data,
+      tree: data.tree && { ...data.tree, apply: (moves, writes) => record(data.tree!.apply(moves,writes), '노트 트리 편집') },
+      commit: (label,writes) => record(data.commit(label,writes),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
+      undo: () => { dismissUndo(this.context); return this.track(data.undo()); },
+      redo: () => { dismissUndo(this.context); return this.track(data.redo()); },
+    };
+    Object.assign(this.context, actions(this.context));
+    const prior = data.state<Selection>('lastSelection', {});
+    if (prior?.issue && data.issues.has(prior.issue)) this.selection = prior;
+    this.unsubscribe = data.subscribe(path => {
+      if (path === GUIDE || path === SCHEMA) return;
+      if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) invalidatePalette(this.context.data);
+      this.scheduleRefresh(path);
+    });
+    for (const mount of this.mounts) mount.redraw();
+    this.paintStatus();
+  }
+
+  private stateRef(kind: Kind): string {
+    const [leaf] = this.app.workspace.getLeavesOfType(viewType(kind));
+    return readRef(leaf?.getViewState().state ?? {});
+  }
+
+  welcome?: HTMLElement;
+
+  async showStart(firstRun=false): Promise<void> {
+    const { workspace } = this.app;
+    const navStart = performance.now();
+    await workspace.ensureSideLeaf(viewType('navigator'), 'left', { reveal: true });
+    performance.measure('mi-planner:ensureSideLeaf:navigator', { start: navStart });
+    const data = this.context.data;
+    const prior = data.state<Selection>('lastSelection', {});
+    const previous = this.selection;
+    if (prior.issue && data.issues.has(prior.issue)) this.selection = prior;
+    else {
+      let first = '';
+      for (const issue of data.issues.values()) {
+        if (issue.status === 'doing' && issue.planned === this.context.today &&
+          (!first || issue.id.localeCompare(first) < 0)) first = issue.id;
+      }
+      this.selection = first ? { issue: first } : {};
+    }
+    if (previous.issue !== this.selection.issue || previous.note !== this.selection.note ||
+      previous.step !== this.selection.step || previous.plan !== this.selection.plan) this.refresh('inspector');
+    const inspectorStart = performance.now();
+    await workspace.ensureSideLeaf(viewType('inspector'), 'right', { reveal: true });
+    performance.measure('mi-planner:ensureSideLeaf:inspector', { start: inspectorStart });
+    const initial = this.options.settings().start === 'plan' && this.context.data.plans.size ? 'plan' : 'today';
+    const saved = data.state<{kind:Kind,ref:string}|null>('lastView', null);
+    const canRestore = saved && typeof saved.ref === 'string' && kinds.includes(saved.kind) && !isDock(saved.kind)
+      && (saved.kind !== 'plan' || data.plans.has(saved.ref))
+      && (saved.kind !== 'day' || isDateKey(saved.ref))
+      && (saved.kind !== 'note' || data.notes.has(saved.ref) || data.issues.has(saved.ref));
+    if (!firstRun && saved && canRestore) await this.open(saved.kind, saved.kind === 'structure' ? '' : saved.ref);
+    else await this.open(initial);
+    this.startupDrawBudget = 0;
+    const width = workspace.containerEl.ownerDocument.defaultView?.innerWidth ?? 1440;
+    if (width < 1180) workspace.rightSplit.collapse();
+    if (width < 980) workspace.leftSplit.collapse();
+  }
+
+  async open(kind: Kind, ref = ''): Promise<void> {
+    if (!this.ready) return;
+    const { workspace } = this.app;
+    if (kind === 'inspector') {
+      if (ref && this.context.data.issues.has(ref)) this.select({ issue: ref });
+      else if (ref) {
+        const step = (await getStepIndex(this.context.data)).find(item => item.step === ref);
+        if (step) this.select({ step: ref, plan: step.plan });
+      }
+      await workspace.ensureSideLeaf(viewType(kind), 'right', { reveal: true });
+      return;
+    }
+    if (kind === 'navigator') { await workspace.ensureSideLeaf(viewType(kind), 'left', { reveal: true }); return; }
+    const { data, today } = this.context;
+    if (kind === 'plan' && !ref) ref = data.plans.keys().next().value ?? '';
+    if (kind === 'day' && !isDateKey(ref)) ref = today;
+    const path = kind === 'plan' ? data.plans.get(ref)?.path : kind === 'note' ? data.notes.get(ref)?.path ?? data.issues.get(ref)?.path ?? ref : kind === 'day' ? data.journals.get(ref) : undefined;
+    const file = path ? this.app.vault.getFileByPath(path) : null;
+    if ((kind === 'note' || kind === 'plan') && !file) {
+      this.context.notify(kind === 'plan' ? '열 수 있는 Plan이 없어요. 제품을 가져오세요.' : '노트 파일을 찾을 수 없어요. 목록을 다시 확인하세요.');
+      return;
+    }
+    const list = workspace.getLeavesOfType(viewType(kind));
+    const leaf = list.find(candidate => {
+      const state = candidate.getViewState().state;
+      if (file) return state?.file === file.path;
+      return !isFileView(kind) || state?.ref === ref;
+    }) ?? workspace.getLeaf('tab');
+    const state = { ref, ...(file ? { file: file.path } : {}) };
+    const existing = leaf.getViewState();
+    if (existing.type !== viewType(kind) || existing.state?.ref !== ref || existing.state?.file !== state.file) {
+      await leaf.setViewState({ type: viewType(kind), state });
+    }
+    await workspace.revealLeaf(leaf);
+    workspace.setActiveLeaf(leaf, { focus: true });
+    if (leaf.view instanceof MiView || leaf.view instanceof MiFileView) leaf.view.mount.focus();
+    if (kind === 'note' && data.notes.has(ref)) this.selectNote(ref);
+    else if (kind !== 'note' && this.selection.note) this.select(this.priorToNote);
+    await data.remember('lastView',{kind,ref:isBoardRequest(kind, ref) ? '' : ref});
+  }
+
+  async source(path: string): Promise<void> {
+    const file = this.app.vault.getFileByPath(path);
+    if (!file) { this.context.notify('원문 파일을 찾을 수 없어요. 파일 위치를 확인하세요.'); return; }
+    const { workspace } = this.app;
+    const leaf = workspace.getMostRecentLeaf(workspace.rootSplit) ?? workspace.getLeaf('tab');
+    this.sourceLeaves.set(leaf, path);
+    await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source' } });
+    await workspace.revealLeaf(leaf);
+  }
+
+  private typeFor(path: string): 'day' | 'note' | 'plan' | undefined {
+    const fields = this.app.metadataCache.getCache(path)?.frontmatter;
+    if (fields?.mi_type === 'plan') return 'plan';
+    if (fields?.mi_type === 'journal') return 'day';
+    if (fields?.mi_type === 'note' || fields?.mi_type === 'issue') return 'note';
+    return undefined;
+  }
+
+  refForPath(kind: Kind, path: string): string {
+    if (kind === 'day') return /(?:^|\/)(\d{4}-\d{2}-\d{2})\.md$/.exec(path)?.[1] ?? '';
+    const id = this.app.metadataCache.getCache(path)?.frontmatter?.mi_id;
+    return typeof id === 'string' ? id : path;
+  }
+
+  displayName(kind: Kind, ref: string): string {
+    if (kind === 'day') return isDateKey(ref) ? ref : '';
+    if (kind === 'note') return this.data?.notes.get(ref)?.title ?? this.data?.issues.get(ref)?.title ?? '';
+    const plan = this.data?.plans.get(ref);
+    return plan ? `${plan.productName} · ${plan.plan}` : '';
+  }
+
+  private redirect(leaf: WorkspaceLeaf, state: ViewState): ViewState {
+    const path = state.state?.file;
+    const source = this.sourceLeaves.get(leaf);
+    if (source && source !== path) this.sourceLeaves.delete(leaf);
+    if (!this.ready || state.type !== 'markdown' || typeof path !== 'string' || source === path) return state;
+    const kind = this.typeFor(path);
+    return kind ? { ...state, type: viewType(kind), state: { ...state.state, ref: this.refForPath(kind, path) } } : state;
+  }
+
+  private banner(leaf: WorkspaceLeaf): void {
+    const state = leaf.getViewState();
+    const path = state.state?.file;
+    if (!this.ready || state.type !== 'markdown' || typeof path !== 'string' || !(leaf.view instanceof ItemView)) return;
+    const container = leaf.view.contentEl;
+    container.querySelector('.mi-switch-view')?.remove();
+    const kind = this.typeFor(path);
+    if (!kind) return;
+    const button = container.createEl('button', { text: 'MI로 열기', cls: 'mi-switch-view', attr: { type: 'button' }, prepend: true });
+    button.addEventListener('click', () => {
+      this.sourceLeaves.delete(leaf);
+      this.run(leaf.setViewState({ type: viewType(kind), state: { file: path, ref: this.refForPath(kind, path) } }));
+    });
+  }
+
+  activeKind(): Kind | '' {
+    const active = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.getViewState().type;
+    return kinds.find(kind => viewType(kind) === active) ?? '';
+  }
+
+  private selectNote(note:string): void {
+    const {step,plan} = this.selection;
+    const linked = step && this.context.data.notes.get(note)?.step === step;
+    this.select(linked ? {note,step,plan} : {note});
+  }
+
+  private select(value: Selection): void {
+    if (value.note === this.selection.note && value.issue === this.selection.issue && value.step === this.selection.step && value.plan === this.selection.plan) return;
+    if (this.selection.note || this.selection.issue || this.selection.step) this.history = [...this.history.slice(-29), this.selection];
+    if (value.note && !this.selection.note) this.priorToNote = this.selection;
+    this.selection = value;
+    if(this.ready) this.run(this.context.data.remember('lastSelection',value));
+    this.refresh('inspector');
+    for (const mount of this.mounts) mount.refreshNavigator(new Set());
+    if (value.issue || value.step) this.run(this.app.workspace.ensureSideLeaf(viewType('inspector'), 'right', { reveal: true }));
+  }
+
+  refresh(kind?: Kind): void {
+    for (const mount of this.mounts) if (kind ? mount.kind === kind : isDock(mount.kind) || mount.kind === 'structure') mount.redraw();
+    this.paintStatus();
+  }
+
+  private appliedAppearance?: MiSettings['appearance'];
+  private applyAppearance(force = false) {
+    const mode = this.options.settings().appearance;
+    if (!mode || (!force && mode === this.appliedAppearance)) return;
+    const doc = this.app.workspace.containerEl.ownerDocument;
+    const dark = mode === 'system' ? doc.defaultView!.matchMedia('(prefers-color-scheme: dark)').matches : mode === 'dark';
+    if (doc.body.classList.contains('theme-dark') !== dark) {
+      const commands = this.app.commands;
+      const id = dark ? 'theme:use-dark' : 'theme:use-light';
+      if (!commands?.executeCommandById(id) && !commands?.executeCommandById('theme:toggle-light-dark')) {
+        this.context.notify('모양을 바꾸지 못했어요. 설정에서 테마를 확인하세요.');
+        return;
+      }
+    }
+    this.appliedAppearance = mode;
+  }
+
+  repaintSettings(): void {
+    this.applyAppearance();
+    for (const mount of this.mounts) mount.paintDensity();
+    this.refresh();
+  }
+
+  private scheduleRefresh(path: string): void {
+    this.pendingPaths.add(path);
+    if (this.disposed || this.queueFrame !== undefined) return;
+    this.queueFrame = window.requestAnimationFrame(() => {
+      this.queueFrame = undefined;
+      const paths = this.pendingPaths;
+      this.pendingPaths = new Set();
+      for (const mount of this.mounts) mount.refreshNavigator(paths);
+      this.paintStatus();
+      for (const mount of this.mounts) mount.followMovedNote();
+      if (this.selection.note) this.refresh('inspector');
+    });
+  }
+
+  private paintStatus(): void {
+    if (!this.ready) return;
+    this.status.dataset.density = this.density;
+    renderStatusbar(this.status, this.context, this.density, this.saving ? '저장 중' : this.saveFailed ? '저장 실패' : '저장됨');
+  }
+
+  private async track<T>(promise: Promise<T>): Promise<T> {
+    this.saving++;
+    this.paintStatus();
+    try {
+      const result = await promise;
+      this.saveFailed = false;
+      return result;
+    } catch (error) { this.saveFailed = true; throw error; }
+    finally { this.saving--; this.paintStatus(); }
+  }
+
+  private run(promise: Promise<unknown>): void {
+    void promise.catch(error => {
+      console.error('MI Planner workspace action failed.', error);
+      this.context.notify(error instanceof Error ? error.message : '작업을 완료하지 못했어요. 다시 시도하세요.');
+    });
+  }
+
+  action(name: string, ref?: string): void {
+    if (name === 'settings') {
+      this.app.setting?.open();
+      this.app.setting?.openTabById(this.plugin.manifest.id);
+      return;
+    }
+    if (!this.ready) return;
+    const ctx = this.context;
+    const activePlan = ref || ctx.selection.plan || (this.activeKind() === 'plan' ? this.stateRef('plan') : undefined);
+    switch (name) {
+      case 'note-icon-changed': {
+        if (!ref) return;
+        const docs = new Set<Document>([this.app.workspace.containerEl.ownerDocument]);
+        this.app.workspace.iterateAllLeaves(leaf => {
+          docs.add(leaf.view.containerEl.ownerDocument);
+          if (leaf.view instanceof MiFileView) leaf.view.syncTab(ref);
+        });
+        for (const doc of docs) doc.dispatchEvent(new CustomEvent(noteIconChanged, {detail: {noteId: ref}}));
+        break;
+      }
+      case 'back': this.selection = this.history.pop() ?? {}; this.refresh('inspector'); break;
+      case 'palette': openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined); break;
+      case 'step-link': openPalette(this.app, ctx, this.commands(), this.density, ref || ctx.selection.issue); break;
+      case 'import': openImport(ctx, activePlan); break;
+      case 'packin': openPack(ctx, 'in', activePlan); break;
+      case 'packout': openPack(ctx, 'out', activePlan); break;
+      case 'quick': {
+        const root = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view.containerEl;
+        const add = this.activeKind() === 'structure' ? root?.querySelector<HTMLButtonElement>('[data-action="add"], button[aria-label="이슈 추가"]') : null;
+        if (add) add.click();
+        else ctx.open('today', 'quick-add');
+        break;
+      }
+      case 'issue-page': showIssuePage(ctx); break;
+      case 'child-plain': this.newNote(ref, undefined, true); break;
+      case 'newhtml': this.newNote(ref, 'html'); break;
+      case 'newnote': this.newNote(ref); break;
+      case 'left': this.app.workspace.leftSplit.toggle(); break;
+      case 'right': this.app.workspace.rightSplit.toggle(); break;
+      case 'density': {
+        const densities = Object.keys(DENSITIES) as Density[];
+        this.run(this.options.update({ density: densities[(densities.indexOf(this.density) + 1) % densities.length] }));
+        break;
+      }
+      case 'undo': this.run(ctx.data.undo().then(() => ctx.refresh())); break;
+      case 'redo': this.run(ctx.data.redo().then(() => ctx.refresh())); break;
+      case 'help': this.help(); break;
+      case 'open-link': if (ref) this.run(this.app.workspace.openLinkText(ref, this.app.workspace.getActiveFile()?.path ?? '', 'tab')); break;
+      case 'theme': {
+        const dark = this.app.workspace.containerEl.ownerDocument.body.classList.contains('theme-dark');
+        this.run(this.options.update({appearance: dark ? 'light' : 'dark'}));
+        break;
+      }
+    }
+  }
+
+  private newNote(folder?: string, page?: 'html', plain = false): void {
+    const modal = new Modal(this.app);
+    modal.setTitle(page ? '새 HTML 페이지' : '새 노트');
+    const form = modal.contentEl.createEl('form');
+    const input = form.createEl('input', { attr: { 'aria-label': '노트 제목', placeholder: '노트 제목', required: 'required' } });
+    const button = form.createEl('button', { text: '만들기', cls: 'mod-cta', attr: { type: 'submit' } });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      button.disabled = true;
+      if (plain && folder && this.context.data.tree) {
+        const name = input.value.trim();
+        if (!name || /[\\/:*?"<>|]|^\.|[. ]$/.test(name)) {
+          this.context.notify('노트 제목에 쓸 수 있는 이름을 입력하세요.');
+          button.disabled = false;
+          return;
+        }
+        const path = folder + '/' + name + '.md';
+        this.run(this.context.data.tree.plain(path).then(async () => {
+          modal.close();
+          const file = this.app.vault.getFileByPath(path);
+          if (file) await this.app.workspace.getLeaf().openFile(file);
+        }).finally(() => { button.disabled = false; }));
+        return;
+      }
+      this.run(this.context.newNote(input.value, undefined, folder, page).then(note => {
+        modal.close();
+        this.context.open('note', note.id);
+      }).finally(() => { button.disabled = false; }));
+    });
+    modal.open();
+    input.focus();
+  }
+
+  private help(): void {
+    const modal = new Modal(this.app);
+    modal.setTitle('MI 단축키');
+    const list = modal.contentEl.createEl('ul');
+    for (const [key, , label] of shortcuts) list.createEl('li', { text: `${hotkeyLabel(key)} · ${label}` });
+    modal.open();
+  }
+
+  private noteButton() {
+    const view = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view;
+    if (!(view instanceof MiFileView) || view.kind !== 'note') return;
+    const button = view.containerEl.querySelector<HTMLButtonElement>('[data-choose-icon]');
+    const id = button?.querySelector<HTMLElement>('[data-note-icon]')?.dataset.noteIcon;
+    if (id && id === view.getState().ref && this.context.data.notes.has(id)) return button;
+  }
+
+  private branchButton() {
+    return this.app.workspace.getLeavesOfType('mi-nav')[0]?.view.containerEl
+      .querySelector<HTMLButtonElement>('[data-action="toggle-note-branches"]:enabled:not([aria-busy])');
+  }
+
+  private commands(register = false): PaletteCommand[] {
+    const remove = selectedImageAction(this.context);
+    const iconTarget = register ? undefined : this.noteButton();
+    const image: PaletteCommand = { id: 'remove-image-embed', title: '본문에서 이미지 삭제', glyph: 'trash',
+      run: register ? () => selectedImageAction(this.context)?.() : () => remove?.() };
+    const open = (kind: Kind) => () => this.context.open(kind);
+    const command = (id: string, title: string, glyph: PaletteCommand['glyph'], action: string, hint?: string): PaletteCommand =>
+      ({ id, title, glyph, hint, run: () => this.action(action) });
+    return [
+      { id: 'today', title: '오늘 열기', glyph: 'sun', run: open('today') },
+      { id: 'tasks', title: '할일 열기', glyph: 'check', run: open('tasks') },
+      { id: 'week', title: '주간 일지 열기', glyph: 'cal', run: open('week') },
+      { id: 'month', title: '월간 일지 열기', glyph: 'calm', run: open('month') },
+      { id: 'structure', title: '구조 열기', glyph: 'tree', run: open('structure') },
+      { id: 'evaluation', title: '평가 현황판 열기', glyph: 'table', run: open('evaluation') },
+      command('issue-page', '이슈와 페이지 만들기', 'file', 'issue-page', 'Alt N'),
+      command('new-html', '새 HTML 페이지', 'code', 'newhtml'),
+      { id: 'plan', title: '제품 · Step 열기', glyph: 'box', run: open('plan') },
+      command('quick-add', '이슈 추가', 'plus', 'quick', 'N'), command('palette', '찾기 팔레트', 'search', 'palette', 'Ctrl K / Ctrl Space'),
+      command('import', '엑셀에서 Step 가져오기', 'imp', 'import'), command('pack-in', '제품 팩 가져오기', 'pack', 'packin'),
+      command('pack-out', '제품 팩 내보내기', 'exp', 'packout'), command('new-note', '새 노트', 'file', 'newnote'),
+      ...(register || iconTarget ? [{ id: 'choose-note-icon', title: '노트 아이콘 변경',
+        glyph: 'star' as const, run: () => {
+          const current = this.noteButton();
+          if (register || current === iconTarget) current?.click();
+        } }] : []),
+      ...(register || this.branchButton() ? [{ id: 'toggle-note-branches', title: '노트 전체 접기/펼치기',
+        glyph: 'collapse' as const, run: () => this.branchButton()?.click() }] : []),
+      command('density', '밀도 바꾸기', 'rows', 'density', 'Ctrl Shift .'), command('theme', '테마 바꾸기 (라이트/다크)', 'moon', 'theme'),
+      command('left', '왼쪽 사이드바 접기/펴기', 'pl', 'left', '['), command('right', '오른쪽 상세 접기/펴기', 'pr', 'right', ']'),
+      ...(register || this.finder.available() ? [
+        { id:'find-body', title:'현재 본문 찾기와 바꾸기', glyph:'search' as const, hint:'Ctrl F', run:()=>this.finder.command(false) },
+        { id:'find-body-all', title:'전체 노트 본문 찾기', glyph:'search' as const, hint:'Ctrl Shift F', run:()=>this.finder.command(true) },
+      ] : []),
+      ...(register || remove ? [image] : []),
+      command('undo', '되돌리기', 'undo', 'undo'), command('redo', '다시 실행', 'undo', 'redo'),
+      command('settings', '설정', 'gear', 'settings'), command('help', '단축키 도움말', 'help', 'help', '?'),
+    ];
+  }
+
+  conflicts(): string[] {
+    const used = new Map<string, string>();
+    for (const command of Object.values(this.app.commands?.commands ?? {})) {
+      if (command.id.startsWith(this.plugin.manifest.id + ':')) continue;
+      for (const key of this.app.hotkeyManager?.getHotkeys(command.id) ?? command.hotkeys ?? []) used.set(hotkeyLabel(key), command.name);
+    }
+    return shortcuts.flatMap(([key, , label]) => {
+      const text = hotkeyLabel(key);
+      const conflict = used.get(text);
+      return conflict ? [`${text} · ${label} / ${conflict}`] : [];
+    });
+  }
+
+  bindKeys(root: HTMLElement, kind: Kind): () => void {
+    const scope = new Scope(this.app.scope);
+    const abort = new AbortController();
+    const capture = { capture: true, signal: abort.signal };
+    trackComposition(root, abort.signal);
+    const palette = (event: KeyboardEvent) => {
+      if (root.contains(root.ownerDocument.activeElement) && routePaletteKey(event, this.context)) return false;
+    };
+    scope.register(null, null, palette);
+    root.addEventListener('keydown', palette, capture);
+    for (const modifiers of [['Mod'],['Mod','Shift']] as Modifier[][]) scope.register(modifiers,'F',event=>{
+      if (root.contains(event.target as Node) && findShortcut(root.ownerDocument,event)) return false;
+    });
+    for (const [key, action] of shortcuts) if (!(action === 'palette' && (key.key !== '/' || kind === 'tasks'))) scope.register(key.modifiers, key.key, event => {
+      if (event.isComposing || event.keyCode === 229 || isEditing(event.target) || !root.contains(root.ownerDocument.activeElement)) return;
+      if (action === 'quick' && kind !== 'today' && kind !== 'structure') return;
+      if ((action === 'undo' || action === 'redo') && (kind === 'structure' || kind === 'plan' || kind === 'evaluation')) return;
+      this.action(action);
+      return false;
+    });
+    let pushed = false;
+    const enter = () => { if (!pushed) { pushed = true; this.app.keymap.pushScope(scope); } };
+    const leave = () => { if (pushed) { pushed = false; this.app.keymap.popScope(scope); } };
+    root.addEventListener('focusin', enter, {signal: abort.signal});
+    root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget as Node | null)) leave(); }, {signal: abort.signal});
+    return () => { abort.abort(); leave(); };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    dismissUndo(this.context);
+    this.unsubscribe?.();
+    if (this.queueFrame !== undefined) window.cancelAnimationFrame(this.queueFrame);
+    for (const mount of this.mounts) mount.close();
+    for (const kind of kinds) this.app.workspace.detachLeavesOfType(viewType(kind));
+  }
+}
+
+function hotkeyLabel(hotkey: Hotkey): string {
+  const key = hotkey.key === ' ' || hotkey.key.toLowerCase() === 'space' ? 'Space' : hotkey.key.toUpperCase();
+  return [...hotkey.modifiers.map(modifier => modifier === 'Mod' ? 'Ctrl' : modifier).sort(), key].join('+');
+}

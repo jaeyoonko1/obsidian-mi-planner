@@ -1,0 +1,374 @@
+/* Aurora only. Keep the virtual row heights in sync with the view renderers. */
+@container style(--mi-aurora: 1) {
+  .mi-root {
+    --mi-inset-panel: color-mix(in srgb, var(--mi-bg-elev) 92%, transparent);
+    --mi-inset-border: var(--mi-px-1) solid var(--mi-line);
+    --mi-inset-marker: inset var(--mi-px-2) 0 var(--mi-accent);
+    --mi-inset-link: color-mix(in srgb, var(--mi-link-fg) 82%, var(--mi-text));
+  }
+
+  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> .mo, > .wk, > [id="tl2"])) {
+    & .vh, & .seg { flex-wrap: wrap; }
+    & .vh h1 { white-space: nowrap; }
+    & .hint {
+      max-height: none;
+      border-top: none;
+      white-space: normal;
+      color: var(--mi-muted);
+    }
+    & .hint span { overflow-wrap: anywhere; }
+    & .srch {
+      border-radius: var(--mi-px-8);
+      max-width: var(--mi-pct-100);
+      min-width: min(var(--mi-px-200), var(--mi-pct-100));
+    }
+    & .srch:focus-within { border-color: var(--mi-cyan); }
+    & .btn:not(.pri, .ghost, .danger, .on) {
+      background: var(--seg-bg);
+      border-color: var(--mi-line);
+      border-radius: var(--mi-px-8);
+    }
+    & .btn:not(.pri):hover { background: var(--mi-hover); }
+    & .btn.pri {
+      background: linear-gradient(var(--mi-primary-bg), var(--mi-primary-hover));
+      box-shadow: 0 var(--mi-px-4) var(--mi-px-14) color-mix(in srgb, var(--mi-primary-bg) 30%, transparent);
+      border-radius: var(--mi-px-9);
+      font-weight: 600;
+    }
+    & .btn.pri:hover { background: var(--mi-primary-hover); }
+    & .ir.sel, & .str.sel, & .grr.sel {
+      background: var(--nav-on);
+      box-shadow: var(--mi-inset-marker);
+    }
+    & .ir .ck:not(.done) .box { border-color: var(--mi-muted); border-radius: var(--mi-px-5); }
+    & .ir .ti .meta, & .sub { color: var(--mi-muted); font-size: var(--mi-px-12); }
+  }
+
+  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk > .pane, .wk .day,
+      .mo, [id="tl2"], .mi-eval-page .eval-row, .mi-eval-page .eb-summary, .mi-eval-page .eb-scroll) {
+    background: var(--mi-inset-panel);
+    border: var(--mi-inset-border);
+    border-radius: var(--mi-px-14);
+    box-shadow: var(--shadow-1);
+  }
+  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk, .mo, [id="tl2"]) {
+    margin-inline: var(--mi-pad);
+  }
+  .mi-root :is(.wk, .mo) { margin-bottom: var(--mi-px-12); }
+  .mi-root :is(.mi-plan .grh, .mi-structure .sth, .mo .hd, .mo .wd) {
+    background: var(--mi-bg-input);
+    color: var(--mi-muted);
+    font-size: var(--mi-px-12);
+    font-weight: 600;
+  }
+  .mi-root :is(.mi-plan .grr, .mi-structure .str) { font-size: var(--mi-px-13); }
+  .mi-root :is(.mi-plan .grr.grp, .mi-structure .mi-structure-group) {
+    background: var(--mi-bg-input);
+    color: var(--mi-text-2);
+  }
+  .mi-root :is(.mi-plan .grr.grp, .mi-structure .mi-structure-group):hover {
+    background: var(--mi-hover);
+  }
+  .mi-root .mi-structure .str :is(.no, .path) { color: var(--mi-muted); }
+  .mi-root .mi-structure .str .nm { min-width: 0; }
+  .mi-root .mi-structure .str .pslink { color: var(--mi-inset-link); }
+  .mi-root .mi-structure [data-structure-toolbar] .lvchip {
+    border-color: transparent;
+    padding-inline: var(--mi-px-5);
+  }
+  .mi-root .mi-structure .st:focus-visible,
+  .mi-root #tl2:focus-visible { outline-offset: calc(-1 * var(--mi-px-2)); }
+
+  .mi-root .mi-plan {
+    --mi-stage-plan: var(--mi-muted);
+    --mi-stage-sample: var(--mi-violet);
+    --mi-stage-recipe: var(--mi-accent);
+    --mi-stage-validate: var(--yellow);
+    --mi-stage-link: var(--mi-cyan);
+    --mi-stage-stable: var(--mi-green);
+  }
+  .mi-root .mi-plan .sum {
+    margin-bottom: var(--mi-px-10);
+    padding: var(--mi-px-14) var(--mi-pad);
+  }
+  .mi-root .mi-plan .sum > div { min-width: 0; }
+  .mi-root .mi-plan .sum .bar {
+    width: var(--mi-pct-100);
+    gap: var(--mi-px-2);
+    height: var(--mi-px-8);
+  }
+  .mi-root .mi-plan .legend i { border-radius: var(--mi-pct-50); }
+  .mi-root .mi-plan .grr :is(.mi-plan-code, .c-ppid .mono) { color: var(--mi-inset-link); }
+  .mi-root :is(.mi-plan .big, .mi-eval-page .eb-big b) {
+    font: 650 calc(2 * var(--mi-px-16))/1.1 var(--mi-font-d);
+    color: var(--mi-inset-link);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Existing filter buttons keep their bindings and pressed states. */
+  .mi-root :is(.mi-plan .mi-plan-filters, .mi-eval-page .eb-tools .chips) {
+    background: var(--seg-bg);
+    border: var(--mi-inset-border);
+    border-radius: var(--mi-px-9);
+    padding: var(--mi-px-2);
+    gap: var(--mi-px-2);
+    max-width: var(--mi-pct-100);
+    flex-wrap: wrap;
+  }
+  .mi-root :is(.mi-plan .mi-plan-filters, .mi-eval-page .eb-tools .chips) button.chip {
+    background: transparent;
+    color: var(--mi-muted);
+    border: none;
+    border-radius: var(--mi-px-7);
+    height: var(--mi-px-24);
+    padding-inline: var(--mi-px-10);
+    font: 500 var(--mi-px-12)/1.25 var(--mi-font);
+    transition: background-color var(--mi-motion) var(--mi-ease), color var(--mi-motion) var(--mi-ease);
+  }
+  .mi-root :is(.mi-plan .mi-plan-filters, .mi-eval-page .eb-tools .chips) button.chip:hover {
+    color: var(--mi-text);
+  }
+  .mi-root :is(.mi-plan .mi-plan-filters, .mi-eval-page .eb-tools .chips) button.chip[aria-pressed="true"] {
+    background: var(--mi-seg-fill);
+    color: var(--mi-seg-ink);
+    box-shadow: var(--mi-segment-shadow);
+  }
+  .mi-root .mi-eval-page :is(.eval-title h2, .eval-hero h1) {
+    font: 650 var(--mi-px-24)/1.25 var(--mi-font-d);
+    letter-spacing: calc(-1 * var(--mi-em-0-025));
+  }
+  .mi-root .mi-eval-page :is(.eval-row, .eb-tools, .fgroup, .eb-sum-text) {
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .mi-root .mi-eval-page .card.eval-row {
+    flex-direction: row;
+    text-align: left;
+    justify-content: space-between;
+    padding: var(--mi-px-14) var(--mi-pad);
+  }
+  .mi-root .mi-eval-page .eval-row .quiet {
+    padding-inline: 0;
+    border: none;
+    background: transparent;
+    color: var(--mi-text);
+  }
+  .mi-root .mi-eval-page .eval-row .quiet:hover { color: var(--mi-inset-link); }
+  .mi-root .mi-eval-page .eb-view { min-width: 0; }
+  .mi-root .mi-eval-page .eb-view .eb-scroll {
+    min-height: var(--mi-px-240);
+  }
+  .mi-root .mi-eval-page .eb-cell.st-n .eb-t { color: var(--mi-muted); }
+  .mi-root .mi-eval-page .eb-table :is(thead th, .eb-band th) {
+    background: var(--mi-bg-input);
+    color: var(--mi-text-2);
+  }
+
+  .mi-root .wk {
+    grid-template-columns: minmax(0, 1fr) minmax(var(--mi-px-300), 35%);
+    border: none;
+    gap: var(--mi-px-14);
+  }
+  .mi-root .wk > * { min-width: 0; }
+  .mi-root .wk .day { margin-bottom: var(--mi-px-10); }
+  .mi-root .wk .day.today { border-color: var(--mi-sel-bd); }
+  .mi-root .wk .dh {
+    padding: var(--mi-px-6) var(--mi-px-16);
+    border-radius: var(--mi-px-14) var(--mi-px-14) 0 0;
+    background: var(--seg-bg);
+    font-size: var(--mi-fs);
+  }
+  .mi-root .wk .day.today .dh { background: var(--nav-on); }
+  .mi-root .wk .day.today .dh b { color: var(--mi-inset-link); }
+  .mi-root .wk .day.drop-in { background: var(--mi-sel); border-color: var(--mi-cyan); }
+  .mi-root .wk :is(.ph, .hint) {
+    padding: var(--mi-px-10);
+    height: auto;
+    background: var(--seg-bg);
+  }
+  .mi-root .wk .ir {
+    height: auto;
+    min-height: calc(var(--mi-row) + var(--mi-px-16));
+    padding: var(--mi-px-5) var(--mi-px-12);
+  }
+  .mi-root .wk .ir .ti { flex-wrap: wrap; gap: 0 var(--mi-px-5); }
+  .mi-root .wk .ir .ti .meta { flex-basis: var(--mi-pct-100); }
+  /* Keep both insertion commands beside the date when the day is wide enough. */
+  @container (min-width: 780px) {
+    .mi-root .wk .day { position: relative; }
+    .mi-root .wk .day .dh { padding-inline-end: var(--mi-px-220); }
+    .mi-root .wk .day .mi-editor > .excel-add {
+      position: absolute;
+      inset-block-start: var(--mi-px-3);
+      inset-inline-end: var(--mi-px-8);
+      padding: 0;
+    }
+  }
+  .mi-root .mo .mog {
+    min-height: var(--mi-pct-100);
+    grid-template-rows: var(--mi-px-34);
+    grid-auto-rows: minmax(var(--mi-px-80), 1fr);
+  }
+  .mi-root .mo .mog .c { font-size: var(--mi-px-12); }
+  .mi-root .mo .mog .c .dn { font-size: var(--mi-px-12); font-weight: 650; }
+  .mi-root .mo .mog .c.tod {
+    background: var(--nav-on);
+    box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent);
+  }
+  .mi-root .mo .mog .c.out { background: var(--seg-bg); }
+  .mi-root .mo .mog .c:hover { background: var(--mi-hover); }
+  .mi-root .mo .mog .c.drop-in { background: var(--mi-sel); }
+  .mi-root .mo .mog .c:focus-visible { outline-offset: calc(-1 * var(--mi-px-2)); }
+
+  .mi-root .mi-day [data-editor-host] .le, .mi-root .mi-html :is(iframe, textarea) {
+    border: var(--mi-inset-border);
+    border-radius: var(--mi-px-14);
+  }
+  .mi-root .mi-day [data-editor-host] > .mi-editor {
+    min-height: var(--mi-pct-100);
+    display: flex;
+    flex-direction: column;
+  }
+  .mi-root .mi-day [data-editor-host] .le {
+    flex: 1 0 auto;
+    margin: var(--mi-px-10) var(--mi-pad);
+    background: var(--mi-inset-panel);
+  }
+  .mi-root .mi-html { padding-inline: var(--mi-pad); }
+  .mi-root .mi-note .mi-note-info .tb [data-html="status"] { margin-inline-end: auto; }
+  .mi-root .mi-note .mi-note-info .tb button[data-html][aria-pressed="true"] {
+    background: var(--mi-seg-fill);
+    color: var(--mi-seg-ink);
+    box-shadow: var(--mi-segment-shadow);
+  }
+
+  .modal:has(.mi-overlay-root > .pal) {
+    /* The native modal is outside .mi-root, where these tokens normally live. */
+    --mi-px-640: 640px;
+    --mi-vw-92: 92vw;
+    --mi-vh-11: 11vh;
+    width: min(var(--mi-vw-92), var(--mi-px-640));
+    align-self: flex-start;
+    margin-block-start: var(--mi-vh-11);
+    padding: 0;
+  }
+  .modal:has(.mi-overlay-root > .pal) .modal-header {
+    padding: var(--size-4-4);
+    margin-bottom: 0;
+  }
+  .mi-root .pal {
+    max-width: min(var(--mi-vw-92), var(--mi-pct-100));
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--mi-bg-elev);
+  }
+  .mi-root .pal input {
+    height: var(--mi-px-52);
+    font-size: var(--mi-px-17);
+  }
+  .mi-root .pal .pl .pi {
+    min-height: var(--mi-px-36);
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-block: var(--mi-px-4);
+  }
+  .mi-root .pal .pl .pi.on {
+    background: var(--nav-on);
+    box-shadow: var(--mi-inset-marker);
+    color: var(--mi-text);
+  }
+  .mi-root .pal .pl .pi.on svg { color: var(--mi-inset-link); }
+  .mi-root .pal .pl .pi .k { color: var(--mi-muted); }
+  .mi-root .pal .pfoot { flex-wrap: wrap; }
+
+  body dialog.mi-root.mi-product-dialog {
+    inset: 0;
+    margin: auto;
+    border-radius: var(--mi-px-16);
+  }
+  .mi-root.mi-product-dialog .mod { border-radius: var(--mi-px-16); }
+  .mi-root.mi-product-dialog :is(.drop, .mh, .mf) { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .mi-root.mi-product-dialog .drop {
+    background: var(--mi-sel);
+    border-color: var(--mi-sel-bd);
+    border-radius: var(--mi-px-12);
+    padding: var(--mi-px-20);
+  }
+  .mi-root.mi-product-dialog .drop > div { min-width: 0; flex: 1 1 var(--mi-px-300); }
+  .mi-root.mi-product-dialog .mh { border-bottom: none; }
+  .mi-root.mi-product-dialog .mh h2 { white-space: normal; }
+  .mi-root.mi-product-dialog .mf .meta { flex: 1 1 var(--mi-px-300); }
+  .mi-root.mi-product-dialog .btn:not(.pri) {
+    background: var(--seg-bg);
+    border: var(--mi-inset-border);
+    border-radius: var(--mi-px-8);
+  }
+  .mi-root.mi-product-dialog .btn:not(.pri):hover { background: var(--mi-hover); }
+
+  @container (max-width: 560px) {
+    .mi-root .wk {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
+    }
+    .mi-root .wk .hint { padding-block: var(--mi-px-4); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mi-root :is(.mi-plan .mi-plan-filters, .mi-eval-page .eb-tools .chips) button.chip {
+      transition: none;
+    }
+  }
+}
+
+.mi-setting-segment {
+  display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--seg-bg,var(--background-secondary-alt));
+}
+.mi-setting-segment button {
+  background: transparent; border: 0; border-radius: 7px; box-shadow: none; color: var(--text-normal);
+}
+.mi-setting-segment button[aria-pressed=true] {
+  background: var(--sel-bg,var(--background-modifier-hover)); box-shadow: var(--shadow-s);
+  color: var(--sel-fg,var(--text-normal)); font-weight: 600;
+}
+.mi-root .view:has(> .mo), .mi-root .mo [data-day] { position: relative; }
+.mi-root .mo [data-day-open] {
+  display: block;
+  width: var(--mi-pct-100);
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mi-px-6);
+  background: transparent;
+  text-align: start;
+}
+.mi-root .mo [data-day-open] .dn { padding-inline-end: var(--mi-px-36); }
+.mi-root .mo [data-mini-edit] {
+  position: absolute;
+  inset-block-start: var(--mi-px-4);
+  inset-inline-end: var(--mi-px-6);
+  height: var(--mi-px-24);
+  opacity: 0;
+  color: var(--mi-link-fg);
+  background: var(--mi-bg-elev);
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-px-6);
+  padding: 0 var(--mi-px-5);
+}
+.mi-root .mo [data-day]:is(:hover,:focus-within) [data-mini-edit] { opacity: 1; }
+.mi-root .mo [data-mini-edit]:hover { background: var(--mi-bg-input); }
+.mi-root .mi-month-edit {
+  position: absolute;
+  z-index: 15;
+  width: min(calc(var(--mi-px-640) + var(--mi-px-40)), var(--mi-pct-100));
+  height: min(var(--mi-px-330), var(--mi-pct-100));
+  overflow: auto;
+  background: var(--mi-bg-elev);
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-px-14);
+  box-shadow: var(--mi-shadow);
+  padding: var(--mi-px-10);
+}
+.mi-root .mi-month-edit header { display: flex; align-items:center; justify-content:space-between; }
+.mi-root .mi-month-edit .le { min-height: var(--mi-px-100); }

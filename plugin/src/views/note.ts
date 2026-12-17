@@ -1,0 +1,240 @@
+import { mountColumnEditor, flushColumnEditor } from '../editor/columnEditor';
+import { mountHtml } from './htmlPage';
+import type { Context, Render } from '../contract';
+import { setIcon } from 'obsidian';
+import { drawIcons, icon, noteGlyph } from '../util/dom';
+import { MI_ICONS, drawNoteIcons, hasShape, noteIcon, paintNoteIcon, watchNoteIcons } from '../ui/icons';
+import { folderBody, logicalPath, nodePath, noteIconColors, noteIconGroups, noteIconKey, type NoteIcon } from '../core/noteTree';
+import { escapeHtml } from '../core/markdown/sanitize';
+import { mountEditor, flushEditor } from '../editor/LineEditor';
+import { renameEntry, watchNote } from '../data/folderNotes';
+import { pageName, systemRoot } from './pageModel';
+import { showIssuePage } from './pageDialog';
+
+export const renderNote: Render = async (host, ctx, ref) => {
+  const issue = ctx.data.issues.get(ref);
+  const note = ctx.data.notes.get(ref);
+  const record = note || issue;
+  if (!record) {
+    host.textContent = '노트를 찾지 못했어요. 탐색기에서 다시 여세요.';
+    return;
+  }
+  const path = record.path;
+  const folders = logicalPath(path).split('/').slice(1, -1);
+  const crumb = folders.map((name, i) => i === folders.length - 1 ? '<b>' + escapeHtml(name) + '</b>' : escapeHtml(name)).join(' › ');
+  const title = escapeHtml(record.title);
+  const step = record.step && '<button type="button" class="chip" data-note-step="' + escapeHtml(record.step) + '">' +
+    escapeHtml(record.step) + '</button>';
+  host.innerHTML = '<div class="view mi-note"><div class="vh"><div class="mi-note-info"><div class="crumb">' + crumb + '</div>' +
+    (note ? '<div class="mi-note-heading"><button type="button" class="ib" data-choose-icon aria-label="노트 아이콘 변경" title="노트 아이콘 변경" aria-haspopup="dialog">' +
+      noteGlyph(note.id, note.page === 'html' ? 'code' : note.page === 'table' ? 'table' : 'file') + '</button>' : '') +
+    '<input class="ititle" data-note-title aria-label="' + (note ? '노트 제목' : '이슈 제목') + '" value="' + title +
+    '">' + (note ? '</div>' : '') + '<div class="tb">' + (step || '') +
+    (note?.issue ? '<button type="button" class="chip" data-page-issue title="이슈 상세">이슈 ' + escapeHtml(note.issue) + '</button>' : '') +
+    (issue ? '<button type="button" class="chip" data-expand-issue>페이지로 확장</button>' : '') +
+    '<span class="meta" data-note-meta></span>' +
+    (note?.page === 'html' ? '' : '<span class="meta"><kbd>Ctrl</kbd>+클릭으로 링크 열기</span>') + '</div></div>' +
+    '<div class="seg" role="group" aria-label="보기"><button type="button" data-editor="edit" class="on" aria-pressed="true">MI 편집</button>' +
+    '<button type="button" data-editor="raw" aria-pressed="false">원본</button></div></div>' +
+    '<div class="pscroll" data-editor-host></div></div>';
+  const shell = host.firstElementChild!;
+  const editor = shell.querySelector<HTMLElement>('[data-editor-host]')!;
+  const abort = new AbortController();
+  const input = shell.querySelector<HTMLInputElement>('[data-note-title]')!;
+  if (note) {
+    const button = shell.querySelector<HTMLButtonElement>('[data-choose-icon]')!;
+    drawNoteIcons(button, ctx.data);
+    abort.signal.addEventListener('abort', watchNoteIcons(button, ctx.data));
+    button.addEventListener('click', () => openNoteIconPicker(ctx, note.id, button), { signal: abort.signal });
+  }
+  input.readOnly = systemRoot(nodePath(path));
+  shell.querySelector('[data-page-issue]')?.addEventListener('click', () => ctx.select({ issue: note!.issue }), { signal: abort.signal });
+  shell.querySelector('[data-expand-issue]')?.addEventListener('click', () => showIssuePage(ctx, issue), { signal: abort.signal });
+  input.disabled = true;
+  let cleanup = () => {};
+  let flush = () => note ? flushColumnEditor(editor) : flushEditor(editor);
+  async function mount(current:string) {
+    if (!note) return mountEditor(editor, ctx, current);
+    if (note.page !== 'html') return mountColumnEditor(editor, ctx, current);
+    const html = await mountHtml(editor,ctx,current,note.id);
+    flush = html.save;
+    return html.dispose;
+  }
+  input.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter') input.blur();
+    if (event.key === 'Escape') { input.value = savedTitle; input.blur(); }
+  }, { signal: abort.signal });
+  let savedTitle = record.title;
+  let savedPath = path;
+  const meta = shell.querySelector<HTMLElement>('[data-note-meta]')!;
+  const status = host.ownerDocument.querySelector('.mi-status');
+  const modified = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' });
+  const updateMeta = () => {
+    const data = ctx.data as typeof ctx.data & { modifiedAt?(path: string): number | undefined };
+    const time = data.modifiedAt?.(savedPath);
+    const saving = status?.querySelector('.dot + span')?.textContent;
+    meta.textContent = [time !== undefined && Number.isFinite(time) ? modified.format(time) + ' 수정' : '', saving].filter(Boolean).join(' · ');
+    meta.title = '볼트 저장 상태';
+  };
+  input.addEventListener('change', async () => {
+    const value = input.value.trim();
+    if (!value || value === savedTitle) { input.value = savedTitle; return; }
+    input.disabled = true;
+    editor.inert = true;
+    try {
+      if (note) pageName(value);
+      if (!await flush()) throw new Error('편집 내용을 저장한 뒤 제목을 바꾸세요.');
+      if (issue) await ctx.patchIssue(issue.id, { title: value });
+      else {
+        const source = nodePath(savedPath);
+        const destination = await renameEntry(ctx, source, value);
+        savedPath = source === savedPath ? destination : folderBody(destination);
+        if (abort.signal.aborted) return;
+        cleanup();
+        const next = await mount(savedPath);
+        if (abort.signal.aborted) next(); else cleanup = next;
+      }
+      savedTitle = value;
+      updateMeta();
+    } catch (error) {
+      input.value = savedTitle;
+      ctx.notify(error instanceof Error ? error.message : '제목을 바꾸지 못했어요. 다시 시도하세요.');
+    } finally { input.disabled = false; editor.inert = false; }
+  }, { signal: abort.signal });
+  shell.querySelector('[data-note-step]')?.addEventListener('click', () => ctx.select({ step: record.step }), { signal: abort.signal });
+  cleanup = await mount(savedPath);
+  input.disabled = false;
+  const observer = new MutationObserver(updateMeta);
+  if (status && note?.page !== 'html') observer.observe(status, { childList: true });
+  const unsubscribe = ctx.data.subscribe(changed => { if (changed === savedPath && meta.isConnected) updateMeta(); });
+  updateMeta();
+  const unwatch = note && watchNote(ctx.data, {path:()=>savedPath, flush:()=>flush()});
+  return () => { unsubscribe(); observer.disconnect(); unwatch?.(); abort.abort(); cleanup(); };
+};
+
+function availableGroups() {
+  const supported = noteIconGroups.map(({group, items}) => ({group, items: items.filter(item => hasShape(item.shape))}));
+  const spare = supported.pop()!.items;
+  for (const {items} of supported) items.push(...spare.splice(0, 8 - items.length));
+  return supported;
+}
+
+export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLElement): void {
+  const {data} = ctx;
+  const note = data.notes.get(noteId);
+  const root = anchor.closest<HTMLElement>('.mi-root');
+  if (!note || !root || !anchor.isConnected) return;
+  const doc = anchor.ownerDocument;
+  const win = doc.defaultView!;
+  const key = noteIconKey(noteId);
+  const original = data.state<unknown>(key, null);
+  const initial = noteIcon(data, noteId);
+  let choice = initial;
+  const fallback = note.page === 'html' ? 'code' : note.page === 'table' ? 'table' : 'file';
+  const dialog = doc.createElement('div');
+  dialog.className = 'mi-icon-picker';
+  dialog.popover = 'auto';
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-label', '노트 아이콘 변경');
+  dialog.innerHTML = '<label class="mi-icon-search">' + icon('search') +
+    '<input type="search" aria-label="아이콘 검색" placeholder="아이콘 검색" autocomplete="off"></label>' +
+    '<div data-shapes></div><div class="mi-icon-colors" role="group" aria-label="아이콘 색">' +
+    Object.entries(noteIconColors).map(([color, label]) =>
+      '<button type="button" data-color="' + color + '" aria-label="' + label + '" title="' + label +
+      '" style="--mi-swatch:var(--mi-note-icon-' + color + ')">' + icon('ok','xs') + '</button>').join('') +
+    '</div><div data-preview aria-label="미리보기"><span aria-hidden="true"></span><strong>' + escapeHtml(note.title) +
+    '</strong></div><div role="alert" hidden></div><div class="mi-icon-actions">' +
+    '<button type="button" class="btn ghost" data-reset>기본값</button><span class="sp"></span>' +
+    '<button type="button" class="btn" data-cancel>취소</button><button type="button" class="btn pri" data-apply>적용</button></div>';
+  root.append(dialog);
+  const input = dialog.querySelector('input')!;
+  const shapes = dialog.querySelector<HTMLElement>('[data-shapes]')!;
+  const preview = dialog.querySelector<HTMLElement>('[data-preview] span')!;
+  const alert = dialog.querySelector<HTMLElement>('[role=alert]')!;
+  const groups = availableGroups();
+  const normalize = (s: string) => s.replace(/\s/g, '').toLowerCase();
+  const buttons = (selector: string) => [...dialog.querySelectorAll<HTMLButtonElement>(selector)];
+  function select() {
+    for (const button of buttons('button[data-shape], button[data-color]')) {
+      const selected = button.dataset.shape ? button.dataset.shape === choice?.shape : button.dataset.color === choice?.color;
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    paintNoteIcon(preview, choice, fallback);
+  }
+  function filter() {
+    const query = normalize(input.value);
+    shapes.innerHTML = groups.map(({group, items}) => {
+      const matches = items.filter(({shape,label}) => normalize(group + label + shape).includes(query));
+      if (!matches.length) return '';
+      return '<div class="mi-icon-group" role="group" aria-label="' + group + '"><b>' + group + '</b>' +
+        matches.map(({shape,label}) => '<button class="ib" type="button" data-shape="' + shape +
+          '" aria-label="' + label + '" title="' + label + ' · ' + shape + '"><span></span>' + icon('ok','xs') + '</button>').join('') + '</div>';
+    }).join('') || '<div role="status">일치하는 아이콘이 없어요. 검색어를 줄여 보세요.</div>';
+    for (const button of buttons('button[data-shape]')) {
+      setIcon(button.firstElementChild as HTMLElement, 'lucide-' + button.dataset.shape);
+    }
+    drawIcons(shapes);
+    select();
+  }
+  function close() {
+    dialog.hidePopover();
+    anchor.focus({preventScroll:true});
+  }
+  async function save() {
+    if (dialog.inert) return;
+    dialog.inert = true;
+    try {
+      await data.remember(key, choice, {expected: original});
+    } catch (error) {
+      const latest = noteIcon(data, noteId);
+      if (latest?.shape !== initial?.shape || latest?.color !== initial?.color) ctx.action('note-icon-changed', noteId);
+      dialog.inert = false;
+      alert.hidden = false;
+      alert.textContent = error instanceof Error && /[가-힣]/.test(error.message) ? error.message :
+        error instanceof SyntaxError ? '보기 설정 파일이 손상됐어요. 원본을 확인한 뒤 다시 시도하세요.' :
+          '아이콘을 저장하지 못했어요. 볼트 쓰기 권한을 확인하고 다시 시도하세요.';
+      console.warn('MI Planner could not save a note icon.', noteId, error instanceof Error ? error.name : 'unknown');
+      input.focus();
+      return;
+    }
+    if (dialog.isConnected) close();
+    ctx.action('note-icon-changed', noteId);
+  }
+  dialog.addEventListener('toggle', () => { if (!dialog.matches(':popover-open')) dialog.remove(); });
+  input.addEventListener('input', filter);
+  dialog.addEventListener('click', event => {
+    const button = (event.target as Element).closest('button');
+    if (!button) return;
+    const d = button.dataset;
+    if (d.cancel !== undefined) return close();
+    if (d.apply !== undefined) { void save(); return; }
+    if (d.reset !== undefined) choice = null;
+    if (d.shape) choice = {shape:d.shape, color:choice?.color ?? 'blue'};
+    if (d.color) choice = {shape:choice?.shape ?? MI_ICONS[fallback], color:d.color as NoteIcon['color']};
+    select();
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    event.stopPropagation();
+    if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+    const target = event.target as HTMLElement;
+    const colors = target.hasAttribute('data-color');
+    const list = buttons(colors ? 'button[data-color]' : 'button[data-shape]');
+    const i = list.indexOf(target as HTMLButtonElement);
+    const step = colors ? 12 : 8;
+    const delta = {ArrowDown:step, ArrowUp:-step, ArrowLeft:-1, ArrowRight:1}[event.key];
+    if (!delta || (i < 0 && !(target === input && event.key === 'ArrowDown'))) return;
+    event.preventDefault();
+    const next = i < 0 ? 0 : i + delta;
+    if (next < 0 && !colors) input.focus();
+    else list[(next + list.length) % list.length]?.focus();
+  });
+  drawIcons(dialog);
+  filter();
+  dialog.showPopover();
+  const rect = anchor.getBoundingClientRect();
+  dialog.style.left = Math.max(0, Math.min(rect.left, win.innerWidth - dialog.offsetWidth)) + 'px';
+  dialog.style.top = Math.max(0, Math.min(rect.bottom, win.innerHeight - dialog.offsetHeight)) + 'px';
+  input.focus();
+}

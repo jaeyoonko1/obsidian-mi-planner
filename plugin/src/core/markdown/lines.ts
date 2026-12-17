@@ -1,0 +1,54 @@
+export type Mark = '' | ' ' | 'x' | '*' | '!';
+export type LineKind = 'p' | 'b' | 'n' | 'h1' | 'h2' | 'h3';
+
+export interface Line {
+  depth: number;
+  kind: LineKind;
+  mark: Mark;
+  text: string;
+  link: string;
+  number: number;
+}
+
+export const MARK_ORDER: readonly Mark[] = ['', ' ', 'x', '*', '!'];
+
+export function newLine(fields: Partial<Line> = {}): Line {
+  return { depth: 0, kind: 'p', mark: '', text: '', link: '', number: 1, ...fields };
+}
+
+export function parseLine(raw: string): Line {
+  const indent = /^[ \t]*/.exec(raw)![0];
+  let text = raw.slice(indent.length);
+  const line = newLine({ depth: Math.floor(indent.replace(/\t/g, '  ').length / 2) });
+  const heading = /^(#{1,3})(?:[ \t]+|$)/.exec(text);
+  const list = /^([-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.exec(text);
+  if (heading) {
+    line.kind = ('h' + heading[1].length) as LineKind;
+    text = text.slice(heading[0].length);
+  } else if (list) {
+    line.kind = /^\d/.test(list[1]) ? 'n' : 'b';
+    if (line.kind === 'n') line.number = Number.parseInt(list[1], 10);
+    text = text.slice(list[0].length);
+    const mark = /^\[([ xX*!])\](?:[ \t]+|$)/.exec(text);
+    if (mark) {
+      line.mark = mark[1].toLowerCase() as Mark;
+      text = text.slice(mark[0].length);
+      const link = /(?:^|[ \t]+)\[\[(T-\d{4,})\]\][ \t]*$/.exec(text);
+      if (link) {
+        line.link = link[1];
+        text = text.slice(0, link.index);
+      }
+    }
+  }
+  line.text = text;
+  return line;
+}
+
+export function buildLine(line: Line): string {
+  const kind = line.mark && line.kind !== 'n' ? 'b' : line.kind;
+  const prefix = kind === 'b' ? '- ' : kind === 'n' ? line.number + '. ' :
+    kind === 'p' ? '' : '#'.repeat(Number(kind.slice(1))) + ' ';
+  const marker = line.mark ? '[' + line.mark + '] ' : '';
+  const link = line.mark && line.link ? (line.text ? ' ' : '') + '[[' + line.link + ']]' : '';
+  return '  '.repeat(line.depth) + prefix + marker + line.text + link;
+}

@@ -1,0 +1,8 @@
+id	code	name	kind	method	tool_group	tool	ppid	stage	owner	next_lot	note
+G-100000	100000	Via-middle TSV	proc								
+S-AWSH8V	100010	2D INSP	mi	광학 검사	OP	OP-12	VIA_02	5	김도윤	2026-12-22	
+G-300000	300000	TSV Reveal CMP	proc								
+S-HTPRE9	300010	2D INSP	mi	광학 검사	OP	OP-15	RVL_05	2	나	2026-12-22	
+S-5B9EE0	300020	Pad Height	mi	형상 계측	MT	MT-03	PHT_12	1	나	2026-12-22	
+G-400000	400000	Post-CMP Clean	proc								
+S-ZBGJ09	400010	Surface INSP	mi	광학 검사	OP	OP-07	CLN_02	2	나	2026-12-22	

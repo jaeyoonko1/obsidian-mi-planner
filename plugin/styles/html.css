@@ -1,0 +1,8 @@
+.mi-root .mi-html {display:flex; flex-direction:column; gap:var(--mi-px-8); padding:var(--mi-px-12)}
+.mi-root .mi-html iframe,.mi-root .mi-html textarea {flex:1; width:100%; min-height:var(--mi-pct-50); border:var(--mi-px-1) solid var(--mi-line); border-radius:var(--mi-px-6); background:var(--mi-bg)}
+.mi-root .mi-html iframe {background:var(--mi-html-paper)}
+.mi-root .mi-html iframe[data-size=tall] {flex:none; height:calc(2 * var(--mi-vh-80))}
+.mi-root .mi-html textarea {font-family:var(--font-monospace); resize:none}
+.mi-root .mi-html details {color:var(--mi-warning-fg); overflow-wrap:anywhere}
+.mi-root .mi-note [data-html][hidden] {display:none}
+.mi-root .mi-note [data-html][aria-pressed=true] {color:var(--mi-accent); background:var(--mi-sel)}

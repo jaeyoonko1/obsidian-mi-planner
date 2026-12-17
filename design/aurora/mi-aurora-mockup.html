@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ko" data-mode="dark" data-density="normal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MI Aurora — 노트·리본·오늘 시안</title>
+<style>
+/* ───────────── MI Aurora 토큰 (MI_Planner theme.css 계승 + Apple 재질) ───────────── */
+:root{
+  color-scheme:dark;
+  --bg:#02040a; --bg-2:#070c18; --panel:#0d1421; --panel-2:#101a2b; --raise:#152137; --hover:#16233a;
+  --line:rgba(145,174,255,.13); --line-2:rgba(132,166,255,.32);
+  --text:#edf4ff; --text-2:#c3d0e6; --muted:#9aa9c3; --dim:#75849e;
+  --blue:#729eff; --blue-s:#376ee8; --cyan:#5ee6f4; --violet:#ac91ff; --green:#64e4ae; --red:#ff8ba1; --yellow:#ffd27b; --orange:#ffb36b;
+  --sel-bg:rgba(114,158,255,.16); --sel-bd:rgba(114,158,255,.5); --sel-fg:#dbe7ff;
+  --nav-on:linear-gradient(90deg,rgba(55,110,232,.28),rgba(55,110,232,.04));
+  --glow:radial-gradient(ellipse at 82% -10%,rgba(51,82,164,.22),transparent 52%),radial-gradient(ellipse at 18% 105%,rgba(51,49,124,.14),transparent 46%);
+  --vib:rgba(9,14,26,.62); --vib-2:rgba(13,20,33,.72); --ribbon:rgba(13,20,33,.78);
+  --shadow-pop:0 18px 50px rgba(0,0,0,.55),0 0 0 1px rgba(145,174,255,.1);
+  --shadow-1:0 1px 2px rgba(0,0,0,.35);
+  --seg-bg:rgba(255,255,255,.05); --seg-on:rgba(255,255,255,.1);
+  --knob-off:#3a4962; --le-star:#f5b73d; --le-urgent:#ef5a78; --le-done:#34c98a; --le-hl:rgba(255,210,123,.3); --le-guide:rgba(150,168,205,.16);
+  --font:"Segoe UI Variable Text","Segoe UI",-apple-system,"SF Pro Text","Pretendard","Malgun Gothic",system-ui,sans-serif;
+  --font-d:"Segoe UI Variable Display","Segoe UI",-apple-system,"SF Pro Display","Malgun Gothic",system-ui,sans-serif;
+  --mono:"Cascadia Code",Consolas,ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --fs:14px; --row:30px; --pad:18px; --rb:30px;
+}
+[data-density="compact"]{--fs:13.5px;--row:26px;--pad:14px;--rb:26px}
+[data-density="cozy"]{--fs:14.5px;--row:34px;--pad:22px;--rb:34px}
+[data-mode="light"]{
+  color-scheme:light;
+  --bg:#f3f5f9; --bg-2:#eef1f6; --panel:#ffffff; --panel-2:#f7f9fc; --raise:#fff; --hover:#eef3fb;
+  --line:rgba(24,44,84,.11); --line-2:rgba(24,44,84,.22);
+  --text:#101828; --text-2:#344054; --muted:#556179; --dim:#6b7488;
+  --blue:#2f6be0; --blue-s:#2f6be0; --cyan:#0b7a8a; --violet:#6a46d8; --green:#14804c; --red:#cf2e52; --yellow:#8a5800; --orange:#b8620a;
+  --sel-bg:#e3ecfc; --sel-bd:#8eaee6; --sel-fg:#173a7a;
+  --nav-on:linear-gradient(90deg,rgba(47,107,224,.16),rgba(47,107,224,.03));
+  --glow:radial-gradient(ellipse at 82% -10%,rgba(47,107,224,.09),transparent 52%);
+  --vib:rgba(246,248,252,.7); --vib-2:rgba(255,255,255,.75); --ribbon:rgba(255,255,255,.82);
+  --shadow-pop:0 18px 50px rgba(16,24,40,.18),0 0 0 1px rgba(24,44,84,.08);
+  --shadow-1:0 1px 2px rgba(16,24,40,.12);
+  --seg-bg:rgba(16,24,40,.05); --seg-on:#fff;
+  --knob-off:#c5ccd6; --le-star:#d27a00; --le-urgent:#d92d20; --le-done:#1a9d5b; --le-hl:#ffe9a8; --le-guide:rgba(60,80,120,.14);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:var(--fs)/1.6 var(--font);letter-spacing:-.012em;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit;letter-spacing:inherit}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.s{width:13px;height:13px}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px;border-radius:6px}
+kbd{font:10.5px/1 var(--mono);border:1px solid var(--line-2);border-bottom-width:2px;border-radius:5px;padding:2px 5px;color:var(--muted);background:var(--panel-2)}
+
+/* ───────────── 창(Obsidian 크롬까지 같은 재질로) ───────────── */
+.win{position:relative;display:grid;grid-template-columns:44px 268px minmax(0,1fr) 300px;grid-template-rows:38px minmax(0,1fr) 26px;height:100vh;background:var(--bg)}
+.win::before{content:"";position:absolute;inset:0;background:var(--glow);pointer-events:none}
+.titlebar{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:0 10px 0 12px;background:var(--vib);backdrop-filter:saturate(1.6) blur(20px);-webkit-backdrop-filter:saturate(1.6) blur(20px);border-bottom:1px solid var(--line);position:relative;z-index:2}
+.tabs{display:flex;gap:2px;margin-left:300px;align-items:center;min-width:0}
+.tab{display:flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:8px;color:var(--muted);font-size:12.5px;white-space:nowrap;cursor:pointer;border:0;background:none;transition:background .15s var(--ease),color .15s}
+.tab:hover{background:var(--hover);color:var(--text)}
+.tab.on{background:var(--panel);color:var(--text);box-shadow:var(--shadow-1),inset 0 0 0 1px var(--line)}
+.tab .x{opacity:0;width:16px;height:16px;border-radius:4px;display:grid;place-items:center}
+.tab:hover .x,.tab.on .x{opacity:.7}
+.tb-r{margin-left:auto;display:flex;gap:4px;align-items:center}
+.ib{width:28px;height:28px;border:0;border-radius:8px;background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .12s,color .12s,transform .08s}
+.ib:hover{background:var(--hover);color:var(--text)}
+.ib:active{transform:scale(.93)}
+
+/* 왼쪽 아이콘 레일(Obsidian 리본) — 같은 재질 */
+.rail{grid-row:2/4;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;background:var(--vib);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-right:1px solid var(--line);position:relative;z-index:1}
+.rail .ib.on{color:var(--blue);background:var(--sel-bg)}
+.rail .sp{flex:1}
+
+/* MI 사이드바 — macOS 소스 목록 */
+.side{grid-row:2/3;display:flex;flex-direction:column;min-height:0;background:var(--vib-2);backdrop-filter:saturate(1.5) blur(24px);-webkit-backdrop-filter:saturate(1.5) blur(24px);border-right:1px solid var(--line);position:relative;z-index:1}
+.search{margin:12px 12px 6px;display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:9px;background:var(--seg-bg);color:var(--dim);font-size:12.5px;cursor:text;border:1px solid transparent;transition:border-color .15s,background .15s}
+.search:hover{border-color:var(--line)}
+.search kbd{margin-left:auto}
+.slist{overflow:auto;padding:4px 8px 12px;flex:1}
+.sec{display:flex;align-items:center;justify-content:space-between;padding:14px 8px 4px;font-size:11px;font-weight:600;color:var(--dim);letter-spacing:.02em}
+.sec .ib{width:20px;height:20px;opacity:0;transition:opacity .15s}
+.sec:hover .ib{opacity:1}
+.nv{display:flex;align-items:center;gap:9px;width:100%;height:var(--row);padding:0 8px;border:0;border-radius:7px;background:none;color:var(--text-2);font-size:13px;cursor:pointer;text-align:left;transition:background .12s}
+.nv:hover{background:var(--hover)}
+.nv.on{background:var(--nav-on);color:var(--text);box-shadow:inset 2px 0 0 var(--blue)}
+.nv .ct{margin-left:auto;font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+.nv .ct.warn{color:var(--red)}
+.nv svg{color:var(--muted)}
+.nv.on svg{color:var(--blue)}
+.tw{width:12px;display:grid;place-items:center;color:var(--dim);transition:transform .2s var(--ease)}
+.tw.open{transform:rotate(90deg)}
+.fn{font-weight:500}
+.fn .dot{width:5px;height:5px;border-radius:50%;background:var(--cyan);margin-left:4px;opacity:.8}
+.prog{margin-left:auto;width:34px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--cyan))}
+.side-ft{display:flex;align-items:center;gap:8px;padding:8px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+.side-ft .ok{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+
+/* ───────────── 본문 ───────────── */
+.main{grid-row:2/3;display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;z-index:1}
+.view{display:none;flex-direction:column;min-height:0;flex:1}
+.view.on{display:flex}
+.vhead{padding:16px 28px 0;display:flex;align-items:flex-end;gap:12px}
+.crumb{font-size:12px;color:var(--dim);display:flex;gap:6px;align-items:center}
+.crumb b{color:var(--muted);font-weight:500}
+h1.title{margin:4px 0 0;font:650 24px/1.25 var(--font-d);letter-spacing:-.025em}
+.meta{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--dim)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;background:var(--seg-bg);color:var(--muted);font-size:11.5px;font-weight:500}
+.pill.code{font-family:var(--mono);color:var(--cyan)}
+.seg{display:inline-flex;padding:2px;border-radius:9px;background:var(--seg-bg);gap:2px;border:1px solid var(--line)}
+.seg button{height:24px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--muted);font-size:12px;font-weight:500;cursor:pointer;transition:background .18s var(--ease),color .15s,box-shadow .18s}
+.seg button.on{background:var(--seg-on);color:var(--text);box-shadow:var(--shadow-1)}
+[data-mode="dark"] .seg button.on{background:rgba(114,158,255,.18);color:var(--sel-fg);box-shadow:inset 0 0 0 1px var(--sel-bd)}
+
+/* ───────────── 리본 (Excel 홈 리본 구성 × MI_Planner note-bar 재질) ───────────── */
+.ribbon{container-type:inline-size;margin:14px 16px 0;border:1px solid var(--line);border-radius:12px;background:var(--ribbon);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);box-shadow:var(--shadow-1);position:sticky;top:0;z-index:5;overflow:hidden;transition:box-shadow .2s}
+.rtabs{display:flex;align-items:center;gap:2px;padding:4px 6px 0;border-bottom:1px solid var(--line)}
+.rtab{position:relative;height:30px;padding:0 12px;border:0;background:none;color:var(--muted);font-size:12.5px;font-weight:550;cursor:pointer;border-radius:7px 7px 0 0;transition:color .15s}
+.rtab:hover{color:var(--text)}
+.rtab.on{color:var(--text)}
+.rtab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--blue),var(--cyan))}
+.rtab.ctx{color:var(--cyan)}
+.rtab.ctx::before{content:"";position:absolute;left:6px;right:6px;top:3px;bottom:0;border-radius:7px 7px 0 0;background:linear-gradient(180deg,rgba(94,230,244,.12),transparent)}
+.rtabs .grow{flex:1}
+.rtabs .hint{font-size:11.5px;color:var(--dim);margin-right:6px}
+.rbody{display:flex;align-items:stretch;gap:0;padding:6px 6px 4px;overflow-x:auto;transition:max-height .25s var(--ease),opacity .2s,padding .25s;max-height:120px}
+.ribbon.min .rbody{max-height:0;opacity:0;padding-block:0}
+.rpane{display:none;align-items:stretch}
+.rpane.on{display:flex}
+.grp{display:flex;flex-direction:column;align-items:stretch;padding:0 6px;border-right:1px solid var(--line)}
+.grp:last-child{border-right:0}
+.grp .gb{display:flex;align-items:center;gap:2px;flex-wrap:nowrap;flex:1}
+.grp .gcol{display:flex;flex-direction:column;gap:2px}
+.grp .gl{text-align:center;font-size:10.5px;color:var(--dim);padding-top:3px;letter-spacing:.01em;white-space:nowrap}
+.rb{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:var(--rb);height:var(--rb);padding:0 7px;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer;font-size:12px;font-weight:600;white-space:nowrap;transition:background .12s,color .12s,box-shadow .12s,transform .08s}
+.rb:hover{background:var(--hover);color:var(--text)}
+.rb:active{transform:scale(.94)}
+.rb[aria-pressed="true"]{background:var(--sel-bg);color:var(--sel-fg);box-shadow:inset 0 0 0 1px var(--sel-bd)}
+.rb.big{flex-direction:column;height:calc(var(--rb)*2 + 2px);min-width:52px;gap:3px;font-size:11.5px;font-weight:500}
+.rb.big svg.i{width:22px;height:22px;stroke-width:1.5}
+.rb .cv{width:10px;height:10px;opacity:.6}
+.rb.sw{min-width:0;width:calc(var(--rb) - 4px);padding:0}
+.rb.sw::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(128,138,160,.45);transition:transform .12s}
+.rb.sw:hover::before{transform:scale(1.15)}
+.rb.sw[aria-pressed="true"]{background:none;box-shadow:none}
+.rb.sw[aria-pressed="true"]::before{box-shadow:inset 0 0 0 1px rgba(128,138,160,.45),0 0 0 2px var(--panel),0 0 0 3.5px var(--blue)}
+.rb.colorbtn{flex-direction:column;gap:1px;padding:0 6px}
+.rb.colorbtn u{display:block;width:16px;height:3px;border-radius:2px;background:var(--c)}
+.rb.style{font-weight:500;color:var(--text-2);padding:0 10px}
+.rb.style.h1{font:650 15px var(--font-d)} .rb.style.h2{font:650 13.5px var(--font-d)} .rb.style.h3{font:650 12.5px var(--font-d);color:var(--muted)}
+.sizebox{display:inline-flex;align-items:center;height:var(--rb);border-radius:8px;border:1px solid var(--line);padding:0 4px 0 8px;gap:2px;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.sizebox b{min-width:20px;text-align:center;font-weight:600}
+.sizebox .rb{min-width:22px;height:22px;padding:0}
+.sw-toggle{display:inline-flex;align-items:center;gap:7px;height:var(--rb);padding:0 8px;border:0;border-radius:8px;background:none;color:var(--muted);font-size:12px;cursor:pointer}
+.sw-toggle:hover{background:var(--hover)}
+.knob{position:relative;width:28px;height:16px;border-radius:999px;background:var(--knob-off);transition:background .18s var(--ease)}
+.knob::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .2s var(--ease)}
+.sw-toggle[aria-checked="true"]{color:var(--text)}
+.sw-toggle[aria-checked="true"] .knob{background:var(--blue)}
+.sw-toggle[aria-checked="true"] .knob::after{transform:translateX(12px)}
+
+.stylegrid{display:grid;grid-template-columns:auto auto;gap:2px}
+.stylegrid .rb.style{height:calc(var(--rb) - 2px);justify-content:flex-start;min-width:58px}
+@container (max-width:860px){.rtabs .hint{display:none}.rb.big .lbl{display:none}.rb.big{min-width:40px}.grp .gl{font-size:10px}}
+.stylecmp{display:none}
+@container (max-width:900px){.stylegrid{display:none}.stylecmp{display:inline-flex}}
+@container (max-width:720px){.grp.opt{display:none}}
+.rbody::after{content:"";flex:0 0 4px}
+/* 팝오버 (드롭다운 대신 칩 팔레트 — D-12) */
+.pop{position:fixed;z-index:50;min-width:200px;padding:8px;border-radius:12px;background:var(--panel);box-shadow:var(--shadow-pop);border:1px solid var(--line);animation:pin .16s var(--ease);display:none}
+.pop.on{display:block}
+.pop h6{margin:2px 4px 6px;font-size:11px;font-weight:600;color:var(--dim)}
+.pop .row{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+@keyframes pin{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+
+/* ───────────── 편집 본문 ───────────── */
+.scroll{overflow:auto;flex:1;min-height:0;padding:6px 0 40px}
+.doc{max-width:780px;margin:0 auto;padding:18px 40px}
+.doc[contenteditable]:focus{outline:none}
+.doc h2{font:650 17px/1.4 var(--font-d);letter-spacing:-.02em;margin:22px 0 6px;position:relative}
+.doc h2::before{content:"";position:absolute;left:-18px;top:.6em;width:10px;height:10px;opacity:0;transition:opacity .15s;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/100% no-repeat;background:var(--dim)}
+.doc h2:hover::before{opacity:1}
+.doc p{margin:4px 0}
+.ln{position:relative;display:flex;gap:8px;align-items:flex-start;padding:1px 0 1px calc(var(--d,0)*20px);border-radius:6px}
+.ln:hover{background:rgba(114,158,255,.05)}
+.mk{flex:none;width:18px;height:1.6em;display:grid;place-items:center;color:var(--dim)}
+.mk.b::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.mk.ck{cursor:pointer}
+.mk.ck::before{content:"";width:13px;height:13px;border-radius:4px;border:1.5px solid var(--muted);transition:background .15s,border-color .15s}
+.ln.done .mk.ck::before{background:var(--le-done) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/11px no-repeat;border-color:var(--le-done)}
+.ln.done .tx{color:var(--dim);text-decoration:line-through}
+.mk.star{color:var(--le-star)}
+.mk.urg{color:var(--le-urgent);font-weight:800}
+.tx{flex:1;min-width:0}
+.tid{flex:none;font:11px/1 var(--mono);color:var(--dim);padding:4px 6px;border-radius:6px;background:var(--seg-bg);margin-top:2px;opacity:.85}
+.ln[style*="--d:1"]::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:1px;background:var(--le-guide)}
+.link{color:var(--blue);text-decoration:none;border-bottom:1px solid transparent;cursor:pointer}
+.link:hover{border-bottom-color:currentColor}
+.code{font-family:var(--mono);font-size:.9em;color:var(--cyan)}
+.hl{background:var(--le-hl);border-radius:3px;padding:0 2px}
+.red{color:var(--red)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:10px 0;position:relative}
+.cols>div{padding:10px 12px;border-radius:10px;border:1px dashed transparent;transition:border-color .15s}
+.cols:hover>div{border-color:var(--line)}
+.xtbl{border-collapse:separate;border-spacing:0;margin:12px 0;font-size:13px;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-variant-numeric:tabular-nums}
+.xtbl th,.xtbl td{padding:6px 12px;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+.xtbl th{background:var(--panel-2);font-weight:600;color:var(--text-2);text-align:left}
+.xtbl td.n{text-align:right}
+.xtbl tr:last-child td{border-bottom:0}
+.xtbl th:last-child,.xtbl td:last-child{border-right:0}
+.xtbl td.sel{background:var(--sel-bg);box-shadow:inset 0 0 0 1.5px var(--blue)}
+.xtbl td.rng{background:rgba(114,158,255,.08)}
+.up{color:var(--red);font-weight:600}
+
+/* ───────────── 오늘 ───────────── */
+.today{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;padding:16px 20px 20px;min-height:0;flex:1}
+.card{background:color-mix(in srgb,var(--panel) 86%,transparent);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0;box-shadow:var(--shadow-1)}
+.card-h{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;font-size:12.5px;font-weight:600;color:var(--text-2)}
+.card-h .grow{flex:1}
+.card .body{overflow:auto;padding:2px 12px 12px}
+.tk{display:grid;grid-template-columns:18px 1fr auto;gap:10px;align-items:center;min-height:var(--row);padding:4px 8px;border-radius:8px;cursor:pointer;transition:background .12s}
+.tk:hover{background:var(--hover)}
+.tk.on{background:var(--sel-bg)}
+.tk .t{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk .s{font-size:11.5px;color:var(--dim)}
+.due{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.due.over{color:var(--red)} .due.soon{color:var(--orange)} .due.ok{color:var(--dim);font-weight:500}
+.quick{display:flex;align-items:center;gap:8px;margin:8px 12px 12px;height:34px;padding:0 12px;border-radius:10px;background:var(--seg-bg);color:var(--dim);font-size:12.5px}
+.step{display:grid;grid-template-columns:52px minmax(0,1fr) auto 64px;gap:10px;align-items:center;height:var(--row);padding:0 8px;border-radius:8px;font-size:12.5px}
+.step:hover{background:var(--hover)}
+.step>span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step .due{text-align:right}
+.step .c{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.ring{display:flex;gap:3px}
+.ring i{width:8px;height:8px;border-radius:50%;background:var(--line-2)}
+.ring i.f{background:var(--blue)} .ring.late i.f{background:var(--red)} .ring.warn i.f{background:var(--orange)}
+.btn-p{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:0;border-radius:9px;background:linear-gradient(180deg,#4f86ff,var(--blue-s));color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 1px 0 rgba(255,255,255,.2) inset,0 4px 14px rgba(55,110,232,.35);transition:transform .08s,box-shadow .15s}
+.btn-p:hover{box-shadow:0 1px 0 rgba(255,255,255,.2) inset,0 6px 20px rgba(55,110,232,.45)}
+.btn-p:active{transform:scale(.97)}
+.btn-p kbd{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.3);color:#fff}
+.stat{display:flex;gap:14px;font-size:12px;color:var(--muted);margin-left:auto;align-items:center}
+.stat b{font-variant-numeric:tabular-nums}
+
+/* ───────────── 상세(Apple 인셋 그룹 목록) ───────────── */
+.insp{grid-row:2/3;overflow:auto;padding:14px 14px 30px;background:var(--vib-2);backdrop-filter:saturate(1.5) blur(24px);-webkit-backdrop-filter:saturate(1.5) blur(24px);border-left:1px solid var(--line);position:relative;z-index:1}
+.ih{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim)}
+.ih .code{font-size:11.5px}
+.it{margin:6px 0 2px;font:650 17px/1.35 var(--font-d);letter-spacing:-.02em}
+.path{font-size:12px;color:var(--muted);margin-bottom:12px}
+.path a{color:var(--blue);text-decoration:none}
+.gl-t{font-size:11px;font-weight:600;color:var(--dim);margin:14px 6px 5px}
+.igrp{background:color-mix(in srgb,var(--panel) 80%,transparent);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.irow{display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 10px 6px 12px;border-bottom:1px solid var(--line);font-size:12.5px;position:relative}
+.irow:last-child{border-bottom:0}
+.irow .k{color:var(--muted);flex:none;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.irow .v{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0}
+.irow .seg button{height:22px;padding:0 8px;font-size:11.5px}
+.vbtn{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:0;border-radius:7px;background:none;color:var(--text);font-size:12.5px;cursor:pointer;transition:background .12s}
+.vbtn:hover{background:var(--hover)}
+.vbtn .cv{color:var(--dim)}
+.vbtn.d{font-variant-numeric:tabular-nums}
+.chipq{display:flex;gap:4px;padding:0 10px 8px 84px;margin-top:-4px;flex-wrap:wrap}
+.chipq button{height:22px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--muted);font-size:11px;cursor:pointer}
+.chipq button:hover{color:var(--text);border-color:var(--line-2)}
+.lv{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;color:var(--blue);background:var(--sel-bg)}
+.memo{padding:10px 12px;font-size:12.5px;color:var(--text-2);line-height:1.6}
+.linkcard{display:flex;align-items:center;gap:10px;padding:10px 12px}
+.linkcard .t{font-size:12.5px;font-weight:600}
+.linkcard .s{font-size:11.5px;color:var(--dim)}
+
+/* 상태 표시줄 */
+.status{grid-column:2/-1;display:flex;align-items:center;gap:14px;padding:0 14px;font-size:11.5px;color:var(--dim);background:var(--vib);backdrop-filter:blur(20px);border-top:1px solid var(--line);position:relative;z-index:1}
+.status .ok{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.status .ok i{width:6px;height:6px;border-radius:50%;background:var(--green)}
+.status .grow{flex:1}
+
+/* 토스트 */
+.toast{position:fixed;left:50%;bottom:44px;transform:translate(-50%,10px);opacity:0;padding:9px 14px;border-radius:11px;background:var(--panel);box-shadow:var(--shadow-pop);font-size:12.5px;display:flex;gap:12px;align-items:center;transition:opacity .2s,transform .25s var(--ease);pointer-events:none;z-index:60}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast button{border:0;background:none;color:var(--blue);font-weight:600;cursor:pointer}
+
+/* 시안 도구(실제 앱에는 없음) */
+.mock{position:fixed;right:316px;bottom:36px;display:flex;gap:6px;z-index:70;padding:6px;border-radius:12px;background:var(--panel);box-shadow:var(--shadow-pop);font-size:11.5px;align-items:center}
+.mock span{color:var(--dim);padding:0 4px}
+@media (max-width:1180px){.win{grid-template-columns:44px 230px minmax(0,1fr)}.insp{display:none}.tabs{margin-left:260px}.mock{right:16px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M5 5h6M9 12h10M9 19h10M7 5v14h2M7 12h2"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-fnote" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 012-2h4l2 2.5h7a2 2 0 012 2v7.5a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/><path d="M8.5 13h7M8.5 16h4.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-side" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 000 11H13"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8 16.5L18 4M16 16.5L6 4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14 4l6 6-8 8H6v-6z"/><path d="M11 7l6 6"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8 20h12M5.5 14.5l8-8a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L12 18H8z"/></symbol>
+  <symbol id="i-hl" viewBox="0 0 24 24"><path d="M9 15l-3 3h4l1.5-1.5M9 15l8-8 3 3-8 8z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+  <symbol id="i-todo" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="6" height="6" rx="1.5"/><path d="M5 7.5l1 1 2-2M13 7.5h7.5M13 16.5h7.5"/><rect x="3.5" y="13.5" width="6" height="6" rx="1.5"/></symbol>
+  <symbol id="i-in" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M3.5 9l3 3-3 3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M6.5 9l-3 3 3 3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></symbol>
+  <symbol id="i-bang" viewBox="0 0 24 24"><path d="M12 4v10M12 19v.5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M3.5 14.8h17M9.5 4.5v15M15 4.5v15"/></symbol>
+  <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 16l-5-5-8.5 8.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16"/><path d="M7.5 15l4-4 3 3 5-6"/></symbol>
+  <symbol id="i-rowin" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 12h17M12 7v2M11 8h2"/></symbol>
+  <symbol id="i-colin" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15M7 11v2M6 12h2"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M8 12h8M10 10l-2 2 2 2M14 10l2 2-2 2"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M4 17l3 3 3-3M14 6h6M14 11h4.5M14 16h3"/></symbol>
+  <symbol id="i-al" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></symbol>
+  <symbol id="i-ac" viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></symbol>
+  <symbol id="i-ar" viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3M4 5v14M20 5v14"/></symbol>
+  <symbol id="i-fold" viewBox="0 0 24 24"><path d="M7 8l5 5 5-5M7 14l5 5 5-5"/></symbol>
+  <symbol id="i-dens" viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8 7l7.5.8M7 8.3l2 7.4M12.3 16.8l4.3-6.6"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+ </defs>
+</svg>
+<script>const I=(n,c='i')=>`<svg class="${c}"><use href="#i-${n}"/></svg>`;</script>
+
+<div class="win" id="win">
+  <!-- 제목줄 + 탭 (Obsidian 탭 헤더를 같은 재질로) -->
+  <div class="titlebar">
+    <button class="ib" aria-label="사이드바 접기"><svg class="i"><use href="#i-side"/></svg></button>
+    <div class="tabs" role="tablist">
+      <button class="tab" data-go="today"><svg class="i s"><use href="#i-sun"/></svg>오늘</button>
+      <button class="tab on" data-go="note"><svg class="i s"><use href="#i-file"/></svg>TSV Reveal 설비사 간 검출력 비교<span class="x"><svg class="i s"><use href="#i-x"/></svg></span></button>
+      <button class="tab" data-go="today"><svg class="i s"><use href="#i-cal"/></svg>주간 일지</button>
+      <button class="ib" aria-label="새 탭"><svg class="i s"><use href="#i-plus"/></svg></button>
+    </div>
+    <div class="tb-r">
+      <button class="ib" aria-label="검색"><svg class="i"><use href="#i-search"/></svg></button>
+      <button class="ib" aria-label="오른쪽 패널"><svg class="i"><use href="#i-side"/></svg></button>
+    </div>
+  </div>
+
+  <!-- Obsidian 아이콘 레일 -->
+  <nav class="rail" aria-label="리본">
+    <button class="ib on" aria-label="MI"><svg class="i"><use href="#i-sun"/></svg></button>
+    <button class="ib" aria-label="파일"><svg class="i"><use href="#i-folder"/></svg></button>
+    <button class="ib" aria-label="그래프"><svg class="i"><use href="#i-graph"/></svg></button>
+    <button class="ib" aria-label="검색"><svg class="i"><use href="#i-search"/></svg></button>
+    <span class="sp"></span>
+    <button class="ib" aria-label="설정"><svg class="i"><use href="#i-gear"/></svg></button>
+  </nav>
+
+  <!-- MI 사이드바 -->
+  <aside class="side" aria-label="MI 탐색">
+    <div class="search"><svg class="i s"><use href="#i-search"/></svg>찾기 · 이동 · 명령<kbd>Ctrl K</kbd></div>
+    <div class="slist">
+      <button class="nv" data-go="today"><svg class="i"><use href="#i-sun"/></svg>오늘<span class="ct">4</span></button>
+      <button class="nv"><svg class="i"><use href="#i-check"/></svg>할일<span class="ct warn">지남 1 · 9</span></button>
+      <button class="nv"><svg class="i"><use href="#i-cal"/></svg>주간 일지</button>
+      <button class="nv"><svg class="i"><use href="#i-cal"/></svg>월간 일지</button>
+      <button class="nv"><svg class="i"><use href="#i-tree"/></svg>구조<span class="ct">21</span></button>
+      <div class="sec">제품 · Step<button class="ib" aria-label="가져오기"><svg class="i s"><use href="#i-plus"/></svg></button></div>
+      <button class="nv"><span class="tw open"><svg class="i s"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-box"/></svg>DEMO-HBM12<span class="prog"><i style="width:42%"></i></span></button>
+      <button class="nv" style="padding-left:30px"><svg class="i"><use href="#i-box"/></svg>R12A<span class="ct">15 Step</span></button>
+      <button class="nv" style="padding-left:30px"><svg class="i"><use href="#i-box"/></svg>R12B<span class="ct">4 Step</span></button>
+      <button class="nv"><span class="tw"><svg class="i s"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-box"/></svg>DEMO-3DTV<span class="prog"><i style="width:0"></i></span></button>
+      <div class="sec">노트<button class="ib" aria-label="새 노트"><svg class="i s"><use href="#i-plus"/></svg></button></div>
+      <button class="nv fn"><span class="tw open"><svg class="i s"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-fnote"/></svg>MI 공정업무<span class="dot" title="폴더 노트"></span></button>
+      <button class="nv fn" style="padding-left:26px"><span class="tw open"><svg class="i s"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-fnote"/></svg>설비사 평가<span class="dot"></span></button>
+      <button class="nv on" style="padding-left:46px" data-go="note"><svg class="i"><use href="#i-file"/></svg>TSV Reveal 설비사 간 검출력 비교</button>
+      <button class="nv" style="padding-left:46px"><svg class="i"><use href="#i-file"/></svg>2026 샘플 평가</button>
+      <button class="nv" style="padding-left:26px"><span class="tw"><svg class="i s"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-folder"/></svg>RCP 관리</button>
+      <button class="nv fn"><span class="tw"><svg class="i s"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-fnote"/></svg>연구 개발<span class="dot"></span></button>
+      <button class="nv"><span class="tw"><svg class="i s"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-cal"/></svg>일지<span class="ct">5</span></button>
+    </div>
+    <div class="side-ft"><span class="ok"></span>볼트 · 로컬<span style="margin-left:auto">MI-Planner 0.3</span></div>
+  </aside>
+
+  <!-- 본문 -->
+  <main class="main">
+    <!-- ── 노트 ── -->
+    <section class="view on" id="v-note" aria-label="노트">
+      <div class="vhead">
+        <div style="flex:1;min-width:0">
+          <div class="crumb">노트 <svg class="i s"><use href="#i-chev"/></svg> MI 공정업무 <svg class="i s"><use href="#i-chev"/></svg> <b>설비사 평가</b></div>
+          <h1 class="title">TSV Reveal 설비사 간 검출력 비교</h1>
+          <div class="meta"><span class="pill code">S-28JT97</span><span class="pill">이슈 T-0509</span><span>12월 15일 수정 · 저장됨</span></div>
+        </div>
+        <div class="seg" role="tablist" aria-label="보기"><button class="on">MI 편집</button><button>원본</button></div>
+      </div>
+
+      <!-- 리본 -->
+      <div class="ribbon" id="ribbon">
+        <div class="rtabs" role="tablist">
+          <button class="rtab on" data-rp="home">홈</button>
+          <button class="rtab" data-rp="insert">삽입</button>
+          <button class="rtab ctx" data-rp="table" id="tabTable" hidden>표</button>
+          <button class="rtab" data-rp="view">보기</button>
+          <span class="grow"></span>
+          <span class="hint">선택 없으면 줄 전체에 적용</span>
+          <button class="sw-toggle" role="switch" aria-checked="true" id="kbSw"><span class="knob"></span>단축키</button>
+          <button class="ib" id="rmin" aria-label="리본 접기 (Ctrl+F1)" title="리본 접기 Ctrl+F1"><svg class="i s"><use href="#i-min"/></svg></button>
+        </div>
+        <div class="rbody">
+          <!-- 홈 -->
+          <div class="rpane on" data-rp="home">
+            <div class="grp"><div class="gb">
+              <button class="rb big" data-cmd="paste" title="붙여넣기 Ctrl+V"><svg class="i"><use href="#i-paste"/></svg><span class="lbl">붙여넣기</span></button>
+              <div class="gcol">
+                <button class="rb" data-cmd="cut" title="잘라내기 Ctrl+X"><svg class="i"><use href="#i-cut"/></svg></button>
+                <button class="rb" data-cmd="copy" title="복사 Ctrl+C"><svg class="i"><use href="#i-copy"/></svg></button>
+              </div>
+              <div class="gcol">
+                <button class="rb" data-cmd="undo" title="실행 취소 Ctrl+Z"><svg class="i"><use href="#i-undo"/></svg></button>
+                <button class="rb" data-cmd="redo" title="다시 실행 Ctrl+Shift+Z"><svg class="i"><use href="#i-redo"/></svg></button>
+              </div>
+              <button class="rb" data-cmd="painter" title="서식 복사"><svg class="i"><use href="#i-brush"/></svg></button>
+            </div><div class="gl">클립보드</div></div>
+
+            <div class="grp"><div class="gb" style="flex-direction:column;align-items:flex-start;gap:2px">
+              <div style="display:flex;gap:2px;align-items:center">
+                <span class="sizebox"><b id="fsz">14</b><button class="rb" data-cmd="smaller" title="작게 Ctrl+Shift+,">A−</button><button class="rb" data-cmd="bigger" title="크게 Ctrl+Shift+.">A+</button></span>
+                <button class="rb colorbtn" style="--c:var(--red)" id="fcolor" title="글자색"><span style="font-weight:700">가</span><u></u></button>
+                <button class="rb colorbtn" style="--c:var(--le-hl)" id="hcolor" title="형광펜"><svg class="i s"><use href="#i-hl"/></svg><u></u></button>
+                <button class="rb" data-cmd="clear" title="서식 지우기 Ctrl+\"><svg class="i"><use href="#i-eraser"/></svg></button>
+              </div>
+              <div style="display:flex;gap:2px">
+                <button class="rb" data-cmd="bold" aria-pressed="false" title="굵게 Ctrl+B"><b>B</b></button>
+                <button class="rb" data-cmd="italic" aria-pressed="false" title="기울임 Ctrl+I"><i style="font-family:Georgia,serif">I</i></button>
+                <button class="rb" data-cmd="underline" aria-pressed="false" title="밑줄 Ctrl+U"><u>U</u></button>
+                <button class="rb" data-cmd="strikeThrough" aria-pressed="false" title="취소선 Ctrl+Shift+X"><s>S</s></button>
+                <span style="width:4px"></span>
+                <button class="rb sw" style="--c:var(--text)" aria-pressed="true" data-col="" title="기본"></button>
+                <button class="rb sw" style="--c:#ff6b81" data-col="#ff6b81" title="빨강"></button>
+                <button class="rb sw" style="--c:#ffb36b" data-col="#ffb36b" title="주황"></button>
+                <button class="rb sw" style="--c:#64e4ae" data-col="#64e4ae" title="초록"></button>
+                <button class="rb sw" style="--c:#729eff" data-col="#729eff" title="파랑"></button>
+                <button class="rb sw" style="--c:#ac91ff" data-col="#ac91ff" title="보라"></button>
+              </div>
+            </div><div class="gl">글꼴</div></div>
+
+            <div class="grp"><div class="gb" style="flex-direction:column;align-items:flex-start;gap:2px">
+              <div style="display:flex;gap:2px">
+                <button class="rb" title="글머리"><svg class="i"><use href="#i-list"/></svg></button>
+                <button class="rb" title="체크 Ctrl+Enter"><svg class="i"><use href="#i-todo"/></svg></button>
+                <button class="rb" title="내어쓰기 Shift+Tab"><svg class="i"><use href="#i-out"/></svg></button>
+                <button class="rb" title="들여쓰기 Tab"><svg class="i"><use href="#i-in"/></svg></button>
+              </div>
+              <div style="display:flex;gap:2px">
+                <button class="rb" title="접기 전체"><svg class="i"><use href="#i-fold"/></svg></button>
+                <button class="rb" title="날짜 Alt+Shift+D"><svg class="i"><use href="#i-cal"/></svg></button>
+                <button class="rb" title="시간 Alt+Shift+T"><svg class="i"><use href="#i-clock"/></svg></button>
+                <button class="rb" title="링크 [["><svg class="i"><use href="#i-link"/></svg></button>
+              </div>
+            </div><div class="gl">단락</div></div>
+
+            <div class="grp"><div class="gb"><div class="stylegrid">
+              <button class="rb style h1">제목 1</button>
+              <button class="rb style h2">제목 2</button>
+              <button class="rb style h3">제목 3</button>
+              <button class="rb style">본문</button>
+            </div><button class="rb big stylecmp" data-popbtn="pStyle" title="스타일"><span style="font:650 17px var(--font-d)">가</span><span>제목 ▾</span></button></div><div class="gl">스타일</div></div>
+
+            <div class="grp"><div class="gb">
+              <button class="rb big" id="promote" title="할일로 올리기 Ctrl+Shift+Enter"><svg class="i" style="color:var(--blue)"><use href="#i-up"/></svg><span class="lbl">할일로</span></button>
+              <div class="gcol">
+                <button class="rb" title="중요 ★ Alt+8" style="color:var(--le-star)"><svg class="i"><use href="#i-star"/></svg></button>
+                <button class="rb" title="긴급 ! Alt+1" style="color:var(--le-urgent)"><svg class="i"><use href="#i-bang"/></svg></button>
+              </div>
+            </div><div class="gl">할일</div></div>
+          </div>
+
+          <!-- 삽입 -->
+          <div class="rpane" data-rp="insert">
+            <div class="grp"><div class="gb">
+              <button class="rb big" data-ins="table"><svg class="i"><use href="#i-table"/></svg>Excel 표</button>
+              <button class="rb big"><svg class="i"><use href="#i-chart"/></svg>차트</button>
+              <button class="rb big"><svg class="i"><use href="#i-cols"/></svg>두 단</button>
+            </div><div class="gl">표 · 배치</div></div>
+            <div class="grp"><div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-img"/></svg>이미지</button>
+              <button class="rb big"><svg class="i"><use href="#i-link"/></svg>링크</button>
+              <button class="rb big"><svg class="i"><use href="#i-code"/></svg>HTML</button>
+            </div><div class="gl">개체</div></div>
+            <div class="grp"><div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-file"/></svg>하위 노트</button>
+              <button class="rb big"><svg class="i"><use href="#i-box"/></svg>Step 연결</button>
+            </div><div class="gl">MI</div></div>
+          </div>
+
+          <!-- 표 (컨텍스트) -->
+          <div class="rpane" data-rp="table">
+            <div class="grp"><div class="gb">
+              <div class="gcol"><button class="rb"><svg class="i"><use href="#i-rowin"/></svg>위에 행</button><button class="rb"><svg class="i"><use href="#i-rowin"/></svg>아래 행</button></div>
+              <div class="gcol"><button class="rb"><svg class="i"><use href="#i-colin"/></svg>왼쪽 열</button><button class="rb"><svg class="i"><use href="#i-colin"/></svg>오른쪽 열</button></div>
+              <button class="rb big"><svg class="i"><use href="#i-del"/></svg>삭제</button>
+            </div><div class="gl">행 · 열</div></div>
+            <div class="grp"><div class="gb">
+              <div class="gcol"><div style="display:flex;gap:2px"><button class="rb" aria-pressed="false"><svg class="i"><use href="#i-al"/></svg></button><button class="rb" aria-pressed="false"><svg class="i"><use href="#i-ac"/></svg></button><button class="rb" aria-pressed="true"><svg class="i"><use href="#i-ar"/></svg></button></div>
+              <div style="display:flex;gap:2px"><button class="rb"><svg class="i"><use href="#i-merge"/></svg>병합</button><button class="rb">줄 바꿈</button></div></div>
+            </div><div class="gl">맞춤</div></div>
+            <div class="grp"><div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-fit"/></svg>열 맞춤</button>
+              <button class="rb big"><svg class="i"><use href="#i-sort"/></svg>정렬</button>
+              <div class="gcol"><button class="rb">머리글 행</button><button class="rb">합계 Σ</button></div>
+            </div><div class="gl">셀</div></div>
+            <div class="grp"><div class="gb">
+              <button class="rb big"><svg class="i"><use href="#i-chart"/></svg>차트로</button>
+            </div><div class="gl">그래프</div></div>
+          </div>
+
+          <!-- 보기 -->
+          <div class="rpane" data-rp="view">
+            <div class="grp"><div class="gb"><div class="seg" id="densSeg"><button data-den="compact">촘촘</button><button data-den="normal" class="on">보통</button><button data-den="cozy">여유</button></div></div><div class="gl">밀도 Ctrl+Shift+.</div></div>
+            <div class="grp"><div class="gb"><div class="seg" id="modeSeg"><button data-mode="system">시스템</button><button data-mode="light">라이트</button><button data-mode="dark" class="on">다크</button></div></div><div class="gl">모양</div></div>
+            <div class="grp"><div class="gb"><button class="rb"><svg class="i"><use href="#i-fold"/></svg>모두 접기</button><button class="rb">폭 넓게</button></div><div class="gl">본문</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="scroll">
+        <div class="doc" id="doc" contenteditable="true" spellcheck="false">
+          <h2>배경</h2>
+          <p>DEMO-HBM12 R12A <span class="code">S-28JT97</span> 2D INSP에서 외곽 검출 건수가 설비마다 다르다는 문의(정TD).</p>
+          <div class="ln"><span class="mk b"></span><span class="tx">대상: OP-12(설비 A) · OP-15(설비 B), 동일 시편 W03 (합성)</span></div>
+          <div class="ln"><span class="mk b"></span><span class="tx">조건: DF 경사 · 임계값 28 · 픽셀 0.8µm</span></div>
+          <h2>결과</h2>
+          <div class="cols">
+            <div>
+              <div class="ln"><span class="mk b"></span><span class="tx"><span class="hl">외곽 5mm 링에서 설비 B 검출 +38%</span>, 중심부는 차이 없음</span></div>
+              <div class="ln" style="--d:1"><span class="mk b" style="transform:scale(.8)"></span><span class="tx">오검출 후보: 밝기 균일 영역 · <span class="red">Pad 가장자리 반사</span></span></div>
+            </div>
+            <div>
+              <table class="xtbl" id="xt">
+                <thead><tr><th>영역</th><th>설비 A</th><th>설비 B</th><th>차이</th></tr></thead>
+                <tbody>
+                  <tr><td>중심 (0~40mm)</td><td class="n">212</td><td class="n">219</td><td class="n">+3%</td></tr>
+                  <tr><td>중간 (40~95mm)</td><td class="n">184</td><td class="n">197</td><td class="n">+7%</td></tr>
+                  <tr><td>외곽 5mm 링</td><td class="n">96</td><td class="n sel">132</td><td class="n up">+38%</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <h2>다음</h2>
+          <div class="ln"><span class="mk star">★</span><span class="tx">외곽 오검출 원인 분류</span><span class="tid">T-0510</span></div>
+          <div class="ln"><span class="mk ck"></span><span class="tx">임계값 28→35 검증</span><span class="tid">T-0511</span></div>
+          <div class="ln"><span class="mk b"></span><span class="tx">관련 이슈 <a class="link">T-0509</a> · 요청 원본은 메일(링크만)</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 오늘 ── -->
+    <section class="view" id="v-today" aria-label="오늘">
+      <div class="vhead" style="align-items:center;padding-bottom:4px">
+        <div><h1 class="title" style="margin:0">오늘 <span style="font:500 14px var(--font);color:var(--dim);margin-left:6px">12월 15일 화요일</span></h1></div>
+        <div class="stat"><span class="due over">지남 <b>1</b></span><span>납기 3일 내 <b>4</b></span><span>계획 <b>5</b></span>
+          <button class="btn-p"><svg class="i s"><use href="#i-plus"/></svg>할일<kbd>N</kbd></button></div>
+      </div>
+      <div class="today">
+        <div class="card">
+          <div class="card-h">오늘 일지 <span class="pill code" style="font-weight:400">2026-12-15.md</span><span class="grow"></span><div class="seg"><button class="on">편집</button><button>원본</button></div></div>
+          <div class="body">
+            <div class="ln"><span class="mk b"></span><span class="tx"><b>09:10</b> <span class="code">S-28JT97</span> 외곽 검출 재확인 — OP-12 광학 조건 고정</span></div>
+            <div class="ln" style="--d:1"><span class="mk b" style="transform:scale(.8)"></span><span class="tx">같은 위치 <span class="hl">3점 재측정</span>, 정리는 <a class="link">TSV Reveal 설비사 간 검출력 비교</a></span></div>
+            <div class="ln" style="--d:1"><span class="mk star">★</span><span class="tx">외곽 오검출 원인 분류</span><span class="tid">T-0510</span></div>
+            <div class="ln"><span class="mk ck"></span><span class="tx">설비사 간 검출력 비교</span><span class="tid">T-0509</span></div>
+            <div class="ln"><span class="mk ck"></span><span class="tx">임계값 28→35 검증</span><span class="tid">T-0511</span></div>
+            <div class="ln"><span class="mk urg">!</span><span class="tx">정기 점검 일정 회신</span><span class="tid">T-0520</span></div>
+            <div class="ln"><span class="mk b"></span><span class="tx">정TD 문의: R12B 첫 Lot <span style="color:var(--orange)">12/22 도착</span> 예정</span></div>
+            <div class="ln done"><span class="mk ck"></span><span class="tx">기준 시편 이미지 정리</span><span class="tid">T-0517</span></div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:16px;min-height:0">
+          <div class="card" style="flex:1">
+            <div class="card-h"><div class="seg"><button class="on">납기 임박 4</button><button>★ 중요 3</button><button>오늘 계획 5</button></div></div>
+            <div class="body">
+              <div class="tk"><span class="mk urg">!</span><div><div class="t">정기 점검 일정 회신</div><div class="s">T-0520 · 박민준</div></div><span class="due over">3일 지남</span></div>
+              <div class="tk"><span class="mk star">★</span><div><div class="t">외곽 오검출 원인 분류</div><div class="s">T-0510 · 정TD · 300010</div></div><span class="due soon">내일</span></div>
+              <div class="tk on"><span class="mk ck"></span><div><div class="t">설비사 간 검출력 비교</div><div class="s">T-0509 · 정TD · 300010 2D INSP</div></div><span class="due soon">D-2</span></div>
+              <div class="tk"><span class="mk ck"></span><div><div class="t">임계값 28→35 검증</div><div class="s">T-0511 · 300010</div></div><span class="due ok">D-3</span></div>
+            </div>
+            <div class="quick"><svg class="i s"><use href="#i-plus"/></svg>할일 추가 · @요청자 ~내일 ! 제품:이름 <kbd style="margin-left:auto">Enter</kbd></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><svg class="i s"><use href="#i-box"/></svg>내 담당 Step <span style="font-weight:400;color:var(--dim)">셋업 진행 7</span><span class="grow"></span><button class="vbtn" style="color:var(--blue)">제품 열기</button></div>
+            <div class="body">
+              <div class="step"><span class="c">300020</span><span>Pad Height · R12A</span><span class="ring late"><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i><i></i></span><span class="due over">12/14 지남</span></div>
+              <div class="step"><span class="c">300010</span><span>2D INSP · R12A</span><span class="ring warn"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></span><span class="due soon">D-2</span></div>
+              <div class="step"><span class="c">400010</span><span>Surface INSP · R12A</span><span class="ring"><i class="f"></i><i class="f"></i><i></i><i></i><i></i><i></i></span><span class="due ok">D-7</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 상세 -->
+  <aside class="insp" aria-label="이슈 상세">
+    <div class="ih"><span class="code">T-0509</span> · <span class="lv">◇ 이슈</span></div>
+    <div class="it">설비사 간 검출력 비교</div>
+    <div class="path"><a>DEMO-HBM12 셋업</a> › <a>검사 조건</a> › <a>TSV Reveal CMP 검출력</a></div>
+
+    <div class="gl-t">진행</div>
+    <div class="igrp">
+      <div class="irow"><span class="k"><svg class="i s"><use href="#i-flag"/></svg>상태</span><span class="v"><span class="seg" data-seg><button>할일</button><button class="on">진행</button><button>보류</button><button>완료</button></span></span></div>
+      <div class="irow"><span class="k"><svg class="i s"><use href="#i-up"/></svg>우선순위</span><span class="v"><span class="seg" data-seg><button>높음</button><button class="on">보통</button><button>낮음</button></span></span></div>
+      <div class="irow"><span class="k"><svg class="i s"><use href="#i-star"/></svg>표시</span><span class="v"><span class="seg" data-seg><button class="on">없음</button><button>★ 중요</button><button>! 긴급</button></span></span></div>
+    </div>
+
+    <div class="gl-t">일정 · 사람</div>
+    <div class="igrp">
+      <div class="irow"><span class="k"><svg class="i s"><use href="#i-cal"/></svg>하기로 한 날</span><span class="v"><button class="vbtn d" data-pop="pDate">오늘 · 12/15 <svg class="i s cv"><use href="#i-down"/></svg></button></span></div>
+      <div class="irow"><span class="k"><svg class="i s"><use href="#i-clock"/></svg>납기</span><span class="v"><button class="vbtn d" data-pop="pDate"><span class="due soon">D-2</span> · 12/17 <svg class="i s cv"><use href="#i-down"/></svg></button></span></div>
+      <div class="irow"><span class="k"><svg class="i s"><use href="#i-person"/></svg>요청자</span><span class="v"><button class="vbtn" data-pop="pPerson">정TD <svg class="i s cv"><use href="#i-down"/></svg></button></span></div>
+    </div>
+
+    <div class="gl-t">연결</div>
+    <div class="igrp">
+      <div class="linkcard"><svg class="i" style="color:var(--blue)"><use href="#i-box"/></svg><div style="flex:1;min-width:0"><div class="t">DEMO-HBM12 R12A · 300010</div><div class="s">2D INSP · 셋업 4/6 · D-2</div></div><button class="ib" aria-label="바꾸기"><svg class="i s"><use href="#i-down"/></svg></button></div>
+      <div class="irow"><span class="k"><svg class="i s"><use href="#i-tree"/></svg>하위</span><span class="v"><button class="vbtn" style="color:var(--blue)"><svg class="i s"><use href="#i-plus"/></svg>하위 추가</button></span></div>
+    </div>
+
+    <div class="gl-t">메모</div>
+    <div class="igrp"><div class="memo">동일 시편 외곽에서 설비 B 검출 건수가 많음. 광학 조건 고정 후 같은 위치 3점 재측정.</div></div>
+  </aside>
+
+  <div class="status"><span>1개 백링크</span><span>5개 속성</span><span class="grow"></span><span class="ok"><i></i>저장됨</span><span>오늘 계획 4 · <span style="color:var(--red)">지남 1</span></span></div>
+</div>
+
+<!-- 팝오버 -->
+<div class="pop" id="pDate"><h6>날짜</h6><div class="row"><button class="rb">없음</button><button class="rb" aria-pressed="true">오늘</button><button class="rb">내일</button><button class="rb">3일 후</button><button class="rb">다음 주 월</button></div><h6>직접 입력</h6><div class="sizebox" style="width:100%;padding:0 10px">2026-12-15</div></div>
+<div class="pop" id="pPerson"><h6>요청자</h6><div class="row"><button class="rb">없음</button><button class="rb" aria-pressed="true">정TD</button><button class="rb">김도윤</button><button class="rb">이서진</button><button class="rb">박민준</button></div><div class="search" style="margin:4px 0 0">새 이름 입력</div></div>
+<div class="pop" id="pStyle"><h6>스타일</h6><div class="row" style="flex-direction:column;align-items:stretch"><button class="rb style h1" style="justify-content:flex-start">제목 1</button><button class="rb style h2" style="justify-content:flex-start">제목 2</button><button class="rb style h3" style="justify-content:flex-start">제목 3</button><button class="rb style" style="justify-content:flex-start">본문</button></div></div>
+<div class="pop" id="pColor"><h6>글자색</h6><div class="row" id="pColorRow"></div><h6>형광펜</h6><div class="row" id="pHlRow"></div></div>
+
+<div class="toast" id="toast"><span id="tmsg">할일로 올렸어요 · T-0523</span><button>되돌리기</button></div>
+
+<div class="mock" aria-label="시안 도구"><span>시안</span>
+  <div class="seg" id="mMode"><button data-mode="light">라이트</button><button data-mode="dark" class="on">다크</button></div>
+  <div class="seg" id="mView"><button data-go="note" class="on">노트·리본</button><button data-go="today">오늘</button></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const html=document.documentElement;
+// 보기 전환
+function go(v){$$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));$$('#mView button').forEach(b=>b.classList.toggle('on',b.dataset.go===v));
+  $$('.tab').forEach(t=>t.classList.toggle('on',t.dataset.go===v&&(v!=='today'||t.textContent.trim()==='오늘')));
+  $$('.slist .nv').forEach(n=>n.classList.toggle('on',n.dataset.go===v));}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)go(g.dataset.go);});
+// 모양·밀도
+function mode(m){const r=m==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):m;html.dataset.mode=r;
+  $$('#modeSeg button,#mMode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m||(m!=='system'&&b.dataset.mode===r&&b.closest('#mMode'))));}
+$$('#modeSeg button,#mMode button').forEach(b=>b.onclick=()=>mode(b.dataset.mode));
+$$('#densSeg button').forEach(b=>b.onclick=()=>{html.dataset.density=b.dataset.den;$$('#densSeg button').forEach(x=>x.classList.toggle('on',x===b));});
+// 세그먼트
+$$('[data-seg]').forEach(s=>s.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;s.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));toast('저장됨');}));
+$$('.card-h .seg, .vhead .seg').forEach(s=>s.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;s.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));}));
+// 리본 탭
+function rp(n){$$('.rtab').forEach(t=>t.classList.toggle('on',t.dataset.rp===n));$$('.rpane').forEach(p=>p.classList.toggle('on',p.dataset.rp===n));$('#ribbon').classList.remove('min');}
+$$('.rtab').forEach(t=>t.onclick=()=>rp(t.dataset.rp));
+$('#rmin').onclick=()=>$('#ribbon').classList.toggle('min');
+document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='F1'){e.preventDefault();$('#ribbon').classList.toggle('min');}});
+$('#kbSw').onclick=e=>{const s=e.currentTarget;s.setAttribute('aria-checked',s.getAttribute('aria-checked')!=='true');};
+// 표 안에 커서가 있으면 컨텍스트 탭 "표"
+const doc=$('#doc');
+function ctx(){const sel=getSelection();const inT=sel.rangeCount&&sel.anchorNode&&sel.anchorNode.parentElement&&sel.anchorNode.parentElement.closest('#xt');
+  const t=$('#tabTable');if(inT&&t.hidden){t.hidden=false;rp('table');}else if(!inT&&!t.hidden){t.hidden=true;if(t.classList.contains('on'))rp('home');}
+  ['bold','italic','underline','strikeThrough'].forEach(c=>{const b=$(`[data-cmd="${c}"]`);try{b.setAttribute('aria-pressed',document.queryCommandState(c));}catch(_){}});}
+document.addEventListener('selectionchange',ctx);
+$('#xt').addEventListener('click',e=>{const td=e.target.closest('td');if(!td)return;$$('#xt td').forEach(x=>x.classList.remove('sel','rng'));td.classList.add('sel');});
+// 서식 명령 (선택 없으면 줄 전체)
+function wholeLine(){const s=getSelection();if(!s.rangeCount||!s.isCollapsed)return;const ln=s.anchorNode&&(s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement).closest('.ln .tx, p, h2');if(!ln)return;const r=document.createRange();r.selectNodeContents(ln);s.removeAllRanges();s.addRange(r);}
+let size=14;
+$$('.rb[data-cmd]').forEach(b=>b.addEventListener('mousedown',e=>e.preventDefault()));
+$$('.rb[data-cmd]').forEach(b=>b.onclick=()=>{const c=b.dataset.cmd;
+  if(['bold','italic','underline','strikeThrough'].includes(c)){wholeLine();document.execCommand(c);ctx();return;}
+  if(c==='clear'){wholeLine();document.execCommand('removeFormat');toast('서식을 지웠어요');return;}
+  if(c==='undo'||c==='redo'){document.execCommand(c);return;}
+  if(c==='bigger'||c==='smaller'){size=Math.max(11,Math.min(22,size+(c==='bigger'?1:-1)));$('#fsz').textContent=size;wholeLine();document.execCommand('fontSize',false,size>15?5:size<13?2:3);return;}
+  toast({paste:'붙여넣기 — 서식 HTML은 줄·들여쓰기·서식으로 변환',cut:'잘라냈어요',copy:'복사했어요',painter:'서식 복사 — 적용할 곳을 선택하세요'}[c]||c);});
+$$('.rb.sw').forEach(b=>{b.addEventListener('mousedown',e=>e.preventDefault());b.onclick=()=>{$$('.rb.sw').forEach(x=>x.setAttribute('aria-pressed',x===b));wholeLine();document.execCommand('foreColor',false,b.dataset.col||getComputedStyle(html).getPropertyValue('--text'));};});
+$('#hcolor').addEventListener('mousedown',e=>e.preventDefault());
+$('#hcolor').onclick=()=>{wholeLine();document.execCommand('hiliteColor',false,getComputedStyle(html).getPropertyValue('--le-hl').trim()||'#ffe9a8');};
+$('#fcolor').addEventListener('mousedown',e=>e.preventDefault());
+$('#fcolor').onclick=e=>openPop('pColor',e.currentTarget);
+// 할일로
+$('#promote').addEventListener('mousedown',e=>e.preventDefault());
+$('#promote').onclick=()=>{const s=getSelection();const ln=s.anchorNode&&(s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement).closest('.ln');
+  if(!ln){toast('올릴 줄에 커서를 두세요');return;}if(ln.querySelector('.tid')){toast('이미 할일이에요');return;}
+  ln.querySelector('.mk').className='mk ck';const t=document.createElement('span');t.className='tid';t.textContent='T-0523';ln.appendChild(t);toast('할일로 올렸어요 · T-0523');};
+// 체크
+document.addEventListener('click',e=>{const m=e.target.closest('.mk.ck');if(m){m.closest('.ln').classList.toggle('done');}});
+// 팝오버
+function openPop(id,anchor){closePops();const p=$('#'+id);const r=anchor.getBoundingClientRect();p.classList.add('on');
+  const w=p.offsetWidth;p.style.left=Math.min(innerWidth-w-12,r.left)+'px';p.style.top=(r.bottom+6)+'px';}
+function closePops(){$$('.pop').forEach(p=>p.classList.remove('on'));}
+document.addEventListener('click',e=>{const sb=e.target.closest('[data-popbtn]');if(sb){e.stopPropagation();openPop(sb.dataset.popbtn,sb);return;}const b=e.target.closest('[data-pop]');if(b){e.stopPropagation();openPop(b.dataset.pop,b);return;}if(!e.target.closest('.pop')&&!e.target.closest('#fcolor'))closePops();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closePops();});
+$$('.pop .rb').forEach(b=>b.addEventListener('click',()=>{b.parentElement.querySelectorAll('.rb').forEach(x=>x.setAttribute('aria-pressed',x===b));toast('저장됨');setTimeout(closePops,120);}));
+const cols=['#ff6b81','#ffb36b','#ffd27b','#64e4ae','#5ee6f4','#729eff','#ac91ff','#f5a9ce'];
+$('#pColorRow').innerHTML=cols.map(c=>`<button class="rb sw" style="--c:${c}" data-c="${c}"></button>`).join('');
+$('#pHlRow').innerHTML=['rgba(255,210,123,.45)','rgba(100,228,174,.35)','rgba(114,158,255,.35)','rgba(255,139,161,.35)'].map(c=>`<button class="rb sw" style="--c:${c}" data-h="${c}"></button>`).join('');
+$$('#pColorRow .rb, #pHlRow .rb').forEach(b=>{b.addEventListener('mousedown',e=>e.preventDefault());b.onclick=()=>{wholeLine();if(b.dataset.c){document.execCommand('foreColor',false,b.dataset.c);$('#fcolor').style.setProperty('--c',b.dataset.c);}else{document.execCommand('hiliteColor',false,b.dataset.h);$('#hcolor').style.setProperty('--c',b.dataset.h);}closePops();};});
+// 토스트
+let tt;function toast(m){$('#tmsg').textContent=m;$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),2200);}
+</script>
+</body>
+</html>

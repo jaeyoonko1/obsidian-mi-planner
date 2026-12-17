@@ -1,0 +1,217 @@
+import type { Step as ViewStep } from '../contract';
+import { isStage, type Step } from '../core/model';
+import { PLAN_COLUMNS, parsePlanRows, parsePlanTable, type PlanTable } from '../core/plan/table';
+import { replaceFrontmatter, splitDocument, type Yaml } from './document';
+import type { Store } from './store';
+import { Conflict } from './conflict';
+
+type Loaded = {
+  path: string;
+  writePath: string;
+  original: string;
+  document: string;
+  prefix: string;
+  table: PlanTable;
+  tsv: boolean;
+};
+
+function cellsAsRows(columns: readonly string[], rows: readonly Step[]): ViewStep[] {
+  const extras = columns.filter(key => !PLAN_COLUMNS.some(column => column === key));
+  if (!extras.length) return rows.map(row => ({
+    id: row.id, code: row.code, name: row.name, kind: row.kind, method: row.method,
+    tool_group: row.tool_group, tool: row.tool, ppid: row.ppid, stage: row.stage === null ? '' : String(row.stage),
+    owner: row.owner, next_lot: row.next_lot, note: row.note,
+  }));
+  return rows.map(({ extra, stage, ...step }) => ({
+    ...Object.fromEntries(extras.map(key => [key, extra[key] ?? ''])),
+    ...step, stage: stage === null ? '' : String(stage),
+  }));
+}
+
+function rowsAsTable(base: PlanTable, rows: ViewStep[]): PlanTable {
+  const columns = new Set([...PLAN_COLUMNS, ...base.columns]);
+  for (const row of rows) for (const key of Object.keys(row)) columns.add(key);
+  const steps = rows.map(({ id, code, name, kind, method, tool_group, tool, ppid, stage, owner, next_lot, note, ...extra }): Step => {
+    const stageNumber = stage === '' ? null : Number(stage);
+    if ((kind !== 'mi' && kind !== 'proc') || (stageNumber !== null && (!/^[1-6]$/.test(stage) || !isStage(stageNumber)))) {
+      throw new Error('Plan 행의 구분과 셋업 단계를 확인하세요.');
+    }
+    return { id, code, name, kind, method, tool_group, tool, ppid, stage: stageNumber, owner, next_lot, note, extra };
+  });
+  return { ...base, columns: [...columns], rows: steps };
+}
+
+function parseTsv(text: string): PlanTable {
+  const lines = text.split(/\r?\n/);
+  if (lines[lines.length - 1] === '') lines.pop();
+  const decode = (cell: string): string => cell.replace(/\\([\\tn])/g, (_, code: string) =>
+    code === 't' ? '\t' : code === 'n' ? '\n' : '\\');
+  const split = (line: string) => line.includes('\\') ? line.split('\t').map(decode) : line.split('\t');
+  const columns = split(lines.shift() ?? '');
+  function* cells() {
+    for (const line of lines) yield split(line);
+  }
+  return { columns, rows: parsePlanRows(columns, cells()), lineEnding: '\n', remainder: '' };
+}
+
+function serializeTsv(table: PlanTable): string {
+  const ids = new Set<string>();
+  for (const row of table.rows) {
+    if (!row.id || ids.has(row.id)) throw new Error('Plan Step ID를 확인하세요.');
+    ids.add(row.id);
+  }
+  const encode = (cell: string): string => cell.replace(/\\|\r\n?|\n|\t/g, value => {
+    if (value === '\\') return '\\\\';
+    return value === '\t' ? '\\t' : '\\n';
+  });
+  const lines = [
+    table.columns.map(encode).join('\t'),
+    ...cellsAsRows(table.columns, table.rows).map(row => table.columns.map(key => encode(row[key] ?? '')).join('\t')),
+  ];
+  return lines.join('\n') + '\n';
+}
+
+type Pending = {
+  rows: ViewStep[];
+  base: Promise<Loaded>;
+  timer: ReturnType<typeof setTimeout>;
+  waiters: Array<{ resolve: () => void; reject: (cause: unknown) => void }>;
+};
+
+export class Plans {
+  private readonly loaded = new Map<string, Loaded>();
+  private readonly expected = new Map<string, Loaded>();
+  private readonly reading = new Map<string, Promise<Loaded>>();
+  private readonly viewRows = new WeakMap<Loaded, ViewStep[]>();
+  private readonly pending = new Map<string, Pending>();
+  private readonly saving = new Map<string, Promise<Loaded>>();
+
+  constructor(private readonly store: Store, private readonly planPath: (id: string) => string | undefined, private readonly yaml: Yaml) {}
+
+  invalidate(path: string): void {
+    this.reading.clear();
+    for (const [id, plan] of this.loaded) {
+      if (plan.path === path || plan.writePath === path) this.loaded.delete(id);
+    }
+  }
+
+  private load(planId: string): Promise<Loaded> {
+    const active = this.reading.get(planId);
+    if (active) return active;
+    const pending = this.readPlan(planId).then(entry => {
+      if (this.reading.get(planId) === pending) this.loaded.set(planId, entry);
+      return entry;
+    }).finally(() => {
+      if (this.reading.get(planId) === pending) this.reading.delete(planId);
+    });
+    this.reading.set(planId,pending);
+    return pending;
+  }
+
+  private async readPlan(planId: string): Promise<Loaded> {
+    const path = this.planPath(planId);
+    if (!path) throw new Error(`Plan을 찾을 수 없어요. (${planId})`);
+    const cached = this.loaded.get(planId);
+    if (cached?.path === path) return cached;
+    const text = await this.store.read(path);
+    if (text === null) throw new Error(`Plan 파일을 찾을 수 없어요. (${path})`);
+    const { prefix, body, fields } = splitDocument(text, this.yaml);
+    let entry: Loaded;
+    if (typeof fields.steps_file === 'string') {
+      const sidecar = fields.steps_file;
+      if (!/^[^/\\:]+\.steps\.tsv$/.test(sidecar)) throw new Error('Plan Step 파일 이름을 확인하세요.');
+      const writePath = path.slice(0, path.lastIndexOf('/') + 1) + sidecar;
+      const original = await this.store.read(writePath);
+      if (original === null) throw new Error(`Plan Step 파일을 찾을 수 없어요. (${writePath})`);
+      entry = { path, writePath, original, document: text, prefix: '', table: parseTsv(original), tsv: true };
+    } else {
+      const leading = /^(?:[ \t]*\r?\n)*/.exec(body)![0];
+      entry = { path, writePath: path, original: text, document: text, prefix: prefix + leading, table: parsePlanTable(body), tsv: false };
+    }
+    return entry;
+  }
+
+  async steps(planId: string): Promise<ViewStep[]> {
+    const draft = this.pending.get(planId);
+    if (draft) return draft.rows.map(row => ({ ...row }));
+    const entry = await this.load(planId);
+    this.expected.set(planId, entry);
+    let rows = this.viewRows.get(entry);
+    if (!rows) {
+      rows = cellsAsRows(entry.table.columns, entry.table.rows);
+      this.viewRows.set(entry, rows);
+    }
+    return rows.map(row => ({ ...row }));
+  }
+
+  write(planId: string, rows: ViewStep[]): Promise<void> {
+    const draft = this.pending.get(planId);
+    if (draft) clearTimeout(draft.timer);
+    const waiters = draft?.waiters ?? [];
+    const submitted = rows.map(row => ({ ...row }));
+    const expected = this.expected.get(planId);
+    const initial = () => expected ? Promise.resolve(expected) : this.load(planId);
+    const predecessor = this.saving.get(planId);
+    const base = draft?.base ?? (predecessor ? predecessor.catch(initial) : initial());
+    // The timer attaches the reporting handler when the draft is flushed.
+    void base.catch(() => undefined);
+    const promise = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
+    const timer = setTimeout(() => this.flush(planId), 500);
+    this.pending.set(planId, { rows: submitted, base, timer, waiters });
+    return promise;
+  }
+
+  flushAll(): void {
+    for (const id of this.pending.keys()) this.flush(id);
+  }
+
+  private flush(planId: string): void {
+    const draft = this.pending.get(planId);
+    if (!draft) return;
+    clearTimeout(draft.timer);
+    this.pending.delete(planId);
+    const job = this.store.enqueue(async () => {
+      let base: Loaded;
+      let table: PlanTable;
+      let text: string;
+      try {
+        base = await draft.base;
+        if (base.path !== this.planPath(planId)) throw new Error('Plan 경로가 바뀌었어요. 다시 연 뒤 저장하세요.');
+        if (base.tsv) {
+          const current = await this.store.read(base.path);
+          if (base.document !== current) throw new Conflict(base.path, base.document, current);
+        }
+        table = rowsAsTable(base.table, draft.rows);
+        text = serializeTsv(table);
+      } catch (error) {
+        await this.store.saveDraft('Plan 저장', { planId, rows: draft.rows });
+        throw error;
+      }
+      let updated: Loaded;
+      if (base.tsv) {
+        await this.store.commitQueued('Plan 저장', [{ path: base.writePath, text, expected: base.original }]);
+        updated = { ...base, original: text, table };
+      } else {
+        const writePath = base.path.replace(/\.md$/i, '.steps.tsv');
+        const sidecar = writePath.slice(writePath.lastIndexOf('/') + 1);
+        const fields = splitDocument(base.document, this.yaml).fields;
+        const memo = table.remainder.replace(/^\r?\n/, '');
+        const document = replaceFrontmatter(base.prefix + memo, { ...fields, steps_file: sidecar }, this.yaml);
+        await this.store.commitQueued('Plan Step 파일 전환', [
+          { path: writePath, text, expected: null },
+          { path: base.path, text: document, expected: base.document },
+        ]);
+        updated = { path: base.path, writePath, original: text, document, prefix: '', table, tsv: true };
+      }
+      this.loaded.set(planId, updated);
+      this.expected.set(planId, updated);
+      return updated;
+    });
+    this.saving.set(planId, job);
+    const clear = () => { if (this.saving.get(planId) === job) this.saving.delete(planId); };
+    void job.then(
+      () => { clear(); draft.waiters.forEach(waiter => waiter.resolve()); },
+      error => { clear(); draft.waiters.forEach(waiter => waiter.reject(error)); },
+    );
+  }
+}

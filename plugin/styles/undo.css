@@ -1,0 +1,8 @@
+.notice .mi-root.mi-undo-toast {
+  display:flex; align-items:center; gap:1em; background:transparent;
+  color:inherit; font:inherit; width:auto; height:auto; overflow:visible;
+}
+.notice .mi-undo-toast button {
+  color:inherit; background:transparent; padding:0 .3em; font-weight:650;
+  box-shadow:none; text-decoration:underline; white-space:nowrap;
+}

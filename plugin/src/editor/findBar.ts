@@ -1,0 +1,454 @@
+import { Scope, type Plugin } from 'obsidian';
+import type { Context } from '../contract';
+import { sha256 } from '../core/hash';
+import { replaceBody, type BodyHit } from '../core/markdown/bodyFind';
+import { esc, icon, drawIcons, noteGlyph } from '../util/dom';
+import { drawNoteIcons, watchNoteIcons } from '../ui/icons';
+import { groupPage } from '../views/palette';
+import { isFindKey } from './keys';
+import { BodySearch, editorsFor, openingSource, saveReplacement, stale,
+  type FindEditor, type HitGroup, type Replacement } from './findDocuments';
+
+type Result = {group: HitGroup; hit: BodyHit};
+type Change = Replacement & {hits: BodyHit[]; excluded: number};
+type FindWindow = Window & typeof globalThis;
+const problem = (error: unknown) => error instanceof Error ? error.message : '찾지 못했어요. 다시 시도하세요.';
+
+const handlers = new WeakMap<Document,(event:KeyboardEvent)=>void>();
+export function findShortcut(doc:Document,event:KeyboardEvent) {
+  if (!isFindKey(event)) return false;
+  handlers.get(doc)?.(event);
+  return event.defaultPrevented;
+}
+
+export class FindController {
+  private bars = new Map<Document,ReturnType<typeof findBar>>();
+  private recent?: FindEditor;
+  constructor(private ctx:Context, private ready:()=>boolean, private openNote:(id:string)=>Promise<void>) {}
+
+  install(plugin: Plugin) {
+    const workspace = plugin.app.workspace;
+    const bind = (win: Window) => {
+      const doc = win.document;
+      const abort = new AbortController();
+      const capture = {capture:true, signal:abort.signal};
+      let composing = false, release = false;
+      const cleanup = () => { this.bars.get(doc)?.close(false); abort.abort(); };
+      plugin.register(cleanup);
+      win.addEventListener('unload',cleanup,{once:true});
+      win.addEventListener('focusin',()=>{
+        const editor = this.focused(doc);
+        if (editor) this.recent = editor;
+      },capture);
+      win.addEventListener('compositionstart',()=>{
+        composing = true;
+        this.bars.get(doc)?.cancelApproval();
+      },capture);
+      win.addEventListener('compositionend',()=>{
+        composing = false;
+        release = true;
+        win.setTimeout(()=>{release=false; this.bars.get(doc)?.input();},0);
+      },capture);
+      win.addEventListener('input',()=>{
+        if (!composing && !release) this.bars.get(doc)?.input();
+      },capture);
+      const keydown = (event:KeyboardEvent)=>{
+        if (!this.ready()) return;
+        const target = event.target as Element | null;
+        const bar = this.bars.get(doc), editor = this.focused(doc,target);
+        const inBar = bar?.root.contains(target);
+        const key = event.key;
+        if (composing || release || event.isComposing || event.keyCode===229) return;
+        if (isFindKey(event)) {
+          if (!editor && !inBar) {
+            if (event.shiftKey || doc.activeElement?.closest('input,textarea,select,[contenteditable=true],.mi-root,.modal-container') ||
+                doc.querySelector('.modal-container:not([style*="display: none"])')) return;
+            let empty = true;
+            workspace.iterateRootLeaves(leaf=>{ if (leaf.getViewState().type!=='empty') empty=false; });
+            if (!empty) return;
+          }
+          event.preventDefault(); event.stopImmediatePropagation();
+          this.show(doc,editor,event.shiftKey || (!editor && !inBar));
+        } else if (bar && (inBar || editor===bar.editor() && editor) &&
+            (key==='Escape' || key==='F3' || (key==='Enter' && inBar && doc.activeElement?.tagName==='INPUT'))) {
+          event.preventDefault(); event.stopImmediatePropagation();
+          if (key==='Escape') bar.escape();
+          else bar.move(event.shiftKey ? -1 : 1);
+        }
+      };
+      win.addEventListener('click',event=>{
+        if ((composing || release) && this.bars.get(doc)?.root.contains(event.target as Node)) {
+          event.preventDefault(); event.stopImmediatePropagation();
+        }
+      },capture);
+      handlers.set(doc,keydown);
+      abort.signal.addEventListener('abort',()=>handlers.delete(doc),{once:true});
+      win.addEventListener('keydown',keydown,capture);
+      // HTML source already uses the view scope for both find and palette keys.
+      const scope = new Scope(plugin.app.scope);
+      scope.register(null,null,event=>{
+        if (!this.bars.get(doc)?.root.contains(doc.activeElement)) return;
+        keydown(event);
+        if (event.defaultPrevented) return false;
+      });
+      let pushed = false;
+      const leave = () => { if (pushed) plugin.app.keymap.popScope(scope); pushed=false; };
+      win.addEventListener('focusin',()=>{
+        if (this.bars.get(doc)?.root.contains(doc.activeElement) && !pushed) {
+          plugin.app.keymap.pushScope(scope); pushed=true;
+        }
+      },capture);
+      win.addEventListener('focusout',leave,capture);
+      abort.signal.addEventListener('abort',leave,{once:true});
+    };
+    bind(workspace.containerEl.ownerDocument.defaultView!);
+    plugin.registerEvent(workspace.on('window-open',(_,win)=>bind(win)));
+    plugin.registerEvent(workspace.on('active-leaf-change',()=>{
+      for (const bar of this.bars.values()) bar.checkTab();
+    }));
+  }
+
+  private focused(doc:Document,target=doc.activeElement) {
+    if (!this.ready() || !target?.closest?.('.le,.mi-html textarea')) return;
+    return editorsFor(this.ctx.data).find(e=>e.root.contains(target));
+  }
+  available() {
+    const last = this.recent;
+    return !!last?.root.isConnected && !!last.root.getClientRects().length;
+  }
+  command(all:boolean) {
+    if (this.available()) this.show(this.recent!.root.ownerDocument,this.recent,all);
+  }
+  private show(doc:Document, editor:FindEditor|undefined, all:boolean) {
+    let bar = this.bars.get(doc);
+    if (bar && editor && editor!==bar.editor()) { bar.close(false); bar=undefined; }
+    if (!bar) {
+      bar = findBar(doc,this.ctx,editor,this.openNote,()=>this.bars.delete(doc));
+      this.bars.set(doc,bar);
+    }
+    bar.focus(all);
+  }
+}
+
+function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNote:(id:string)=>Promise<void>, dispose:()=>void) {
+  const win = doc.defaultView as FindWindow;
+  const data = ctx.data, search = new BodySearch(data);
+  const root = doc.createElement('section');
+  root.className = 'mi-root mi-find';
+  root.setAttribute('aria-label','본문 찾기와 바꾸기');
+  const button = (op:string,label:string,content=label) =>
+    '<button type="button" data-find="'+op+'" aria-label="'+label+'" title="'+label+'">'+content+'</button>';
+  root.innerHTML = '<div class="find-head">'+icon('search')+'<strong>찾기와 바꾸기</strong><div class="find-scope">'+
+    button('local','현재 노트')+button('global','전체 노트')+'</div>'+button('close','닫기',icon('x'))+'</div>'+
+    '<div class="find-row"><input type="text" aria-label="찾기" placeholder="찾을 내용" spellcheck="false">'+
+    '<output>0/0</output>'+button('case','대소문자 구분','Aa')+button('prev','이전 결과',icon('chevd'))+
+    button('next','다음 결과',icon('chevd'))+'</div>'+
+    '<div class="find-row"><input type="text" aria-label="바꿀 내용" placeholder="바꿀 내용" spellcheck="false">'+
+    button('one','하나 바꾸기')+button('all','모두 바꾸기')+'</div>'+
+    '<div class="find-status" role="status"></div><div class="find-results"></div>';
+  drawIcons(root);
+  doc.body.append(root);
+  const [query,replacement] = root.querySelectorAll('input');
+  const counter = root.querySelector('output')!;
+  const status = root.querySelector<HTMLElement>('.find-status')!;
+  const list = root.querySelector<HTMLElement>('.find-results')!;
+  const stopIcons = watchNoteIcons(list, data);
+  const control = (op:string)=>root.querySelector<HTMLButtonElement>('[data-find="'+op+'"]')!;
+  let all = !editor, sensitive = false, last = '', current = 0, failed = 0;
+  let busy = false, loading = false, jumping = false, generation = 0, navigation = 0;
+  let groups:HitGroup[] = [], results:Result[] = [], pending:Change[] | undefined;
+  let done:Change[] = [], notice = '', approval = '';
+  const signature = () => JSON.stringify([query.value,replacement.value,sensitive,all]);
+  let timer = 0, frame = 0;
+  let restore = editor?.bookmark();
+  const scroll: Array<[Element,number,number]> = [];
+  for (let el:Element|null=editor?.root ?? null;el;el=el.parentElement) scroll.push([el,el.scrollLeft,el.scrollTop]);
+  const limits = new Map<string,number>();
+  let groupLimit = 20;
+  const clear = () => {
+    win.CSS.highlights.delete('mi-match');
+    win.CSS.highlights.delete('mi-current');
+    doc.querySelectorAll('[data-find-cell]').forEach(el=>el.removeAttribute('data-find-cell'));
+  };
+  function paint(reveal=false) {
+    clear();
+    if (!editor || !root.isConnected) return;
+    const active = results[current];
+    if (reveal && active?.group.path===editor.path) editor.reveal(active.hit);
+    const normal = new win.Highlight(), selected = new win.Highlight();
+    for (const result of results) {
+      if (result.group.path!==editor.path) continue;
+      const range = editor.range(result.hit,result===active);
+      if (range) { normal.add(range); if (result===active) selected.add(range); }
+    }
+    selected.priority=1;
+    win.CSS.highlights.set('mi-match',normal);
+    win.CSS.highlights.set('mi-current',selected);
+  }
+  const observer = new win.MutationObserver(()=>{
+    win.cancelAnimationFrame(frame);
+    frame = win.requestAnimationFrame(()=>{
+      if (!editor || !root.isConnected || busy || jumping) return;
+      const group = groups.find(g=>g.path===editor!.path);
+      if (!loading && query.value && group && editor.text()!==group.before) refresh();
+      else paint();
+    });
+  });
+  function watch() {
+    observer.disconnect();
+    if (editor) observer.observe(editor.root,{subtree:true,childList:true,characterData:true});
+  }
+  watch();
+  function close(back=true) {
+    generation++; navigation++;
+    search.cancel(); unsubscribe(); stopIcons(); observer.disconnect();
+    win.clearTimeout(timer); win.cancelAnimationFrame(frame);
+    clear(); root.remove(); dispose();
+    if (!back) return;
+    if (restore) {
+      restore();
+      for (const [el,x,y] of scroll) el.scrollTo(x,y);
+    } else if (editor) {
+      const target = editor.root.querySelector<HTMLElement>('.col-cell[data-current] .le,textarea[aria-label="HTML 원본"]');
+      target?.focus({preventScroll:true});
+    }
+  }
+  const unsubscribe = data.subscribe(path=>{
+    if (path && path!==editor?.path && !path.startsWith('MI/노트/')) return;
+    search.forget(path);
+    if (busy || (!all && path && path!==editor?.path)) return;
+    if (path && groups.some(g=>g.path===path && editorsFor(data,path).some(e=>e.text()===g.before))) {
+      // A blur flush can publish the exact bytes already searched. Check disk before cancelling a confirmation.
+      void data.read(path).then(bytes=>{
+        if (root.isConnected && !busy && groups.some(g=>g.path===path && g.before!==bytes)) invalidate(path);
+      }).catch(()=>invalidate(path));
+    } else invalidate(path);
+  });
+  function invalidate(path:string) {
+    if (!root.isConnected) return;
+    search.invalidate(path);
+    if (pending) notice = stale;
+    refresh();
+  }
+  function render() {
+    const hit = results[current]?.hit;
+    const eligible = results.reduce((n,r)=>n+Number(!r.hit.reason),0);
+    const locked = busy || loading || !!pending;
+    control('local').disabled = !editor || busy;
+    control('global').disabled = control('case').disabled = busy;
+    for (const op of ['local','global','case']) control(op).setAttribute('aria-pressed',String(op==='case'?sensitive:op==='global'?all:!all));
+    control('prev').disabled = control('next').disabled = locked || !hit;
+    control('one').disabled = locked || !hit || !!hit.reason || hit.text.slice(hit.start,hit.end)===replacement.value;
+    control('all').disabled = locked || !!failed || !eligible || !results.some(r=>!r.hit.reason && r.hit.text.slice(r.hit.start,r.hit.end)!==replacement.value);
+    control('close').disabled = busy;
+    query.readOnly = replacement.readOnly = busy;
+    counter.textContent = (hit ? current+1 : 0)+'/'+results.length;
+    const info = !query.value ? '검색어를 입력하세요.' : !hit ? '일치하는 결과가 없어요.' :
+      (all ? '노트 '+groups.length+'개 · ' : '')+'바꾸기 가능 '+eligible+'건'+(hit.reason ? ' · '+hit.reason+'은 찾기만 가능해요.' : '');
+    status.textContent = busy ? '변경 내용을 저장하고 있어요.' : loading ? '본문을 찾고 있어요.' :
+      notice || (failed ? failed+'개를 읽지 못했어요. 다시 찾으세요.' : info);
+    if ((failed || notice) && !busy && !loading) status.insertAdjacentHTML('beforeend',button('retry','다시 찾기'));
+    const top = list.scrollTop;
+    if (pending) {
+      const count = pending.reduce((n,c)=>n+c.hits.length,0);
+      list.innerHTML = '<div data-confirm role="group"><strong>노트 '+pending.length+'개에서 '+count+'건을 바꿀까요?</strong>'+
+        '<div class="find-paths">'+pending.map(c=>'<div>'+esc(c.path)+'<b>'+c.hits.length+'건 · 보호 제외 '+c.excluded+'건</b></div>').join('')+
+        '</div><div class="find-actions">'+button('cancel','취소')+button('apply','바꾸기 실행')+'</div></div>';
+      return;
+    }
+    list.innerHTML = done.map(c=>'<div class="find-saved"><span>'+esc(c.path)+' · '+c.hits.length+'건</span>'+
+      '<button type="button" data-restore="'+esc(c.id)+'">되돌리기</button></div>').join('');
+    if (all && !busy && !loading) {
+      let index=0;
+      const page = groupPage(groups,groupLimit);
+      for (const g of page.items) {
+        const first = index;
+        index += g.hits.length;
+        const {items,more} = groupPage(g.hits,limits.get(g.id) ?? 5);
+        list.insertAdjacentHTML('beforeend','<section data-find-group="'+esc(g.id)+'"><header>'+noteGlyph(g.id)+
+          '<strong>'+esc(g.title)+'</strong><b>'+g.hits.length+'건</b></header><small>'+esc(g.path)+'</small>'+
+          items.map((h,j)=>'<button type="button" data-hit="'+(first+j)+'" aria-current="'+(first+j===current)+'"><span>'+
+            (h.column+1)+'단 · '+h.line+'줄</span><span>'+esc(h.text.slice(Math.max(0,h.start-24),h.start))+
+            '<mark>'+esc(h.text.slice(h.start,h.end))+'</mark>'+esc(h.text.slice(h.end,h.end+50))+'</span>'+
+            (h.reason?'<small>'+esc(h.reason)+'</small>':'')+'</button>').join('')+
+          (more?'<button type="button" data-more="'+esc(g.id)+'">더 보기 · '+items.length+'/'+g.hits.length+'</button>':'')+'</section>');
+      }
+      if (page.more) list.insertAdjacentHTML('beforeend',button('groups','노트 더 보기'));
+      drawNoteIcons(list, data);
+    }
+    list.scrollTop = top;
+  }
+  function refresh(next?:{path:string;from:number}, delay=0) {
+    pending = undefined; navigation++; search.cancel();
+    const token = ++generation;
+    win.clearTimeout(timer);
+    last = query.value;
+    groups=[]; results=[]; current=failed=0; loading=!!last;
+    clear(); render();
+    if (!last) return;
+    timer = win.setTimeout(()=>{
+      void search.run(last,sensitive,all ? undefined : editor).then(scan=>{
+        if (!scan || generation!==token) return;
+        groups=scan.groups; failed=scan.failed;
+        results=groups.flatMap(group=>group.hits.map(hit=>({group,hit})));
+        if (next) {
+          const at = results.findIndex(r=>r.group.path===next.path && r.hit.from>=next.from);
+          if (at>=0) current=at;
+        }
+        loading=false; render();
+        if (next && results[current] && results[current].group.path!==editor?.path) void choose(current).catch(report);
+        else paint(true);
+      }).catch(error=>{
+        if (generation!==token) return;
+        loading=false; failed=1; notice=problem(error); render();
+      });
+    },delay);
+  }
+  async function choose(index:number) {
+    if (busy || pending || !results[index]) return;
+    const {group,hit}=results[index], token=++navigation;
+    const valid = () => token===navigation && (!group.id || data.notes.get(group.id)?.path===group.path);
+    if (editor?.path!==group.path) {
+      jumping=true;
+      try {
+        const live = editorsFor(data,group.path)[0]?.text() ?? await data.read(group.path);
+        if (!valid() || live===null || sha256(live)!==group.hash) throw Error(stale);
+        openingSource.add(group.path);
+        await openNote(group.id);
+        let target:FindEditor|undefined;
+        for (let i=0;i<120 && valid();i++) {
+          target = editorsFor(data,group.path).find(e=>e.root.ownerDocument===doc && e.root.getClientRects().length);
+          if (target) break;
+          await new Promise(resolve=>win.requestAnimationFrame(resolve));
+        }
+        if (!valid() || !target || sha256(target.text())!==group.hash) throw Error(stale);
+        editor=target; restore=undefined; watch();
+      } finally {
+        openingSource.delete(group.path);
+        if (token===navigation) jumping=false;
+      }
+    }
+    if (!valid() || !editor || editor.text()!==group.before) throw Error(stale);
+    current=index;
+    const pos=group.hits.indexOf(hit);
+    if (pos >= (limits.get(group.id) ?? 5)) limits.set(group.id,pos+1);
+    groupLimit=Math.max(groupLimit,groups.indexOf(group)+1);
+    render(); paint(true);
+    list.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
+    query.focus({preventScroll:true});
+  }
+  function report(error:unknown) {
+    jumping=false; notice=problem(error);
+    search.invalidate(''); refresh();
+  }
+  function move(delta:number) {
+    if (!pending && !busy && results.length) void choose((current+delta+results.length)%results.length).catch(report);
+  }
+  function prepare(one:boolean) {
+    const changes:Change[]=[];
+    for (const g of groups) {
+      const hits = g.hits.filter(h=>!h.reason && (!one || h===results[current]?.hit) && h.text.slice(h.start,h.end)!==replacement.value);
+      if (!hits.length) continue;
+      changes.push({id:g.id,path:g.path,before:g.before,after:replaceBody(g.before,hits,replacement.value),
+        hits,excluded:g.hits.filter(h=>h.reason).length});
+    }
+    if (!changes.length) return;
+    if (!one && all) {
+      approval=signature(); pending=changes; render(); list.scrollTop=0; control('cancel').focus();
+    } else void apply(changes,false,one);
+  }
+  async function apply(changes:Change[],undo=false,one=false) {
+    if (busy) return;
+    const batch=!!pending;
+    pending=undefined; busy=true; notice='';
+    if (batch) done=[];
+    render();
+    let completed=0, count=0;
+    const value = replacement.value;
+    const selected = changes[0];
+    const following = one && results.length>1 ? results[(current+1)%results.length] : undefined;
+    const shifted = following?.group.path===selected.path && following.hit.from>selected.hits[0].from;
+    const next = following ? {path:following.group.path,
+      from:following.hit.from+(shifted ? selected.after.length-selected.before.length : 0)} : undefined;
+    try {
+      for (const change of changes) {
+        const owner = editor?.path===change.path ? editor : undefined;
+        await saveReplacement(data,change,owner);
+        search.invalidate(change.path);
+        completed++; count+=change.hits.length;
+        if (owner && !undo) restore?.(change.hits,value);
+        if (batch) done.push(change);
+        if (undo) done=done.filter(c=>c.id!==change.id);
+      }
+      if (batch || undo) notice=undo?'선택한 노트를 되돌렸어요.':'노트 '+completed+'개에서 '+count+'건을 바꿨어요.';
+    } catch (error) {
+      const failed=changes[completed], rest=changes.slice(completed+1);
+      notice='완료 '+completed+'개 '+count+'건 · 실패 '+failed.path+' '+failed.hits.length+'건 · 미처리 '+
+        rest.length+'개 '+rest.reduce((n,c)=>n+c.hits.length,0)+'건. '+problem(error);
+      search.invalidate('');
+    } finally {
+      busy=false;
+      if (root.isConnected) { refresh(next); query.focus({preventScroll:true}); }
+    }
+  }
+  function focus(global:boolean) {
+    if (busy) return;
+    all=global || !editor;
+    limits.clear(); groupLimit=20; notice='';
+    refresh(); query.focus(); query.select();
+  }
+  function escape() {
+    if (busy) return;
+    if (pending) { pending=undefined; render(); query.focus(); }
+    else close();
+  }
+  function input() {
+    if (busy || !root.isConnected) return;
+    if (doc.activeElement===replacement) { pending=undefined; notice=''; render(); return; }
+    if (doc.activeElement===query && last===query.value) return;
+    if (!root.contains(doc.activeElement) && !editor?.root.contains(doc.activeElement)) return;
+    notice=''; limits.clear(); groupLimit=20;
+    refresh(undefined,all?100:0);
+  }
+  root.addEventListener('click',event=>{
+    const el=(event.target as Element).closest('button');
+    if (!el || busy || el.disabled) return;
+    const {find,hit,more,restore:id}=el.dataset;
+    try {
+      if (hit!==undefined) { void choose(Number(hit)).catch(report); return; }
+      if (more) { limits.set(more,(limits.get(more) ?? 5)+5); render(); return; }
+      if (id) {
+        const c=done.find(change=>change.id===id);
+        if (c) void apply([{...c,before:c.after,after:c.before}],true);
+        return;
+      }
+      switch (find) {
+        case 'close': close(); break;
+        case 'prev': move(-1); break;
+        case 'next': move(1); break;
+        case 'local': focus(false); break;
+        case 'global': focus(true); break;
+        case 'case': sensitive=!sensitive; focus(all); break;
+        case 'one': prepare(true); break;
+        case 'all': prepare(false); break;
+        case 'apply':
+          if (pending && approval===signature()) void apply(pending);
+          else report(Error(stale));
+          break;
+        case 'cancel': escape(); break;
+        case 'groups': groupLimit+=20; render(); break;
+        case 'retry': notice=''; refresh(); break;
+      }
+    } catch (error) { report(error); }
+  });
+  return {root,input,focus,escape,close,move,editor:()=>editor,
+    cancelApproval() {
+      if (pending) { pending=undefined; render(); }
+    },
+    checkTab() {
+      win.requestAnimationFrame(()=>{
+        if (root.isConnected && !jumping && !busy && editor && !editor.root.getClientRects().length) close(false);
+      });
+    },
+  };
+}

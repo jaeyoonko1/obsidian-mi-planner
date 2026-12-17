@@ -1,0 +1,1349 @@
+import { findShortcut } from './findBar';
+import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
+import { textRange } from './selection';
+import { Scope, type App } from 'obsidian';
+import { commitJournal } from '../actions';
+import { promoteLine } from './ribbonPromote';
+import type { Context } from '../contract';
+import { newJournal } from '../core/journal/link';
+import { plainText, serializeInline, sliceInline, styledChars, emptyStyle } from '../core/markdown/inline';
+import { parseLine } from '../core/markdown/lines';
+import { escapeHtml } from '../core/markdown/sanitize';
+import { makeRow, physicalIndex, readDocument, rowSource, writeDocument, type EditableRow, type RawRow } from '../core/markdown/serialize';
+import { excelEditor } from './excelEditor';
+import { pageEditorMenu } from './pageEditorMenu';
+import { bindPageGestures } from './pageGestures';
+import { foldPlan, restoredFolds, saveFolds } from './fold';
+import { formatText, tools } from './format';
+import type { Style } from '../core/markdown/inline';
+import { pageStyle } from './pageFormat';
+import { mountRibbon } from './ribbon';
+import { addColumns, childPage, linkStep } from './ribbonInsert';
+import { undoToast } from '../ui/undoToast';
+import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeImageRow,
+  writeImageClipboard } from './images';
+import { caret, editable, keyAction, removeSelection, routePaletteKey, runStructural, samePoint, visibleLength,
+  type EditorSelection } from './keys';
+import { completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
+import { clipboardImage, clipboardMarkdown } from './paste';
+import { EditorSave, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
+import { atVisualEdge, placeSelection, readSelection, rowText, withFocus } from './selection';
+import { button, editorMarkup } from './lineEditor/markup';
+import { renderEditorRows, richText } from './lineEditor/rows';
+
+const journalDate = /^MI\/일지\/\d{4}\/(\d{4}-\d{2}-\d{2})\.md$/;
+interface ImageSelection { valid(): boolean; remove(): void; copy(cut: boolean): void; clear(): void }
+const selectedImages = new WeakMap<Context, ImageSelection>();
+const bookmarks = new WeakMap<HTMLElement, () => (() => void) | undefined>();
+
+export function editorBookmark(root: HTMLElement): (() => void) | undefined {
+  return bookmarks.get(root)?.();
+}
+
+export function selectedImageAction(ctx: Context): (() => void) | undefined {
+  const selected = selectedImages.get(ctx);
+  return selected?.valid() ? selected.remove : undefined;
+}
+
+const mountedFlushes = new WeakMap<HTMLElement, () => Promise<boolean>>();
+const emptyRow: RawRow = { id: 0, src: '', eol: '', type: 'raw', block: null, physical: 0 };
+const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const graphemes = new (Intl as typeof Intl & {
+  Segmenter: new (locale: string, options: { granularity: 'grapheme' }) => {
+    segment(text: string): { containing(index: number): { index: number; segment: string } | undefined };
+  };
+}).Segmenter('ko', { granularity: 'grapheme' });
+
+export async function flushEditor(host: HTMLElement): Promise<boolean> {
+  return await mountedFlushes.get(host)?.() ?? true;
+}
+
+export async function mountEditor(host: HTMLElement, ctx: Context, path: string, owner:Context = ctx): Promise<() => void> {
+  const initial = await ctx.data.read(path);
+  const document = host.ownerDocument;
+  const view = document.defaultView!;
+  const date = journalDate.exec(path)?.[1];
+  const initialText = date ? newJournal(date) : '';
+  const recovery = recoverEditorDraft(ctx.data, path);
+  let model = readDocument(recovery.draft?.text ?? initial ?? initialText);
+  let folds = restoredFolds(ctx, path, model.rows);
+  let shown = foldPlan(model.rows, folds);
+  let raw = false;
+  let busy = false;
+  let closed = false;
+  let formatEnabled = ctx.data.state('editor-paste-format', true);
+  let shortcuts = ctx.data.state('shortcuts', true);
+  let composition: EditorSelection | null = null;
+  let composing = false;
+  let composingRelease = false;
+  let lastSelection: EditorSelection | null = null;
+  let plainRow = -1;
+  let completion: { start: number; end: number; index: number; entries: LinkCandidate[]; active: number } | null = null;
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let slowSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastStatus: SaveStatus | undefined;
+  let activeRowBytes: { index: number; prefix: string; suffix: string } | undefined;
+  let imageSequence = Promise.resolve();
+  let selectedImage: ImageSelection | undefined;
+  let cancelImageDrag: (() => void) | undefined;
+  let deletingImage = false;
+  let copyingImage = false;
+  let imageKey = '';
+  const abort = new AbortController();
+  const bind = { signal: abort.signal };
+  const shell = document.createElement('div');
+  shell.className = 'mi-editor';
+  shell.innerHTML = editorMarkup();
+  host.replaceChildren(shell);
+  const root = shell.querySelector<HTMLElement>('.le')!;
+  const source = shell.querySelector<HTMLElement>('.raw')!;
+  const status = shell.querySelector<HTMLElement>('.le-status')!;
+  const conflict = shell.querySelector<HTMLElement>('.le-conflict')!;
+  const compare = shell.querySelector<HTMLElement>('.le-compare')!;
+  const toolbar = shell.querySelector<HTMLElement>('.ftb')!;
+  const popup = shell.querySelector<HTMLElement>('.le-link-popup')!;
+  const choices = shell.querySelector<HTMLElement>('.le-link-complete')!;
+  const menu = shell.querySelector<HTMLElement>('.le-context')!;
+  const mode = host.parentElement?.querySelector('.seg:has([data-editor="raw"])');
+  const editButton = mode?.querySelector('[data-editor="edit"]');
+  const rawButton = mode?.querySelector('[data-editor="raw"]');
+  editButton?.setAttribute('aria-pressed', 'true');
+  rawButton?.setAttribute('aria-pressed', 'false');
+  const blankButton = button('first', '눌러서 쓰기', ' class="le-ph"');
+
+  function notify(error: unknown, fallback: string): void {
+    ctx.notify(error instanceof Error ? error.message : fallback);
+  }
+
+  function updateStatus(state: SaveStatus): void {
+    if (state === 'pending' && lastStatus === state) return;
+    if (state === 'saving' && slowSaveTimer !== undefined) return;
+    lastStatus = state;
+    clearTimeout(slowSaveTimer);
+    slowSaveTimer = undefined;
+    status.hidden = state !== 'failed';
+    status.textContent = '';
+    if (state === 'saving') {
+      slowSaveTimer = setTimeout(() => {
+        status.textContent = '저장 중…';
+        status.hidden = false;
+      }, 1000);
+    } else if (state === 'failed') {
+      status.innerHTML = '저장 못 함 · ' + button('retry', '다시 시도', ' class="btn ghost"');
+    }
+    conflict.hidden = state !== 'conflict';
+    if (conflict.hidden) compare.hidden = true;
+    else conflict.innerHTML = '<span>다른 곳에서 바뀌었어요.</span>' +
+      button('compare', '비교', ' class="btn"') + button('mine', '내 것으로', ' class="btn"') +
+      button('outside', '바깥 것으로', ' class="btn"');
+  }
+
+  function applyFile(text: string | null): void {
+    const selection = readSelection(root, model.rows);
+    activeRowBytes = undefined;
+    model = readDocument(text ?? initialText);
+    folds = restoredFolds(ctx, path, model.rows);
+    if (raw) source.textContent = writeDocument(model);
+    else draw(selection ?? undefined);
+  }
+
+  const editorData: EditorData = ctx.data;
+  const save = new EditorSave({
+    initial, draft: recovery.draft, read: () => ctx.data.read(path),
+    commit: (before, after, replay) => date ? commitJournal(ctx, path, before, after) :
+      editorData.commit('노트 편집', [{ path, expected: before, text: after }], replay),
+    apply: applyFile, status: updateStatus, recover: recovery.update,
+  });
+  const flush = async () => {
+    await imageSequence;
+    return save.flush();
+  };
+  mountedFlushes.set(host, flush);
+  const unsubscribe = ctx.data.subscribe(changed => {
+    if (changed === path && !busy && !composing) void save.changedOutside();
+  });
+
+  function enabled(): boolean { return !busy && !closed && !raw; }
+
+  const excel = excelEditor(shell, root, {
+    model: () => model, enabled, history, notify: message => ctx.notify(message),
+    changed: replay => {
+      activeRowBytes = undefined;
+      save.edit(writeDocument(model), replay);
+    },
+    redraw: () => changed(),
+    leave: index => {
+      root.focus();
+      if (editable(model.rows[index])) placeSelection(root, model.rows, caret(index));
+    },
+  }, abort.signal);
+  excel.add.addEventListener('mousedown', event => event.preventDefault(), bind);
+  excel.add.addEventListener('click', event => {
+    const cmd = dndFix(event)?.closest<HTMLElement>('[data-xl]')?.dataset.xl;
+    if (cmd && enabled() && !composing) excel.create(getSelection()?.end.index ?? model.rows.length - 1, cmd === 'plain');
+  }, bind);
+
+  const updateOutline = !date && path.startsWith('MI/노트/') ? bindPageGestures(root, abort.signal,
+    () => ({ rows: model.rows, sections: shown, folds }), () => enabled() && !composing, selection => {
+      draw(selection);
+      void saveFolds(ctx, path, model.rows, folds).catch(error => notify(error, '접힘을 저장하지 못했어요.'));
+    }) : undefined;
+
+  function draw(selection?: EditorSelection): void {
+    selectedImage?.clear();
+    activeRowBytes = undefined;
+    plainRow = -1;
+    lastSelection = selection ?? null;
+    shown = foldPlan(model.rows, folds);
+    updateOutline?.();
+    const rows = renderEditorRows(ctx, model, shown);
+    root.innerHTML = rows + (model.rows.some(editable) ? '' : blankButton);
+    excel.mount();
+    if (selection) placeSelection(root, model.rows, selection);
+  }
+
+  function writeActiveRow(index: number): string {
+    if (activeRowBytes?.index !== index) {
+      // An empty final row keeps the preceding line's separator in the prefix.
+      activeRowBytes = {
+        index,
+        prefix: writeDocument({ ...model, header: '', rows: [...model.rows.slice(0, index), emptyRow] }),
+        suffix: writeDocument({ ...model, header: '', rows: model.rows.slice(index + 1) }),
+      };
+    }
+    const row = model.rows[index];
+    const source = rowSource(row);
+    const ending = row.eol || (index < model.rows.length - 1 && !/[\r\n]$/.test(source) ? model.eol : '');
+    const body = activeRowBytes.prefix + source + ending + activeRowBytes.suffix;
+    const join = body && model.header.length > 1 && !/[\r\n]$/.test(model.header) ? model.eol : '';
+    return model.header + join + body;
+  }
+
+  function changed(selection?: EditorSelection, rowOnly = false, editedBytes?: string): void {
+    if (selection) lastSelection = selection;
+    if (editedBytes === undefined) activeRowBytes = undefined;
+    const bytes = editedBytes ?? writeDocument(model);
+    save.edit(bytes);
+    if (raw) source.textContent = bytes;
+    if (rowOnly && selection) {
+      const index = selection.start.index;
+      const text = rowText(root, model.rows, index);
+      const row = model.rows[index];
+      if (text && editable(row)) {
+        text.innerHTML = richText(row.text) || '<br>';
+        placeSelection(root, model.rows, selection);
+        refreshCompletion(selection);
+        return;
+      }
+    }
+    draw(selection);
+    if (selection) refreshCompletion(selection);
+    if (folds.size && !rowOnly) void saveFolds(ctx, path, model.rows, folds).catch(error => notify(error, '접힘을 저장하지 못했어요.'));
+  }
+
+  function getSelection(): EditorSelection | null {
+    return selectedImage ? null : readSelection(root, model.rows);
+  }
+
+  bookmarks.set(root, () => {
+    const selection = getSelection();
+    if (!selection) return;
+    const original = model;
+    const start = model.rows[selection.start.index].id;
+    const end = model.rows[selection.end.index].id;
+    return () => {
+      if (closed || model !== original || !root.isConnected) return;
+      const first = model.rows.findIndex(row => row.id === start);
+      const last = model.rows.findIndex(row => row.id === end);
+      if (first < 0 || last < 0) return;
+      placeSelection(root, model.rows, {
+        start: { index: first, offset: selection.start.offset },
+        end: { index: last, offset: selection.end.offset }, backward: selection.backward,
+      });
+    };
+  });
+
+  function currentRowAction(target: HTMLElement): number {
+    return model.rows.findIndex(row => row.id === Number(target.closest<HTMLElement>('[data-row]')?.dataset.row));
+  }
+
+  function position(op: HTMLElement, rect: DOMRect, above = false): void {
+    op.hidden = false;
+    const pad = 8;
+    // Obsidian panes can establish a local containing block even for fixed elements.
+    const bounds = shell.closest('.mi-root')!.getBoundingClientRect();
+    op.style.maxWidth = Math.max(0, bounds.width - pad * 2) + 'px';
+    op.style.maxHeight = Math.max(0, bounds.height - pad * 2) + 'px';
+    op.style.left = op.style.top = '0px';
+    const box = op.getBoundingClientRect();
+    const left = above ? rect.left + (rect.width - box.width) / 2 : rect.left;
+    const top = above || rect.bottom + box.height > bounds.bottom - pad ? rect.top - box.height - 4 : rect.bottom + 4;
+    op.style.left = Math.max(bounds.left + pad, Math.min(bounds.right - box.width - pad, left)) - box.left + 'px';
+    op.style.top = Math.max(bounds.top + pad, Math.min(bounds.bottom - box.height - pad, top)) - box.top + 'px';
+  }
+
+  function hideCompletion(): void { completion = null; choices.hidden = true; }
+  function renderCompletion(rect?: DOMRect): void {
+    if (!completion) return;
+    choices.innerHTML = completion.entries.map((item, index) => button('complete', '<b>' + escapeHtml(item.target) +
+      '</b><span>' + escapeHtml(item.label) + '</span>', ' data-option="' + index + '" aria-selected="' +
+      (index === completion!.active) + '" role="option"')).join('');
+    choices.setAttribute('role', 'listbox');
+    choices.setAttribute('aria-label', '링크 후보');
+    if (rect) position(choices, rect);
+  }
+
+  function refreshCompletion(selection: EditorSelection): void {
+    if (!enabled() || !samePoint(selection.start, selection.end)) { hideCompletion(); return; }
+    const { index, offset } = selection.start;
+    const row = model.rows[index];
+    const query = editable(row) && row.text.includes('[') ? completionQuery(plainText(row.text), offset) : null;
+    const selectionDom = document.getSelection();
+    if (!query || !selectionDom?.rangeCount) { hideCompletion(); return; }
+    const entries = linkCandidates(ctx, query.query);
+    if (!entries.length) { hideCompletion(); return; }
+    completion = { ...query, index, end: offset, entries, active: 0 };
+    renderCompletion(selectionDom.getRangeAt(0).getBoundingClientRect());
+  }
+
+  function chooseLink(index: number): void {
+    if (!completion || !completion.entries[index]) return;
+    const { start, end, index: rowIndex, entries } = completion;
+    const target = entries[index].target;
+    const row = model.rows[rowIndex];
+    hideCompletion();
+    if (!editable(row)) return;
+    const chars = styledChars(row.text);
+    row.text = serializeInline([...chars.slice(0, start), ...styledChars('[[' + target + ']]'), ...chars.slice(end)]);
+    changed(caret(rowIndex, start + target.length), true);
+  }
+
+  function insertText(selection: EditorSelection, text: string): void {
+    const point = removeSelection(model, selection);
+    if (!point) { ctx.notify('읽기 전용 블록과 연결 줄을 확인하세요.'); return; }
+    const row = model.rows[point.index] as EditableRow;
+    const chars = styledChars(row.text);
+    const prior = chars[point.offset - 1];
+    const next = chars[point.offset];
+    const style = prior && !prior.atom ? prior.style : next && !next.atom && point.offset === 0 ? next.style : emptyStyle;
+    const value = text.replace(/[\r\n]/g, ' ');
+    const inserted = value.split('').map(ch => ({ ch, style }));
+    chars.splice(point.offset, 0, ...inserted);
+    let offset = point.offset + value.length;
+    if (value.endsWith(']')) {
+      const prefix = chars.slice(0, offset).map(char => char.ch).join('');
+      const typedLink = /\[\[([^\[\]\\\x00-\x1f]+)\]\]$/.exec(prefix);
+      if (typedLink && chars.slice(typedLink.index, offset).every(char => !char.atom)) {
+        const link = styledChars(typedLink[0]);
+        if (link[0]?.atom) {
+          chars.splice(typedLink.index, typedLink[0].length, ...link.map(char => ({ ...char, style })));
+          offset = typedLink.index + link.length;
+        }
+      }
+    }
+    row.text = serializeInline(chars);
+    const nextSelection = caret(point.index, offset);
+    const sameRow = selection.start.index === selection.end.index;
+    changed(nextSelection, sameRow, sameRow ? writeActiveRow(point.index) : undefined);
+  }
+
+  function insertMarkdown(selection: EditorSelection, md: string, image = false): void {
+    if (!md) return;
+    const point = removeSelection(model, selection);
+    if (!point) { ctx.notify('읽기 전용 블록을 지나지 않는 위치에 붙여넣으세요.'); return; }
+    const row = model.rows[point.index] as EditableRow;
+    const head = sliceInline(row.text, 0, point.offset);
+    const tail = sliceInline(row.text, point.offset);
+    const lines = md.split(/\r\n|\r|\n/);
+    if (!image && lines.length === 1 && parseLine(lines[0]).kind === 'p' && parseLine(lines[0]).depth === 0) {
+      row.text = serializeInline([...styledChars(head), ...styledChars(lines[0]), ...styledChars(tail)]);
+      changed(caret(point.index, point.offset + plainText(lines[0]).length), true);
+      return;
+    }
+    const structured = image || lines.some(line => {
+      const parsed = parseLine(line);
+      return parsed.depth || parsed.kind !== 'p';
+    });
+    const ending = row.eol;
+    if (structured) {
+      const inserted = lines.map(line => {
+        const parsed = parseLine(line);
+        return makeRow({ ...parsed, depth: parsed.depth + row.depth }, model.eol);
+      });
+      const before = row.link || head ? [row] : [];
+      const after = makeRow({ depth: row.depth, kind: row.kind === 'b' || row.kind === 'n' ? row.kind : 'p', text: tail }, ending);
+      row.text = head;
+      row.eol = model.eol;
+      model.rows.splice(point.index, 1, ...before, ...inserted, after);
+      changed(caret(point.index + before.length + inserted.length));
+      return;
+    }
+    row.text = serializeInline([...styledChars(head), ...styledChars(lines[0])]);
+    row.eol = model.eol;
+    const following = lines.slice(1).map((line, index, all) =>
+      makeRow({ depth: row.depth, kind: row.kind === 'b' || row.kind === 'n' ? row.kind : 'p',
+        number: row.number + index + 1, text: index === all.length - 1
+          ? serializeInline([...styledChars(line), ...styledChars(tail)]) : line },
+      index === all.length - 1 ? ending : model.eol));
+    model.rows.splice(point.index + 1, 0, ...following);
+    changed(caret(point.index + following.length, plainText(lines[lines.length - 1]).length));
+  }
+
+  function applyFormat(op: string | Partial<Style>, range: EditorSelection): void {
+    const prior = op === 'clear' ? writeDocument(model) : undefined;
+    const originals = new Map<EditableRow,string>();
+    for (let index = range.start.index; index <= range.end.index; index++) {
+      const row = model.rows[index];
+      if (!editable(row)) continue;
+      const start = index === range.start.index ? range.start.offset : 0;
+      const end = index === range.end.index ? range.end.offset : visibleLength(row);
+      if (start === end && range.start.index !== range.end.index) continue;
+      if (op === 'clear') originals.set(row,row.text);
+      row.text = typeof op === 'string' ? formatText(row.text, start, end, op) : pageStyle(row.text,start,end,op);
+    }
+    changed(range, range.start.index === range.end.index);
+    if (prior !== undefined && prior !== writeDocument(model)) {
+      const expected = writeDocument(model);
+      undoToast(owner,'서식을 지웠어요.',async () => {
+        if (!enabled() || composing || writeDocument(model) !== expected || [...originals.keys()].some(row => !model.rows.includes(row))) {
+          throw Error('본문이 바뀌었어요. 편집기에서 실행 취소를 사용하세요.');
+        }
+        for (const [row,text] of originals) row.text = text;
+        changed(range);
+        if (!await flush()) throw Error('복원한 서식을 저장하지 못했어요. 편집기에서 다시 저장하세요.');
+      });
+    }
+  }
+
+  function dndFix(event: Event): HTMLElement | null {
+    return event.target instanceof view.Element ? event.target as HTMLElement : null;
+  }
+
+  function deletion(action: 'backspace' | 'delete', selection: EditorSelection, word = false): void {
+    const row = model.rows[selection.start.index];
+    if (samePoint(selection.start, selection.end) && editable(row)) {
+      const text = plainText(row.text);
+      const { index, offset } = selection.start;
+      const backward = action === 'backspace';
+      const adjacent = backward ? text.slice(0, offset) : text.slice(offset);
+      if (adjacent) {
+        const unit = graphemes.segment(text).containing(backward ? offset - 1 : offset);
+        const match = word ? (backward ? /(?:\S+\s*|\s+)$/.exec(adjacent) : /^(?:\s*\S+|\s+)/.exec(adjacent)) : null;
+        const edge = match ? (backward ? offset - match[0].length : offset + match[0].length) :
+          unit ? (backward ? unit.index : unit.index + unit.segment.length) : offset;
+        insertText({ start: { index, offset: Math.min(offset, edge) }, end: { index, offset: Math.max(offset, edge) } }, '');
+        return;
+      }
+    }
+    changed(runStructural(action, model, selection, folds));
+  }
+
+  async function promoteRow(selection: EditorSelection): Promise<void> {
+    const row = model.rows[selection.start.index];
+    if (!editable(row)) return;
+    if (row.link) { ctx.notify('이미 ' + row.link + '에 연결된 줄이에요.'); return; }
+    if (!plainText(row.text).trim()) { ctx.notify('할일 제목을 먼저 입력하세요.'); return; }
+    busy = true;
+    root.contentEditable = 'false';
+    hideCompletion();
+    try {
+      await imageSequence;
+      if (!date) {
+        if (!await save.flush() || closed || !model.rows.includes(row)) return;
+        const issue = await owner.createIssue({ title:plainText(row.text).trim(), planned:owner.today,
+          mark:row.mark === '*' ? 'star' : row.mark === '!' ? 'urgent' : '', status:row.mark === 'x' ? 'done' : 'todo' });
+        const entry = owner.data.captureUndo?.();
+        if (entry?.label === issue.id+' 추가') undoToast(owner,issue.id+' 할일로 올리기',entry.run);
+        else owner.notify(issue.id+' 할일을 만들었어요.');
+        return;
+      }
+      if (await save.flush()) {
+        const index = model.rows.indexOf(row);
+        if (closed) return;
+        if (index < 0) {
+          ctx.notify('일지가 바뀌었어요. 올릴 줄을 다시 선택하세요.');
+          return;
+        }
+        const position = physicalIndex(model.rows, index);
+        const bytes = await ctx.data.read(path);
+        if (bytes !== writeDocument(model)) {
+          ctx.notify('일지의 줄 위치가 달라졌어요. 올릴 줄을 다시 선택하세요.');
+          return;
+        }
+        await promoteLine(ctx,path,position,bytes,row);
+      }
+    } catch (error) { notify(error, '할일로 올리지 못했어요. 다시 시도하세요.'); }
+    finally {
+      busy = false;
+      root.contentEditable = 'true';
+      await save.changedOutside();
+      if (!closed && model.rows[selection.start.index]?.type === 'line') {
+        root.focus();
+        placeSelection(root, model.rows, selection);
+      }
+    }
+  }
+
+  function history(undo: boolean): void {
+    void (async () => {
+      if (!enabled() || !await save.flush()) return;
+      try {
+        if (undo) await ctx.data.undo(); else await ctx.data.redo();
+        await save.changedOutside();
+      } catch (error) { notify(error, '편집 기록을 적용하지 못했어요.'); }
+    })();
+  }
+
+  function breakLine(selection: EditorSelection): void {
+    const row = model.rows[selection.start.index];
+    if (row?.type === 'line' && row.kind.startsWith('h')) folds.delete(row.id);
+    changed(runStructural('enter', model, selection, folds));
+  }
+
+  function onKey(event: KeyboardEvent): void {
+    if (excel.key(event) || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    if (!enabled() || composing || event.isComposing || event.keyCode === 229) return;
+    const target = dndFix(event);
+    if (target === root && selectedImage && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+        (event.code === 'KeyX' || event.code === 'KeyC')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) selectedImage.copy(event.code === 'KeyX');
+      return;
+    }
+    if (target?.closest('button') && event.key === 'Enter') return;
+    if (target === root && (event.key === 'Backspace' || event.key === 'Delete') &&
+        (selectedImage || deletingImage || (event.repeat && imageKey === event.key))) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        imageKey = event.key;
+        selectedImage?.remove();
+      }
+      return;
+    }
+    if (selectedImage && (/^(Escape|Arrow.*|Home|End|PageUp|PageDown|Tab)$/.test(event.key) ||
+        ((event.ctrlKey || event.metaKey) && event.code === 'KeyA'))) {
+      selectedImage.clear();
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); return; }
+    }
+    const action = keyAction(event, shortcuts);
+    const completionKey = completion && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(event.key);
+    const shiftEnter = event.key === 'Enter' && event.shiftKey && !event.altKey && !event.ctrlKey;
+    if (!action && !completionKey && !shiftEnter) return;
+    const selection = getSelection();
+    if (!selection && (action === 'undo' || action === 'redo') && target === root) {
+      event.preventDefault();
+      event.stopPropagation();
+      history(action === 'undo');
+      return;
+    }
+    if (!selection) return;
+    if (completionKey && completion) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') hideCompletion();
+      else if (event.key === 'Enter' || event.key === 'Tab') chooseLink(completion.active);
+      else {
+        const { entries, active } = completion;
+        completion.active = (active + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length;
+        renderCompletion();
+      }
+      return;
+    }
+    if (!action) {
+      if (shiftEnter) {
+        event.preventDefault();
+        breakLine(selection);
+      }
+      return;
+    }
+    if (action === 'previous' || action === 'next') {
+      const point = selection.backward ? selection.start : selection.end;
+      const direction = action === 'previous' ? -1 : 1;
+      if (!atVisualEdge(root, model.rows, point, direction)) return;
+      let next = point.index + direction;
+      while (model.rows[next] && (shown[next].hidden || !editable(model.rows[next]))) next += direction;
+      const adjacent = model.rows[next];
+      if (!editable(adjacent)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      placeSelection(root, model.rows, withFocus(selection, { index: next,
+        offset: Math.min(point.offset, visibleLength(adjacent)) }, event.shiftKey));
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (action === 'esc') {
+      if (!popup.hidden || !toolbar.hidden || !menu.hidden) { popup.hidden = toolbar.hidden = menu.hidden = true; return; }
+      if (!samePoint(selection.start, selection.end)) placeSelection(root, model.rows, caret(selection.end.index, selection.end.offset));
+      else root.blur();
+    } else if (action === 'backspace' || action === 'delete') deletion(action, selection);
+    else if (action === 'enter') breakLine(selection);
+    else if (action === 'promote') void promoteRow(selection);
+    else if (action === 'undo' || action === 'redo') history(action === 'undo');
+    else if (action === 'date' || action === 'time') insertText(selection, action === 'date' ? ctx.today : time.format(new Date()));
+    else if (tools.some(([op]) => op === action)) applyFormat(action, selection);
+    else changed(runStructural(action, model, selection, folds));
+  }
+
+  // Obsidian consumes its own shortcuts before the DOM keydown reaches the editor.
+  root.addEventListener('focus', () => {
+    shortcuts = ctx.data.state('shortcuts', true);
+    formatEnabled = ctx.data.state('editor-paste-format', true);
+  }, bind);
+  const app = (view as Window & { app?: App }).app;
+  if (app) {
+    const scope = new Scope(app.scope);
+    let pushed = false;
+    scope.register(['Mod','Shift'],'F',event=>{ if (findShortcut(document,event)) return false; });
+    scope.register(['Mod'],'F',event=>{ if (findShortcut(document,event)) return false; });
+    scope.register([], 'Escape', event => {
+      if (selectedImage) { onKey(event); return false; }
+      if (event.target !== root || !root.closest('.mi-month-edit') || completion) return;
+      if (!composing && !event.isComposing && event.keyCode !== 229)
+        root.dispatchEvent(new CustomEvent('mi-close-month-editor', {bubbles:true}));
+      return false;
+    });
+    scope.register(null, null, event => {
+      if (!composing && !composingRelease && root.contains(document.activeElement) && routePaletteKey(event, ctx)) return false;
+      if (findShortcut(document,event)) return false;
+      if (dndFix(event)?.closest('[data-excel-slot]')) {
+        if (excel.key(event, true) && event.defaultPrevented) return false;
+        return;
+      }
+      if (event.target !== root || !(event.ctrlKey || event.metaKey || event.altKey)) return;
+      if (!keyAction(event, shortcuts) && !(selectedImage && (event.code === 'KeyX' || event.code === 'KeyC'))) return;
+      onKey(event);
+      if (event.defaultPrevented) return false;
+    });
+    const leave = () => {
+      if (pushed) app.keymap.popScope(scope);
+      pushed = false;
+    };
+    // Wait until the containing view has pushed its own scope on focusin.
+    root.addEventListener('focusin', () => queueMicrotask(() => {
+      if (!closed && !pushed && root.contains(document.activeElement)) {
+        app.keymap.pushScope(scope);
+        pushed = true;
+      }
+    }), bind);
+    root.addEventListener('focusout', leave, bind);
+    abort.signal.addEventListener('abort', leave, { once: true });
+  }
+  root.addEventListener('keydown', onKey, { ...bind, capture: true });
+  root.addEventListener('keyup', event => { if (event.key === imageKey) imageKey = ''; }, bind);
+  root.addEventListener('beforeinput', event => {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    if (composing || composingRelease || event.isComposing) return;
+    event.preventDefault();
+    if (!enabled()) return;
+    if ((selectedImage || deletingImage) && (event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward')) {
+      if (document.activeElement === root) selectedImage?.remove();
+      return;
+    }
+    const selection = getSelection();
+    if (!selection) return;
+    if (event.inputType === 'insertText' || event.inputType === 'insertReplacementText') {
+      if (event.data !== null) insertText(selection, event.data);
+    } else if (event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak') {
+      breakLine(selection);
+    } else if (event.inputType.startsWith('delete') && event.inputType !== 'deleteByCut') {
+      deletion(event.inputType.endsWith('Forward') ? 'delete' : 'backspace', selection, event.inputType.includes('Word'));
+    } else if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') history(event.inputType === 'historyUndo');
+  }, bind);
+  root.addEventListener('compositionstart', event => {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    composition = enabled() ? getSelection() : null;
+    composing = true;
+  }, bind);
+  root.addEventListener('compositionend', event => {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    composing = false;
+    composingRelease = true;
+    const selection = composition;
+    composition = null;
+    queueMicrotask(() => {
+      composingRelease = false;
+      if (!enabled() || !selection) return;
+      if (event.data) insertText(selection, event.data);
+      else draw(selection);
+      void save.changedOutside();
+    });
+  }, bind);
+  root.addEventListener('blur', () => {
+    hideCompletion();
+    if (!composing) void save.flush();
+  }, { ...bind, capture: false });
+
+  root.addEventListener('paste', event => {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    const selection = getSelection();
+    if (!enabled() || !event.clipboardData) return;
+    const embed = event.clipboardData.getData('text/plain');
+    if (!selectedImage && !event.clipboardData.getData('application/x-mi-lines') &&
+        (selection ? samePoint(selection.start, selection.end) : !model.rows.length) &&
+        embed.startsWith('![[') && parseImage(embed) && !/[\r\n]/.test(embed)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!composing && !composingRelease) void pasteEmbed(selection, embed);
+      return;
+    }
+    if (!selection) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (excel.paste(event.clipboardData, selection.start.index, formatEnabled)) return;
+    const image = clipboardImage(event.clipboardData);
+    const anchor = model.rows[selection.start.index];
+    if (image && editable(anchor)) {
+      imageSequence = imageSequence.then(async () => {
+        const md = await attachClipboardImage(ctx.data, image);
+        const index = model.rows.indexOf(anchor);
+        if (index < 0) {
+          model.rows.push(makeRow({ text: md }, model.eol));
+          changed();
+        } else {
+          const sameSelection = getSelection();
+          const atAnchor = sameSelection && sameSelection.start.index === index ?
+            sameSelection : caret(index, visibleLength(anchor));
+          insertMarkdown(atAnchor, md, true);
+        }
+        if (closed) await save.flush();
+      }).catch(error => notify(error, '이미지를 붙여넣지 못했어요. 다시 시도하세요.'));
+    } else {
+      insertMarkdown(selection, clipboardMarkdown(document, event.clipboardData, formatEnabled));
+    }
+  }, bind);
+  async function pasteEmbed(selection: EditorSelection | null, embed: string) {
+    const anchor = selection && model.rows[selection.start.index];
+    if (!await flush() || !enabled() || composing || composingRelease || selectedImage || save.dirty ||
+        document.activeElement !== root) return;
+    if (selection) {
+      const current = getSelection();
+      if (!current || model.rows[selection.start.index] !== anchor ||
+          !samePoint(selection.start, current.start) || !samePoint(selection.end, current.end)) return;
+      // Keep the original line intact at its start, including task markers and issue ownership.
+      if (selection.start.offset === 0 && editable(anchor)) {
+        model.rows.splice(selection.start.index, 0, makeRow({ text: embed, depth: anchor.depth }, model.eol));
+        changed(caret(selection.start.index + 1));
+      } else insertMarkdown(selection, embed, true);
+    } else if (!model.rows.length) {
+      model.rows.push(makeRow({ text: embed }));
+      changed();
+    }
+    await save.flush();
+  }
+  function copy(event: ClipboardEvent): void {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    if (selectedImage && document.activeElement === root) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectedImage.copy(event.type === 'cut');
+      return;
+    }
+    const range = getSelection();
+    if (!range || samePoint(range.start, range.end) || !event.clipboardData) return;
+    const lines = model.rows.slice(range.start.index, range.end.index + 1).map((row, index, rows) => {
+      if (!editable(row)) return rowSource(row);
+      const from = index === 0 ? range.start.offset : 0;
+      const to = index === rows.length - 1 ? range.end.offset : visibleLength(row);
+      return from === 0 && to === visibleLength(row) ? rowSource(row) : sliceInline(row.text, from, to);
+    });
+    event.clipboardData.setData('text/plain', lines.join('\n'));
+    event.clipboardData.setData('application/x-mi-lines', lines.join('\n'));
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.type === 'cut') {
+      if (model.rows.slice(range.start.index, range.end.index + 1).some(row => !editable(row))) {
+        ctx.notify('읽기 전용 블록은 복사만 할 수 있어요.');
+      } else deletion('delete', range);
+    }
+  }
+  root.addEventListener('copy', copy, bind);
+  root.addEventListener('cut', copy, bind);
+
+  function selectImage(target: HTMLElement): ImageSelection | undefined {
+    const row = model.rows[currentRowAction(target)];
+    const control = target.closest('.le-image')?.querySelector<HTMLElement>('[data-editor="select-image"]');
+    if (!control || row?.type !== 'line' || !parseImage(row.text) || !enabled() || composing || deletingImage) return;
+    selectedImages.get(owner)?.clear();
+    const { id, text } = row;
+    const selection: ImageSelection = {
+      valid: () => selectedImage === selection && enabled() && !composing && !composingRelease &&
+        root.isContentEditable && root.getClientRects().length > 0 && control.isConnected &&
+        model.rows[currentRowAction(control)] === row && row.id === id && row.text === text,
+      clear() {
+        if (selectedImage !== selection) return;
+        cancelImageDrag?.();
+        selectedImage = undefined;
+        if (selectedImages.get(owner) === selection) selectedImages.delete(owner);
+        control.setAttribute('aria-pressed', 'false');
+        menu.hidden = true;
+      },
+      copy(cut) {
+        if (copyingImage || deletingImage || !selection.valid()) return;
+        const image = parseImage(text)!;
+        copyingImage = true;
+        void writeImageClipboard(document, imageMarkdown(image.path, image.width), control.querySelector('img'))
+          .then(() => { if (cut) selection.remove(); })
+          .catch(() => ctx.notify('클립보드에 쓰지 못했어요. 권한을 확인하고 다시 시도하세요.'))
+          .finally(() => { copyingImage = false; });
+      },
+      remove() {
+        if (deletingImage || !selection.valid()) return;
+        menu.hidden = true;
+        void editImage(selection, row);
+      },
+    };
+    selectedImages.set(owner, selection);
+    selectedImage = selection;
+    lastSelection = null;
+    hideCompletion();
+    toolbar.hidden = true;
+    root.focus({ preventScroll: true });
+    document.getSelection()?.removeAllRanges();
+    control.setAttribute('aria-pressed', 'true');
+    return selection;
+  }
+
+  async function editImage(selection: ImageSelection, row: EditableRow, gap?: number) {
+    deletingImage = true;
+    try {
+      // Commit preceding typing separately, then revalidate after any asynchronous save or reload.
+      if (!await flush() || !selection.valid()) return;
+      await save.changedOutside();
+      if (!selection.valid() || save.dirty || save.state !== 'saved') return;
+      const index = model.rows.indexOf(row);
+      if (index < 0) return;
+      if (gap !== undefined) {
+        if (!moveImageRow(model, row.id, gap)) return;
+        selection.clear();
+        changed();
+        await save.flush();
+        return;
+      }
+      if (!removeImageRow(model, row.id)) return;
+      const visible = foldPlan(model.rows, folds);
+      let next = index;
+      while (next < model.rows.length && (visible[next].hidden || !editable(model.rows[next]))) next++;
+      let previous = index - 1;
+      while (previous >= 0 && (visible[previous].hidden || !editable(model.rows[previous]))) previous--;
+      const prior = model.rows[previous];
+      const focus = next < model.rows.length ? caret(next) :
+        editable(prior) ? caret(previous, visibleLength(prior)) : undefined;
+      selection.clear();
+      root.focus({ preventScroll: true });
+      changed(focus);
+      await save.flush();
+    } catch (error) {
+      notify(error, '이미지를 편집하지 못했어요. 본문을 확인하고 다시 시도하세요.');
+    } finally {
+      deletingImage = false;
+    }
+  }
+
+  function resizeImage(index: number, value: string): void {
+    const row = model.rows[index];
+    if (row?.type !== 'line') return;
+    const image = parseImage(row.text);
+    if (!image) return;
+    row.text = imageMarkdown(image.path, value === 'orig' ? 'orig' : value === 'auto' ? null : Number(value));
+    changed();
+  }
+
+  function firstLine(): void {
+    if (!enabled()) return;
+    model.rows.push(makeRow());
+    draw();
+    root.focus();
+    placeSelection(root, model.rows, caret(model.rows.length - 1));
+  }
+
+  mode?.addEventListener('click', event => {
+    const choice = dndFix(event)?.closest<HTMLElement>('[data-editor]')?.dataset.editor;
+    if (!choice || busy || composing) return;
+    selectedImage?.clear();
+    raw = choice === 'raw';
+    ribbon.el.hidden = raw;
+    excel.add.hidden = raw;
+    root.hidden = raw;
+    source.hidden = !raw;
+    editButton?.classList.toggle('on', !raw);
+    rawButton?.classList.toggle('on', raw);
+    editButton?.setAttribute('aria-pressed', String(!raw));
+    rawButton?.setAttribute('aria-pressed', String(raw));
+    hideCompletion();
+    toolbar.hidden = popup.hidden = menu.hidden = true;
+    if (raw) {
+      source.textContent = writeDocument(model);
+      void flush();
+    }
+  }, bind);
+
+  shell.addEventListener('mousedown', event => {
+    if (dndFix(event)?.closest('.ftb,.le-link-complete,.le-context')) event.preventDefault();
+  }, bind);
+  shell.addEventListener('click', event => {
+    const target = dndFix(event);
+    if (target?.closest('[data-excel-slot]') || target?.closest('.mi-editor') !== shell) return;
+    if (!raw && !model.rows.some(editable) && (target === root || target === shell)) {
+      firstLine();
+      return;
+    }
+    const link = target?.closest<HTMLElement>('[data-link]');
+    if (link) {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey || event.detail === 0) followLink(ctx, link.dataset.link!);
+      return;
+    }
+    const control = target?.closest<HTMLElement>('button[data-editor]');
+    if (!control) return;
+    const index = currentRowAction(control);
+    const row = model.rows[index];
+    switch (control.dataset.editor) {
+      case 'select-image': selectImage(control); break;
+      case 'first': firstLine(); break;
+      case 'issue':
+        ctx.select({ issue: control.dataset.issue! });
+        ctx.open('inspector', control.dataset.issue);
+        break;
+      case 'done': if (enabled()) changed(runStructural('done', model, caret(index), folds)); break;
+      case 'fold':
+        if (!row || !enabled()) break;
+        if (folds.has(row.id)) folds.delete(row.id); else if (shown[index].count) folds.add(row.id);
+        draw();
+        root.querySelector<HTMLElement>('[data-row="' + row.id + '"] .le-f')?.focus();
+        void saveFolds(ctx, path, model.rows, folds).catch(error => notify(error, '접힘을 저장하지 못했어요.'));
+        break;
+      case 'width': if (enabled()) resizeImage(index, control.dataset.width!); break;
+      case 'resize': {
+        if (!enabled() || event.detail !== 0) break;
+        const img = control.parentElement?.querySelector('img');
+        if (img) resizeImage(index, String(img.width + 60));
+        break;
+      }
+      case 'readonly': ctx.notify('이 블록은 읽기 전용이에요. 원문에서 확인하세요.'); break;
+      case 'format':
+        if (enabled() && lastSelection) applyFormat(control.dataset.format!, lastSelection);
+        menu.hidden = true;
+        break;
+      case 'complete': if (enabled()) chooseLink(Number(control.dataset.option)); break;
+      case 'retry': void save.flush(); break;
+      case 'mine': void save.flush(true); break;
+      case 'outside': save.useOutside(); break;
+      case 'compare': {
+        compare.hidden = !compare.hidden;
+        if (!compare.hidden) compare.innerHTML = '<section><h3>내 편집</h3><pre>' +
+          escapeHtml(save.draft || '') + '</pre></section><section><h3>바깥 변경</h3><pre>' +
+          escapeHtml(save.outside ?? '파일이 없어요.') + '</pre></section>';
+        break;
+      }
+      case 'paste-format':
+        formatEnabled = !formatEnabled;
+        void ctx.data.remember('editor-paste-format', formatEnabled).catch(error => notify(error, '설정을 저장하지 못했어요.'));
+        menu.hidden = true;
+        break;
+      case 'shortcuts':
+        void ribbon.run('shortcuts');
+        menu.hidden = true;
+        break;
+      case 'native':
+        void flush().then(ok => { if (ok && !closed) ctx.source(path); });
+        break;
+    }
+  }, bind);
+
+  const sourceButton = document.createElement('div');
+  sourceButton.className = 'le-source-actions';
+  sourceButton.innerHTML = button('native', '원문 편집기로 열기', ' class="btn ghost"');
+  source.before(sourceButton);
+  sourceButton.hidden = true;
+  mode?.addEventListener('click', () => { sourceButton.hidden = !raw; }, bind);
+
+  root.addEventListener('pointerdown', start => {
+    const control = dndFix(start)?.closest<HTMLElement>('[data-editor="select-image"]');
+    if (!control || start.button !== 0 || !start.isPrimary || start.pointerType !== 'mouse' ||
+        !enabled() || composing || composingRelease || deletingImage) return;
+    const row = model.rows[currentRowAction(control)];
+    if (row?.type !== 'line') return;
+    const drag = new AbortController();
+    const options = { signal: drag.signal };
+    let selection: ImageSelection | undefined;
+    let marker: HTMLElement | undefined;
+    function clearMarker() {
+      marker?.removeAttribute('data-image-drop');
+      marker = undefined;
+    }
+    function cancel() {
+      clearMarker();
+      cancelImageDrag = undefined;
+      drag.abort();
+      if (control!.hasPointerCapture(start.pointerId)) control!.releasePointerCapture(start.pointerId);
+    }
+    function locate(event: PointerEvent) {
+      clearMarker();
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-row]');
+      if (!target || target.parentElement !== root || !selection?.valid()) return;
+      const rect = target.getBoundingClientRect();
+      const after = event.clientY >= rect.top + rect.height / 2;
+      const index = currentRowAction(target);
+      if (index < 0) return;
+      const gap = index + (after ? 1 + (shown[index].closed ? shown[index].count : 0) : 0);
+      if (model.rows[gap] === row || model.rows[gap - 1] === row) return;
+      marker = target;
+      marker.dataset.imageDrop = after ? 'after' : 'before';
+      return gap;
+    }
+    control.setPointerCapture(start.pointerId);
+    control.addEventListener('pointermove', event => {
+      if (event.pointerId !== start.pointerId) return;
+      if (!selection) {
+        if (Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) < 5) return;
+        selection = selectImage(control);
+        if (!selection) return cancel();
+        cancelImageDrag = cancel;
+      }
+      locate(event);
+    }, options);
+    control.addEventListener('pointerup', event => {
+      if (event.pointerId !== start.pointerId) return;
+      const gap = locate(event);
+      cancel();
+      if (selection && gap !== undefined) void editImage(selection, row, gap);
+    }, options);
+    control.addEventListener('pointercancel', cancel, options);
+    control.addEventListener('lostpointercapture', cancel, options);
+    view.addEventListener('blur', cancel, options);
+    abort.signal.addEventListener('abort', cancel, options);
+  }, bind);
+  shell.addEventListener('pointerdown', event => {
+    const handle = dndFix(event)?.closest<HTMLElement>('[data-editor=resize]');
+    if (!handle || !enabled() || event.button !== 0) return;
+    const index = currentRowAction(handle);
+    const row = model.rows[index];
+    const img = handle.parentElement?.querySelector('img');
+    if (!img) return;
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    const start = img.width;
+    const oldWidth = img.getAttribute('width');
+    const left = event.clientX;
+    const update = (e: PointerEvent) => {
+      img.width = Math.max(60, Math.min(2400, start + e.clientX - left));
+    };
+    const end = (e: PointerEvent) => {
+      handle.removeEventListener('pointermove', update);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      if (e.type === 'pointerup' && !closed && model.rows[index] === row && img.width !== start) resizeImage(index, String(img.width));
+      else if (oldWidth === null) img.removeAttribute('width');
+      else img.setAttribute('width', oldWidth);
+    };
+    handle.addEventListener('pointermove', update, bind);
+    handle.addEventListener('pointerup', end, bind);
+    handle.addEventListener('pointercancel', end, bind);
+  }, bind);
+  shell.addEventListener('dragstart', event => {
+    const chip = dndFix(event)?.closest<HTMLElement>('[data-issue]');
+    if (!chip || !event.dataTransfer) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('application/x-mi-issue', chip.dataset.issue!);
+    event.dataTransfer.setData('text/plain', chip.dataset.issue!);
+  }, bind);
+  root.addEventListener('drop', event => {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    if (!event.dataTransfer?.types.includes('application/x-mi-issue')) event.preventDefault();
+  }, bind);
+  shell.addEventListener('pointerover', event => {
+    const link = dndFix(event)?.closest<HTMLElement>('[data-link],.tchip');
+    if (!link) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => {
+      if (!link.isConnected) return;
+      const preview = previewLink(ctx, link.dataset.link || link.dataset.issue || '');
+      popup.innerHTML = '<div class="pt">' + escapeHtml(preview.title) + '</div><div class="meta">' +
+        escapeHtml(preview.detail) + '</div>';
+      position(popup, link.getBoundingClientRect());
+    }, 280);
+  }, bind);
+  shell.addEventListener('pointerout', event => {
+    if (!dndFix(event)?.closest('[data-link],.tchip')) return;
+    clearTimeout(hoverTimer);
+    popup.hidden = true;
+  }, bind);
+  root.addEventListener('contextmenu', event => {
+    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    if (!enabled() || composing || composingRelease) return;
+    const image = dndFix(event)?.closest<HTMLElement>('.le-image');
+    if (image) {
+      event.preventDefault();
+      const selected = selectImage(image);
+      if (!selected) return;
+      menu.innerHTML = button('remove-image', '본문에서 이미지 삭제');
+      menu.querySelector('button')!.onclick = selected.remove;
+      position(menu, new view.DOMRect(event.clientX, event.clientY));
+      return;
+    }
+    const selection = getSelection();
+    if (!selection) return;
+    event.preventDefault();
+    lastSelection = selection;
+    menu.innerHTML = tools.map(([op, label]) => button('format', label, ' data-format="' + op + '"')).join('') +
+      button('paste-format', '붙여넣기 서식 ' + (formatEnabled ? '끄기' : '켜기'),
+        ' role="switch" aria-checked="' + formatEnabled + '"') +
+      button('shortcuts', '편집기 단축키 ' + (shortcuts ? '끄기' : '켜기'),
+        ' role="switch" aria-checked="' + shortcuts + '"');
+    if (!date) pageEditorMenu(ctx, root, menu, event, model.rows, selection, changed, enabled);
+    position(menu, new view.DOMRect(event.clientX, event.clientY));
+  }, bind);
+  function leaveImage(event: Event) {
+    if (!selectedImage) return;
+    const target = dndFix(event);
+    if (event.type === 'focusin' && target === root) return;
+    if (menu.contains(target) || target?.closest('.modal-container,.prompt')) return;
+    selectedImage.clear();
+  }
+  document.addEventListener('focusin', leaveImage, bind);
+  document.addEventListener('pointerdown', event => {
+    if (!dndFix(event)?.closest('.le-context')) menu.hidden = true;
+    leaveImage(event);
+  }, bind);
+  function ribbonSelection(): EditorSelection {
+    if (root.querySelector('[data-excel-slot]:focus-within')) throw Error('본문에 적용할 줄을 선택하세요. 셀 편집에는 표 탭을 사용하세요.');
+    let selection = getSelection() ?? lastSelection;
+    if (!selection || !editable(model.rows[selection.start.index]) || shown[selection.start.index]?.hidden) {
+      const first = model.rows.findIndex((row,i) => editable(row) && !shown[i]?.hidden);
+      if (first < 0) {
+        firstLine();
+        selection = caret(model.rows.length-1);
+      } else selection = caret(first);
+    }
+    root.focus({preventScroll:true});
+    placeSelection(root,model.rows,selection);
+    return selection;
+  }
+  async function ribbonClipboard(op:'paste'|'cut'|'copy') {
+    const cell = root.querySelector<HTMLElement>('[data-excel-slot] :focus');
+    const selection = cell ? null : ribbonSelection();
+    if (selection && op !== 'paste' && samePoint(selection.start,selection.end)) {
+      const index = selection.start.index;
+      const row = model.rows[index];
+      if (editable(row)) placeSelection(root,model.rows,{ start:caret(index).start,end:caret(index,visibleLength(row)).end });
+    }
+    if (document.execCommand(op)) return;
+    if (op !== 'paste' || !view.navigator.clipboard?.read) {
+      throw Error('클립보드에 접근하지 못했어요. 키보드 단축키로 다시 시도하세요.');
+    }
+    // Chromium may reject execCommand('paste') but allow an explicit clipboard
+    // read. Reuse the normal paste handler, and never paste into a new selection.
+    const before = writeDocument(model);
+    const data = new view.DataTransfer();
+    try {
+      for (const item of await view.navigator.clipboard.read()) {
+        for (const type of item.types) {
+          if (type === 'text/html' || type === 'text/plain') data.setData(type,await (await item.getType(type)).text());
+          else if (type.startsWith('image/')) data.items.add(new view.File([await item.getType(type)],'이미지',{type}));
+        }
+      }
+    } catch (error) {
+      console.warn('MI ribbon clipboard read failed.',error instanceof Error ? error.name : 'unknown');
+      throw Error('클립보드를 읽지 못했어요. Ctrl+V로 붙여넣으세요.');
+    }
+    const current = getSelection();
+    if (!enabled() || composing || writeDocument(model) !== before || (cell ?? root) !== document.activeElement ||
+        selection && (!current || !samePoint(selection.start,current.start) || !samePoint(selection.end,current.end))) {
+      throw Error('붙여넣을 위치가 바뀌었어요. 다시 선택하세요.');
+    }
+    if (!data.types.length || (cell ?? root).dispatchEvent(new view.ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}))) {
+      throw Error('붙여넣을 내용을 확인하고 Ctrl+V로 다시 시도하세요.');
+    }
+  }
+  function ribbonStyle() {
+    const range = lastSelection;
+    const {index,offset} = range?.start ?? {index:0,offset:0};
+    const row = model.rows[index];
+    const line = editable(row) ? row : undefined;
+    const chars = line && /[*_~=<]/.test(line.text) ? styledChars(line.text) : [];
+    const pos = range && samePoint(range.start,range.end) && offset ? offset-1 : offset;
+    const style = chars[pos]?.style ?? emptyStyle;
+    const pressed = {
+      bullet:line?.kind === 'b' || line?.kind === 'n', check:line?.mark === 'x' || line?.mark === ' ',
+      star:line?.mark === '*', urgent:line?.mark === '!', fold:folds.size>0,
+      h1:line?.kind === 'h1', h2:line?.kind === 'h2', h3:line?.kind === 'h3', body:line?.kind === 'p',
+    };
+    return {style,pressed};
+  }
+  function foldAll() {
+    const expand = shown.some(item => item.closed);
+    folds.clear();
+    if (!expand) shown.forEach((item,index) => { if (item.count) folds.add(model.rows[index].id); });
+    const position = getSelection() ?? lastSelection;
+    draw();
+    if (position) {
+      let index = position.start.index;
+      while (index && shown[index]?.hidden) index--;
+      placeSelection(root,model.rows,caret(index));
+    }
+    void saveFolds(ctx,path,model.rows,folds).catch(error => notify(error,'접힘을 저장하지 못했어요.'));
+  }
+  function ribbonInsert(op:'date'|'time'|'link'|'table'|'image') {
+    const selection = ribbonSelection();
+    if (op === 'table') { excel.create(selection.end.index,false); return; }
+    if (op === 'image') {
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.accept = 'image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif,image/x-icon';
+      const expected = writeDocument(model);
+      picker.onchange = () => {
+        const file = picker.files?.[0];
+        if (!file || !enabled()) return;
+        imageSequence = imageSequence.then(async () => {
+          const md = await attachClipboardImage(ctx.data,file);
+          if (expected !== writeDocument(model)) throw Error('본문이 바뀌었어요. 첨부 폴더에서 이미지를 다시 선택하세요.');
+          insertMarkdown(selection,md,true);
+          if (closed) await save.flush();
+        }).catch(error => notify(error,'이미지를 첨부하지 못했어요. 파일을 확인하세요.'));
+      };
+      picker.click();
+      return;
+    }
+    if (op === 'link') {
+      const row = model.rows[selection.start.index];
+      if (!samePoint(selection.start,selection.end)) {
+        if (selection.start.index !== selection.end.index || !editable(row)) throw Error('링크로 만들 글을 한 줄에서 선택하세요.');
+        const label = plainText(row.text).slice(selection.start.offset,selection.end.offset);
+        if (!label.trim() || /[\[\]\\|]/.test(label)) throw Error('대괄호와 구분자가 없는 노트 이름을 선택하세요.');
+        insertText(selection,'[['+label+']]');
+      } else insertText(selection,'[[');
+      return;
+    }
+    insertText(selection,op === 'date' ? owner.today : time.format(new Date()));
+  }
+  function updateSelection() {
+    if (!enabled()) { toolbar.hidden = true; return; }
+    const selection = getSelection();
+    if (selection && !composing) {
+      lastSelection = selection;
+      // Plain typing within the same line cannot change the selected formatting.
+      const row = model.rows[selection.start.index];
+      const plain = row?.type === 'line' && !/[*_~=<]/.test(row.text) ? row.id : -1;
+      if (plain < 0 || plain !== plainRow) ribbon.refresh();
+      plainRow = plain;
+    }
+    const domSelection = document.getSelection();
+    if (!selection || !domSelection?.rangeCount || samePoint(selection.start, selection.end)) {
+      toolbar.hidden = true;
+      if (completion && (!selection || selection.start.index !== completion.index ||
+        selection.start.offset !== completion.end)) hideCompletion();
+      return;
+    }
+    if (!ribbon.collapsed()) { toolbar.hidden = true; return; }
+    const rect = domSelection.getRangeAt(0).getBoundingClientRect();
+    if (rect.width) position(toolbar, rect, true); else toolbar.hidden = true;
+  }
+  document.addEventListener('selectionchange',updateSelection,bind);
+  const ribbon = mountRibbon(shell,root,owner,{
+    enabled:() => enabled() && !composing && !composingRelease,
+    shortcuts:value => { shortcuts = value; },
+    strip:updateSelection,
+    style:ribbonStyle,
+    format:op => applyFormat(op,ribbonSelection()),
+    structural:op => {
+      const selection = ribbonSelection();
+      changed(runStructural(op,model,selection,folds));
+    },
+    clipboard:ribbonClipboard,
+    history, fold:foldAll, insert:ribbonInsert, chart:excel.chart,
+    promote:() => promoteRow(ribbonSelection()),
+    child:async html => { if (await flush()) await childPage(owner,path,html); },
+    columns:() => addColumns(shell,owner),
+    step:() => linkStep(shell,owner,path,id => insertText(ribbonSelection(),'[['+id+']]'),flush),
+  },abort.signal);
+  updateStatus(save.state);
+  const finder: FindEditor = {
+    root, path, flush, text: () => writeDocument(model),
+    async replace(before,after) {
+      if (!date || !enabled() || composing || finder.text() !== before) throw Error(stale);
+      busy = true;
+      try {
+        await commitJournal(ctx,path,before,after,'body');
+        await save.changedOutside();
+      } finally { busy = false; }
+    },
+    bookmark() {
+      const selection = getSelection() ?? lastSelection;
+      const target = document.activeElement as HTMLElement | null;
+      const field = target?.matches('textarea,input') ? target as HTMLTextAreaElement : null;
+      const bounds = field && [field.selectionStart,field.selectionEnd,field.selectionDirection] as const;
+      return (changes,replacement = '') => {
+        if (changes) {
+          if (selection) for (const point of [selection.start,selection.end]) {
+            for (const hit of changes.slice().sort((a,b)=>b.start-a.start)) {
+              if (hit.row !== point.index || hit.start >= point.offset) continue;
+              point.offset = Math.max(hit.start,point.offset-(hit.end-hit.start))+replacement.length;
+            }
+          }
+          return;
+        }
+        if (!root.isConnected) return;
+        if (target && root.contains(target) && target !== root) {
+          target.focus({preventScroll:true});
+          if (field && bounds) field.setSelectionRange(...bounds);
+        } else {
+          root.focus({preventScroll:true});
+          if (selection) placeSelection(root,model.rows,selection);
+        }
+      };
+    },
+    reveal(hit) {
+      if (shown[hit.row]?.hidden) {
+        shown.forEach((entry,i)=>{
+          if (entry.closed && i < hit.row && i + entry.count >= hit.row) folds.delete(model.rows[i].id);
+        });
+        draw();
+      }
+      const el = root.querySelector<HTMLElement>('[data-row="'+model.rows[hit.row]?.id+'"]');
+      const field = hit.cell && el?.querySelector<HTMLTextAreaElement>('textarea[data-row="'+hit.cell[0]+'"][data-column="'+hit.cell[1]+'"]');
+      if (field) field.setSelectionRange(hit.start,hit.end);
+      (field || el)?.scrollIntoView({block:'center',inline:'nearest'});
+    },
+    range(hit,active) {
+      const el = root.querySelector('[data-row="'+model.rows[hit.row]?.id+'"]');
+      if (!el) return null;
+      let target = el.querySelector(hit.chip ? '.tchip' : '.le-t,pre');
+      if (hit.cell) {
+        const [y,x] = hit.cell;
+        const field = el.querySelector('textarea[data-row="'+y+'"][data-column="'+x+'"]');
+        const cell = field?.closest('td,th') ?? el.querySelectorAll('tbody tr')[y]?.querySelector('[data-excel-x="'+x+'"]');
+        if (cell && (active || !cell.hasAttribute('data-find-cell'))) {
+          cell.setAttribute('data-find-cell',active ? 'current' : 'match');
+          if (active) cell.scrollIntoView({block:'nearest',inline:'nearest'});
+        }
+        target = field ? cell?.querySelector('.note-table-view') ?? null : cell ?? null;
+      }
+      const start = hit.blockOffset ?? 0;
+      return textRange(target,start+hit.start,start+hit.end);
+    },
+  };
+  if (date) registerFindEditor(ctx.data,finder,abort.signal);
+  else if (owner !== ctx) lineEditors.set(host,finder);
+  draw();
+  void save.changedOutside();
+  return () => {
+    lineEditors.delete(host);
+    if (closed) return;
+    root.querySelector<HTMLElement>('[data-excel-slot] textarea:focus')?.blur();
+    selectedImage?.clear();
+    closed = true;
+    abort.abort();
+    unsubscribe();
+    clearTimeout(hoverTimer);
+    clearTimeout(slowSaveTimer);
+    recovery.retire();
+    void save.close().then(ok => {
+      if (!ok) ctx.notify('편집 내용을 저장하지 못했어요. 파일을 다시 열어 복구하세요.');
+    });
+    if (mountedFlushes.get(host) === flush) mountedFlushes.delete(host);
+    shell.remove();
+  };
+}

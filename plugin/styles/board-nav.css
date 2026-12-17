@@ -1,0 +1,76 @@
+.mi-root #side .mi-board-nav {
+  margin: var(--mi-px-2) 0 var(--mi-px-8) var(--mi-px-14);
+  padding-inline-start: var(--mi-px-4);
+  border-inline-start: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-root #side .mi-board-nav-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mi-root #side .mi-board-nav-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--mi-px-4);
+  padding: var(--mi-px-4);
+}
+.mi-root #side .mi-board-nav-scopes {
+  flex: 1;
+  display: flex;
+  gap: var(--mi-px-2);
+  padding: var(--mi-px-2);
+  border-radius: var(--mi-px-6);
+  background: var(--mi-bg-input);
+}
+.mi-root #side .mi-board-nav-scopes button {
+  flex: 1;
+  min-height: var(--mi-px-22);
+  padding: 0 var(--mi-px-4);
+  border: 0;
+  border-radius: var(--mi-px-4);
+  background: transparent;
+  color: var(--mi-text-2);
+  font-size: var(--mi-px-12);
+}
+.mi-root #side .mi-board-nav-scopes button:hover {
+  background: var(--mi-hover);
+  color: var(--mi-text);
+}
+.mi-root #side .mi-board-nav-scopes button[aria-pressed="true"] {
+  background: var(--mi-active);
+  box-shadow: var(--mi-segment-shadow);
+  color: var(--mi-text);
+}
+.mi-root #side .mi-board-nav-add { inline-size: var(--mi-ctl); block-size: var(--mi-ctl); }
+.mi-root #side .mi-board-nav-hint { padding: var(--mi-px-4) var(--mi-px-8); }
+
+.mi-root #insp .mi-board-locations {
+  padding: var(--mi-px-4);
+}
+.mi-root #insp .mi-board-locations > .meta { padding: var(--mi-px-4) var(--mi-px-8); }
+.mi-root #insp .mi-board-location {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  block-size: auto;
+  height: auto;
+  white-space: normal;
+  line-height: 1.45;
+  align-items: center;
+  gap: var(--mi-px-2) var(--mi-px-6);
+  width: var(--mi-pct-100);
+  padding: var(--mi-px-6) var(--mi-px-8);
+  border: 0;
+  border-radius: var(--mi-px-6);
+  background: transparent;
+  color: var(--mi-text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.mi-root #insp .mi-board-location > .meta { grid-column: 1; }
+.mi-root #insp .mi-board-location > [data-host-icon] { grid-column: 2; grid-row: 1 / span 2; color: var(--mi-link-fg); }
+.mi-root #insp .mi-board-location:hover { background: var(--mi-hover); }
+.mi-root #insp .mi-board-location.on {
+  background: var(--mi-active);
+  box-shadow: inset var(--mi-px-2) 0 var(--mi-accent);
+}

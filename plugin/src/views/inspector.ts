@@ -1,0 +1,645 @@
+import { noteGlyph } from "../util/dom";
+import { dirname, nodePath, notesRoot } from '../core/noteTree';
+import { showIssuePage } from './pageMenu';
+import { bindPanelPopovers } from "./panelPopover";
+import { newChild } from '../data/folderNotes';
+import { stringifyYaml } from "obsidian";
+import type { Data, Issue, Note, Plan, Render, Selection, Step } from "../contract";
+import { addDays, dDay, isDateKey, isoWeek } from "../core/dates";
+import { nextSequentialId } from "../core/ids";
+import { splitDocument as splitJournal, taskLines } from "../core/journal/link";
+import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, isStage, STAGE_LABELS } from "../core/model";
+import { stepRisk } from "../core/plan/risk";
+import { childLevel, fieldList, fieldValue, levelList, noteFolder } from "../core/structure/definitions";
+import { ancestors, branchIds, buildTree } from "../core/structure/tree";
+import { splitDocument } from "../data/markdown";
+import { flushEditor, mountEditor } from "../editor/LineEditor";
+import { drawNoteIcons, watchNoteIcons, type MiIcon } from "../ui/icons";
+import { boardScopeLabels, boardsChanged, readNamedBoards, type BoardSelection } from "./navigator";
+import {
+  bindIcons, dueLabel, esc, icon, jsonObject, levelIcon, mark, notifyError, readDefinitions,
+  offerUndo, showDialog, statusRing, stepRefs, tool, trashBranch,
+} from "./structure";
+
+type StepRef = { plan: Plan; step: Step; group?: Step };
+const historyDepth = new WeakMap<HTMLElement, number>();
+
+function hasReference(text: string, id: string): boolean {
+  if (!id) return false;
+  const token = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(^|[^a-zA-Z0-9_-])" + token + "(?=$|[^a-zA-Z0-9_-])", "u").test(text);
+}
+function issueReference(text: string, id: string): boolean {
+  const doc = splitJournal(text);
+  if ([...taskLines(doc.lines).values()].some(task => task.id === id)) return true;
+  return doc.lines.some(line => [...line.text.matchAll(/\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g)].some(match =>
+    match[1].trim().split("/").pop()?.replace(/\.md$/i, "") === id));
+}
+
+async function readMatches<T, R>(records: T[], read: (value: T) => Promise<R | null>): Promise<R[]> {
+  const result: R[] = [];
+  for (let offset = 0; offset < records.length; offset += 16) {
+    const batch = await Promise.all(records.slice(offset, offset + 16).map(read));
+    for (const item of batch) if (item !== null) result.push(item);
+  }
+  return result;
+}
+
+async function journalMentions(data: Data, today: string, issue = "", step = "") {
+  const bound = step ? addDays(today, -59) : "";
+  const entries = [...data.journals].filter(([date]) => !step || date >= bound && date <= today)
+    .sort(([a], [b]) => b.localeCompare(a));
+  return readMatches(entries, async ([date, path]) => {
+    const text = await data.read(path);
+    if (text === null) return null;
+    const doc = splitJournal(text);
+    const line = step ? doc.lines.find(line => hasReference(line.text, step))
+      : doc.lines.find(line => issueReference(line.text, issue));
+    return line ? { date, text: line.text.trim().replace(/^[-+*]\s+/, "") } : null;
+  });
+}
+async function linkedNotes(data: Data, issue: string, step: string): Promise<Note[]> {
+  const notes = [...data.notes.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  if (step) return notes.filter(note => note.step === step);
+  return readMatches(notes, async note => {
+    if (note.issue === issue) return note;
+    const text = await data.read(note.path);
+    return text && issueReference(text, issue) ? note : null;
+  });
+}
+
+function row(label: string, glyph: MiIcon, content: string): string {
+  return '<div class="fr mi-panel-row"><label>' + icon(glyph) + esc(label) + '</label><div class="v">' + content + '</div></div>';
+}
+function chip(label: string, name: string, value = "", selected = false): string {
+  return '<button type="button" class="chip' + (selected ? " on" : "") + '" aria-pressed="' + selected +
+    '" data-field="' + esc(name) + '" data-value="' + esc(value) + '">' + esc(label) + '</button>';
+}
+function fieldRow(label: string, glyph: MiIcon, name: string, options: [string, string][], current: string): string {
+  return row(label, glyph, '<div class="seg" role="group" aria-label="' + esc(label) + '">' +
+    options.map(([value, title]) => chip(title, name, value, current === value)).join("") + '</div>');
+}
+function action(name: string, title: string, glyph?: MiIcon, value = "", classes = "chip"): string {
+  return '<button type="button" class="' + classes + '" data-action="' + name + '" data-value="' + esc(value) +
+    '">' + (name === "note" ? noteGlyph(value) : glyph ? icon(glyph) : "") + esc(title) + '</button>';
+}
+function picker(name: "planned" | "due" | "requester", label: string, value: string, display: string, choices: string): string {
+  const key = name === "planned" ? "D" : name === "due" ? "U" : "R";
+  const person = name === "requester";
+  return row(label, person ? "user" : name === "planned" ? "cal" : "clock",
+    '<button type="button" class="mi-panel-value" data-panel-open="' + name + '" aria-expanded="false" aria-haspopup="dialog"' +
+    ' aria-keyshortcuts="' + key + '" aria-label="' + label + ' ' + esc(value || "없음") +
+    '" title="' + label + ' (' + key + ') · ' + esc(value || "없음") + '">' +
+    '<span>' + display + '</span>' + icon("chevd") + '</button>' +
+    '<div popover="manual" role="dialog" aria-label="' + label + '" data-panel-pop="' + name + '">' +
+    '<div class="meta">' + label + '</div><div class="mi-panel-choices">' + choices + '</div>' +
+    '<label class="meta">직접 입력<input type="' + (person ? "text" : "date") + '" data-input="' + name +
+    '" aria-label="' + label + (person ? ' 직접 입력' : '') + '" value="' + esc(value) + '"' +
+    (person ? ' placeholder="새 이름 입력"' : '') + '></label></div>');
+}
+function dateRow(name: "planned" | "due", value: string, today: string): string {
+  const label = name === "planned" ? "하기로 한 날" : "납기";
+  const options = [["", "없음"], [today, "오늘"], [addDays(today, 1), "내일"],
+    [addDays(today, 3), "3일 후"], [addDays(isoWeek(today).monday, 7), "다음 주 월"]];
+  const days = dDay(value, today);
+  const relative = days === null ? "" : days === 0 ? "오늘" : days === 1 ? "내일" :
+    name === "planned" ? "" : days < 0 ? -days + "일 지남" : "D-" + days;
+  const tone = name === "due" && days !== null ? days < 0 ? "red" : days <= 2 ? "orange" : "" : "";
+  const date = days === null ? value || "없음" : value.slice(5).replace("-", "/");
+  const display = (relative ? '<span class="' + tone + '">' + relative + '</span> · ' : "") + esc(date);
+  return picker(name, label, value, display, options.map(([date, text]) => chip(text, name, date, value === date)).join(""));
+}
+function empty(text = "아직 없음"): string { return '<div class="meta">' + esc(text) + '</div>'; }
+function heading(label: string, count?: number, suffix = ""): string {
+  return '<div class="ih mi-inspector-heading">' + esc(label) + (count === undefined ? "" : '<span class="n">' + count + '</span>') + suffix + '</div>';
+}
+function noteList(notes: Note[]): string {
+  return notes.map(note => action("note", note.title, "file", note.id, "irow mi-inspector-row")).join("") || empty();
+}
+function journalList(journals: { date: string; text: string }[]): string {
+  return journals.map(({ date, text }) => '<button type="button" class="irow mi-inspector-row" data-action="journal" data-value="' +
+    esc(date) + '">' + icon("cal") + '<span class="tt">' + esc(date.slice(5).replace("-", "/") + " · " + text) + '</span></button>').join("") || empty();
+}
+function top(id: string, middle: string, end: string, hasBack: boolean): string {
+  return (hasBack ? action("back", "돌아가기", "back", "", "lnk mi-inspector-back") : "") +
+    '<div class="itop"><span class="mono">' + esc(id) + '</span><span>·</span>' + middle + '<span class="sp"></span>' + end + '</div>';
+}
+
+async function createStepNote(data: Data, title: string, folder: string, step: string): Promise<string> {
+  const idsPath = "MI/.mi/ids.json";
+  const previous = await data.read(idsPath);
+  const allocation = jsonObject<{ N?: number }>(previous, {});
+  const { id, sequence } = nextSequentialId("N", allocation.N ?? 0, data.notes.keys());
+  const order = [...data.notes.values()].filter(note => note.path.slice(0, note.path.lastIndexOf("/")) === folder)
+    .reduce((next, note) => Math.max(next, note.order + 1), 0);
+  const fields = { mi_type: "note", mi_id: id, mi_order: order, mi_step: step, tags: ["mi"] };
+  const path = folder + "/" + title + ".md";
+  if (await data.read(path) !== null) throw new Error("같은 이름의 노트가 있어요. 제목을 바꾸세요.");
+  await data.commit("Step 노트 만들기", [
+    { path: idsPath, expected: previous, text: JSON.stringify({ ...allocation, N: sequence }, null, 2) + "\n" },
+    { path, expected: null, text: "---\n" + stringifyYaml(fields).trimEnd() + "\n---\n" },
+  ]);
+  return id;
+}
+
+function noteTitle(value: string): string {
+  const title = value.trim();
+  if (!title || /[<>:"/\\|?*\u0000-\u001f]|[. ]$/.test(title) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title)) {
+    throw new Error("파일 이름에 쓸 수 있는 제목을 입력하세요.");
+  }
+  return title;
+}
+
+export const renderInspector: Render = (host, ctx) => {
+  const data = ctx.data;
+  const stateRoot = host.closest<HTMLElement>(".mi-root") ?? host;
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  const active = () => !controller.signal.aborted;
+  let generation = 0;
+  let boardRequest = 0;
+  let boardLocationMarkup = "";
+  let busy = false;
+  let issue: Issue | undefined;
+  let step: StepRef | undefined;
+  let links = new Map<string, StepRef>();
+  let levels = levelList(undefined, ctx.levels());
+  let fields = fieldList(undefined);
+  let noteRules: unknown;
+  let editor: HTMLElement | undefined;
+  let cleanEditor: (() => void) | undefined;
+  let titleTimer: ReturnType<typeof setTimeout> | undefined;
+  let titleDraft: { id: string; text: string } | undefined;
+  host.classList.add("mi-native-inspector");
+  controller.signal.addEventListener("abort", watchNoteIcons(host, data));
+  bindPanelPopovers(stateRoot, host, controller.signal);
+  const hasBack = () => (historyDepth.get(stateRoot) ?? 0) > 0;
+  const display = (html: string) => {
+    cleanEditor?.();
+    cleanEditor = undefined;
+    editor = undefined;
+    boardLocationMarkup = "";
+    host.innerHTML = '<div class="insp" tabindex="-1"><fieldset class="mi-detail-fields"' +
+      (busy ? ' disabled' : '') + '>' + html + '</fieldset></div>';
+    bindIcons(host);
+    drawNoteIcons(host, data);
+  };
+
+  async function finishMemo(): Promise<void> {
+    if (editor && !await flushEditor(editor)) throw new Error("메모 저장 상태를 확인한 뒤 다시 시도하세요.");
+  }
+
+  function saveTitle(): void {
+    clearTimeout(titleTimer);
+    const draft = titleDraft;
+    titleDraft = undefined;
+    const indexed = draft && data.issues.get(draft.id);
+    if (!draft || !indexed || !draft.text || draft.text === indexed.title) return;
+    void finishMemo().then(() => ctx.patchIssue(draft.id, { title: draft.text })).then(() => {
+      if (!active() || titleDraft) return;
+      issue = data.issues.get(draft.id);
+    }, error => notifyError(ctx, error));
+  }
+
+  function jump(selection: Selection): void {
+    saveTitle();
+    historyDepth.set(stateRoot, Math.min(20, (historyDepth.get(stateRoot) ?? 0) + 1));
+    ctx.select(selection);
+  }
+
+  async function paint(): Promise<void> {
+    const current = ++generation;
+    const selection = ctx.selection;
+    const selectedIssue = selection.issue ? data.issues.get(selection.issue) : undefined;
+    issue = selectedIssue;
+    step = undefined;
+    const selectedNote = selection.note ? data.notes.get(selection.note) : undefined;
+    if (selectedNote && !selection.step) {
+      const path = nodePath(selectedNote.path);
+      const parent = dirname(path);
+      const children = [...data.notes.values()].filter(n => dirname(nodePath(n.path)) === path);
+      const controls = path.startsWith(notesRoot + '/') ? action("new-child", "새 하위 노트", "plus", selectedNote.id) : "";
+      display(heading("노트") + action("note", selectedNote.title, "file", selectedNote.id, "irow mi-inspector-row") +
+        row("상위 경로", "tree", esc(parent.replace(/^MI\//, '').split('/').join(' › '))) +
+        heading("하위 노트", children.length, controls) + noteList(children));
+      return;
+    }
+    if (!selectedIssue && !selection.step) {
+      historyDepth.delete(stateRoot);
+      display('<div class="iempty"><b>선택한 항목이 없어요</b><br>구조·할일·제품 표에서 행을 고르면 여기에 상세가 열려요.<br><br>' +
+        '<kbd>↑</kbd><kbd>↓</kbd> 이동하면 따라옴 · <kbd>Esc</kbd> 닫기<br>일지 줄 끝의 번호 칩을 눌러도 열려요.</div>');
+      return;
+    }
+    const [definitions, loaded, journal, notes, text] = await Promise.all([
+      readDefinitions(data),
+      selection.step || selectedIssue?.step ? stepRefs(data, selection.plan) : Promise.resolve(new Map<string, StepRef>()),
+      journalMentions(data, ctx.today, selectedIssue?.id, selectedIssue ? "" : selection.step),
+      linkedNotes(data, selectedIssue?.id ?? "", selectedIssue ? "" : selection.step ?? ""),
+      selectedIssue ? data.read(selectedIssue.path) : Promise.resolve(null),
+    ]);
+    if (!active() || current !== generation) return;
+    levels = levelList(definitions.value.levels, ctx.levels());
+    fields = fieldList(definitions.value.fields);
+    noteRules = definitions.value.locations;
+    links = loaded;
+    if (selectedIssue && text !== null) {
+      renderIssue(selectedIssue, journal, notes);
+      const memoHost = host.querySelector<HTMLElement>("[data-inspector-memo]")!;
+      editor = memoHost;
+      const cleanup = await mountEditor(memoHost, ctx, selectedIssue.path);
+      if (!active() || current !== generation) cleanup();
+      else cleanEditor = cleanup;
+    }
+    else if (selection.step && links.has(selection.step)) {
+      step = links.get(selection.step);
+      const planText = await data.read(step!.plan.path);
+      if (!active() || current !== generation) return;
+      const metadata = planText === null ? {} : splitDocument(planText).fields;
+      const source = typeof metadata.source === "object" && metadata.source !== null ? metadata.source as Record<string, unknown> : {};
+      const imported = typeof source.imported === "string" ? source.imported : "";
+      renderStep(step!, journal, notes, imported);
+    } else display('<div class="iempty">' + (hasBack() ? action("back", "돌아가기", "back", "", "lnk") + "<br>" : "") +
+      '선택한 항목을 찾지 못했어요. 구조나 Plan에서 다시 고르세요.</div>');
+  }
+
+  async function updateBoardLocations(): Promise<void> {
+    const value = issue;
+    const region = host.querySelector<HTMLElement>("[data-board-locations]");
+    if (!value || !region) return;
+    const request = ++boardRequest;
+    let markup: string;
+    try {
+      const { boards, error } = await readNamedBoards(data);
+      const selected = data.state<BoardSelection>("structureBoards", {}).lastBoardId;
+      const rows: string[] = [];
+      for (const [id, board] of boards) {
+        if (!board.scope || !board.issueIds?.includes(value.id)) continue;
+        const parentId = board.placements[value.id]?.parent;
+        const parent = parentId && board.issueIds.includes(parentId) ? data.issues.get(parentId) : undefined;
+        const label = boardScopeLabels[board.scope] + " · " + board.name;
+        rows.push('<button type="button" class="mi-board-location' + (id === selected ? " on" : "") +
+          '" data-action="board-location" data-value="' + esc(id) + '"' + (id === selected ? ' aria-current="true"' : "") +
+          '><span class="meta">' + esc(label) + '</span><span>' + esc(parent ? parent.title + " › 하위" : "최상위") + '</span>' + icon("chev") + '</button>');
+      }
+      markup = (rows.join("") || (!error ? empty("연결한 보드 없음") : "")) +
+        (error ? '<div class="meta" role="status">' + esc(error) + '</div>' : "");
+    } catch (error) {
+      console.warn("MI Planner could not load Structure locations.", error);
+      markup = '<div class="meta" role="status">보드 위치를 읽지 못했어요. 보드 파일을 확인하세요.</div>';
+    }
+    if (!active() || request !== boardRequest || value.id !== issue?.id ||
+        !host.contains(region) || markup === boardLocationMarkup) return;
+    const focused = host.ownerDocument.activeElement;
+    const focusId = focused && region.contains(focused) ? focused.getAttribute("data-value") : null;
+    region.innerHTML = markup;
+    boardLocationMarkup = markup;
+    bindIcons(region);
+    if (focusId) {
+      const next = region.querySelector<HTMLElement>('[data-value="' + CSS.escape(focusId) + '"]');
+      (next ?? region).focus({ preventScroll: true });
+    }
+  }
+
+  function renderIssue(value: Issue, journals: { date: string; text: string }[], notes: Note[]): void {
+    const tree = buildTree(data.issues.values());
+    const parents = ancestors(tree, value.id);
+    const children = tree.children.get(value.id) ?? [];
+    const level = levels.find(item => item.key === value.level);
+    const recent = [...new Set([...data.issues.values()].reverse().map(item => item.requester).filter(Boolean))].slice(0, 5);
+    if (value.requester && !recent.includes(value.requester)) recent.unshift(value.requester);
+    const linked = links.get(value.step);
+    const custom = fields.map(field => {
+      const current = value.fields[field.key];
+      const choices = Array.isArray(field.options) ? field.options : [];
+      if (field.type === "boolean" || field.type === "checkbox") {
+        return fieldRow(field.name, "filter", field.key, [["true", "예"], ["false", "아니요"], ["", "없음"]], String(current ?? ""));
+      }
+      if (choices.length) return row(field.name, "filter", choices.map(label => chip(label, field.key, label,
+        field.list ? Array.isArray(current) && current.includes(label) : current === label)).join("") +
+        (!field.list ? chip("없음", field.key, "", !current) : ""));
+      const type = field.type === "number" ? "number" : field.type === "date" ? "date" : "text";
+      return row(field.name, "pen", '<input aria-label="' + esc(field.name) + '" type="' + type + '" data-input="' +
+        esc(field.key) + '" value="' + esc(Array.isArray(current) ? current.join(", ") : current) + '">');
+    }).join("");
+    const linkedDays = linked ? dDay(linked.step.next_lot, ctx.today) : null;
+    const detail = linked && [linked.step.name, isStage(Number(linked.step.stage)) ? "셋업 " + linked.step.stage + "/6" : "",
+      linkedDays === null ? "" : linkedDays < 0 ? -linkedDays + "일 지남" : linkedDays === 0 ? "오늘" : "D-" + linkedDays].filter(Boolean).join(" · ");
+    const group = (label: string, body: string) => '<div class="mi-group-title">' + label +
+      '</div><section class="mi-inset" aria-label="' + label + '">' + body + '</section>';
+    const levelPicker = '<button type="button" class="mi-panel-level" data-panel-open="level" aria-expanded="false" ' +
+      'aria-haspopup="dialog" aria-keyshortcuts="L" title="수준 변경 (L)">' + levelIcon(level) + esc(level?.name ?? value.level) + '</button>' +
+      '<div popover="manual" role="dialog" aria-label="수준" data-panel-pop="level"><div class="meta">수준</div>' +
+      '<div class="mi-panel-choices">' + levels.map(item => '<button type="button" class="chip' + (item.key === value.level ? " on" : "") +
+        '" data-field="level" data-value="' + esc(item.key) + '" aria-pressed="' + (item.key === value.level) +
+        '">' + levelIcon(item) + esc(item.name) + '</button>').join("") + '</div></div>';
+    display(top(value.id, levelPicker,
+      '<button type="button" class="ib" data-action="source" aria-label="파일 원문" title="파일 원문">' + icon("code") + '</button>', hasBack()) +
+      '<input class="ititle" data-input="title" value="' + esc(value.title) + '" aria-label="제목">' +
+      '<div class="mi-panel-path" aria-label="상위 경로">' +
+      (parents.map(parent => action("issue", parent.title, undefined, parent.id, "lnk")).join('<span class="arr">›</span>') || empty("최상위")) + '</div>' +
+      group("보드별 위치", '<div class="mi-board-locations" data-board-locations tabindex="-1"><div class="meta" role="status">보드 위치를 불러오는 중이에요.</div></div>') +
+      group("진행", fieldRow("상태", "flag", "status", Object.entries(ISSUE_STATUS_LABELS), value.status) +
+        fieldRow("우선순위", "filter", "priority", Object.entries(ISSUE_PRIORITY_LABELS), value.priority) +
+        fieldRow("표시", "star", "mark", [["", "없음"], ["star", "★ 중요"], ["urgent", "! 긴급"]], value.mark)) +
+      group("일정 · 사람", dateRow("planned", value.planned, ctx.today) + dateRow("due", value.due, ctx.today) +
+        picker("requester", "요청자", value.requester, esc(value.requester || "없음"), chip("없음", "requester", "", !value.requester) +
+          recent.map(person => chip(person, "requester", person, value.requester === person)).join(""))) +
+      group("연결", '<div class="mi-panel-link">' + icon("box") + (linked ?
+        '<button type="button" data-action="step" data-value="' + esc(linked.step.id) + '"><b>' +
+        esc(linked.plan.productName + " " + linked.plan.plan + " · " + linked.step.code) + '</b><span class="meta">' + esc(detail) + '</span></button>' :
+        empty(value.step ? value.step + " · 연결을 확인하세요." : "제품·Step 연결 없음")) +
+        (value.step ? '<button type="button" class="ib" data-action="link-step" aria-label="바꾸기" title="바꾸기">' + icon("chevd") +
+          '</button><button type="button" class="ib" data-action="clear-step" aria-label="연결 해제" title="연결 해제">' + icon("x") + '</button>' :
+          action("link-step", "연결…")) + '</div>' +
+        row("하위 " + children.length, "sub", children.map(child => action("issue", child.title, undefined, child.id, "lnk")).join("") +
+          action("child", "하위 추가", "plus", "", "lnk")) + custom) +
+      group("메모", '<div class="mi-inspector-memo" data-inspector-memo role="group" aria-label="이슈 메모" title="이슈 파일 본문"></div>') +
+      heading("일지", journals.length) + journalList(journals) + heading("노트", notes.length, action("issue-page", "페이지로 확장", "file")) + noteList(notes) +
+      '<div class="ifoot">' + tool("create-note", "노트 만들기", "file") + tool("trash", "원본 휴지통으로", "trash", "ghost danger") +
+      tool("undo", "되돌리기", "undo", "ghost") + '</div>' +
+      '<div class="meta mi-panel-help"><kbd>D</kbd> 하기로 한 날 <kbd>U</kbd> 납기 <kbd>R</kbd> 요청자 <kbd>L</kbd> 수준</div>');
+    void updateBoardLocations();
+  }
+
+  function renderStep(value: StepRef, journals: { date: string; text: string }[], notes: Note[], imported: string): void {
+    const { plan, step, group } = value;
+    const foreign = !!plan.owner && plan.owner !== ctx.me;
+    const stage = Number(step.stage);
+    const risk = stepRisk({ kind: "mi", stage: isStage(stage) ? stage : null, next_lot: step.next_lot }, ctx.today);
+    const days = dDay(step.next_lot, ctx.today);
+    const lot = days === null ? step.next_lot || "—" : step.next_lot + " · " + (days < 0 ? "지남 " + -days + "일" : days === 0 ? "D-Day" : "D-" + days);
+    const connected = [...data.issues.values()].filter(item => item.step === step.id);
+    const stageOptions = Object.entries(STAGE_LABELS);
+    const cell = (label: string, text: string, css = "") =>
+      '<div><small>' + label + '</small><b class="' + css + '">' + esc(text || "—") + '</b></div>';
+    const packLabel = plan.packVer ? "팩 v" + plan.packVer : "";
+    display(top(step.id, icon("box") + "Step", foreign ? icon("lock") + '<span>' + esc(plan.owner + " 팩") + '</span>' : "", hasBack()) +
+      '<div class="ititle">' + esc(step.code + " · " + step.name) + '</div><div class="meta mi-step-path">' +
+      esc([plan.productName, plan.plan, group ? group.code + " " + group.name : ""].filter(Boolean).join(" › ")) + '</div>' +
+      '<div class="stepper ' + risk + '" aria-label="셋업 단계">' + stageOptions.map(([key, label]) =>
+        '<button type="button" class="' + (Number(key) <= stage ? "f" : "") + '" data-action="stage" data-value="' +
+        key + '" aria-label="' + label + '" aria-pressed="' + (Number(key) === stage) + '" title="' + label + '"' +
+        (foreign ? " disabled" : "") + '></button>').join("") + '</div><div class="steplb">' +
+      stageOptions.map(([key, label]) => '<span class="' + (Number(key) === stage ? "on" : "") + '">' + label + '</span>').join("") +
+      '</div><div class="kv">' + cell("방식", step.method) + cell("설비군 · 설비", [step.tool_group, step.tool].filter(Boolean).join(" · ")) +
+      cell("PPID", step.ppid, "mono") + cell("담당", step.owner) + cell("다음 Lot", lot, risk === "bad" ? "red" : risk === "warn" ? "orange" : "") +
+      cell("셋업", isStage(stage) ? STAGE_LABELS[stage] + " (" + stage + "/6)" : "") + '</div><div class="hr"></div>' +
+      heading("연결 이슈", connected.length, '<span class="sp"></span>' + action("add-issue", "이 Step에 이슈", "plus")) +
+      (connected.map(item => '<button type="button" class="irow mi-inspector-row" data-action="issue" data-value="' + esc(item.id) +
+        '">' + statusRing(item.status) + '<span class="tt">' + esc(item.title) + '</span>' + mark(item) + dueLabel(item.due, ctx.today) +
+        '</button>').join("") || empty()) + heading("노트", notes.length, ctx.selection.note ?
+        action("new-child", "새 하위 노트", "plus", ctx.selection.note) : "") + noteList(notes) +
+      heading("일지 언급", journals.length) + journalList(journals) + heading("이력") +
+      ((packLabel || imported) ? '<div class="irow">' + icon("clock") + '<span class="tt">' +
+        esc([imported, packLabel, plan.owner].filter(Boolean).join(" · ")) + '</span></div>' : empty()) +
+      '<div class="ifoot">' + tool("create-note", "노트 만들기", "file") + tool("table", "표에서 보기", "box", "ghost") +
+      (!foreign ? tool("undo", "되돌리기", "undo", "ghost") : "") + '</div>');
+  }
+
+  function run(operation: () => Promise<void>, update = true): void {
+    if (busy) {
+      ctx.notify("상세를 저장 중이에요. 저장 후 다시 시도하세요.");
+      return;
+    }
+    busy = true;
+    host.setAttribute("aria-busy", "true");
+    const controls = host.querySelector<HTMLFieldSetElement>(".mi-detail-fields");
+    if (controls) controls.disabled = true;
+    void (async () => {
+      try {
+        await finishMemo();
+        if (!active()) return;
+        await operation();
+        if (update && active()) await paint();
+      } catch (error) { notifyError(ctx, error); }
+      finally {
+        busy = false;
+        if (active()) {
+          host.removeAttribute("aria-busy");
+          host.querySelector<HTMLFieldSetElement>(".mi-detail-fields")?.removeAttribute("disabled");
+        }
+      }
+    })();
+  }
+
+  function patch(name: string, value: string, fromChip: boolean): void {
+    if (!issue) return;
+    const current = issue;
+    const field = fields.find(field => field.key === name);
+    let change: Partial<Issue>;
+    if (field) {
+      const existing = current.fields[name];
+      const list = Array.isArray(existing) ? existing : [];
+      try {
+        const next = field.list && fromChip ? list.includes(value) ? list.filter(item => item !== value) : [...list, value]
+          : fieldValue(field, value);
+        change = { fields: { [name]: next } };
+      } catch (error) { notifyError(ctx, error); return; }
+    } else {
+      if (!["title", "planned", "due", "requester", "level", "status", "priority", "mark"].includes(name)) return;
+      if (name === "title" && !value) { ctx.notify("이슈 제목을 입력하세요."); return; }
+      if (name === "level" && !levels.some(level => level.key === value)) return;
+      if (name === "status" && !Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS, value)) return;
+      if (name === "priority" && !Object.prototype.hasOwnProperty.call(ISSUE_PRIORITY_LABELS, value)) return;
+      if (name === "mark" && !["", "star", "urgent"].includes(value)) return;
+      if (current[name as keyof Issue] === value) return;
+      change = { [name]: value };
+    }
+    run(async () => {
+      await ctx.patchIssue(current.id, change);
+      offerUndo(stateRoot, ctx, "이슈를 저장했어요.");
+      if (host.contains(host.ownerDocument.activeElement) || host.ownerDocument.activeElement === host.ownerDocument.body) {
+        stateRoot.focus({ preventScroll: true });
+      }
+      ctx.refresh();
+    });
+  }
+
+  function makeNote(): void {
+    const current = issue;
+    const related = current ? links.get(current.step) : step;
+    if (!current && !related) return;
+    const linked = current ? [...data.notes.values()].find(note => note.issue === current.id) : undefined;
+    if (linked) { ctx.open("note", linked.id); return; }
+    const parents = current ? ancestors(buildTree(data.issues.values()), current.id) : [];
+    const values = {
+      ...Object.fromEntries(Object.entries(current?.fields ?? {}).map(([key, value]) => [key, String(value ?? "")])),
+      issue: current?.id ?? "", level: current?.level ?? "", status: current?.status ?? "",
+      requester: current?.requester ?? "", type: parents.find(parent => parent.level === "type")?.title ?? "",
+      product: related?.plan.productName ?? "", plan: related?.plan.plan ?? "", step: related?.step.id ?? "",
+    };
+    const folder = noteFolder(noteRules, values);
+    const initial = (current?.title || (related ? related.step.code + " " + related.step.name : "새 노트"))
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/, "");
+    const dialog = showDialog(host, "노트 만들기", '<label class="mi-dialog-label">제목<input name="title" required value="' +
+      esc(initial) + '"></label><div class="meta mi-note-preview" data-note-preview></div>', async form => {
+      const title = noteTitle(String(new FormData(form).get("title") ?? ""));
+      await finishMemo();
+      const id = current ? (await ctx.newNote(title, current.id, folder)).id : await createStepNote(data, title, folder, related!.step.id);
+      ctx.open("note", id);
+      ctx.refresh();
+      if (active()) await paint();
+    }, "생성");
+    const input = dialog.querySelector<HTMLInputElement>('input[name="title"]')!;
+    const preview = dialog.querySelector<HTMLElement>("[data-note-preview]")!;
+    const update = () => { preview.textContent = folder + "/" + (input.value.trim() || "제목") + ".md"; };
+    input.addEventListener("input", update);
+    update();
+    input.select();
+  }
+
+  function changeStage(value: string): void {
+    const current = step;
+    if (!current || !isStage(Number(value)) || current.step.stage === value) return;
+    run(async () => {
+      const latest = data.plans.get(current.plan.id);
+      if (!latest || latest.owner && latest.owner !== ctx.me) throw new Error("다른 담당자의 팩이에요. 변경을 요청하세요.");
+      const rows = await data.steps(latest.id);
+      if (!rows.some(row => row.id === current.step.id)) throw new Error("Step을 찾을 수 없어요. 제품 팩을 확인하세요.");
+      await data.writeSteps(latest.id, rows.map(row => row.id === current.step.id ? { ...row, stage: value } : row));
+      ctx.notify("셋업 단계를 저장했어요.");
+      ctx.refresh();
+    });
+  }
+
+  host.addEventListener("click", event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
+    if (!button || button.closest("dialog")) return;
+    const value = button.dataset.value ?? "";
+    if (button.dataset.field) { patch(button.dataset.field, value, true); return; }
+    switch (button.dataset.action) {
+      case "source": if (issue) ctx.source(issue.path); break;
+      case "back": historyDepth.set(stateRoot, Math.max(0, (historyDepth.get(stateRoot) ?? 0) - 1)); ctx.action("back"); break;
+      case "issue": jump({ issue: value }); break;
+      case "board-location": {
+        const id = issue?.id;
+        if (id && value) run(async () => ctx.open("structure", "board:" + value + ":" + id), false);
+        break;
+      }
+      case "journal": if (isDateKey(value)) ctx.open(value === ctx.today ? "today" : "day", value); break;
+      case "note": ctx.open("note", value); break;
+      case "step": { const selected = links.get(value); if (selected) jump({ step: value, plan: selected.plan.id }); break; }
+      case "link-step": {
+        const id = issue?.id;
+        if (id) run(async () => ctx.action("palette", "S-"), false);
+        break;
+      }
+      case "clear-step": {
+        const id = issue?.id;
+        if (id) run(async () => { await ctx.patchIssue(id, { step: "" }); ctx.refresh(); });
+        break;
+      }
+      case "stage": changeStage(value); break;
+      case "table": if (step) { ctx.open("plan", step.plan.id); ctx.select({ step: step.step.id, plan: step.plan.id }); } break;
+      case "new-child": {
+        const note = data.notes.get(value);
+        if (note) run(() => newChild(ctx, nodePath(note.path)));
+        break;
+      }
+      case "issue-page": if (issue) showIssuePage(ctx, issue); break;
+      case "create-note": makeNote(); break;
+      case "undo": run(async () => { await data.undo(); ctx.refresh(); }); break;
+      case "child": {
+        const parent = issue;
+        if (parent) run(async () => {
+          const child = await ctx.createIssue({ title: "새 이슈", parent: parent.id, level: childLevel(levels, parent) });
+          ctx.open("structure", child.id);
+          jump({ issue: child.id });
+        }, false);
+        break;
+      }
+      case "add-issue": {
+        const linked = step;
+        if (linked) run(async () => {
+          const newIssue = await ctx.createIssue({ title: linked.step.code + " " + linked.step.name, step: linked.step.id, level: childLevel(levels) });
+          jump({ issue: newIssue.id });
+        }, false);
+        break;
+      }
+      case "trash": {
+        const selected = issue?.id;
+        if (!selected) break;
+        const affected = branchIds(buildTree(data.issues.values()), [selected]);
+        const count = affected.length;
+        showDialog(host, "이슈 휴지통", '<p>하위 이슈를 포함해 ' + count +
+          '개를 휴지통으로 옮겨요. 해당 이슈는 모든 보드와 오늘 계획에서 사라져요. 일지 글은 남아요.</p>',
+          async () => {
+            await finishMemo();
+            cleanEditor?.();
+            cleanEditor = undefined;
+            editor = undefined;
+            await trashBranch(data, [selected], affected);
+            ctx.select({});
+            ctx.refresh();
+            offerUndo(stateRoot, ctx, "휴지통으로 옮겼어요.");
+          }, "휴지통");
+        break;
+      }
+    }
+  }, options);
+  host.addEventListener("input", event => {
+    const input = event.target as HTMLInputElement;
+    if (input.dataset.input !== "title" || !issue || (event as InputEvent).isComposing) return;
+    const text = input.value.trim();
+    titleDraft = { id: issue.id, text };
+    clearTimeout(titleTimer);
+    if (text) titleTimer = setTimeout(saveTitle, 300);
+  }, options);
+  host.addEventListener("change", event => {
+    const input = event.target as HTMLInputElement;
+    const name = input.dataset.input;
+    if (name === "title" && issue) {
+      if (!input.value.trim()) {
+        ctx.notify("이슈 제목을 입력하세요.");
+        input.value = issue.title;
+      }
+      titleDraft = { id: issue.id, text: input.value.trim() };
+      saveTitle();
+    } else if (name) patch(name, input.value.trim(), false);
+  }, options);
+  host.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229 || (event.target as HTMLElement).closest("dialog")) return;
+    const input = event.target as HTMLInputElement;
+    if (input.dataset.input && input.tagName === "INPUT" && event.key === "Enter") {
+      event.preventDefault();
+      input.blur();
+    }
+  }, options);
+  host.ownerDocument.addEventListener(boardsChanged, () => { void updateBoardLocations(); }, options);
+  // Keep the active memo editor mounted while another view updates the linked issue.
+  const unsubscribe = data.subscribe(path => {
+    const missingStep = issue?.step && !links.has(issue.step) && path.startsWith("MI/제품/");
+    if ((!path || missingStep) && !busy && !titleDraft && !host.contains(host.ownerDocument.activeElement)) {
+      void paint().catch(error => notifyError(ctx, error));
+      return;
+    }
+    if (!issue || path !== issue.path || busy) return;
+    const latest = data.issues.get(issue.id);
+    if (!latest) return;
+    const title = host.querySelector<HTMLInputElement>('[data-input="title"]');
+    if (title && !titleDraft && title.value === issue.title) title.value = latest.title;
+    for (const field of ["status", "priority", "mark"] as const) {
+      for (const chip of Array.from(host.querySelectorAll<HTMLElement>('[data-field="' + field + '"]'))) {
+        const selected = chip.dataset.value === latest[field];
+        chip.setAttribute("aria-pressed", String(selected));
+        chip.classList.toggle("on", selected);
+      }
+    }
+    issue = latest;
+  });
+  display('<div class="iempty" role="status">상세를 불러오는 중이에요.</div>');
+  void paint().catch(error => {
+    if (!active()) return;
+    display('<div class="iempty" role="alert">' + esc(error instanceof Error ? error.message : "상세를 불러오지 못했어요.") + '</div>');
+  });
+  return () => {
+    unsubscribe();
+    controller.abort();
+    saveTitle();
+    cleanEditor?.();
+    host.classList.remove("mi-native-inspector");
+    host.removeAttribute("aria-busy");
+    for (const dialog of Array.from(host.querySelectorAll<HTMLDialogElement>("dialog.mi-structure-dialog"))) dialog.close();
+  };
+};
+

@@ -1,0 +1,603 @@
+import type { Data, Kind, Note, Plan, Render } from '../contract';
+import { dirname, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder } from '../core/noteTree';
+import { boardPath, parseBoard, type BoardScope } from '../core/structure/boards';
+import type { Board } from '../core/structure/tree';
+import { expanded, moveEntry } from '../data/folderNotes';
+import { showPageMenu, showNewPage } from './pageMenu';
+import { drawNoteIcons, watchNoteIcons, type MiIcon } from '../ui/icons';
+import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
+import { getStepIndex } from './palette';
+import { counts } from './statusbar';
+
+function indent(depth: number): string { return `style="padding-left:calc(var(--mi-px-2) + var(--mi-px-14) * ${depth})"`; }
+
+export const boardScopeLabels: Record<BoardScope, string> = { personal: '개인', department: '부서' };
+export const boardsChanged = 'mi-boards-changed';
+export interface BoardSelection {
+  lastBoardId?: string;
+  scope?: BoardScope;
+  lastByScope?: Partial<Record<BoardScope, string>>;
+}
+
+export async function readNamedBoards(data: Data): Promise<{ boards: Map<string, Board>; error: string }> {
+  const ids = (await data.listBoardIds()).filter(id => id !== 'default');
+  const results = await Promise.allSettled(ids.map(async id => parseBoard(await data.read(boardPath(id)), id)));
+  const boards = new Map<string, Board>();
+  const failed: string[] = [];
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled') boards.set(ids[index], result.value);
+    else {
+      failed.push(ids[index]);
+      console.warn('MI Planner could not read a Structure board.', { id: ids[index], error: result.reason });
+    }
+  });
+  return { boards, error: failed.length ? '일부 보드를 열지 못했어요. 보드 파일을 확인하세요.' : '' };
+}
+
+type Update = (paths: ReadonlySet<string>) => void;
+const updates = new WeakMap<HTMLElement, Update>();
+
+export function updateNavigator(host: HTMLElement, paths: ReadonlySet<string>): void {
+  updates.get(host)?.(paths);
+}
+
+// Keep focusable buttons in place. Obsidian owns the SVG inside an unchanged icon.
+function patchRow(current: HTMLElement, next: HTMLElement): void {
+  if (next.hasAttribute('data-note-icon') && current.dataset.noteIcon === next.dataset.noteIcon &&
+      current.dataset.fallback === next.dataset.fallback) return;
+  for (const attr of Array.from(current.attributes)) {
+    if (!next.hasAttribute(attr.name)) current.removeAttribute(attr.name);
+  }
+  for (const { name, value } of next.attributes) {
+    if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+  }
+  if (next.hasAttribute('data-host-icon')) return;
+  if (!next.childElementCount) {
+    if (current.textContent !== next.textContent || current.childElementCount) current.textContent = next.textContent;
+    return;
+  }
+  // Product progress combines icons, a bar and a text node.
+  if (next.classList.contains('rt')) {
+    if (current.innerHTML !== next.innerHTML) {
+      current.innerHTML = next.innerHTML;
+      drawIcons(current);
+    }
+    return;
+  }
+  for (const [i, child] of Array.from(next.children).entries()) {
+    const old = current.children[i] as HTMLElement | undefined;
+    if (!old || old.tagName !== child.tagName || old.dataset.hostIcon !== (child as HTMLElement).dataset.hostIcon) {
+      const copy = child.cloneNode(true) as HTMLElement;
+      if (old) old.replaceWith(copy);
+      else current.append(copy);
+      drawIcons(current);
+    } else patchRow(old, child as HTMLElement);
+  }
+  while (current.childElementCount > next.childElementCount) current.lastElementChild!.remove();
+}
+
+type Row = { key: string; html: string };
+function reconcile(slot: HTMLElement, entries: Row[]): void {
+  const existing = new Map(Array.from(slot.children, el => [(el as HTMLElement).dataset.treeKey!, el as HTMLElement]));
+  const keys = new Set(entries.map(entry => entry.key));
+  for (const [key, el] of existing) if (!keys.has(key)) el.remove();
+  let cursor = slot.firstElementChild;
+  for (const { key, html } of entries) {
+    let row = existing.get(key);
+    if (!row || markup.get(row) !== html) {
+      const template = slot.ownerDocument.createElement('template');
+      template.innerHTML = html;
+      const next = template.content.firstElementChild as HTMLElement;
+      next.dataset.treeKey = key;
+      if (row) patchRow(row, next);
+      else { row = next; drawIcons(row); }
+      markup.set(row, html);
+    }
+    if (row !== cursor) slot.insertBefore(row, cursor);
+    cursor = row.nextElementSibling;
+  }
+}
+const markup = new WeakMap<HTMLElement, string>();
+
+export const renderNavigator: Render = async (host, ctx, ref) => {
+  const { data } = ctx;
+  const pending = new Set<string>();
+  const enqueue: Update = paths => { for (const path of paths) pending.add(path); };
+  updates.set(host, enqueue);
+  const orderText = await data.read(treePath);
+  if (!host.isConnected || updates.get(host) !== enqueue || data !== ctx.data) return;
+  let order = orderText ? JSON.parse(orderText) as FolderOrder : {};
+  let nodes = noteTree(data.notes.values(), order);
+  const display = new Map<string, Note>();
+  function snapshot() {
+    display.clear();
+    for (const note of data.notes.values()) display.set(note.path, { ...note });
+  }
+  snapshot();
+  let automatic = new Set(data.state<string[]>('autoPageFolders', []));
+  let titles = data.state<Record<string,string>>('pageRootTitles',{});
+  const journalRoot = notesRoot + '/일지', workRoot = notesRoot + '/MI 공정업무';
+  let focusPath = '';
+  const findRow = (path:string) => host.querySelector<HTMLElement>('[data-node="' + CSS.escape(path) + '"]');
+  let focusAt: (key:string, path:string)=>void;
+  const products = new Map<string, Plan[]>();
+  function groupProducts() {
+    products.clear();
+    for (const plan of [...data.plans.values()].sort((a,b)=>Number(b.owner===ctx.me)-Number(a.owner===ctx.me)||a.productName.localeCompare(b.productName)||a.plan.localeCompare(b.plan))) {
+      const group = products.get(plan.productId) ?? [];
+      group.push(plan);
+      products.set(plan.productId, group);
+    }
+  }
+  groupProducts();
+  let opened = expanded.get(data);
+  if (!opened) {
+    opened = new Set(data.state('navigationOpen', ['journals', ...noteBranchPaths(nodes), ...(products.size ? [products.keys().next().value!] : [])]));
+    expanded.set(data, opened);
+  }
+  const open = opened;
+  let c = counts(ctx);
+  const planCounts = new Map<string, { count: number; ready: number }>();
+  let active = true;
+  let dragging: Node | undefined;
+  const remembered = data.state<BoardSelection>('structureBoards', {});
+  let boardScope: BoardScope = remembered.scope === 'department' ? 'department' : 'personal';
+  let currentBoard = remembered.lastBoardId ?? 'default';
+  let boards = new Map<string, Board>();
+  let boardError = '';
+  let boardRequest = 0;
+  let boardMarkup = '';
+
+  function paintBoards(): void {
+    const slot = host.querySelector<HTMLElement>('.mi-board-nav');
+    if (!slot) return;
+    const row = (id: string, name: string, count: number) =>
+      `<button type="button" class="nv${id === currentBoard ? ' on' : ''}" data-board-id="${esc(id)}"${
+        id === currentBoard ? ' aria-current="true"' : ''}>${icon('tree', 'xs')}<span class="mi-board-nav-name">${esc(name)}</span><span class="ct">${count}</span></button>`;
+    const scopes = (['personal', 'department'] as const).map(scope =>
+      `<button type="button" data-board-nav-scope="${scope}" aria-pressed="${scope === boardScope}">${boardScopeLabels[scope]}</button>`).join('');
+    const rows = [...boards].filter(([, board]) => board.scope === boardScope).map(([id, board]) =>
+      row(id, board.name, board.issueIds?.reduce((count, member) => count + Number(data.issues.has(member)), 0) ?? 0));
+    const label = boardScopeLabels[boardScope] + ' Structure 추가';
+    const html = row('default', '전체 이슈', data.issues.size) +
+      `<div class="mi-board-nav-tools"><div class="mi-board-nav-scopes" role="group" aria-label="Structure 범위">${scopes}</div>
+        <button type="button" class="ib mi-board-nav-add" data-board-nav-new="${boardScope}" aria-label="${label}" title="${label}">${icon('plus', 'xs')}</button></div>` +
+      rows.join('') + (boardScope === 'department' ? '<div class="meta mi-board-nav-hint">부서는 로컬 구분입니다.</div>' : '') +
+      (boardError ? `<div class="meta mi-board-nav-hint" role="status">${esc(boardError)}</div>` : '');
+    if (boardMarkup === html) return;
+    const focus = host.ownerDocument.activeElement;
+    const key = focus && slot.contains(focus) ? Array.from(focus.attributes).find(attribute =>
+      ['data-board-id', 'data-board-nav-scope', 'data-board-nav-new'].includes(attribute.name)) : undefined;
+    slot.innerHTML = html;
+    boardMarkup = html;
+    drawIcons(slot);
+    if (key) (slot.querySelector<HTMLElement>(`[${key.name}="${CSS.escape(key.value)}"]`) ??
+      slot.querySelector<HTMLElement>(`[data-board-nav-scope="${boardScope}"]`))?.focus({ preventScroll: true });
+  }
+
+  async function loadBoards(): Promise<void> {
+    const request = ++boardRequest;
+    try {
+      const loaded = await readNamedBoards(data);
+      if (!active || request !== boardRequest) return;
+      boards = loaded.boards;
+      boardError = loaded.error;
+    } catch (error) {
+      if (!active || request !== boardRequest) return;
+      console.warn('MI Planner could not list Structure boards.', error);
+      boardError = '보드 목록을 읽지 못했어요. 보드 파일 이름을 확인하세요.';
+    }
+    paintBoards();
+  }
+
+  function boardChanged(event: Event): void {
+    const detail = (event as CustomEvent<{ id: string; scope: BoardScope }>).detail;
+    if (!detail) return;
+    currentBoard = detail.id;
+    if (detail.scope === 'personal' || detail.scope === 'department') boardScope = detail.scope;
+    paintBoards();
+    void loadBoards();
+  }
+
+  const nav = (kind: Kind, glyph: MiIcon, label: string, count?: string | number) =>
+    `<button type="button" class="nv${ref === kind ? ' on' : ''}" data-nav="${kind}"${kind === 'today' ? ` aria-label="오늘 · 미완료 ${c.today}건"` : ''}>${icon(glyph)}<span>${label}</span>${count === undefined ? '' : `<span class="ct${kind === 'tasks' && c.overdue ? ' warn' : ''}">${count}</span>`}</button>`;
+  const treeRow = (depth: number, glyph: MiIcon, label: string, attrs: string, group = false, expanded = false, count = '', noteId?: string) =>
+    `<button type="button" class="tr" ${indent(depth)} ${attrs}${group ? ` aria-expanded="${expanded}"` : ''}><span class="tw${expanded ? ' open' : ''}">${group ? icon('chev', 'xs') : ''}</span>${noteId ? noteGlyph(noteId, glyph) : icon(glyph)}<span class="lb">${esc(label)}</span>${count ? `<span class="rt">${count}</span>` : ''}</button>`;
+  const childTool = (path:string) => `<button type="button" class="ib mi-tree-add" data-add-page="${esc(path)}" aria-label="하위 페이지 추가" title="하위 페이지 추가">${icon('plus','xs')}</button>`;
+  const tool = (action: string, glyph: MiIcon, label: string) => `<button type="button" data-action="${action}" class="ib" aria-label="${label}" title="${label}">${icon(glyph, 'xs')}</button>`;
+  host.innerHTML = `<div id="lbody"><button type="button" class="find" data-action="palette">${icon('search')}<span>찾기 · 이동 · 명령</span><span class="sp"></span><kbd>Ctrl K</kbd></button>${nav('today', 'sun', '오늘', c.today)}${nav('tasks', 'check', '할일', c.overdue ? `지남 ${c.overdue} · ${c.tasks}` : c.tasks)}${nav('week', 'cal', '주간 일지')}${nav('month', 'calm', '월간 일지')}${nav('structure', 'tree', '구조', data.issues.size)}${nav('evaluation', 'table', '평가 현황판')}<div class="sec"><span>제품 · Step</span><span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div><div class="mi-products"></div><div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div><div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div></div><div class="sfoot"><span class="dot"></span><span>볼트 · 로컬</span><span class="sp"></span>${tool('settings', 'gear', '볼트 설정')}</div>`;
+  host.querySelector('[data-nav="structure"]')!.insertAdjacentHTML('afterend',
+    '<div class="mi-board-nav" role="group" aria-label="Structure 보드"></div>');
+  boardMarkup = '';
+  drawIcons(host);
+  paintBoards();
+  const body=host.querySelector<HTMLElement>('#lbody')!;
+  const rows=body.querySelector<HTMLElement>('.mi-note-rows')!;
+
+  const branchButton = body.querySelector<HTMLButtonElement>('[data-action="toggle-note-branches"]')!;
+  let branches = noteBranchPaths(nodes);
+  let savingBranches = false;
+  let saveAfterBranches = false;
+  function updateBranchButton() {
+    const collapse = branches.some(path => open.has(path));
+    const label = collapse ? '전체 접기' : '전체 펼치기';
+    branchButton.disabled = !branches.length;
+    if (branchButton.title === label) return;
+    branchButton.title = label;
+    branchButton.setAttribute('aria-label', label);
+    branchButton.innerHTML = icon(collapse ? 'collapse' : 'expand', 'xs');
+    drawIcons(branchButton);
+  }
+
+  async function toggleBranches() {
+    if (savingBranches || !branches.length) return;
+    savingBranches = true;
+    branchButton.setAttribute('aria-busy', 'true');
+    const collapse = branches.some(path => open.has(path));
+    const changed = branches.filter(path => open.has(path) === collapse);
+    for (const path of changed) collapse ? open.delete(path) : open.add(path);
+    preservePosition(layoutNotes);
+    try {
+      await data.remember('navigationOpen', [...open]);
+    } catch (error) {
+      for (const path of changed) {
+        if (nodes.has(path)) collapse ? open.add(path) : open.delete(path);
+      }
+      if (active) preservePosition(layoutNotes);
+      console.error('MI Planner could not save note branch visibility.', error);
+      ctx.notify('노트 펼침 상태를 저장하지 못했어요. 볼트 쓰기 권한을 확인하고 다시 시도하세요.');
+    } finally {
+      savingBranches = false;
+      branchButton.removeAttribute('aria-busy');
+      if (saveAfterBranches) {
+        saveAfterBranches = false;
+        saveOpen();
+      }
+    }
+  }
+
+  const productSlot = body.querySelector<HTMLElement>('.mi-products')!;
+  const journalSlot = body.querySelector<HTMLElement>('.mi-journals')!;
+  const workSlot = body.querySelector<HTMLElement>('.mi-work-root')!;
+  let visible: {node: Node; depth: number}[] = [];
+  let height = 0;
+  let virtual = false;
+  let previous = -1;
+  let dates = new Map<string, string>();
+  let stepRequest = 0;
+  let treeRequest = 0;
+
+  function paintProducts() {
+    const groups = [...products].flatMap(([id, plans]) => {
+      const [first] = plans;
+      const stats = plans.map(plan => planCounts.get(plan.id) ?? { count: 0, ready: 0 });
+      const count = stats.reduce((sum, stat) => sum + stat.count, 0);
+      const ready = stats.reduce((sum, stat) => sum + stat.ready, 0);
+      const percent = count ? `${Math.round(ready / count * 100)}%` : '';
+      const readonly = first.owner && first.owner !== ctx.me ? icon('lock', 'xs') : '';
+      const bar = `<span class="mi-product-progress" aria-hidden="true"><i style="width:${percent || '0%'}"></i></span>`;
+      return [{ key: id, html: treeRow(0, 'box', first.productName, `data-toggle="${esc(id)}"`, true, open.has(id), readonly + bar + percent) }]
+        .concat(open.has(id) ? plans.map(plan => ({ key: plan.id, html: treeRow(1, 'box', plan.plan, `data-plan="${esc(plan.id)}"`, false, false,
+          planCounts.has(plan.id) ? `${planCounts.get(plan.id)!.count} Step` : '') })) : []);
+    });
+    reconcile(productSlot, groups);
+  }
+
+  function paintJournals() {
+    dates = new Map(data.journals);
+    const entries = [{ key: journalRoot, html: '<div class="mi-tree-line">' +
+      treeRow(0, 'cal', titles[journalRoot] || '일지', 'data-toggle="journals" data-root="' + journalRoot + '"',
+        true, open.has('journals'), String(dates.size)) + childTool(journalRoot) + '</div>' }];
+    if (open.has('journals')) for (const date of [...dates.keys()].sort().reverse()) {
+      entries.push({ key: date, html: treeRow(1, 'cal', date === ctx.today ? date + ' · 오늘' : date, `data-date="${esc(date)}"`) });
+    }
+    reconcile(journalSlot, entries);
+  }
+
+  function layoutNotes() {
+    updateBranchButton();
+    const focusKey = visible.find(item => item.node.path === focusPath)?.node;
+    visible = [];
+    function flatten(parent: Node, depth:number) {
+      for (const node of parent.children) {
+        visible.push({node,depth});
+        if (node.note?.path !== node.path && open.has(node.path)) flatten(node,depth+1);
+      }
+    }
+    flatten(nodes.get(notesRoot)!,0);
+
+    if (focusKey) focusPath = visible.find(item => nodeKey(item.node) === nodeKey(focusKey))?.node.path ?? focusPath;
+    while (focusPath && !visible.some(x => x.node.path === focusPath)) focusPath = dirname(focusPath);
+    if (!focusPath) focusPath = visible[0]?.node.path ?? '';
+    height = parseFloat(getComputedStyle(body).getPropertyValue('--mi-nav'));
+    virtual = visible.length > 240 && height > 0;
+    previous = -1;
+    reconcile(workSlot, nodes.has(workRoot) ? [] : [{ key: workRoot, html:
+      treeRow(0,'folder',titles[workRoot] || 'MI 공정업무','data-root="' + workRoot + '"',false,false,'만들기') }]);
+  }
+  const renderRow = ({node,depth}:typeof visible[number]) => {
+    const folder = node.note?.path !== node.path;
+    const page = node.note?.page;
+    const tag = [node.note?.issue, page === 'html' ? 'HTML' : page === 'table' ? '표' : '',
+      automatic.has(node.path) ? '자동' : ''].filter(Boolean).join(' · ');
+    const row = treeRow(depth, page === 'html' ? 'code' : page === 'table' ? 'table' : node.note ? 'file' : 'folder',
+      titles[node.path] || node.name, `data-node="${esc(node.path)}"${folder && node.note ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
+      folder, open.has(node.path), esc(tag), node.note?.id);
+    return '<div class="mi-tree-line">' + (node.note && ctx.selection.note === node.note.id ? row.replace('class="tr"', 'class="tr on"') : row) + childTool(node.path) + '</div>';
+  };
+
+  function paintNotes() {
+    const start = virtual ? Math.max(0, Math.min(visible.length - 1, Math.floor((body.scrollTop-rows.offsetTop)/height)-14)) : 0;
+    if (start === previous) return;
+    previous = start;
+    const end = virtual ? Math.min(visible.length,start+Math.ceil(body.clientHeight/height)+40) : visible.length;
+    rows.style.paddingTop = virtual ? start*height+'px' : '';
+    rows.style.paddingBottom = virtual ? (visible.length-end)*height+'px' : '';
+    reconcile(rows, visible.slice(start,end).map(item => ({key: nodeKey(item.node), html: renderRow(item)})));
+    drawNoteIcons(rows, data);
+  }
+
+  function preservePosition(change: () => void) {
+    const focused = host.ownerDocument.activeElement as HTMLElement | null;
+    const restore = focused && body.contains(focused);
+    const top = body.scrollTop;
+    const index = Math.floor((top - rows.offsetTop) / height);
+    const anchor = visible[index]?.node;
+    const offset = top - rows.offsetTop - index * height;
+    change();
+    const position = anchor ? visible.findIndex(item => nodeKey(item.node) === nodeKey(anchor)) : -1;
+    paintNotes();
+    body.scrollTop = position < 0 ? top : rows.offsetTop + position * height + offset;
+    paintNotes();
+    if (restore && focused.isConnected && host.ownerDocument.activeElement !== focused) focused.focus({preventScroll:true});
+  }
+
+  focusAt = (key,path) => {
+    const index = visible.findIndex(item=>item.node.path===path);
+    if (index < 0) return;
+    const target = visible[index].node;
+    const folder = target.note?.path !== path;
+    if ((key === 'ArrowRight' && folder && !open.has(path)) || (key === 'ArrowLeft' && folder && open.has(path))) {
+      toggle(path);
+      findRow(path)?.focus();
+      return;
+    }
+    const pos = key === 'Home' ? 0 : key === 'End' ? visible.length - 1 : key === 'ArrowLeft'
+      ? visible.findIndex(item=>item.node.path===dirname(path)) : key === 'ArrowUp' ? index-1 :
+      key === 'ArrowDown' || (key === 'ArrowRight' && folder && target.children.length) ? index+1 : index;
+    if (!visible[pos]) return;
+    focusPath = visible[pos].node.path;
+    if (virtual && !findRow(focusPath)) {
+      body.scrollTop = rows.offsetTop + pos*height;
+      paintNotes();
+    }
+    findRow(focusPath)?.focus();
+  };
+
+  body.addEventListener('scroll',paintNotes,{passive:true});
+
+  function toggle(id: string) {
+    if (savingBranches && nodes.has(id)) return;
+    if (open.has(id)) open.delete(id);
+    else open.add(id);
+    preservePosition(id === 'journals' ? paintJournals : products.has(id) ? paintProducts : layoutNotes);
+    saveOpen();
+  }
+
+  function saveOpen() {
+    // Journal and product toggles must not persist an optimistic branch change that may roll back.
+    if (savingBranches) { saveAfterBranches = true; return; }
+    void data.remember('navigationOpen', [...open]).catch(error => {
+      console.error('MI Planner could not save navigator state.', error);
+      ctx.notify('사이드바 상태를 저장하지 못했어요.');
+    });
+  }
+
+  function click(event: MouseEvent) {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+    if (!button) return;
+    const d = button.dataset;
+    if (d.action === 'toggle-note-branches') { void toggleBranches(); return; }
+    if (d.boardId) { ctx.open('structure', 'board:' + d.boardId); return; }
+    if (d.boardNavNew) { ctx.open('structure', 'board-new:' + d.boardNavNew); return; }
+    if (d.boardNavScope === 'personal' || d.boardNavScope === 'department') {
+      boardScope = d.boardNavScope;
+      const ids = [...boards].filter(([, board]) => board.scope === boardScope).map(([id]) => id);
+      const last = data.state<BoardSelection>('structureBoards', {}).lastByScope?.[boardScope];
+      const id = last && ids.includes(last) ? last : ids[0];
+      paintBoards();
+      if (id && id !== currentBoard) ctx.open('structure', 'board:' + id);
+      return;
+    }
+    if (d.addPage) { showNewPage(ctx,d.addPage); return; }
+    if (d.action === 'newpage') { showNewPage(ctx); return; }
+    if (d.root === workRoot) { showNewPage(ctx,workRoot); return; }
+    if (d.action) ctx.action(d.action);
+    if (d.nav) ctx.open(d.nav as Kind);
+    if (d.plan) ctx.open('plan', d.plan);
+    if (d.date) ctx.open(d.date === ctx.today ? 'today' : 'day', d.date);
+    if (d.toggle) toggle(d.toggle);
+    if (d.node) {
+      const node = nodes.get(d.node);
+      if (node?.note && !(node.note.path !== node.path && (event.target as Element).closest('.tw'))) {
+        ctx.open('note', node.note.id);
+      }
+      else toggle(d.node);
+    }
+  }
+  function menu(event: MouseEvent) {
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node],[data-root],[data-date]');
+    if (!row) return;
+    event.preventDefault();
+    event.stopPropagation();
+    showPageMenu(ctx, (row.dataset.node ?? row.dataset.root ?? row.dataset.date)!, event);
+  }
+  function focus(event:FocusEvent) {
+    const row = event.target as HTMLElement;
+    if (!row.dataset.node) return;
+    const old = findRow(focusPath);
+    if (old) old.tabIndex = -1;
+    focusPath = row.dataset.node;
+    row.tabIndex = 0;
+  }
+  function key(event: KeyboardEvent) {
+    const row = event.target as HTMLElement;
+    if (!row.dataset.node || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) focusAt(event.key,row.dataset.node);
+    else if (event.key === 'Enter' || event.key === ' ') row.click();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  function start(event: DragEvent) {
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
+    dragging = row && nodes.get(row.dataset.node!) || undefined;
+    if (dragging && event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', dragging.path);
+    }
+  }
+  function clear() { host.querySelectorAll('.drop-b,.drop-a,.drop-in').forEach(row => row.classList.remove('drop-b', 'drop-a', 'drop-in')); }
+  function hit(event:DragEvent, row:HTMLElement) {
+    const rect = row.getBoundingClientRect();
+    return zone((event.clientY - rect.top) / rect.height);
+  }
+  function over(event: DragEvent) {
+    clear();
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
+    const target = row && nodes.get(row.dataset.node!);
+    if (!row || !dragging || !target || target === dragging) return;
+    event.preventDefault();
+    row.classList.add(`drop-${hit(event, row)}`);
+  }
+  function drop(event: DragEvent) {
+    clear();
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
+    const target = row && nodes.get(row.dataset.node!);
+    if (!row || !target || !dragging) return;
+    const source = dragging;
+    dragging = undefined;
+    event.preventDefault();
+    const root = host.closest<HTMLElement>('.mi-root');
+    root?.focus({preventScroll:true});
+    void moveEntry(ctx,source.path,target.path,hit(event,row)).then(path => {
+      requestAnimationFrame(() => root?.querySelector<HTMLElement>('[data-node="' + CSS.escape(path) + '"]')?.focus({preventScroll:true}));
+
+    }).catch(error => {
+      console.error('MI Planner could not move a navigator entry.', error);
+      ctx.notify(error instanceof Error ? error.message : '노트를 옮기지 못했어요. 대상 폴더를 확인하세요.');
+    });
+  }
+  function end() { dragging = undefined; clear(); }
+  function loadSteps() {
+    const request = ++stepRequest;
+    void getStepIndex(data).then(steps => {
+      if (!active || request !== stepRequest) return;
+      planCounts.clear();
+      for (const step of steps) {
+        const stat = planCounts.get(step.plan) ?? { count: 0, ready: 0 };
+        stat.count++;
+        if (Number(step.stage) >= 5) stat.ready++;
+        planCounts.set(step.plan, stat);
+      }
+      preservePosition(paintProducts);
+    }).catch(error => console.warn('MI Planner could not update Plan counts.', error));
+  }
+
+  function updateCounts() {
+    c = counts(ctx);
+    const badge = (kind: string, value: string) => {
+      const el = body.querySelector<HTMLElement>(`[data-nav="${kind}"] .ct`)!;
+      if (el.textContent !== value) el.textContent = value;
+      return el;
+    };
+    badge('today', String(c.today)).parentElement!.setAttribute('aria-label', `오늘 · 미완료 ${c.today}건`);
+    badge('tasks', c.overdue ? `지남 ${c.overdue} · ${c.tasks}` : String(c.tasks)).classList.toggle('warn', !!c.overdue);
+    badge('structure', String(data.issues.size));
+    paintBoards();
+  }
+
+  function rebuild() {
+    nodes = noteTree(data.notes.values(), order);
+    branches = noteBranchPaths(nodes);
+    snapshot();
+    automatic = new Set(data.state<string[]>('autoPageFolders', []));
+    titles = data.state<Record<string,string>>('pageRootTitles',{});
+    preservePosition(layoutNotes);
+  }
+
+  function update(paths: ReadonlySet<string>) {
+    if (!paths.size) {
+      previous = -1;
+      paintNotes();
+      return;
+    }
+    const force = paths.has('');
+    let notes = force || paths.has(treePath);
+    let journals = force || dates.size !== data.journals.size;
+    let issues = force, plans = force, boardList = force;
+    for (const path of paths) {
+      if (path.startsWith(notesRoot + '/')) {
+        const old = display.get(path);
+        if (!old || !sameNoteDisplay(old, data.notes.get(old.id))) notes = true;
+      } else if (path.startsWith('MI/일지/')) {
+        const date = path.slice(-13, -3);
+        if (dates.get(date) !== data.journals.get(date)) journals = true;
+      } else if (path.startsWith('MI/이슈/')) issues = true;
+      else if (path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) plans = true;
+      else if (path.startsWith('MI/.mi/boards/')) boardList = true;
+    }
+    if (issues) updateCounts();
+    if (boardList) void loadBoards();
+    if (plans) { groupProducts(); preservePosition(paintProducts); loadSteps(); }
+    if (journals) {
+      titles = data.state<Record<string,string>>('pageRootTitles',{});
+      preservePosition(paintJournals);
+    }
+    if (force || paths.has(treePath)) {
+      const request = ++treeRequest;
+      void data.read(treePath).then(text => {
+        if (!active || request !== treeRequest) return;
+        order = text ? JSON.parse(text) as FolderOrder : {};
+        rebuild();
+      }).catch(error => {
+        console.warn('MI Planner could not refresh note order.', error);
+        if (active && request === treeRequest) ctx.notify('노트 순서를 읽지 못했어요. 트리 파일을 확인하세요.');
+      });
+    } else if (notes) rebuild();
+  }
+
+  paintProducts();
+  paintJournals();
+  layoutNotes();
+  paintNotes();
+  loadSteps();
+  const stopIcons = watchNoteIcons(rows, data);
+  updates.set(host, update);
+  if (pending.size) update(pending);
+  host.ownerDocument.addEventListener(boardsChanged, boardChanged);
+  void loadBoards();
+  host.addEventListener('click', click);
+  host.addEventListener('dragstart', start);
+  host.addEventListener('focusin', focus);
+  host.addEventListener('keydown', key);
+  host.addEventListener('contextmenu', menu);
+  host.addEventListener('dragover', over);
+  host.addEventListener('drop', drop);
+  host.addEventListener('dragend', end);
+  return () => {
+    stopIcons();
+    active = false;
+    if (updates.get(host) === update) updates.delete(host);
+    body.removeEventListener('scroll', paintNotes);
+    host.ownerDocument.removeEventListener(boardsChanged, boardChanged);
+    host.removeEventListener('click', click);
+    host.removeEventListener('dragstart', start);
+    host.removeEventListener('focusin', focus);
+    host.removeEventListener('keydown', key);
+    host.removeEventListener('contextmenu', menu);
+    host.removeEventListener('dragover', over);
+    host.removeEventListener('drop', drop);
+    host.removeEventListener('dragend', end);
+  };
+};

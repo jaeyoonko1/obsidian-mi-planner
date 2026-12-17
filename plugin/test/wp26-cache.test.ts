@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
+import test, { type TestContext } from 'node:test';
+import type { App, Plugin } from 'obsidian';
+import { createWorkspaceData } from '../src/data/workspace';
+
+const indexPath = 'MI/.mi/cache/index.json';
+const note = (id: string) => ({
+  path: `MI/노트/${id}.md`, stat: { mtime: 1234, size: 64 },
+  fields: { mi_type: 'note', mi_id: id, mi_order: 20 },
+});
+type File = ReturnType<typeof note>;
+const entry = (file: File) => ({ ...file.stat, fields: { ...file.fields, mi_order: 10 } });
+const source = (fields: object) => `---\n${JSON.stringify(fields)}\n---\n합성 본문`;
+
+function fixture(t: TestContext, files: File[], snapshot: unknown) {
+  const vault = new EventEmitter();
+  const metadata = new EventEmitter();
+  const cache = new Map<string, { frontmatter?: object }>();
+  const reads: string[] = [], lookups: string[] = [], internalReads: string[] = [];
+  const app = {
+    vault: {
+      adapter: {
+        exists: async (path: string) => path !== 'MI/.mi/state.json',
+        read: async (path: string) => {
+          internalReads.push(path);
+          return typeof snapshot === 'string' ? snapshot : JSON.stringify(snapshot);
+        },
+        process: async (path: string, update: (text: string) => string) => {
+          vault.emit(path, JSON.parse(update('')));
+        },
+      },
+      getFolderByPath: () => ({}),
+      getMarkdownFiles: () => files,
+      getFileByPath: (path: string) => files.find(file => file.path === path) ?? null,
+      read: async (file: File) => {
+        reads.push(file.path);
+        return read(file);
+      },
+      on: vault.on.bind(vault),
+    },
+    metadataCache: {
+      on: metadata.on.bind(metadata),
+      getFileCache: (file: File) => { lookups.push(file.path); return cache.get(file.path); },
+    },
+  } as unknown as App;
+  const plugin = { registerEvent() {}, register: (cleanup: () => void) => t.after(cleanup) } as unknown as Plugin;
+  let read = async (file: File) => source(file.fields);
+  return {
+    cache, metadata, reads, lookups, internalReads,
+    start(load = read) {
+      read = load;
+      return createWorkspaceData(app, plugin, { parse: JSON.parse, stringify: JSON.stringify });
+    },
+    async saved() {
+      const [value] = await once(vault, indexPath, { signal: AbortSignal.timeout(3000) });
+      return value;
+    },
+  };
+}
+
+test('v2 snapshot with matching stat skips the read and preserves Obsidian cache priority', async t => {
+  const a = note('N-0001'), b = note('N-0002'), plain = note('N-0003');
+  const f = fixture(t, [a, b, plain], {
+    v: 2, files: { [a.path]: entry(a), [b.path]: entry(b), [plain.path]: entry(plain) },
+  });
+  f.cache.set(b.path, { frontmatter: b.fields });
+  f.cache.set(plain.path, {});
+  const data = await f.start();
+  assert.deepEqual(f.reads, []);
+  assert.deepEqual(f.internalReads, [indexPath]);
+  assert.equal(data.notes.get('N-0001')?.order, 10);
+  assert.equal(data.notes.get('N-0002')?.order, 20);
+  assert.equal(data.notes.has('N-0003'), false);
+  f.lookups.length = 0;
+  f.metadata.emit('resolved');
+  assert.deepEqual(f.lookups, []);
+  f.metadata.emit('changed', a, source(a.fields), { frontmatter: a.fields });
+  assert.equal(data.notes.get('N-0001')?.order, 20);
+});
+
+test('changed mtime or size is re-read even within the same second', async t => {
+  const a = note('N-0001'), b = note('N-0002'), c = note('N-0003');
+  const f = fixture(t, [a, b, c], { v: 2, files: {
+    [a.path]: { ...entry(a), mtime: 1233 }, [b.path]: { ...entry(b), size: 63 }, [c.path]: entry(c),
+  } });
+  const data = await f.start();
+  assert.deepEqual(f.reads, [a.path, b.path]);
+  assert.equal(data.notes.get('N-0001')?.order, 20);
+  assert.equal(data.notes.get('N-0002')?.order, 20);
+  assert.equal(data.notes.get('N-0003')?.order, 10);
+});
+
+test('added file without entry is read and deleted or renamed paths are dropped on save', async t => {
+  const added = note('N-0001'), deleted = note('N-0002'), moved = note('N-0003');
+  const f = fixture(t, [added, moved], { v: 2, files: {
+    [deleted.path]: entry(deleted), 'MI/노트/이전.md': entry(moved),
+  } });
+  const data = await f.start();
+  assert.deepEqual(f.reads, [added.path, moved.path]);
+  assert.equal(data.notes.has('N-0002'), false);
+  assert.equal(data.notes.get('N-0003')?.path, moved.path);
+  assert.deepEqual(await f.saved(), { v: 2, files: {
+    [added.path]: { ...added.stat, fields: added.fields }, [moved.path]: { ...moved.stat, fields: moved.fields },
+  } });
+});
+
+test('old format snapshot is stale but still the unreadable fallback', async t => {
+  const a = note('N-0001'), b = note('N-0002');
+  const f = fixture(t, [a, b], { [a.path]: entry(a).fields, [b.path]: entry(b).fields });
+  const data = await f.start(async file => {
+    if (file === b) throw Error('Fixture read failure');
+    return source(file.fields);
+  });
+  assert.deepEqual(f.reads, [a.path, b.path]);
+  assert.equal(data.notes.get('N-0001')?.order, 20);
+  assert.equal(data.notes.get('N-0002')?.order, 10);
+  assert.deepEqual(await f.saved(), { v: 2, files: { [a.path]: { ...a.stat, fields: a.fields } } });
+});
+
+test('a stale v2 fallback cannot certify unread fields with the current stat', async t => {
+  const a = note('N-0001');
+  const f = fixture(t, [a], { v: 2, files: { [a.path]: { ...entry(a), mtime: 1233 } } });
+  const data = await f.start(async () => { throw Error('Fixture read failure'); });
+  assert.deepEqual(f.reads, [a.path]);
+  assert.equal(data.notes.get('N-0001')?.order, 10);
+  const saved = await f.saved();
+  assert.notEqual(saved.files[a.path]?.mtime, 1234);
+  f.metadata.emit('changed', a, source(entry(a).fields), { frontmatter: entry(a).fields });
+  assert.deepEqual((await f.saved()).files[a.path], entry(a));
+});
+
+test('a stat change before the deferred save cannot certify older fields', async t => {
+  const a = note('N-0001');
+  const f = fixture(t, [a], {});
+  await f.start();
+  a.stat.mtime++;
+  const saved = await f.saved();
+  assert.notEqual(saved.files[a.path]?.mtime, 1235);
+});
+
+test('corrupt snapshot falls back to reading', async t => {
+  const a = note('N-0001');
+  for (const snapshot of ['{', { v: 2, files: [] }, { v: 2, files: null },
+    { v: 1, files: { [a.path]: entry(a) } }]) {
+    const f = fixture(t, [a], snapshot);
+    const data = await f.start();
+    assert.deepEqual(f.internalReads, [indexPath]);
+    assert.deepEqual(f.reads, [a.path]);
+    assert.equal(data.notes.get('N-0001')?.order, 20);
+  }
+});
+
+test('malformed v2 stat or rejected fields force a read only for the invalid entry', async t => {
+  const a = note('N-0001'), b = note('N-0002');
+  for (const bad of [{ mtime: '1234' }, { size: '64' }, { fields: null },
+    { fields: { ...a.fields, mi_order: '10' } }, { fields: { mi_type: 'note', mi_id: 'bad' } }]) {
+    const f = fixture(t, [a, b], { v: 2, files: { [a.path]: { ...entry(a), ...bad }, [b.path]: entry(b) } });
+    const data = await f.start();
+    assert.deepEqual(f.reads, [a.path]);
+    assert.equal(data.notes.get('N-0001')?.order, 20);
+    assert.equal(data.notes.get('N-0002')?.order, 10);
+  }
+});
+
+test('snapshot save writes v2 with stats only for indexed paths during startup reads', async t => {
+  const a = note('N-0001'), pending = note('N-0002'), plain = note('N-0003');
+  const f = fixture(t, [a, pending, plain], {});
+  f.cache.set(a.path, { frontmatter: a.fields });
+  f.cache.set(plain.path, {});
+  let midScan: unknown;
+  const data = await f.start(async file => {
+    f.metadata.emit('changed', a, source(a.fields), { frontmatter: a.fields });
+    midScan = await f.saved();
+    return source(file.fields);
+  });
+  assert.deepEqual(midScan, { v: 2, files: { [a.path]: { ...a.stat, fields: a.fields } } });
+  assert.equal(data.notes.size, 2);
+});

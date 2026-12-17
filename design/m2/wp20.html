@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><title>WP-20 · Excel 표</title>
+<link rel="stylesheet" href="../../plugin/styles/tokens.css">
+<style>
+body{margin:0;background:var(--mi-bg);color:var(--mi-text);font:var(--mi-fs) var(--mi-font);padding:var(--mi-pad)}
+main{max-width:calc(42 * var(--mi-ctl));margin:auto}
+article{border:var(--mi-px-1) solid var(--mi-line-2);border-radius:var(--mi-px-8);overflow:hidden;margin-block:var(--mi-px-12)}
+header{display:flex;align-items:center;gap:var(--mi-px-8);padding:var(--mi-px-6) var(--mi-px-10);background:var(--mi-bg-elev)}
+small{color:var(--mi-muted);flex:1}button{border:0;border-radius:var(--mi-px-5);background:var(--mi-sel);color:var(--mi-link-fg);height:var(--mi-ctl);font:inherit}
+table{border-collapse:collapse;width:100%;text-align:right;font-variant-numeric:tabular-nums}
+td{border:var(--mi-px-1) solid var(--mi-line);padding-inline:var(--mi-px-10);height:var(--mi-row)}
+td:first-child{text-align:left}tr:first-child{background:var(--mi-hover);font-weight:bold}
+.selected{background:var(--mi-sel);outline:var(--mi-px-2) solid var(--mi-accent);outline-offset:calc(-1 * var(--mi-px-2))}
+svg{display:block;width:100%;max-height:calc(9 * var(--mi-ctl));margin-block:var(--mi-pad)}
+</style>
+<body class="mi-root theme-dark" data-density="normal"><main>
+<h2>측정값 비교</h2>
+<button>＋ Excel 표</button>
+<article><header><b>Excel 표</b><small>4행 × 3열 · F2 편집 · Shift+F10 메뉴</small><button>차트 만들기</button><button>표 도구</button></header>
+<table><tr><td>영역<td>계열 A<td>계열 B<tr><td>중심<td class="selected">212<td>219<tr><td>중간<td>184<td>197<tr><td>외곽<td>96<td>132</table></article>
+<article><header><b>막대 차트</b><small>계열 A　 계열 B</small><button>차트 편집</button></header>
+<svg viewBox="0 0 600 190"><path stroke="var(--mi-line-2)" d="M30 10H590 M30 90H590 M30 165H590"/>
+<path fill="var(--mi-accent)" d="M80 165V17H123V165 M270 165V36H313V165 M460 165V98H503V165"/>
+<path fill="var(--mi-mint)" d="M127 165V12H170V165 M317 165V27H360V165 M507 165V73H550V165"/>
+<g fill="var(--mi-text-2)" text-anchor="middle"><text x="125" y="185">중심</text><text x="315" y="185">중간</text><text x="505" y="185">외곽</text></g></svg></article>
+</main></body></html>

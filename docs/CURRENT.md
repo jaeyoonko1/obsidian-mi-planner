@@ -1,0 +1,71 @@
+# 현재 상태
+
+## 2026-12-17 · WP-26 · 0.4.5 색인 캐시 시각·크기 (O-35)
+
+[0.4.5 ZIP](../release/MI-Planner-0.4.5.zip) · [SHA-256](../release/MI-Planner-0.4.5.zip.sha256) · [계획](superpowers/plans/2026-12-17-index-cache-0.4.5.md) · [결정 O-35](decisions.md)
+
+`MI/.mi/cache/index.json`을 v2(`{v:2, files:{path:{mtime,size,fields}}}`)로 저장한다. Obsidian 캐시가 비어 있어도 mtime과 크기가 같은 파일은 읽지 않는다. 옛 형식은 읽기 생략에 쓰지 않고, 읽을 수 없는 파일의 대체값으로만 쓴다. 다음 저장 때 v2로 바뀐다. 단위 197/197.
+
+실제 Obsidian 1.13.7, 6천 문서, 각 30회, onload→nav p50/p95 (0.4.4 → 0.4.5):
+- 재시작, MI 캐시 있음·Obsidian 캐시 비움 (`qa/perf-restart.spec.ts`): 1,257/1,381 → 765/817ms (목표 충족)
+- 웜 (`qa/perf-warm.spec.ts`): 774/969 → 799/990ms. 첫 회차에 4번째 실행이 45초 안에 사이드바를 열지 못했고, 재실행은 30/30 통과했다.
+- 첫 열기 (perf011 B8 cold): 6,673/8,427 → 6,154/6,435ms (미달. 읽어 둔 캐시가 없는 경우라 이 변경으로는 해결되지 않는다)
+- smoke 통과.
+
+## 2026-12-17 · WP-26 · 0.4.4 콜드 시작 읽기 조정
+
+[0.4.4 ZIP](../release/MI-Planner-0.4.4.zip) · [SHA-256](../release/MI-Planner-0.4.4.zip.sha256)
+
+실제 Obsidian 1.13.7, 노트 5천·이슈 1천, 각 30회. 같은 환경에서 다시 잰 0.4.3 → 0.4.4 onload→nav p50/p95: 콜드 7,849/8,604 → 6,673/8,427ms(목표 1,000 미달), 웜 833/981 → 774/969ms(충족). 콜드 시간은 렌더러 안에서 파일 열기가 느리고 libuv 대기열이 밀리기 때문이다(CPU 약 79% 유휴, 같은 읽기를 일반 node에서 하면 1.1~1.4초). 동시 읽기를 384에서 128로 줄였고, Obsidian이 이미 색인한 파일은 읽지 않는다. 후보 비교: 8/16/32/96/128개 동시 읽기, 디렉터리별 realpath, 4KB 헤더만 읽기, adapter(23초), worker_threads(Electron에서 거부). 웜 측정용 `qa/perf-warm.spec.ts`를 추가했다. 측정 기록은 `qa/.tmp/perf044-summary.jsonl`. 비교 측정은 모두 시험 전용 `--in-process-gpu` 옵션으로 돌렸다.
+
+## 2026-12-17 · WP-26 · 0.4.3 성능 최적화와 코드 정리
+
+[0.4.3 ZIP](../release/MI-Planner-0.4.3.zip) · [SHA-256](../release/MI-Planner-0.4.3.zip.sha256) · [계획](superpowers/plans/2026-12-17-perf-cleanup-0.4.3.md)
+
+동작 변화 없는 정리 배포다. 빌드, `tsc --noUnusedLocals --noUnusedParameters` 0건, 단위 185/185(브라우저 2건 별도), ZIP 검증, 26개 항목 0.4.2와 동일을 확인했다.
+
+- 성능 — 배포 번들 축소(minify, keepNames) 1,432,528 → 917,360B(-36%). 시작 색인 읽기를 고정 128건 묶음에서 빈 칸을 바로 채우는 풀로 바꿨다(합성 지연 조건 715 → 31ms). 제품별 Plan 역색인, 제목·검색 문자열 정규화 1회화, 비색인 경로 조기 반환. 합성 6천 문서 색인 웜 15.2 → 13.5ms, 콜드 27.8 → 25.9ms. `npm run bench` 추가.
+- 정리 — 미사용 export 80개 제거, 중복 escape·숫자 포맷·isObject·clamp 통합(39파일, -193줄). `structure.ts` 1,477 → 1,170줄, `LineEditor.ts` 1,425 → 1,349줄을 하위 모듈로 기계적 분리.
+- 실앱 — smoke·wp24-startup·editor011 실행. 실패는 모두 렌더러의 `illegal access` 콘솔 오류 검사이며 0.4.2 기준 빌드도 같은 방식으로 무작위 실패했다(설정 창 종료 예외, 기존). 실제 Obsidian 6천 문서 시작 p95는 재측정하지 않았다.
+
+## 2026-12-17 · WP-25 · 0.4.2 격리 시연용 로컬 배포
+
+[0.4.2 ZIP](../release/MI-Planner-0.4.2.zip) · [SHA-256](../release/MI-Planner-0.4.2.zip.sha256) · [설치와 복귀](../README.md#설치와-복귀) · [릴리스 노트](RELEASE-NOTES.md) · [WP-25](plans/WP-25.md)
+
+빌드와 단위 183/183, ZIP 검증과 [0.4.1 업데이트·복귀 파일 검사](review/update-0.4.2.json)를 통과했다. 격리 실앱은 재검사 포함 120/121이다. WP25-* 52건은 모두 통과했다. [설정 창 종료 예외](review/WP-24-startup.md)는 access011 첫 시험과 재시도에서 각각 3회 발생했다. [작업 기록](WORKLOG.md) · [화면 28장](../qa/screens/WP-25/)
+
+- 1·2절 — [0.4.1](../release/MI-Planner-0.4.1.zip)의 자동 저장 시 탐색기 깜빡임 수정과 이미지 임베드 삭제·실행 취소를 유지한다.
+- 3·3B절 [O-33](decisions.md) — MI 편집 중과 중앙 탭이 없는 화면에서 Ctrl+K·Ctrl+Space로 찾기를 연다. Esc로 편집 위치와 선택을 복원한다. 표 열 선택은 Ctrl+Alt+Space다.
+- 4·5절 [O-34](decisions.md) — 노트 트리 전체 접기·펼치기와 노트별 아이콘 모양·색을 지원한다. 찾기 결과에도 노트 아이콘을 표시한다.
+- 6절 — Ctrl+F로 현재 본문을 찾고 Ctrl+Shift+F로 전체 노트를 찾는다. 탭이 없으면 [오너 지시](../tools/orchestra/briefs/WP-25-impl-D-resume.md)에 따라 Ctrl+F로 전체 노트를 연다. 전체 결과는 노트별 아이콘·경로·건수를 표시한다. 전체 바꾸기는 확인 후 노트별로 보관·저장하며 개별 취소할 수 있다.
+- 7절 — 노트·일지에서 이미지를 잘라내고 복사해 같은 첨부로 붙여넣거나 같은 편집기 안에서 끌어 옮길 수 있다.
+- 8절 — 노트·이슈·일지에서 `[[`로 제목 일부와 별칭을 검색한다. 최근에 열거나 수정한 순서로 최대 8개를 표시한다.
+
+다음은 조정자가 `wp/25-editing-fixes`에서 F 병합을 확정하는 일이다. 작업 파일의 충돌 표시는 없고 인덱스에는 CURRENT·WORKLOG·editor011 세 파일이 미해결로 남아 있다. 다음 WP는 미지정이다. ZIP 실앱 왕복과 물리 한글 IME는 미실행이며 대형 표 편집 시간은 실행별 편차가 있다.
+
+## 0.4.0 · WP-24 · 격리 시연용 로컬 배포 완료
+
+[ZIP](../release/MI-Planner-0.4.0.zip) · 기술 검사 155/155. 6천 문서 시작 p95 9.72초와 오늘 입력 26.5ms는 블러 켬 기준 미달이다.
+
+개인·부서 복수 Structure, 오늘 집계, 그룹별 검색을 통합했다. [0.4.0 결과](review/0.4.0.md), [WP-24 근거](review/WP-24.md)를 먼저 확인한다. 대상은 격리 합성 시연이며 회사 설치·실데이터·원격 배포는 보류한다.
+
+### 직전 배포
+
+2026-12-15 · [0.3.0 MI Aurora](review/0.3.0.md) 로컬 배포본 준비 완료. [ZIP](../release/MI-Planner-0.3.0.zip)에는 Aurora·Graphite와 리본이 포함된다. 격리 설치, 접기와 선택 복원, 0.2.1에서 업데이트 후 복귀를 확인했다. 시각 차이와 성능 판정은 보류한다.
+
+배포 후 [실행 취소 보강 시험](review/qa-history-0.3.0.json)에서 38개 명령의 저장·취소·다시 실행을 확인했다. 배포 ZIP과 태그는 기존과 같다.
+
+## 이전 버전
+
+2026-12-15 · [0.2.1](review/0.2.1.md) 로컬 배포 완료. MI와 기본 파일 탐색기에서 노트 본문과 하위를 함께 다룬다. 격리 합성 환경에서 새 설치, [0.2.0-beta](review/FINAL-0.2.0-beta.md) → 0.2.1 → 베타 복귀를 확인했다.
+[이전 기록](archive/CURRENT-history.md) · [정리](review/stage-cleanup.md) · [M1](review/stage-0.1.2.md)
+
+아래 CR 판정 시 해당 이관·성능 동선과 탐색기 버전 호환성을 확인한다.
+
+## 막힌 것
+
+- [CR-025](change-requests/CR-025-aurora-visual.md) 시안 차이와 [CR-026](change-requests/CR-026-aurora-perf.md) 입력 지연·콜드 스타트 편차는 판정 대기다. 기준은 유지한다.
+
+- [CR-022](change-requests/CR-022-pages-v2.md) HTML·표 선택 이관과 [CR-023](change-requests/CR-023-evals.md) 평가 선택 이관은 Claude 판정 대기. 두 옵션 기본 꺼짐.
+- [CR-024](change-requests/CR-024-plan-variance.md) 9549행 파서 편차 기록 방식 판정 대기. 개별 150ms 상한 유지.
+- 실제 데이터·회사 PC·실사용 프로필과 외부 배포는 검증 범위 밖이다.

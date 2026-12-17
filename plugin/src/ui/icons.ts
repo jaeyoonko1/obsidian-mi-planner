@@ -1,0 +1,112 @@
+import { getIconIds, setIcon } from "obsidian";
+import type { Data } from "../contract";
+import { noteIconKey, readNoteIcon, type NoteIcon } from "../core/noteTree";
+
+export const MI_ICONS = {
+  sun: "sun",
+  check: "square-check",
+  ok: "check",
+  cal: "calendar",
+  calm: "calendar-days",
+  tree: "list-tree",
+  box: "box",
+  file: "file-text",
+  folder: "folder",
+  search: "search",
+  plus: "plus",
+  chev: "chevron-right",
+  chevd: "chevron-down",
+  star: "star",
+  grip: "grip-vertical",
+  undo: "undo-2",
+  copy: "copy",
+  move: "arrow-right",
+  trash: "trash-2",
+  x: "x",
+  layers: "layers",
+  flag: "flag",
+  user: "user",
+  diamond: "diamond",
+  link: "link",
+  imp: "download",
+  exp: "upload",
+  pl: "panel-left",
+  pr: "panel-right",
+  moon: "moon",
+  rows: "menu",
+  graph: "share-2",
+  cmd: "command",
+  gear: "settings",
+  help: "circle-help",
+  clock: "clock",
+  pen: "pencil",
+  expand: "chevrons-up-down",
+  collapse: "chevrons-down-up",
+  scan: "scan-line",
+  wave: "activity",
+  code: "code",
+  mi: "layout-dashboard",
+  back: "chevron-left",
+  lock: "lock",
+  sub: "corner-down-right",
+  filter: "filter",
+  table: "table",
+  img: "image",
+  pack: "package",
+  cols: "columns-2",
+} as const;
+
+export type MiIcon = keyof typeof MI_ICONS;
+type MiIconSize = "xs" | "s" | "lg";
+
+export function setMiIcon(target: HTMLElement, icon: MiIcon, size?: MiIconSize): void {
+  setIcon(target, `lucide-${MI_ICONS[icon]}`);
+  const svg = target.querySelector("svg");
+  if (svg === null) return;
+
+  svg.classList.add("i");
+  if (size) svg.classList.add(size);
+  svg.setAttribute("aria-hidden", "true");
+}
+
+let installed: Set<string> | undefined;
+export function hasShape(shape: string): boolean {
+  installed ??= new Set(getIconIds());
+  return installed.has('lucide-' + shape);
+}
+
+export function noteIcon(data: Data, id: string): NoteIcon | null {
+  const choice = readNoteIcon(data.state(noteIconKey(id), null));
+  return choice && hasShape(choice.shape) ? choice : null;
+}
+
+export function paintNoteIcon(el: HTMLElement, choice: NoteIcon | null, fallback: MiIcon = 'file') {
+  if (el.querySelector('svg') && el.dataset.shape === choice?.shape && el.dataset.color === choice?.color) return;
+  if (choice) {
+    el.dataset.shape = choice.shape;
+    el.dataset.color = choice.color;
+    el.style.color = 'var(--mi-note-icon-' + choice.color + ')';
+    setIcon(el, 'lucide-' + choice.shape);
+    el.querySelector('svg')?.classList.add('i', 's');
+  } else {
+    delete el.dataset.shape;
+    delete el.dataset.color;
+    el.style.removeProperty('color');
+    setMiIcon(el, fallback, 's');
+  }
+}
+
+export const noteIconChanged = 'mi-note-icon-changed';
+export function drawNoteIcons(root: HTMLElement, data: Data, id?: string) {
+  const selector = id ? '[data-note-icon="' + CSS.escape(id) + '"]' : '[data-note-icon]';
+  for (const el of root.querySelectorAll<HTMLElement>(selector)) {
+    paintNoteIcon(el, noteIcon(data, el.dataset.noteIcon!), el.dataset.fallback as MiIcon);
+  }
+}
+
+export function watchNoteIcons(root: HTMLElement, data: Data) {
+  const update = (event: Event) => drawNoteIcons(root, data, (event as CustomEvent<{noteId: string}>).detail.noteId);
+  const doc = root.ownerDocument;
+  doc.addEventListener(noteIconChanged, update);
+  return () => doc.removeEventListener(noteIconChanged, update);
+}

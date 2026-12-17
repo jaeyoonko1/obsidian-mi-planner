@@ -1,0 +1,33 @@
+.mi-root .mi-cal-icon {display:inline-flex; flex:none}
+.mi-root .ck .mi-cal-icon .i {width:var(--mi-px-10); height:var(--mi-px-10)}
+.mi-root .ir button.tt,
+.mi-root button.msr {border:0; background:none; box-shadow:none; color:inherit; text-align:left; font:inherit; height:auto}
+.mi-root button.msr {
+  width:var(--mi-pct-100); height:var(--mi-row); border-bottom:var(--mi-px-1) solid var(--mi-line); font-size:var(--mi-px-12-5);
+  grid-template-columns:max-content minmax(0,1fr) max-content var(--mi-px-72);
+  gap:var(--mi-px-6); padding-inline:clamp(var(--mi-px-6),calc((var(--mi-pct-100) - var(--mi-px-330)) / 2),var(--mi-pad))
+}
+.mi-root .tdy .pane:first-child .ph {height:auto; min-height:var(--mi-px-38); flex-wrap:wrap; padding-block:var(--mi-px-4)}
+.mi-root .tdy .pane:first-child .ph b {white-space:nowrap}
+.mi-root .tdy .pane:first-child .ph .mono {overflow-wrap:anywhere}
+.mi-root .msr .mi-step-label {display:flex; align-items:baseline; gap:var(--mi-px-4); min-width:0}
+.mi-root .msr .mi-step-label .meta {flex:none; white-space:nowrap}
+.mi-root .ir button.tt:hover {background:var(--mi-active)}
+.mi-root button.msr:hover {background:var(--mi-hover)}
+.mi-root .ir.done button.tt {color:var(--mi-meta-fg); text-decoration:line-through}
+.mi-root .mi-step-heading {border-top:var(--mi-px-1) solid var(--mi-line)}
+.mi-root #tl2 {border-top:var(--mi-px-1) solid var(--mi-line)}
+.mi-root .mi-virtual-space {height:calc(var(--mi-virtual-rows) * var(--mi-row))}
+.mi-root .mi-task-preview {white-space:pre-line; pointer-events:none; overflow-wrap:anywhere}
+.mi-root .wk > .pane {border-left:var(--mi-px-1) solid var(--mi-line)}
+.mi-root .wk .hint,
+.mi-root #tl2 + .hint {white-space:normal; max-height:none}
+.workspace:has(.mod-right-split.is-sidedock-collapsed) .mi-root :is(.tdy,.wk,.mo,#tl2 + .hint) {margin-bottom:var(--mi-px-40)}
+.mi-root .mo .mog {min-width:0; grid-template-columns:var(--mi-px-52) repeat(var(--mi-month-weeks, 5), minmax(0,1fr))}
+.mi-root .mog > button.c {display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; min-width:0; min-height:var(--mi-px-74); height:auto; text-align:left; color:inherit; font-size:var(--mi-px-12); background:none; box-shadow:none; border:0; border-right:var(--mi-px-1) solid var(--mi-line); border-bottom:var(--mi-px-1) solid var(--mi-line); border-radius:0; padding:var(--mi-px-5) var(--mi-px-7)}
+.mi-root .mog .c .dn,
+.mi-root .mog .c .it,
+.mi-root .mog .c > .meta {display:block}
+.mi-root .mog .c .it {cursor:grab}
+.mi-root .mog .c.drop-in,
+.mi-root .mog .c.drop-in:hover {background:var(--mi-sel)}

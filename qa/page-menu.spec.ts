@@ -1,0 +1,272 @@
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
+import { repo } from '../tools/vault-fixtures.mjs';
+import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+
+const root = 'MI/노트/';
+const nav = (p: Page) => p.locator('[data-type=mi-nav]:visible');
+const row = (p: Page, path: string) => nav(p).locator('[data-node="' + root + path + '"]');
+const note = (p: Page) => p.locator('.mod-root .mi-note:visible');
+const dialog = (p: Page) => p.locator('dialog.mi-page-dialog:visible');
+const command = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
+const button = (p: Page, name: string) => dialog(p).getByRole('button', { name, exact: true });
+const right = async (p: Page, path: string) => {
+  await row(p,path).click({button: 'right'});
+  await expect(command(p,'열기')).toBeVisible();
+};
+
+async function desktop(info: TestInfo, theme: string, exercise: (page: Page, vault: string) => Promise<void>) {
+  let base = '';
+  await withIsolatedVault('MI-PageMenu021', info, async vault => {
+    base = vault;
+    await cp(join(repo,'sample-vault'),vault,{recursive:true});
+    const obsidian = join(vault,'.obsidian');
+    await copyBuiltPlugin(vault);
+    await cp(join(repo,'theme','MI Graphite'),join(obsidian,'themes','MI Graphite'),{recursive:true});
+    await writeFile(join(obsidian,'appearance.json'),JSON.stringify({ cssTheme:'MI Graphite',theme:theme === 'dark' ? 'obsidian' : 'moonstone' }));
+    await writeFile(join(obsidian,'app.json'),JSON.stringify({ trashOption:'local',alwaysUpdateLinks:true,nativeMenus:false }));
+    await writeFile(join(obsidian,'plugins/mi-planner/data.json'), JSON.stringify({name:'나',firstRunDone:true,density:'compact'}));
+    await writeFile(join(vault,'MI/.mi/structure.json'),JSON.stringify({
+      fields: [{ key:'f_area',name:'분류',type:'select',options:['시험','정리'] }],
+      locations: [{ when:{f_area:'시험'}, path:'연구 개발/{f_area}', priority:1 }],
+    }));
+    await mkdir(join(vault,root,'메뉴'),{recursive:true});
+    for (const [i,title] of ['가','나','다'].entries()) await writeFile(join(vault,root,'메뉴',title + '.md'),
+      ['---','mi_type: note','mi_id: N-900' + i,'mi_order: ' + i,'---',title + ' 본문',
+        ...(i === 2 ? ['## 개요','첫 줄','## 결과','마지막 줄'] : []),''].join('\n'));
+  }, async p => {
+    p.setDefaultTimeout(5000);
+    await p.setViewportSize({width:1440,height:900});
+    const errors: string[] = [];
+    p.on('pageerror', e => errors.push(e.stack || e.message));
+    await p.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());
+    await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
+    await expect(nav(p).locator('[data-action=newpage]')).toBeVisible();
+    await closeTrustSettings(p);
+    try {
+      await expect(p.locator('body')).toHaveClass(new RegExp('theme-' + theme));
+      await exercise(p,base);
+      expect(errors).toEqual([]);
+    } catch (error) {
+      console.log('Page menu', errors, await p.locator('.notice,dialog[open] [role=alert]').allTextContents(), await nav(p).locator('[data-node]').allTextContents());
+      await p.screenshot({path:info.outputPath('failure.png'),scale:'css'});
+      throw error;
+    }
+  });
+}
+
+test('page menu · tree commands, protected roots, rename and trash undo', async ({},info) => {
+  await desktop(info,'dark',async (p,vault) => {
+    await right(p,'MI 공정업무');
+    await expect(command(p,'휴지통으로 이동')).toBeDisabled();
+    await command(p,'표시 이름 바꾸기').click();
+    await p.getByLabel('표시 이름',{exact:true}).fill('고정 작업');
+    await p.keyboard.press('Enter');
+    await expect(row(p,'MI 공정업무')).toContainText('고정 작업');
+    await right(p,'메뉴/가.md');
+    await p.screenshot({path:info.outputPath('page-menu-dark.png'),scale:'css'});
+    await command(p,'이동').click();
+    await expect(command(p,'위로')).toBeDisabled();
+    await command(p,'아래로').click();
+    await expect.poll(() => nav(p).locator('[data-node^="MI/노트/메뉴/"] .lb').allTextContents()).toEqual(['나','가','다']);
+    await right(p,'메뉴/가.md');
+    await command(p,'이동').click();
+    await command(p,'앞 페이지 안으로').click();
+    await expect(row(p,'메뉴/나/가.md')).toBeVisible();
+    await right(p,'메뉴/나');
+    await command(p,'접기').click();
+    await expect(row(p,'메뉴/나/가.md')).toHaveCount(0);
+    await right(p,'메뉴/나');
+    await command(p,'펼치기').click();
+    await right(p,'메뉴/나/가.md');
+    await command(p,'이동').click();
+    await command(p,'한 단계 바깥으로').click();
+    await expect(row(p,'메뉴/가.md')).toBeVisible();
+    await right(p,'메뉴/나');
+    await command(p,'이름 변경').click();
+    await p.getByLabel('페이지 이름').fill('바뀐 이름');
+    await p.keyboard.press('Enter');
+    await expect(row(p,'메뉴/바뀐 이름')).toBeVisible();
+    await expect.poll(() => p.evaluate(() => !!window.app!.vault.getFileByPath('MI/노트/메뉴/바뀐 이름/바뀐 이름.md'))).toBe(true);
+    expect(await readFile(join(vault,root,'메뉴/바뀐 이름/바뀐 이름.md'),'utf8')).toContain('나 본문');
+    await right(p,'메뉴/가.md');
+    await command(p,'휴지통으로 이동').click();
+    await p.locator('dialog[open] [type=submit]').click();
+    await expect(row(p,'메뉴/가.md')).toHaveCount(0);
+    await p.locator('.toast.show button').click();
+    await expect(row(p,'메뉴/가.md')).toBeVisible();
+  });
+});
+
+test('page dialog · preview, cancel, note, HTML and editable table', async ({},info) => {
+  await desktop(info,'light',async (p,vault) => {
+    const create = async (title: string, kind: string) => {
+      await dialog(p).getByLabel('페이지 제목').fill(title);
+      await button(p,kind).click();
+      await button(p,'만들기').click();
+      await expect(dialog(p)).toHaveCount(0);
+      await expect(note(p).locator('[data-note-title]')).toHaveValue(title);
+    };
+    await nav(p).locator('[data-action=newpage]').click();
+    await button(p,'폴더 지정').click();
+    await dialog(p).getByLabel('폴더 경로').fill('../보관');
+    await expect(button(p,'만들기')).toBeDisabled();
+    await dialog(p).getByLabel('폴더 경로').fill('미리보기/경로');
+    await dialog(p).getByLabel('페이지 제목').fill('실험');
+    await expect(dialog(p).locator('.page-preview')).toContainText('새 폴더 2개');
+    await p.screenshot({path:info.outputPath('page-dialog-light.png'),scale:'css'});
+    await button(p,'취소').click();
+    expect(await p.evaluate(() => !!window.app!.vault.getAbstractFileByPath('MI/노트/미리보기'))).toBe(false);
+    await nav(p).locator('[data-action=newpage]').click();
+    await create('새 묶음','노트');
+    await right(p,'새 묶음.md');
+    await command(p,'새 하위 페이지').click();
+    await create('내부 화면','HTML');
+    await expect(note(p)).toContainText('아직 내용이 없는 HTML 페이지예요.');
+    await note(p).getByRole('button',{name:'원본',exact:true}).click();
+    await expect(note(p).getByLabel('HTML 원본')).toBeVisible();
+    expect(await readFile(join(vault,root,'새 묶음/내부 화면.md'),'utf8')).toContain('mi_page: "html"');
+    await right(p,'새 묶음');
+    await command(p,'새 하위 페이지').click();
+    await create('기록표','표');
+    await expect(note(p).locator('[data-excel-slot] td').first()).toBeVisible();
+    await expect(row(p,'새 묶음/기록표.md').locator('.rt')).toHaveText('표');
+    expect(await readFile(join(vault,root,'새 묶음/기록표.md'),'utf8')).toContain('mi-excel-table');
+    await expect(row(p,'새 묶음/기록표.md').locator('.rt')).toHaveText('표');
+    await right(p,'메뉴/다.md');
+    await command(p,'새 하위 노트').click();
+    await p.locator('.modal input[aria-label="노트 제목"]').fill('추가');
+    await p.locator('.modal [type=submit]').click();
+    await expect(row(p,'메뉴/다/추가.md')).toBeVisible();
+  });
+});
+
+test('page task · single commit, guarded issue root and relocation preserving identity', async ({},info) => {
+  await desktop(info,'light',async (p,vault) => {
+    await nav(p).locator('[data-action=newpage]').click();
+    await dialog(p).locator('[data-new-task]').click();
+    await dialog(p).getByLabel('이슈 제목').fill('합성 분류');
+    await button(p,'시험').click();
+    await expect(dialog(p).locator('.page-preview')).toContainText('연구 개발/시험/합성 분류.md');
+    await button(p,'이슈와 페이지 만들기').click();
+    const file = '연구 개발/시험/합성 분류.md';
+    await expect(row(p,file)).toBeVisible();
+    await expect(row(p,'연구 개발/시험').locator('.rt')).toHaveText('자동');
+    const read = (path: string) => readFile(join(vault,path),'utf8');
+    await expect(row(p,'연구 개발/시험').locator('.rt')).toHaveText('자동');
+    const bytes = await read(root + file);
+    const issue = /mi_issue: "(T-\d+)"/.exec(bytes)![1];
+    const task = await read('MI/이슈/' + issue + '.md');
+    expect(task).toContain('f_area: "시험"');
+    const day = /planned: "(\d{4}-\d{2}-\d{2})"/.exec(task)![1];
+    expect(await read('MI/일지/' + day.slice(0,4) + '/' + day + '.md')).toContain('[[' + issue + ']]');
+    await expect(note(p).locator('[data-page-issue]')).toContainText(issue);
+    await right(p,'연구 개발');
+    await expect(command(p,'휴지통으로 이동')).toBeDisabled();
+    await p.keyboard.press('Escape');
+    await right(p,file);
+    await expect(command(p,'휴지통으로 이동')).toBeDisabled();
+    await command(p,'페이지 위치 변경').click();
+    await button(p,'폴더 지정').click();
+    await dialog(p).locator('[data-folder="MI/노트/메뉴"]').click();
+    await button(p,'여기로 이동').click();
+    await expect(row(p,'메뉴/합성 분류.md')).toBeVisible();
+    const moved = await read(root + '메뉴/합성 분류.md');
+    expect(moved).toContain(issue);
+    expect(moved).toContain(/N-\d+/.exec(bytes)![0]);
+    expect(await p.evaluate(path => !!window.app!.vault.getAbstractFileByPath(path),root + file)).toBe(false);
+  });
+});
+
+test('page task · Alt+N, existing issue expansion, no duplicate on reopen', async ({},info) => {
+  await desktop(info,'dark',async (p,vault) => {
+    await nav(p).locator('[data-nav=today]').focus();
+    await p.keyboard.press('Alt+n');
+    await expect(dialog(p)).toHaveAttribute('aria-label','할일 페이지 추가');
+    await button(p,'취소').click();
+    const expand = p.locator('.mi-native-inspector:visible [data-action=issue-page]');
+    await expand.click();
+    await expect(dialog(p)).toHaveAttribute('aria-label','페이지로 확장');
+    await dialog(p).getByLabel('페이지 제목').fill('연결 페이지');
+    await button(p,'일지 아래').click();
+    await expect(dialog(p).locator('.page-preview')).toContainText('일지/2026/2026-12/연결 페이지.md');
+    await button(p,'페이지 만들기').click();
+    await expect(note(p).locator('[data-page-issue]')).toContainText('T-0509');
+    const ids = () => readFile(join(vault,'MI/.mi/ids.json'),'utf8');
+    const after = await ids();
+    await note(p).locator('[data-page-issue]').click();
+    await expand.click();
+    await expect(note(p).locator('[data-note-title]')).toHaveValue('연결 페이지');
+    await expect(dialog(p)).toHaveCount(0);
+    expect(await ids()).toEqual(after);
+  });
+});
+
+test('page editor · safe link, unlink, block format and table insertion', async ({},info) => {
+  await desktop(info,'dark',async (p,vault) => {
+    await row(p,'메뉴/가.md').click();
+    const text = note(p).locator('.le-t').first();
+    const menu = note(p).locator('.le-context:visible');
+    const action = (name: string) => menu.getByRole('button',{name,exact:true});
+    await expect(text).toHaveText('가 본문');
+    await text.evaluate(el => {
+      (el.closest('.le') as HTMLElement).focus();
+      window.getSelection()!.selectAllChildren(el);
+      el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:560,clientY:320}));
+    });
+    for (const label of ['복사','잘라내기','붙여넣기','텍스트로 붙여넣기','모두 선택','굵게','표 삽입']) {
+      await expect(action(label)).toBeEnabled();
+    }
+    await action('링크 걸기…').click();
+    const input = dialog(p).getByLabel('링크 주소');
+    await input.fill('javascript:alert(1)');
+    await button(p,'링크 걸기').click();
+    await expect(dialog(p).getByRole('alert')).toContainText('주소를 입력하세요');
+    await input.fill('https://example.invalid/only-text');
+    await button(p,'링크 걸기').click();
+    const link = text.locator('.md-link');
+    await expect(link).toHaveText('가 본문');
+    const saved = () => readFile(join(vault,root,'메뉴/가.md'),'utf8');
+    await expect.poll(saved).toContain('[가 본문](https://example.invalid/only-text)');
+    await link.click({button:'right'});
+    await expect(action('링크 열기')).toBeVisible();
+    await expect(action('링크 주소 복사')).toBeVisible();
+    await action('링크 해제').click();
+    await expect(link).toHaveCount(0);
+    await text.click({button:'right'});
+    await menu.getByText('문단 모양',{exact:true}).click();
+    await action('제목 2').click();
+    await expect.poll(saved).toContain('## 가 본문');
+    await text.click({button:'right'});
+    await action('표 삽입').click();
+    await expect(note(p).locator('[data-excel-slot] table').first()).toBeVisible();
+    await expect.poll(saved).toContain('| 열 1 | 열 2 |');
+  });
+});
+
+test('page editor · heading folds, double click and local image drop', async ({},info) => {
+  await desktop(info,'light',async (p,vault) => {
+    await row(p,'메뉴/다.md').click();
+    const view = note(p);
+    const text = (value:string) => view.locator('.le-t').filter({hasText:value});
+    await view.getByRole('button',{ name:'모두 접기' }).click();
+    await expect(text('마지막 줄')).toHaveCount(0);
+    await expect(text('첫 줄')).toHaveCount(0);
+    await view.getByRole('button',{ name:'모두 펼치기' }).click();
+    await expect(text('마지막 줄')).toBeVisible();
+    await text('개요').dblclick();
+    await expect(text('첫 줄')).toHaveCount(0);
+    await expect(text('마지막 줄')).toBeVisible();
+    await text('마지막 줄').evaluate(el => {
+      const transfer = new DataTransfer();
+      const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X8yGJwAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+      transfer.items.add(new File([bytes],'그림.png',{type:'image/png'}));
+      el.dispatchEvent(new DragEvent('drop',{ dataTransfer:transfer,bubbles:true,cancelable:true }));
+    });
+    await expect(view.locator('.le img')).toBeVisible();
+    const saved = () => readFile(join(vault,root,'메뉴/다.md'),'utf8');
+    await expect.poll(saved).toContain('![[MI/첨부/그림.png]]');
+    expect(await saved()).toContain('첫 줄');
+  });
+});

@@ -1,0 +1,580 @@
+import { isDeepStrictEqual } from 'node:util';
+import { coldIndex, readPool } from './coldIndex';
+import type { App, Plugin, TFile } from 'obsidian';
+import type { Data, Issue, Note, Plan, RecordFields } from '../contract';
+import { sha256 } from '../core/hash';
+import { isDateKey } from '../core/dates';
+import { issueFromFrontmatter, noteFromFrontmatter, planFromFrontmatter } from '../core/model';
+import { assertVaultPath, Conflict } from './conflict';
+import { splitDocument, type Yaml } from './document';
+import { Plans } from './plans';
+import { Store } from './store';
+import { readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
+
+const STATE = 'MI/.mi/state.json';
+const INDEX = 'MI/.mi/cache/index.json';
+
+function indexable(path: string): boolean {
+  return path.startsWith('MI/') && !path.includes('/.') &&
+    !path.startsWith('MI/보관/') && !path.startsWith('MI/첨부/') && /\.md$/i.test(path);
+}
+
+function string(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function linkedId(value: string): string {
+  const target = /^\[\[([^|#\]]+)/.exec(value)?.[1] ?? value;
+  return target.split('/').pop()?.replace(/\.md$/i, '') ?? '';
+}
+
+function titleOf(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+}
+
+function object(value: unknown): value is RecordFields {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+type IndexStat = Pick<TFile['stat'], 'mtime' | 'size'>;
+type SnapshotEntry = IndexStat & { fields: RecordFields };
+
+function snapshotEntry(value: unknown): value is SnapshotEntry {
+  return object(value) && Number.isFinite(value.mtime) && Number.isFinite(value.size) && object(value.fields);
+}
+
+export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml): Promise<Data> {
+  const issues = new Map<string, Issue>();
+  const notes = new Map<string, Note>();
+  const plans = new Map<string, Plan>();
+  const plansByProduct = new Map<string, Set<string>>();
+  const journals = new Map<string, string>();
+  const products = new Map<string, { name: string; path: string }>();
+  const indexed = new Map<string, {
+    id: string; kind: string; file: TFile; title: string; search: string; stat?: IndexStat;
+  }>();
+  const noteTitles = new Map<string, number>();
+  const opened = new WeakMap<TFile, number>();
+  // The workspace restores an ordered list, without timestamps. Use file identity across renames.
+  let lastOpen = Date.now() - 1;
+  if (app.workspace) {
+    app.workspace.getLastOpenFiles().forEach((path, rank) => {
+      const file = app.vault.getFileByPath(path);
+      if (file) opened.set(file, lastOpen - rank);
+    });
+    plugin.registerEvent(app.workspace.on('file-open', file => {
+      if (file && indexable(file.path)) {
+        lastOpen = Math.max(Date.now(), lastOpen + 1);
+        opened.set(file, lastOpen);
+      }
+    }));
+  }
+  const metadata = new Map<string, RecordFields>();
+  const listeners = new Set<(path: string) => void>();
+  const seenContent = new Map<string, string>();
+  const pendingMetadata = new Set<string>();
+  let startupReads: Set<string> | undefined = new Set();
+  let cacheTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  const store = new Store(app, (path, text) => {
+    if (text === null) seenContent.delete(path);
+    else if (indexable(path)) seenContent.set(path, sha256(text));
+    const file = app.vault.getFileByPath(path);
+    if (file && indexable(path) && text !== null) {
+      try { upsert(file, splitDocument(text, yaml).fields); }
+      catch (error) {
+        forget(path);
+        console.warn('MI Planner could not index updated frontmatter.', { path, error });
+      }
+    } else if (text === null) forget(path);
+    if (indexable(path) && !disposed) scheduleSnapshot();
+    notify(path);
+  }, yaml);
+  const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
+
+  function notify(path: string): void {
+    planStore.invalidate(path);
+    if (disposed) return;
+    for (const listener of listeners) {
+      try { listener(path); }
+      catch (error) { console.error('MI Planner subscriber failed.', { path, error }); }
+    }
+  }
+
+  function unlinkPlan(plan: Plan): void {
+    const ids = plansByProduct.get(plan.productId);
+    if (ids && ids.delete(plan.id) && !ids.size) plansByProduct.delete(plan.productId);
+  }
+
+  function updateProductName(productId: string, name?: string): void {
+    const ids = plansByProduct.get(productId);
+    if (!ids) return;
+    for (const id of ids) {
+      const plan = plans.get(id)!;
+      plans.set(id, { ...plan, productName: name ?? folderName(plan.path) });
+    }
+  }
+
+  function forget(path: string): void {
+    const record = indexed.get(path);
+    if (!record) return;
+    if (record.kind === 'issue' && issues.get(record.id)?.path === path) issues.delete(record.id);
+    if (record.kind === 'note') {
+      if (notes.get(record.id)?.path === path) notes.delete(record.id);
+      const count = noteTitles.get(record.title) ?? 0;
+      if (count > 1) noteTitles.set(record.title, count - 1);
+      else noteTitles.delete(record.title);
+    }
+    if (record.kind === 'plan') {
+      const plan = plans.get(record.id);
+      if (plan?.path === path) {
+        unlinkPlan(plan);
+        plans.delete(record.id);
+      }
+    }
+    if (record.kind === 'journal' && journals.get(record.id) === path) journals.delete(record.id);
+    if (record.kind === 'product' && products.get(record.id)?.path === path) {
+      products.delete(record.id);
+      updateProductName(record.id);
+    }
+    metadata.delete(path);
+    indexed.delete(path);
+  }
+
+  function folderName(path: string): string { return path.split('/').slice(-2, -1)[0] ?? ''; }
+
+  function upsert(file: TFile, fields: RecordFields | undefined, source: IndexStat | null = file.stat): boolean {
+    const { path } = file;
+    forget(path);
+    if (!indexable(path) || !fields || typeof fields.mi_id !== 'string' || typeof fields.mi_type !== 'string') return false;
+    const issue = fields.mi_type === 'issue' ? issueFromFrontmatter(fields) : null;
+    const note = fields.mi_type === 'note' ? noteFromFrontmatter(fields) : null;
+    const plan = fields.mi_type === 'plan' ? planFromFrontmatter(fields) : null;
+    const id = fields.mi_type === 'journal' ? fields.mi_id.slice(3) : fields.mi_id;
+    const displayTitle = issue?.title ?? (note ? titleOf(path) : id);
+    if (issue) {
+      const custom: RecordFields = {};
+      for (const key in fields) {
+        if (key.startsWith('f_') && Object.prototype.hasOwnProperty.call(fields, key)) custom[key] = fields[key];
+      }
+      issues.set(issue.mi_id, {
+        id: issue.mi_id, path, title: issue.title, level: issue.level, parent: linkedId(issue.parent ?? ''),
+        order: issue.mi_order ?? 0, status: issue.status, priority: issue.priority ?? 'normal',
+        mark: issue.mark ?? '', planned: issue.planned ?? '', due: issue.due ?? '', requester: issue.requester ?? '',
+        step: issue.step ?? '', fields: custom,
+      });
+    } else if (note) {
+      notes.set(note.mi_id, {
+        id: note.mi_id, ...(fields.mi_page === 'html' ? {page:'html' as const} :
+          note.tags?.includes('mi-table') ? {page:'table' as const} : {}),
+        path, title: displayTitle, order: note.mi_order ?? 0,
+        step: note.mi_step ?? '', issue: note.mi_issue ?? '',
+      });
+    } else if (plan) {
+      const previous = plans.get(plan.mi_id);
+      if (previous) unlinkPlan(previous);
+      let ids = plansByProduct.get(plan.product);
+      if (!ids) {
+        ids = new Set();
+        plansByProduct.set(plan.product, ids);
+      }
+      ids.add(plan.mi_id);
+      plans.set(plan.mi_id, {
+        id: plan.mi_id, path, productId: plan.product, productName: products.get(plan.product)?.name ?? folderName(path),
+        plan: plan.plan, owner: plan.mi_pack?.owner ?? '', packVer: plan.mi_pack?.ver ?? 0,
+      });
+    } else if (fields.mi_type === 'product') {
+      const name = string(fields.name) || folderName(path);
+      products.set(fields.mi_id, { path, name });
+      updateProductName(fields.mi_id, name);
+    } else if (fields.mi_type === 'journal' && fields.mi_id.startsWith('jr/') && isDateKey(fields.mi_id.slice(3))) {
+      journals.set(fields.mi_id.slice(3), path);
+    } else return false;
+    metadata.set(path, fields);
+    const aliases = Array.isArray(fields.aliases) ? fields.aliases.map(string).join(' ') : string(fields.aliases);
+    const title = displayTitle.trim().normalize('NFC').toLowerCase();
+    if (note) noteTitles.set(title, (noteTitles.get(title) ?? 0) + 1);
+    // Lowercasing can make a combining mark composable (e.g. J + caron).
+    const searchTitle = /\p{M}/u.test(title) ? title.normalize('NFC') : title;
+    const suffix = `${issue ? id : path} ${aliases}`.normalize('NFC').toLowerCase();
+    const search = `${searchTitle} ${suffix}`;
+    // TFile.stat can change between indexing and the deferred snapshot write.
+    const stat = source && Number.isFinite(source.mtime) && Number.isFinite(source.size)
+      ? { mtime: source.mtime, size: source.size } : undefined;
+    indexed.set(path, { kind: fields.mi_type, id, file, title, search, stat });
+    return true;
+  }
+
+  async function loadCache(path: string): Promise<RecordFields> {
+    try {
+      const saved: unknown = await store.loadInternal(path, {});
+      return object(saved) ? saved : {};
+    } catch (error) {
+      console.warn('MI Planner could not read local state.', { path, error });
+      return {};
+    }
+  }
+
+  function scheduleSnapshot(): void {
+    clearTimeout(cacheTimer);
+    cacheTimer = setTimeout(() => {
+      void store.enqueue(() => {
+        const files: Record<string, SnapshotEntry> = {};
+        for (const [path, fields] of metadata) {
+          const stat = indexed.get(path)?.stat;
+          if (stat) files[path] = { mtime: stat.mtime, size: stat.size, fields };
+        }
+        return store.saveInternal(INDEX, { v: 2, files });
+      }).catch(error => console.warn('MI Planner index snapshot failed.', error));
+    }, 400);
+  }
+
+  function indexFromMetadata(file: TFile): void {
+    const cache = app.metadataCache.getFileCache(file);
+    if (!cache) {
+      pendingMetadata.add(file.path);
+      startupReads?.add(file.path);
+      return;
+    }
+    pendingMetadata.delete(file.path);
+    upsert(file, cache.frontmatter);
+  }
+
+  function reconcile(): void {
+    const start = performance.now();
+    let updated = 0;
+    const pending = pendingMetadata.size;
+    for (const path of pendingMetadata) {
+      const file = app.vault.getFileByPath(path);
+      if (!file) { pendingMetadata.delete(path); continue; }
+      const cache = app.metadataCache.getFileCache(file);
+      if (!cache) continue;
+      pendingMetadata.delete(path);
+      upsert(file, cache.frontmatter);
+      updated++;
+    }
+    performance.measure('mi-planner:index:reconcile', { start, detail: { pending, updated } });
+    if (updated) {
+      scheduleSnapshot();
+      notify('');
+    }
+  }
+
+  const readState = performance.now();
+  const [state, snapshot] = await Promise.all([loadCache(STATE), loadCache(INDEX)]);
+  const savedFiles = snapshot.v === 2 && object(snapshot.files) ? snapshot.files : undefined;
+  let savedBoardState = structuredClone(state.structureBoards);
+  performance.measure('mi-planner:index:state', { start: readState });
+  const scan = performance.now();
+  let scanned = 0, missing = 0;
+  for (const file of app.vault.getMarkdownFiles()) {
+    if (!indexable(file.path)) continue;
+    scanned++;
+    indexFromMetadata(file);
+    if (!pendingMetadata.has(file.path)) continue;
+    missing++;
+    const entry = savedFiles?.[file.path];
+    if (snapshotEntry(entry) && entry.mtime === file.stat?.mtime && entry.size === file.stat.size &&
+        upsert(file, entry.fields)) {
+      pendingMetadata.delete(file.path);
+      startupReads.delete(file.path);
+    }
+  }
+  performance.measure('mi-planner:index:scan', { start: scan, detail: { scanned, missing } });
+  let measuredReconcile = false;
+  plugin.registerEvent(app.metadataCache.on('resolved', () => {
+    if (!measuredReconcile || pendingMetadata.size) reconcile();
+    measuredReconcile = true;
+  }));
+  plugin.registerEvent(app.metadataCache.on('changed', (file, content, cache) => {
+    if (!indexable(file.path)) return;
+    const existing = pendingMetadata.delete(file.path);
+    const stat = indexed.get(file.path)?.stat;
+    if (existing && stat?.mtime === file.stat?.mtime && stat?.size === file.stat?.size &&
+        isDeepStrictEqual(metadata.get(file.path), cache.frontmatter)) return;
+    const seen = seenContent.get(file.path);
+    if (seen !== undefined && seen === sha256(content)) return;
+    seenContent.delete(file.path);
+    upsert(file, cache.frontmatter);
+    scheduleSnapshot();
+    notify(file.path);
+  }));
+  plugin.registerEvent(app.vault.on('create', file => {
+    if (!indexable(file.path)) return;
+    const created = app.vault.getFileByPath(file.path);
+    if (!created) return;
+    indexFromMetadata(created);
+    if (pendingMetadata.has(file.path)) return;
+    scheduleSnapshot();
+    notify(file.path);
+  }));
+  plugin.registerEvent(app.vault.on('delete', file => {
+    if (!file.path.startsWith('MI/') || file.path.startsWith('MI/.mi/') || file.path.startsWith('MI/보관/')) return;
+    for (const path of pendingMetadata) if (path === file.path || path.startsWith(file.path + '/')) pendingMetadata.delete(path);
+    for (const path of metadata.keys()) if (path.startsWith(file.path + '/')) forget(path);
+    forget(file.path);
+    seenContent.delete(file.path);
+    scheduleSnapshot();
+    notify(file.path);
+  }));
+  plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
+    if (!oldPath.startsWith('MI/') && !file.path.startsWith('MI/')) return;
+    for (const path of [...pendingMetadata]) {
+      if (path !== oldPath && !path.startsWith(oldPath + '/')) continue;
+      pendingMetadata.delete(path);
+      const movedPath = file.path + path.slice(oldPath.length);
+      const moved = indexable(movedPath) && app.vault.getFileByPath(movedPath);
+      if (moved) indexFromMetadata(moved);
+    }
+    if (!store.moving && 'children' in file && oldPath.startsWith('MI/노트/')) {
+      const destination = file.path;
+      void store.enqueue(async () => {
+        const before = await store.read(treePath);
+        if (!before) return;
+        const next = remap(JSON.parse(before) as FolderOrder, oldPath, destination);
+        if (!destination.startsWith('MI/노트/')) for (const path of Object.keys(next)) {
+          if (path === destination || path.startsWith(destination + '/')) delete next[path];
+        }
+        await store.updateInternal(treePath, current => {
+          if (JSON.stringify(current) !== JSON.stringify(JSON.parse(before))) throw new Error('트리 순서가 변경됐어요.');
+          return next;
+        });
+        notify(treePath);
+      }).catch(error => console.error('MI Planner could not synchronize folder order.', error));
+    }
+    for (const path of [...metadata.keys()]) {
+      if (path === oldPath || path.startsWith(oldPath + '/')) {
+        const fields = metadata.get(path);
+        forget(path);
+        seenContent.delete(path);
+        const moved = app.vault.getFileByPath(file.path + path.slice(oldPath.length));
+        if (moved) upsert(moved, app.metadataCache.getFileCache(moved)?.frontmatter ?? fields);
+        notify(path);
+      }
+    }
+    const renamed = app.vault.getFileByPath(file.path);
+    const cache = renamed && app.metadataCache.getFileCache(renamed);
+    if (renamed && cache) upsert(renamed, cache.frontmatter);
+    scheduleSnapshot();
+    notify(file.path);
+  }));
+  plugin.registerEvent(app.vault.on('modify', file => {
+    if (file.path === 'MI/평가/evaluations.json' || (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv'))) notify(file.path);
+  }));
+  plugin.register(() => {
+    disposed = true;
+    listeners.clear();
+    clearTimeout(cacheTimer);
+    planStore.flushAll();
+  });
+
+  // A cold vault can reach layout-ready before Obsidian has frontmatter for every file.
+  // Read only those misses, keeping metadata listeners live while the bounded reads run.
+  const fallbackStart = performance.now();
+  let readCount = 0;
+  const loaded = new Set<string>();
+  const parallel = await coldIndex(app,[...startupReads], (path,text) => {
+    if (!pendingMetadata.has(path)) return;
+    const file = app.vault.getFileByPath(path);
+    if (!file || file.path !== path) return;
+    try {
+      upsert(file, splitDocument(text, yaml).fields);
+      loaded.add(path);
+    } catch (error) { console.warn('MI could not parse cold index header.', {path,error}); }
+  }, () => disposed, pendingMetadata);
+  performance.measure('mi-planner:index:parallel', { start:fallbackStart, detail:{parallel} });
+  const readMissing = async (path: string) => {
+    if (disposed || loaded.has(path) || !pendingMetadata.has(path)) return;
+    const file = app.vault.getFileByPath(path);
+    if (!file) { pendingMetadata.delete(path); return; }
+    readCount++;
+    let fields: RecordFields | undefined;
+    let text: string | null;
+    try {
+      text = await store.read(path);
+    } catch (error) {
+      if (disposed || !pendingMetadata.has(path) || file.path !== path) return;
+      const entry = savedFiles?.[path];
+      const legacy = snapshot.v !== 2 && snapshot[path];
+      // Never pair stale fallback fields with the unread file's current stat.
+      if (snapshotEntry(entry)) {
+        if (!upsert(file, entry.fields, entry)) throw error;
+      } else if (!object(legacy) || !upsert(file, legacy, null)) throw error;
+      console.warn('MI Planner used the index snapshot for an unreadable file.', { path, error });
+      return;
+    }
+    if (disposed || !pendingMetadata.has(path) || file.path !== path) return;
+    if (text !== null) {
+      try { fields = splitDocument(text, yaml).fields; }
+      catch (error) { console.warn('MI Planner could not index frontmatter.', { path, error }); }
+    }
+    if (fields) upsert(file, fields);
+  };
+  while (!disposed && startupReads.size) {
+    const batch = [...startupReads];
+    startupReads.clear();
+    await readPool(batch, 128, readMissing, () => disposed);
+  }
+  startupReads = undefined;
+  performance.measure('mi-planner:index:fallback', { start: fallbackStart, detail: { readCount } });
+  scheduleSnapshot();
+
+  return {
+    issues, notes, plans, journals,
+    linkInfo(path) {
+      const record = indexed.get(path);
+      if (!record) return;
+      const { file, title, search } = record;
+      const duplicate = record.kind === 'note' && (noteTitles.get(title) ?? 0) > 1;
+      return { title, search, recent: Math.max(file.stat.mtime, opened.get(file) ?? 0), duplicate };
+    },
+    async listBoardIds() {
+      const folder = 'MI/.mi/boards';
+      const adapter = app.vault.adapter;
+      const names = new Set<string>();
+      if (await adapter.exists(folder)) {
+        for (const path of (await adapter.list(folder)).files) {
+          if (!path.startsWith(folder + '/') || !/\.json$/i.test(path)) continue;
+          const id = path.slice(folder.length + 1, -5);
+          const key = id.toLowerCase();
+          if (!/^[a-z0-9_-]+$/i.test(id) || names.has(key) || id !== key || !path.endsWith('.json')) {
+            throw new Error('보드 파일 이름이 잘못됐거나 중복돼요. 소문자 ID와 확장자를 확인하세요.');
+          }
+          names.add(key);
+        }
+      }
+      names.delete('default');
+      return ['default', ...[...names].sort()];
+    },
+    tree: {
+      kind: path => app.vault.getFolderByPath(path) ? 'folder' : app.vault.getFileByPath(path) ? 'file' : undefined,
+      moving: () => store.moving,
+      canReplay: redo => store.canReplayTree(redo),
+      apply: (moves, writes) => store.treeCommit(moves, writes),
+      plain: path => store.enqueue(async () => {
+        if (!path.endsWith('.md') || path.split('/').some(part => !part || part.startsWith('.') || /[\\:*?"<>|]/.test(part))
+          || /^MI\/(보관|첨부)\//.test(path)) throw new Error('폴더 노트 경로를 확인하세요.');
+        await app.vault.create(path, '');
+      }),
+      prune: path => store.enqueue(async () => {
+        if (!path.startsWith('MI/노트/')) throw new Error('폴더 경로를 확인하세요.');
+        assertVaultPath(path);
+        const folder = app.vault.getFolderByPath(path);
+        if (folder && !folder.children.length) await app.fileManager.trashFile(folder);
+      }),
+    },
+    read: path => store.read(path),
+    steps: id => planStore.steps(id),
+    writeSteps: (id, rows) => planStore.write(id, rows),
+    commit: (label, writes) => {
+      if (!writes.some(write => write.path.startsWith('MI/.mi/boards/'))) return store.commit(label, writes);
+      const submitted = structuredClone(writes);
+      return store.enqueue(async () => {
+        const latest = await store.loadInternal<RecordFields>(STATE, {});
+        if (!object(latest) || !isDeepStrictEqual(latest.structureBoards, savedBoardState)) {
+          throw new Conflict(STATE, null, null);
+        }
+        await store.commitQueued(label, submitted);
+      });
+    },
+    reviewBoardViews: () => store.enqueue(async () => {
+      const latest = await store.loadInternal<RecordFields>(STATE, {});
+      if (!object(latest)) throw new Error('저장된 설정의 형식을 확인하세요.');
+      if (isDeepStrictEqual(latest.structureBoards, savedBoardState)) return false;
+      savedBoardState = structuredClone(latest.structureBoards);
+      state.structureBoards = structuredClone(savedBoardState);
+      return true;
+    }),
+    captureUndo: () => store.captureUndo(),
+    undo: () => store.undo(),
+    redo: () => store.redo(),
+    state: <T>(key: string, fallback: T): T => Object.prototype.hasOwnProperty.call(state, key)
+      ? structuredClone(state[key]) as T : fallback,
+    remember: (key, value, guard) => store.enqueueState(async () => {
+      if (key.startsWith('noteIcon:')) {
+        const id = key.slice('noteIcon:'.length);
+        const icon = readNoteIcon(value);
+        if (!guard || (value !== null && !icon)) throw new Error('아이콘 모양과 색을 다시 선택하세요.');
+        await store.updateBackedState(STATE, latest => {
+          if (!object(latest)) throw new Error('보기 설정 파일의 형식을 확인한 뒤 다시 시도하세요.');
+          if (!isDeepStrictEqual(latest[key] ?? null, guard.expected)) {
+            if (key in latest) state[key] = latest[key];
+            else delete state[key];
+            throw new Error('다른 창에서 아이콘을 바꿨어요. 다시 열어 확인하세요.');
+          }
+          if (icon === null) {
+            if (!(key in latest)) return false;
+            delete latest[key];
+          } else {
+            if (isDeepStrictEqual(latest[key], icon)) return false;
+            latest[key] = icon;
+          }
+          return true;
+        }, () => {
+          if (!notes.has(id)) throw new Error('노트를 찾지 못했어요. 탐색기에서 다시 확인하세요.');
+        });
+      } else await store.updateInternal(STATE, latest => {
+        if (!object(latest)) throw new Error('저장된 설정의 형식을 확인하세요.');
+        if (key === 'structureBoards' && !isDeepStrictEqual(latest.structureBoards, savedBoardState)) {
+          throw new Error('다른 창에서 보드 보기 설정을 바꿨어요. 현재 보기는 유지됩니다. 재실행 후 저장된 설정을 확인하세요.');
+        }
+        return { ...latest, [key]: value };
+      });
+      if (key === 'structureBoards') savedBoardState = JSON.parse(JSON.stringify(value));
+      const next = await store.loadInternal<RecordFields>(STATE, {});
+      for (const old of Object.keys(state)) delete state[old];
+      for (const [entry, saved] of Object.entries(next)) {
+        Object.defineProperty(state, entry, { value: saved, enumerable: true, writable: true, configurable: true });
+      }
+    }),
+    attach: (file, name) => store.enqueue(async () => {
+      const sanitized = name.replace(/[<>:"/\\|?*#[\]^\u0000-\u001f]/g, '_').replace(/^[. ]+|[. ]+$/g, '');
+      const original = sanitized || 'attachment';
+      const pathname = await app.fileManager.getAvailablePathForAttachment(original, 'MI/첨부/attachment.md');
+      const candidate = pathname.startsWith('MI/첨부/') ? pathname : `MI/첨부/${original}`;
+      const extension = candidate.lastIndexOf('.');
+      const suffixAt = extension > candidate.lastIndexOf('/') ? extension : candidate.length;
+      let path = candidate;
+      for (let collision = 1; app.vault.getAbstractFileByPath(path); collision++) {
+        path = `${candidate.slice(0, suffixAt)} ${collision}${candidate.slice(suffixAt)}`;
+      }
+      assertVaultPath(path);
+      await store.ensureParent(path);
+      await app.vault.createBinary(path, await file.arrayBuffer());
+      return path;
+    }),
+    resource(path) {
+      assertVaultPath(path);
+      const file = app.vault.getFileByPath(path);
+      return file ? app.vault.getResourcePath(file) : '';
+    },
+    move: (path, to) => store.enqueue(async () => {
+      assertVaultPath(path);
+      assertVaultPath(to);
+      if (path === to) return;
+      const entry = app.vault.getAbstractFileByPath(path);
+      if (!entry || app.vault.getAbstractFileByPath(to)) throw new Error('이동할 파일과 대상 경로를 확인하세요.');
+      await store.ensureParent(to);
+      await app.fileManager.renameFile(entry, to);
+    }),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
+
+export function searchIndex(data: Data, query: string, limit = 50): Array<Issue | Note | Plan> {
+  const text = query.trim().toLowerCase();
+  if (!text || limit <= 0) return [];
+  const results: Array<Issue | Note | Plan> = [];
+  for (const records of [data.issues.values(), data.notes.values(), data.plans.values()]) {
+    for (const record of records) {
+      const title = 'title' in record ? record.title : `${record.productName} ${record.plan}`;
+      if (!`${record.id} ${title}`.toLowerCase().includes(text)) continue;
+      results.push(record);
+      if (results.length >= limit) return results;
+    }
+  }
+  return results;
+}

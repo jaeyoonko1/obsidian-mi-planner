@@ -1,0 +1,123 @@
+{
+  "zipSha256": "dfcecf7bb7ca0dbd3a60b5c910fb5d0a5cae9b8cfd261b5faa3716e56664e3df",
+  "mainSha256": "e94006e23338c30bb0b416a571212abc94d3a6906aeb007c2316421ca5ca2bcd",
+  "app": "Obsidian 1.13.7",
+  "network": "Number of isolated runs with zero external request attempts per scenario",
+  "results": [
+    {
+      "test": "Aurora home · clicks, selection, saved format, undo redo (35.4s)",
+      "passed": true,
+      "commands": [
+        "paint"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora insertion · image, link, step and columns (7.3s)",
+      "passed": true,
+      "commands": [
+        "image",
+        "step",
+        "columns"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora promotion · real issue, undo and journal (4.3s)",
+      "passed": true,
+      "commands": [
+        "promote"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora create html (4.2s)",
+      "passed": true,
+      "commands": [
+        "html"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora create child (4.6s)",
+      "passed": true,
+      "commands": [
+        "child"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora clipboard · selected text cut copy paste and saved content (5.8s)",
+      "passed": true,
+      "commands": [
+        "cut",
+        "paste"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora saved history · font (10.4s)",
+      "passed": true,
+      "commands": [
+        "bold",
+        "italic",
+        "underline",
+        "strike",
+        "clear"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora saved history · color (11.1s)",
+      "passed": true,
+      "commands": [
+        "red",
+        "orange",
+        "green",
+        "blue",
+        "purple",
+        "default"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora saved history · size (10.7s)",
+      "passed": true,
+      "commands": [
+        "size",
+        "smaller",
+        "larger",
+        "color",
+        "highlight"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora saved history · paragraph (13.6s)",
+      "passed": true,
+      "commands": [
+        "h1",
+        "h2",
+        "h3",
+        "body",
+        "bullet",
+        "indent",
+        "outdent"
+      ],
+      "network": 1
+    },
+    {
+      "test": "Aurora saved history · task (11.1s)",
+      "passed": true,
+      "commands": [
+        "check",
+        "star",
+        "urgent",
+        "date",
+        "time",
+        "link"
+      ],
+      "network": 1
+    }
+  ]
+}

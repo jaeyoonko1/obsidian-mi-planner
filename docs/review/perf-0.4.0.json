@@ -1,0 +1,6858 @@
+{
+ "zipSha256": "05666be628363be02de928e9eaa51fd74ab90dfa2d8c1a6f62275b7544bfea82",
+ "app": "Windows Obsidian 1.13.7",
+ "rank": 29,
+ "conditions": {
+  "frame-off": {
+   "exit": 0,
+   "measures": {
+    "todayTypingMs": {
+     "p95": 12.3,
+     "limit": 16,
+     "samples": [
+      9,
+      8.9,
+      7.6,
+      8.8,
+      5.8,
+      12.3,
+      6,
+      6,
+      13.3,
+      7,
+      6.1,
+      6.1,
+      5.8,
+      5.6,
+      7.3,
+      6.1,
+      6.7,
+      5.7,
+      5.2,
+      6.8,
+      7.4,
+      7.6,
+      8.4,
+      9.3,
+      7.6,
+      5.9,
+      7.5,
+      9.5,
+      6.8,
+      8.7
+     ],
+     "profile": false,
+     "withinLimit": true
+    },
+    "structureScrollFrameMs": {
+     "p95": 10.08,
+     "limit": 16.667,
+     "samples": [
+      17.407,
+      9.64,
+      9.61,
+      9.94,
+      9.86,
+      9.9,
+      9.85,
+      9.99,
+      9.72,
+      9.98,
+      9.92,
+      10.04,
+      9.79,
+      9.89,
+      9.9,
+      9.88,
+      8.98,
+      9.87,
+      9.01,
+      9.97,
+      10.08,
+      9.87,
+      10.06,
+      9.94,
+      9.92,
+      9.77,
+      9.96,
+      10.04,
+      9.89,
+      9.93
+     ],
+     "profile": false,
+     "withinLimit": true
+    }
+   },
+   "input": {
+    "blur": {
+     "sidebar": "none",
+     "ribbon": "none"
+    },
+    "profile": false,
+    "timings": [
+     {
+      "keyAt": 6485.1,
+      "keyHandledAt": 6485.5,
+      "textObservedAt": 6489.3,
+      "frameAt": 6494.1,
+      "elapsed": 9
+     },
+     {
+      "keyAt": 6513.9,
+      "keyHandledAt": 6514.1,
+      "textObservedAt": 6516.9,
+      "frameAt": 6522.8,
+      "elapsed": 8.9
+     },
+     {
+      "keyAt": 6537.3,
+      "keyHandledAt": 6537.6,
+      "textObservedAt": 6541.1,
+      "frameAt": 6544.9,
+      "elapsed": 7.6
+     },
+     {
+      "keyAt": 6644.4,
+      "keyHandledAt": 6647.6,
+      "textObservedAt": 6649.9,
+      "frameAt": 6653.2,
+      "elapsed": 8.8
+     },
+     {
+      "keyAt": 6677.6,
+      "keyHandledAt": 6677.9,
+      "textObservedAt": 6680.2,
+      "frameAt": 6683.4,
+      "elapsed": 5.8
+     },
+     {
+      "keyAt": 6700.5,
+      "keyHandledAt": 6700.9,
+      "textObservedAt": 6703.7,
+      "frameAt": 6712.8,
+      "elapsed": 12.3
+     },
+     {
+      "keyAt": 6727.5,
+      "keyHandledAt": 6727.7,
+      "textObservedAt": 6729.9,
+      "frameAt": 6733.5,
+      "elapsed": 6
+     },
+     {
+      "keyAt": 6748.9,
+      "keyHandledAt": 6749.3,
+      "textObservedAt": 6751.7,
+      "frameAt": 6754.9,
+      "elapsed": 6
+     },
+     {
+      "keyAt": 6779.1,
+      "keyHandledAt": 6779.5,
+      "textObservedAt": 6781.9,
+      "frameAt": 6792.4,
+      "elapsed": 13.3
+     },
+     {
+      "keyAt": 6804.5,
+      "keyHandledAt": 6804.8,
+      "textObservedAt": 6807.5,
+      "frameAt": 6811.5,
+      "elapsed": 7
+     },
+     {
+      "keyAt": 6825.6,
+      "keyHandledAt": 6825.8,
+      "textObservedAt": 6828,
+      "frameAt": 6831.7,
+      "elapsed": 6.1
+     },
+     {
+      "keyAt": 6857.2,
+      "keyHandledAt": 6857.7,
+      "textObservedAt": 6860.3,
+      "frameAt": 6863.3,
+      "elapsed": 6.1
+     },
+     {
+      "keyAt": 6877.3,
+      "keyHandledAt": 6877.6,
+      "textObservedAt": 6879.8,
+      "frameAt": 6883.1,
+      "elapsed": 5.8
+     },
+     {
+      "keyAt": 6895.5,
+      "keyHandledAt": 6895.8,
+      "textObservedAt": 6898,
+      "frameAt": 6901.1,
+      "elapsed": 5.6
+     },
+     {
+      "keyAt": 6915,
+      "keyHandledAt": 6915.2,
+      "textObservedAt": 6917.6,
+      "frameAt": 6922.3,
+      "elapsed": 7.3
+     },
+     {
+      "keyAt": 6935.1,
+      "keyHandledAt": 6935.3,
+      "textObservedAt": 6937.3,
+      "frameAt": 6941.2,
+      "elapsed": 6.1
+     },
+     {
+      "keyAt": 6954.8,
+      "keyHandledAt": 6955.1,
+      "textObservedAt": 6957.2,
+      "frameAt": 6961.5,
+      "elapsed": 6.7
+     },
+     {
+      "keyAt": 6975,
+      "keyHandledAt": 6975.3,
+      "textObservedAt": 6977.6,
+      "frameAt": 6980.7,
+      "elapsed": 5.7
+     },
+     {
+      "keyAt": 6995,
+      "keyHandledAt": 6995.2,
+      "textObservedAt": 6997.4,
+      "frameAt": 7000.2,
+      "elapsed": 5.2
+     },
+     {
+      "keyAt": 7013.4,
+      "keyHandledAt": 7013.6,
+      "textObservedAt": 7015.7,
+      "frameAt": 7020.2,
+      "elapsed": 6.8
+     },
+     {
+      "keyAt": 7031.9,
+      "keyHandledAt": 7032.2,
+      "textObservedAt": 7034.7,
+      "frameAt": 7039.3,
+      "elapsed": 7.4
+     },
+     {
+      "keyAt": 7051.3,
+      "keyHandledAt": 7051.5,
+      "textObservedAt": 7053.6,
+      "frameAt": 7058.9,
+      "elapsed": 7.6
+     },
+     {
+      "keyAt": 7070.1,
+      "keyHandledAt": 7070.3,
+      "textObservedAt": 7072.6,
+      "frameAt": 7078.5,
+      "elapsed": 8.4
+     },
+     {
+      "keyAt": 7089.8,
+      "keyHandledAt": 7090.1,
+      "textObservedAt": 7092.2,
+      "frameAt": 7099.1,
+      "elapsed": 9.3
+     },
+     {
+      "keyAt": 7110.3,
+      "keyHandledAt": 7110.5,
+      "textObservedAt": 7112.6,
+      "frameAt": 7117.9,
+      "elapsed": 7.6
+     },
+     {
+      "keyAt": 7132.1,
+      "keyHandledAt": 7132.3,
+      "textObservedAt": 7134.5,
+      "frameAt": 7138,
+      "elapsed": 5.9
+     },
+     {
+      "keyAt": 7150.1,
+      "keyHandledAt": 7150.4,
+      "textObservedAt": 7152.5,
+      "frameAt": 7157.6,
+      "elapsed": 7.5
+     },
+     {
+      "keyAt": 7168.1,
+      "keyHandledAt": 7168.4,
+      "textObservedAt": 7170.5,
+      "frameAt": 7177.6,
+      "elapsed": 9.5
+     },
+     {
+      "keyAt": 7190.2,
+      "keyHandledAt": 7190.5,
+      "textObservedAt": 7192.6,
+      "frameAt": 7197,
+      "elapsed": 6.8
+     },
+     {
+      "keyAt": 7209,
+      "keyHandledAt": 7209.2,
+      "textObservedAt": 7211.3,
+      "frameAt": 7217.7,
+      "elapsed": 8.7
+     }
+    ]
+   },
+   "intervals": [
+    8.87,
+    9.9,
+    10.5,
+    9.5,
+    9.7,
+    10.9,
+    11.3,
+    21.3,
+    71,
+    11.1,
+    7.4,
+    8.5,
+    7.3,
+    12.2,
+    6.6,
+    10.8,
+    9.6,
+    24.4,
+    3.2,
+    6.4,
+    6.3,
+    9.8,
+    9.6,
+    10.6,
+    9.4,
+    10.9,
+    9.3,
+    10.5,
+    11.4,
+    8.3,
+    11.3,
+    8.8,
+    9.9,
+    10.7,
+    9.5,
+    10.2,
+    9.6,
+    10.2,
+    10.7,
+    8.5,
+    11.4,
+    9,
+    10.6,
+    8.3,
+    10.3,
+    10.4,
+    8.9,
+    11.5,
+    8.5,
+    9.7,
+    11.4,
+    8.7,
+    10.9,
+    8.9,
+    11,
+    10.3,
+    8.8,
+    11.2,
+    7.8,
+    10,
+    12.2,
+    7,
+    11,
+    8.6,
+    10.4,
+    10.8,
+    8.3,
+    10.4,
+    9.1,
+    10.7,
+    9.8,
+    10.2,
+    11.5,
+    8.9,
+    10.8,
+    8.4,
+    9.1,
+    10.5,
+    9.1,
+    11.6,
+    7.9,
+    9.7,
+    10.7,
+    9,
+    11.3,
+    9.4,
+    9.6,
+    10.7,
+    9.2,
+    9.7,
+    9.2,
+    10.1,
+    11.1,
+    9,
+    11.1,
+    8.7,
+    10.9,
+    8,
+    10.5,
+    11.2,
+    8.3,
+    11.7,
+    8.5,
+    10.4,
+    10.2,
+    8.9,
+    10.9,
+    9,
+    10.5,
+    10.8,
+    8.8,
+    12.7,
+    8.8,
+    9.3,
+    10.7,
+    9.1,
+    11.8,
+    8.1,
+    10.1,
+    11,
+    9,
+    11.2,
+    10.1,
+    10.2,
+    7.8,
+    9.8,
+    11.8,
+    7.9,
+    11.8,
+    8.3,
+    9.8,
+    11.2,
+    8.7,
+    11.1,
+    8.4,
+    10.2,
+    11.4,
+    8.9,
+    9.9,
+    9.3,
+    9.9,
+    11.6,
+    8.7,
+    9.9,
+    9,
+    10.1,
+    11.8,
+    8.4,
+    11.7,
+    7.9,
+    10.9,
+    8.8,
+    10.3,
+    10.7,
+    8.5,
+    11.5,
+    9.5,
+    9.3,
+    10,
+    9.3,
+    11.7,
+    7.1,
+    3.5,
+    9.6,
+    7.8,
+    10.3,
+    9.1,
+    10.4,
+    11,
+    9.3,
+    11,
+    8,
+    9.7,
+    12,
+    8,
+    11,
+    9.8,
+    11.2,
+    8.5,
+    9.5,
+    11.6,
+    8.3,
+    6.1,
+    7,
+    7.6,
+    11.7,
+    8,
+    11.5,
+    8.6,
+    9.7,
+    11.8,
+    8.5,
+    11.2,
+    10,
+    8.6,
+    11.1,
+    8.7,
+    11.8,
+    8.5,
+    9.5,
+    10.9,
+    8.7,
+    11.3,
+    8.8,
+    11.2,
+    8.2,
+    10.3,
+    11.4,
+    8.7,
+    11.3,
+    7.8,
+    10.4,
+    10.6,
+    8.5,
+    11.2,
+    8.9,
+    10.2,
+    11.2,
+    9,
+    10.9,
+    8.9,
+    10.2,
+    11.3,
+    8.7,
+    11.7,
+    8.1,
+    10.8,
+    11,
+    9,
+    10.9,
+    8.4,
+    11.1,
+    9.1,
+    9.8,
+    10.9,
+    8.5,
+    11.5,
+    9.1,
+    10,
+    11,
+    8.4,
+    11.5,
+    8.5,
+    9.7,
+    11.1,
+    8.1,
+    11.4,
+    8.5,
+    10.5,
+    11.5,
+    11.5,
+    7.9,
+    8.8,
+    10.1,
+    11.1,
+    9.1,
+    10.6,
+    9.1,
+    11.3,
+    8.2,
+    10.2,
+    11.3,
+    8.4,
+    11.7,
+    8.5,
+    9.4,
+    11.7,
+    8.4,
+    11.3,
+    8.7,
+    11,
+    11,
+    8.5,
+    11.2,
+    8.5,
+    10.5,
+    10.5,
+    9,
+    11.2,
+    9,
+    9.7,
+    10.8,
+    8.6,
+    11.4,
+    8.9,
+    10.4,
+    9,
+    10,
+    11.1,
+    9,
+    11.9,
+    7.4,
+    10.2,
+    11.3,
+    8.5,
+    10.9,
+    8.6,
+    10.1,
+    10.1,
+    10.3
+   ],
+   "individualFrameP95": 11.7,
+   "overBudgetFrames": 3
+  },
+  "frame-on": {
+   "exit": 1,
+   "measures": {
+    "todayTypingMs": {
+     "p95": 26.5,
+     "limit": 16,
+     "samples": [
+      13.3,
+      6.5,
+      38.7,
+      26.5,
+      5.6,
+      5.5,
+      5.9,
+      5.5,
+      7.6,
+      9.1,
+      8.6,
+      8.4,
+      8.5,
+      9.1,
+      6.3,
+      6.6,
+      9.9,
+      9.1,
+      8.6,
+      10.6,
+      6.3,
+      7.2,
+      10.2,
+      6.6,
+      5.5,
+      5,
+      5.6,
+      5.9,
+      6.5,
+      8.2
+     ],
+     "profile": false,
+     "withinLimit": false
+    },
+    "structureScrollFrameMs": {
+     "p95": 10.03,
+     "limit": 16.667,
+     "samples": [
+      21.33,
+      9.55,
+      9.86,
+      9.97,
+      9.98,
+      9.87,
+      9.98,
+      9.84,
+      9.9,
+      9.82,
+      9.88,
+      9.98,
+      9.93,
+      10.01,
+      10,
+      9.99,
+      10.01,
+      10.01,
+      9.78,
+      9.93,
+      10.01,
+      9.86,
+      9.77,
+      9.81,
+      10.03,
+      9.84,
+      9.89,
+      9.81,
+      9.95,
+      9.95
+     ],
+     "profile": false,
+     "withinLimit": true
+    }
+   },
+   "input": {
+    "blur": {
+     "sidebar": "saturate(1.5) blur(24px)",
+     "ribbon": "saturate(1.6) blur(18px)"
+    },
+    "profile": false,
+    "timings": [
+     {
+      "keyAt": 5434,
+      "keyHandledAt": 5434.7,
+      "textObservedAt": 5438.7,
+      "frameAt": 5447.3,
+      "elapsed": 13.3
+     },
+     {
+      "keyAt": 5462.2,
+      "keyHandledAt": 5462.5,
+      "textObservedAt": 5465.5,
+      "frameAt": 5468.7,
+      "elapsed": 6.5
+     },
+     {
+      "keyAt": 5485.1,
+      "keyHandledAt": 5517.3,
+      "textObservedAt": 5519.7,
+      "frameAt": 5523.8,
+      "elapsed": 38.7
+     },
+     {
+      "keyAt": 5554.2,
+      "keyHandledAt": 5571.2,
+      "textObservedAt": 5576.3,
+      "frameAt": 5580.7,
+      "elapsed": 26.5
+     },
+     {
+      "keyAt": 5611.8,
+      "keyHandledAt": 5612.1,
+      "textObservedAt": 5614.4,
+      "frameAt": 5617.4,
+      "elapsed": 5.6
+     },
+     {
+      "keyAt": 5632.3,
+      "keyHandledAt": 5632.6,
+      "textObservedAt": 5634.8,
+      "frameAt": 5637.8,
+      "elapsed": 5.5
+     },
+     {
+      "keyAt": 5652.6,
+      "keyHandledAt": 5653,
+      "textObservedAt": 5655.4,
+      "frameAt": 5658.5,
+      "elapsed": 5.9
+     },
+     {
+      "keyAt": 5672.6,
+      "keyHandledAt": 5673,
+      "textObservedAt": 5675.2,
+      "frameAt": 5678.1,
+      "elapsed": 5.5
+     },
+     {
+      "keyAt": 5705.7,
+      "keyHandledAt": 5705.9,
+      "textObservedAt": 5708.1,
+      "frameAt": 5713.3,
+      "elapsed": 7.6
+     },
+     {
+      "keyAt": 5724.7,
+      "keyHandledAt": 5725,
+      "textObservedAt": 5727.2,
+      "frameAt": 5733.8,
+      "elapsed": 9.1
+     },
+     {
+      "keyAt": 5744.9,
+      "keyHandledAt": 5745.1,
+      "textObservedAt": 5747.4,
+      "frameAt": 5753.5,
+      "elapsed": 8.6
+     },
+     {
+      "keyAt": 5765.1,
+      "keyHandledAt": 5765.3,
+      "textObservedAt": 5767.3,
+      "frameAt": 5773.5,
+      "elapsed": 8.4
+     },
+     {
+      "keyAt": 5785.1,
+      "keyHandledAt": 5785.3,
+      "textObservedAt": 5787.4,
+      "frameAt": 5793.6,
+      "elapsed": 8.5
+     },
+     {
+      "keyAt": 5803.8,
+      "keyHandledAt": 5804,
+      "textObservedAt": 5806.2,
+      "frameAt": 5812.9,
+      "elapsed": 9.1
+     },
+     {
+      "keyAt": 5826.1,
+      "keyHandledAt": 5826.4,
+      "textObservedAt": 5828.4,
+      "frameAt": 5832.4,
+      "elapsed": 6.3
+     },
+     {
+      "keyAt": 5845.2,
+      "keyHandledAt": 5845.5,
+      "textObservedAt": 5847.4,
+      "frameAt": 5851.8,
+      "elapsed": 6.6
+     },
+     {
+      "keyAt": 5861.9,
+      "keyHandledAt": 5862.1,
+      "textObservedAt": 5864,
+      "frameAt": 5871.8,
+      "elapsed": 9.9
+     },
+     {
+      "keyAt": 5882.5,
+      "keyHandledAt": 5882.7,
+      "textObservedAt": 5885,
+      "frameAt": 5891.6,
+      "elapsed": 9.1
+     },
+     {
+      "keyAt": 5902.2,
+      "keyHandledAt": 5902.5,
+      "textObservedAt": 5904.4,
+      "frameAt": 5910.8,
+      "elapsed": 8.6
+     },
+     {
+      "keyAt": 5920.5,
+      "keyHandledAt": 5920.7,
+      "textObservedAt": 5922.7,
+      "frameAt": 5931.1,
+      "elapsed": 10.6
+     },
+     {
+      "keyAt": 5944.2,
+      "keyHandledAt": 5944.5,
+      "textObservedAt": 5946.6,
+      "frameAt": 5950.5,
+      "elapsed": 6.3
+     },
+     {
+      "keyAt": 5961.7,
+      "keyHandledAt": 5961.9,
+      "textObservedAt": 5963.8,
+      "frameAt": 5968.9,
+      "elapsed": 7.2
+     },
+     {
+      "keyAt": 5980.3,
+      "keyHandledAt": 5980.6,
+      "textObservedAt": 5983.2,
+      "frameAt": 5990.5,
+      "elapsed": 10.2
+     },
+     {
+      "keyAt": 6006.4,
+      "keyHandledAt": 6006.8,
+      "textObservedAt": 6009.6,
+      "frameAt": 6013,
+      "elapsed": 6.6
+     },
+     {
+      "keyAt": 6025.8,
+      "keyHandledAt": 6026.1,
+      "textObservedAt": 6028.3,
+      "frameAt": 6031.3,
+      "elapsed": 5.5
+     },
+     {
+      "keyAt": 6046.5,
+      "keyHandledAt": 6046.7,
+      "textObservedAt": 6048.8,
+      "frameAt": 6051.5,
+      "elapsed": 5
+     },
+     {
+      "keyAt": 6064.4,
+      "keyHandledAt": 6064.5,
+      "textObservedAt": 6066.6,
+      "frameAt": 6070,
+      "elapsed": 5.6
+     },
+     {
+      "keyAt": 6083.6,
+      "keyHandledAt": 6083.9,
+      "textObservedAt": 6085.8,
+      "frameAt": 6089.5,
+      "elapsed": 5.9
+     },
+     {
+      "keyAt": 6103.5,
+      "keyHandledAt": 6103.8,
+      "textObservedAt": 6105.8,
+      "frameAt": 6110,
+      "elapsed": 6.5
+     },
+     {
+      "keyAt": 6121.8,
+      "keyHandledAt": 6122,
+      "textObservedAt": 6123.9,
+      "frameAt": 6130,
+      "elapsed": 8.2
+     }
+    ]
+   },
+   "intervals": [
+    12.4,
+    12.1,
+    49.5,
+    21.3,
+    17.7,
+    5.6,
+    64.4,
+    8.4,
+    16.6,
+    5.3,
+    6.5,
+    10.8,
+    8.5,
+    10.6,
+    8.7,
+    11.3,
+    8.9,
+    9.9,
+    10.8,
+    9.5,
+    10.7,
+    8.6,
+    9.9,
+    10.8,
+    9.5,
+    11.2,
+    8.6,
+    10,
+    10.9,
+    8.4,
+    11.9,
+    8.2,
+    11.2,
+    11.7,
+    10.8,
+    7.8,
+    8.4,
+    9.7,
+    10.6,
+    9.4,
+    10.7,
+    8.8,
+    11.3,
+    8.5,
+    10.2,
+    11.5,
+    8.6,
+    10.8,
+    9.2,
+    10.2,
+    10.6,
+    8.9,
+    11.1,
+    8.5,
+    10.1,
+    11,
+    8.2,
+    10.9,
+    8.6,
+    10.8,
+    10.2,
+    10,
+    10.5,
+    8.2,
+    10.5,
+    10.6,
+    8.6,
+    11.8,
+    8.8,
+    10.6,
+    8,
+    9.9,
+    10.4,
+    9.2,
+    11,
+    8.7,
+    9.9,
+    10.6,
+    9.5,
+    11.2,
+    8.7,
+    10.3,
+    11.3,
+    8.1,
+    11.1,
+    8.7,
+    10.5,
+    10.3,
+    9.5,
+    10.5,
+    8.9,
+    10.3,
+    10.5,
+    8.4,
+    11.1,
+    8.9,
+    11.1,
+    8,
+    10.7,
+    10.3,
+    9.2,
+    10.9,
+    8.9,
+    10.1,
+    10.2,
+    8.7,
+    11,
+    9,
+    10.5,
+    10.3,
+    9.1,
+    11,
+    8.5,
+    10.1,
+    11.5,
+    8.4,
+    11.3,
+    8.8,
+    10,
+    11.1,
+    9.2,
+    11.4,
+    9,
+    10.8,
+    8.9,
+    10,
+    11.5,
+    8.1,
+    10.9,
+    9.5,
+    9.6,
+    10.8,
+    9.4,
+    11.5,
+    9.1,
+    10.3,
+    11,
+    8.6,
+    11.1,
+    8.7,
+    10.4,
+    11.6,
+    7.5,
+    11.7,
+    8.9,
+    10.1,
+    11.1,
+    8.7,
+    11.1,
+    8.9,
+    11.3,
+    9,
+    10.2,
+    10.9,
+    8.8,
+    11.4,
+    9.1,
+    9.2,
+    11.2,
+    8.8,
+    10.9,
+    8.8,
+    9.9,
+    11.9,
+    8.8,
+    10.6,
+    9.2,
+    10.2,
+    10.5,
+    9.3,
+    11.6,
+    8.3,
+    9.7,
+    11.3,
+    8.5,
+    10.8,
+    9.4,
+    10.8,
+    9.5,
+    10.2,
+    10.8,
+    8.2,
+    11.2,
+    8.5,
+    9.6,
+    11.3,
+    8.8,
+    10.4,
+    9.1,
+    9.9,
+    11.1,
+    9.2,
+    10.6,
+    8.6,
+    10,
+    10.8,
+    9.2,
+    10.7,
+    9.2,
+    9.9,
+    11.1,
+    8.6,
+    11.9,
+    7.8,
+    10.7,
+    8.7,
+    10,
+    11.3,
+    8.8,
+    11.2,
+    8.2,
+    10.1,
+    10.6,
+    9.3,
+    10.5,
+    8.7,
+    10.2,
+    11.3,
+    8.5,
+    11.2,
+    8.6,
+    10.1,
+    10.9,
+    8.7,
+    10.6,
+    9.3,
+    9.4,
+    10.7,
+    9.1,
+    10.3,
+    9.1,
+    11.8,
+    8.3,
+    9.7,
+    10.6,
+    8.5,
+    10.8,
+    8.8,
+    9.4,
+    11.1,
+    8.9,
+    11.2,
+    9.5,
+    9.5,
+    11.3,
+    9.4,
+    11,
+    11.3,
+    7,
+    11.2,
+    8.6,
+    11.3,
+    8.7,
+    10.1,
+    11.6,
+    9,
+    10.8,
+    8.8,
+    10.3,
+    9.2,
+    10,
+    11.4,
+    8.5,
+    10.9,
+    8.7,
+    9.7,
+    10.3,
+    9.3,
+    11.9,
+    8.2,
+    10.6,
+    10.3,
+    8.4,
+    11.5,
+    8.9,
+    9.6,
+    10.6,
+    9.1,
+    10.5,
+    8.6,
+    10,
+    11.8,
+    7.9,
+    11.2,
+    9.1,
+    10.9,
+    8.3,
+    10.6,
+    11.4,
+    8.3,
+    10.7,
+    9.3,
+    10,
+    11.8,
+    8,
+    10.6,
+    9.2,
+    10.3,
+    9.7,
+    9.9
+   ],
+   "individualFrameP95": 11.7,
+   "overBudgetFrames": 4
+  },
+  "actions-on": {
+   "exit": 1,
+   "measures": {
+    "baselineMiB": {
+     "p95": 294.895,
+     "samples": [
+      294.895,
+      294.895,
+      294.832,
+      294.488,
+      294.488,
+      294.488,
+      294.488,
+      294.488,
+      294.488,
+      236.688,
+      236.441,
+      235.145,
+      235.145,
+      235.145,
+      233.863,
+      233.863,
+      232.109,
+      232.109,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469,
+      231.469
+     ],
+     "profile": false
+    },
+    "installedMiB": {
+     "p95": 366.316,
+     "samples": [
+      366.316,
+      366.316,
+      364.957,
+      364.957,
+      364.957,
+      364.957,
+      364.957,
+      364.82,
+      364.82,
+      364.82,
+      364.82,
+      364.82,
+      364.82,
+      364.82,
+      364.82,
+      364.738,
+      364.738,
+      361.477,
+      357.832,
+      357.832,
+      357.832,
+      357.832,
+      357.832,
+      357.832,
+      357.762,
+      357.574,
+      357.574,
+      357.574,
+      357.574,
+      357.574
+     ],
+     "profile": false
+    },
+    "addedMiB": {
+     "p95": 130.957,
+     "limit": 150,
+     "samples": [
+      71.422,
+      71.422,
+      70.125,
+      70.469,
+      70.469,
+      70.469,
+      70.469,
+      70.332,
+      70.332,
+      128.133,
+      128.379,
+      129.676,
+      129.676,
+      129.676,
+      130.957,
+      130.875,
+      132.629,
+      129.367,
+      126.363,
+      126.363,
+      126.363,
+      126.363,
+      126.363,
+      126.363,
+      126.293,
+      126.105,
+      126.105,
+      126.105,
+      126.105,
+      126.105
+     ],
+     "profile": false,
+     "withinLimit": true
+    },
+    "paletteMs": {
+     "p95": 15.9,
+     "limit": 100,
+     "samples": [
+      12.4,
+      11.8,
+      9.4,
+      9.5,
+      16.5,
+      15.9,
+      7.8,
+      12.9,
+      7.1,
+      9.2,
+      9.8,
+      9.5,
+      9.9,
+      10.2,
+      10,
+      10,
+      10,
+      10.1,
+      9.5,
+      10,
+      9.9,
+      10.1,
+      10,
+      9.4,
+      10.1,
+      10,
+      9.5,
+      10,
+      10.1,
+      9.9
+     ],
+     "profile": false,
+     "withinLimit": true
+    },
+    "firstStructureMs": {
+     "p95": 170.3,
+     "limit": 150,
+     "samples": [
+      160.5,
+      141.6,
+      116.5,
+      126.5,
+      130.1,
+      131.7,
+      124,
+      128.4,
+      134.9,
+      153.2,
+      158,
+      162.4,
+      170.8,
+      153.6,
+      159,
+      166.4,
+      147.5,
+      168.1,
+      127.1,
+      116.9,
+      118.5,
+      138.1,
+      116.3,
+      120.5,
+      132.3,
+      118.4,
+      131.7,
+      142,
+      170.3,
+      142.5
+     ],
+     "profile": false,
+     "withinLimit": false
+    },
+    "issueMs": {
+     "p95": 60.4,
+     "limit": 100,
+     "samples": [
+      49.1,
+      48.8,
+      48.3,
+      51.3,
+      45.7,
+      46.1,
+      52.3,
+      54.9,
+      60.4,
+      53.1,
+      57.5,
+      53.6,
+      48.5,
+      56,
+      48.7,
+      51,
+      45.3,
+      56.2,
+      52.9,
+      53,
+      57.8,
+      62.1,
+      51.9,
+      53.8,
+      53.4,
+      53.8,
+      53.5,
+      47.7,
+      49,
+      51.8
+     ],
+     "profile": false,
+     "withinLimit": true
+    },
+    "arrowFrameMs": {
+     "p95": 10.5,
+     "limit": 16,
+     "samples": [
+      10,
+      9.3,
+      6.9,
+      5.3,
+      3.2,
+      5.8,
+      6.2,
+      3,
+      4.4,
+      9.2,
+      6.7,
+      7.1,
+      5.8,
+      6.4,
+      3.5,
+      9.6,
+      6.4,
+      6.4,
+      3.3,
+      5.4,
+      2.5,
+      5.8,
+      7.1,
+      5.4,
+      11.2,
+      10.5,
+      5.8,
+      6.4,
+      5.7,
+      6.9
+     ],
+     "profile": false,
+     "withinLimit": true
+    },
+    "detailVisibleMs": {
+     "p95": 178.8,
+     "samples": [
+      163.4,
+      164.9,
+      173.9,
+      152.2,
+      150.2,
+      154,
+      155.3,
+      151.3,
+      153.9,
+      156.2,
+      153.7,
+      154.7,
+      157.5,
+      157.4,
+      155.1,
+      156,
+      153.6,
+      155.2,
+      151.6,
+      154.7,
+      158.8,
+      172.4,
+      153.9,
+      157.5,
+      149.3,
+      178.8,
+      151.1,
+      153.9,
+      152.4,
+      178.8
+     ],
+     "profile": false
+    },
+    "noteMs": {
+     "p95": 78,
+     "limit": 100,
+     "samples": [
+      70.8,
+      58.9,
+      54.4,
+      51.9,
+      54.5,
+      65,
+      54.1,
+      44.4,
+      45.2,
+      57.5,
+      53,
+      51.7,
+      40.3,
+      49,
+      47.1,
+      50,
+      41.4,
+      44.2,
+      41.7,
+      48.9,
+      78,
+      44.2,
+      65.7,
+      74.7,
+      74.2,
+      77.1,
+      72.1,
+      66.3,
+      63.8,
+      86.1
+     ],
+     "profile": false,
+     "withinLimit": true
+    },
+    "dayMs": {
+     "p95": 55.1,
+     "limit": 100,
+     "samples": [
+      45.3,
+      43,
+      41.4,
+      32.3,
+      35.2,
+      32,
+      36.5,
+      35.1,
+      39.6,
+      30.3,
+      28.4,
+      28.5,
+      40.8,
+      49.3,
+      36,
+      55.1,
+      30.3,
+      29.3,
+      36.1,
+      35.7,
+      44.8,
+      47.8,
+      54,
+      72.6,
+      46.9,
+      35.4,
+      43.1,
+      51.7,
+      44.2,
+      38
+     ],
+     "profile": false,
+     "withinLimit": true
+    },
+    "typingMs": {
+     "p95": 33.5,
+     "limit": 16,
+     "samples": [
+      8.7,
+      7.8,
+      6.6,
+      29.4,
+      7,
+      5.7,
+      7.1,
+      6.9,
+      5.7,
+      7.9,
+      6.8,
+      5.6,
+      33.4,
+      33.5,
+      7.1,
+      5.8,
+      30.1,
+      5.8,
+      7.6,
+      6.2,
+      6.5,
+      5.6,
+      7.6,
+      4.6,
+      7.1,
+      28.7,
+      5.3,
+      34.9,
+      6.5,
+      7
+     ],
+     "profile": false,
+     "withinLimit": false
+    },
+    "vaultModifiedMs": {
+     "p95": 562.5,
+     "samples": [
+      562.5,
+      491.8,
+      502.2,
+      527,
+      495.8,
+      497.3,
+      515.4,
+      515.2,
+      502.2,
+      536.2,
+      502.5,
+      529.7,
+      527.6,
+      534.8,
+      483.5,
+      510.8,
+      524.6,
+      516.5,
+      586,
+      560,
+      525.2,
+      510.4,
+      535.5,
+      544.5,
+      521.2,
+      537.2,
+      541.4,
+      543.9,
+      497.9,
+      497.9
+     ],
+     "profile": false
+    },
+    "planMs": {
+     "p95": 149.7,
+     "limit": 100,
+     "samples": [
+      156.9,
+      91.5,
+      86.4,
+      84,
+      76.8,
+      77.6,
+      75.3,
+      89.4,
+      80.7,
+      90.8,
+      83.2,
+      125.5,
+      118.6,
+      143.5,
+      126,
+      131.5,
+      121.8,
+      104.7,
+      100.3,
+      119.7,
+      118.7,
+      132.8,
+      119.8,
+      139.3,
+      108.3,
+      149.7,
+      105.4,
+      116.3,
+      98.4,
+      102.6
+     ],
+     "profile": false,
+     "withinLimit": false
+    },
+    "scrollFrameMs": {
+     "p95": 29.325,
+     "limit": 16.667,
+     "samples": [
+      27.683,
+      28.333,
+      22.367,
+      18.983,
+      17.342,
+      16.567,
+      19.133,
+      18.95,
+      17.15,
+      15.817,
+      17.375,
+      20.725,
+      14.142,
+      18.975,
+      18.325,
+      13.183,
+      19.117,
+      18.975,
+      14.142,
+      17.367,
+      17.475,
+      14.908,
+      19.958,
+      20.7,
+      17.533,
+      19.792,
+      18.342,
+      20.083,
+      31.75,
+      29.325
+     ],
+     "profile": false,
+     "withinLimit": false
+    }
+   }
+  },
+  "cold-off": {
+   "exit": 1,
+   "measures": {
+    "launchToNavMs": {
+     "p95": 12694,
+     "samples": [
+      8471,
+      9670,
+      9293,
+      9105,
+      8943,
+      9100,
+      8929,
+      9056,
+      8999,
+      8996,
+      9002,
+      9078,
+      9087,
+      9032,
+      8971,
+      9056,
+      9146,
+      9325,
+      9069,
+      9044,
+      8976,
+      9016,
+      9040,
+      8909,
+      8994,
+      9006,
+      9166,
+      12891,
+      12668,
+      12694
+     ],
+     "profile": false
+    },
+    "onloadToNavMs": {
+     "p95": 10226.8,
+     "limit": 1000,
+     "samples": [
+      6320.2,
+      7591.4,
+      7388.9,
+      7048.4,
+      6969.2,
+      7141.5,
+      7011,
+      7074.3,
+      7044.2,
+      7033.4,
+      7089.1,
+      7123.2,
+      7185.7,
+      7075,
+      6867.7,
+      7090.5,
+      7188.4,
+      7313.8,
+      7055.1,
+      7056.3,
+      7026.8,
+      7055.6,
+      7047.8,
+      6970.4,
+      7081.9,
+      7075.8,
+      7217.1,
+      10373.8,
+      10167.3,
+      10226.8
+     ],
+     "profile": false,
+     "withinLimit": false
+    },
+    "preTrustMs": {
+     "p95": 2135.3,
+     "samples": [
+      1915.8,
+      1820.4,
+      1648.7,
+      1794.5,
+      1726,
+      1725.2,
+      1676.7,
+      1728.9,
+      1705.8,
+      1719,
+      1644.2,
+      1709.3,
+      1661.1,
+      1713.1,
+      1840,
+      1715,
+      1705.6,
+      1745.7,
+      1758.7,
+      1750.1,
+      1691.6,
+      1698.8,
+      1747.6,
+      1699.1,
+      1658.3,
+      1689.7,
+      1704.6,
+      2162.8,
+      2135.3,
+      2120.9
+     ],
+     "profile": false
+    },
+    "trustToNavMs": {
+     "p95": 10573.1,
+     "samples": [
+      6555.2,
+      7849.6,
+      7644.3,
+      7310.5,
+      7217,
+      7374.8,
+      7252.3,
+      7327.1,
+      7293.2,
+      7277,
+      7357.8,
+      7368.7,
+      7425.9,
+      7318.9,
+      7131,
+      7341,
+      7440.4,
+      7579.3,
+      7310.3,
+      7293.9,
+      7284.4,
+      7317.2,
+      7292.4,
+      7209.9,
+      7335.7,
+      7316.3,
+      7461.4,
+      10728.2,
+      10532.7,
+      10573.1
+     ],
+     "profile": false
+    }
+   },
+   "startup": [
+    {
+     "trial": 1,
+     "sidebar": 6320.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 5898.6,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5990
+       }
+      },
+      "index:parallel": {
+       "ms": 5886.2,
+       "count": 1,
+       "last": {
+        "parallel": 5990
+       }
+      },
+      "index:fallback": {
+       "ms": 5887,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 49.9,
+       "count": 26,
+       "last": {
+        "pending": 5949,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 33.2,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 579.7,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 35.6,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.5,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 2,
+     "sidebar": 7591.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 7213.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 11,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 7192.2,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 7192.9,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 30.8,
+       "count": 18,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 33.4,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 515.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.9,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 3,
+     "sidebar": 7388.9,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6964.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.7,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.4,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5993
+       }
+      },
+      "index:parallel": {
+       "ms": 6947.9,
+       "count": 1,
+       "last": {
+        "parallel": 5993
+       }
+      },
+      "index:fallback": {
+       "ms": 6948.8,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 34.0,
+       "count": 19,
+       "last": {
+        "pending": 5975,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 32.7,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 615.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 39.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 4,
+     "sidebar": 7048.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6626.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 7.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6606.8,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6607.7,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 37.7,
+       "count": 22,
+       "last": {
+        "pending": 5973,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 33.2,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 611.8,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 34.5,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 5,
+     "sidebar": 6969.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6578.7,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.7,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6562.9,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6563.5,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 33.5,
+       "count": 21,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 32.1,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 554.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.8,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 6,
+     "sidebar": 7141.5,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6764.2,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.7,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.7,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6749.8,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6750.5,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 29.2,
+       "count": 18,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.3,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 532.2,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.2,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 7,
+     "sidebar": 7011,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6641.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 12.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6625.4,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6626,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 30.0,
+       "count": 18,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.3,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 535.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 35.5,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.5,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 8,
+     "sidebar": 7074.3,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6687,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 11.4,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6669.8,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6670.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 32.2,
+       "count": 18,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.7,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 565.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 35.6,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 9,
+     "sidebar": 7044.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6666.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 5.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6650.2,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6650.8,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.1,
+       "count": 18,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.1,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 538.1,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 31.3,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.5,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 10,
+     "sidebar": 7033.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6660,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.3,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.7,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6646,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6646.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.7,
+       "count": 19,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 533.9,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 31,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.4,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 11,
+     "sidebar": 7089.1,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6701,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.6,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6687.2,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6687.7,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 26.9,
+       "count": 17,
+       "last": {
+        "pending": 5979,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 572.6,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 12,
+     "sidebar": 7123.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6728.6,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.1,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5993
+       }
+      },
+      "index:parallel": {
+       "ms": 6717.2,
+       "count": 1,
+       "last": {
+        "parallel": 5993
+       }
+      },
+      "index:fallback": {
+       "ms": 6717.9,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.5,
+       "count": 20,
+       "last": {
+        "pending": 5974,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 588.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.4,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 13,
+     "sidebar": 7185.7,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6815.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.7,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.8,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6799.8,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6800.4,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 30.1,
+       "count": 18,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 527.0,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 14,
+     "sidebar": 7075,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6685.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.8,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6672.2,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6672.8,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.0,
+       "count": 18,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.5,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 561.6,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 33.8,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 15,
+     "sidebar": 6867.7,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6485.7,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 6.2,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 11.7,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5993
+       }
+      },
+      "index:parallel": {
+       "ms": 6466.3,
+       "count": 1,
+       "last": {
+        "parallel": 5993
+       }
+      },
+      "index:fallback": {
+       "ms": 6466.9,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 40.6,
+       "count": 23,
+       "last": {
+        "pending": 5971,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.4,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 520.0,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 28,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 16,
+     "sidebar": 7090.5,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6713.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 26.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5992
+       }
+      },
+      "index:parallel": {
+       "ms": 6676.7,
+       "count": 1,
+       "last": {
+        "parallel": 5992
+       }
+      },
+      "index:fallback": {
+       "ms": 6677.4,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 30.2,
+       "count": 20,
+       "last": {
+        "pending": 5974,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.8,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 525.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 31.7,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 17,
+     "sidebar": 7188.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6815,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.6,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6801.4,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6802,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 27.7,
+       "count": 18,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 30.8,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 540.3,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.7,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 18,
+     "sidebar": 7313.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6930.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 8.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.1,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6910.2,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6911,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.9,
+       "count": 18,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 30.3,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 534.9,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 32.1,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 19,
+     "sidebar": 7055.1,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6674.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.6,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6659.9,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6660.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.1,
+       "count": 18,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 557.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 28.9,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 20,
+     "sidebar": 7056.3,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6677.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6661.6,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6662.3,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 33.9,
+       "count": 20,
+       "last": {
+        "pending": 5975,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.1,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 516.7,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 28.9,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 21,
+     "sidebar": 7026.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6663.7,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.9,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6648.6,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6649.3,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 26.6,
+       "count": 17,
+       "last": {
+        "pending": 5979,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.1,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 534.6,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.9,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.8,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 22,
+     "sidebar": 7055.6,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6675.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 6.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 11.2,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6657.4,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6658,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 30.5,
+       "count": 19,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.3,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 555.2,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.3,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 23,
+     "sidebar": 7047.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6671.7,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 8,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.1,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6652.5,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6653.1,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 25.8,
+       "count": 16,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 554.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.1,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 24,
+     "sidebar": 6970.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6588.2,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 6.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.7,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6570.1,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6571,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 36.1,
+       "count": 22,
+       "last": {
+        "pending": 5974,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 35.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 537.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.5,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 25,
+     "sidebar": 7081.9,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6699.2,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.9,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 6684.7,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 6685.3,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 29.7,
+       "count": 17,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.7,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 530.1,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.9,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 26,
+     "sidebar": 7075.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6698.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 5.4,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.9,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6682.3,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6683,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 30.1,
+       "count": 19,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.8,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 549.3,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.3,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 27,
+     "sidebar": 7217.1,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6704.3,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6690.1,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6690.9,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 35.7,
+       "count": 19,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 41.2,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 755.1,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 40.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.6,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 28,
+     "sidebar": 10373.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 9830.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 12.8,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 14.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 9801.3,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 9802.5,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 41.9,
+       "count": 17,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 47.1,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 795.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 50.6,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 29,
+     "sidebar": 10167.3,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 9590.7,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 11.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 12.2,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 9565.6,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 9566.8,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 40.3,
+       "count": 17,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 54.1,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 838.7,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 50,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 2.2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    },
+    {
+     "trial": 30,
+     "sidebar": 10226.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 9630.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 17.6,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 13.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5994
+       }
+      },
+      "index:parallel": {
+       "ms": 9598,
+       "count": 1,
+       "last": {
+        "parallel": 5994
+       }
+      },
+      "index:fallback": {
+       "ms": 9599.1,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 38.2,
+       "count": 16,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 53.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 851.1,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 49.3,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 2.5,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "none",
+      "ribbon": "none"
+     }
+    }
+   ]
+  },
+  "cold-on": {
+   "exit": 1,
+   "measures": {
+    "launchToNavMs": {
+     "p95": 12252,
+     "samples": [
+      12252,
+      13144,
+      10715,
+      8918,
+      8967,
+      9031,
+      8865,
+      8945,
+      9135,
+      8955,
+      9017,
+      8950,
+      8873,
+      8839,
+      9096,
+      8989,
+      8789,
+      8845,
+      9004,
+      8983,
+      9257,
+      8954,
+      8962,
+      8986,
+      8974,
+      8980,
+      8924,
+      8930,
+      8935,
+      8904
+     ],
+     "profile": false
+    },
+    "onloadToNavMs": {
+     "p95": 9716.1,
+     "limit": 1000,
+     "samples": [
+      9716.1,
+      10625.9,
+      8214.3,
+      6987.7,
+      6997.1,
+      7082.3,
+      6956.6,
+      7015.1,
+      7221.4,
+      7042.5,
+      7104.9,
+      7035.2,
+      6932,
+      6923.4,
+      7080.8,
+      7083.8,
+      6947,
+      6916.4,
+      7035.4,
+      7013.9,
+      7349.3,
+      7031.9,
+      6990.5,
+      7043.8,
+      7076,
+      7071.1,
+      7037.2,
+      7015.6,
+      7055.2,
+      6948.2
+     ],
+     "profile": false,
+     "withinLimit": false
+    },
+    "preTrustMs": {
+     "p95": 2167.8,
+     "samples": [
+      2174.7,
+      2142.9,
+      2167.8,
+      1669.3,
+      1730.8,
+      1693.8,
+      1667.2,
+      1675,
+      1648.6,
+      1670,
+      1668.5,
+      1656.3,
+      1690.9,
+      1657.1,
+      1723,
+      1657,
+      1593.3,
+      1689,
+      1720.1,
+      1718.7,
+      1664.6,
+      1682.9,
+      1716.1,
+      1702.7,
+      1646.8,
+      1655.6,
+      1648.6,
+      1671.6,
+      1642.9,
+      1701.5
+     ],
+     "profile": false
+    },
+    "trustToNavMs": {
+     "p95": 10077.3,
+     "samples": [
+      10077.3,
+      11001.1,
+      8547.2,
+      7248.7,
+      7236.2,
+      7337.2,
+      7197.8,
+      7270,
+      7486.4,
+      7285,
+      7348.5,
+      7293.7,
+      7182.1,
+      7181.9,
+      7373,
+      7332,
+      7195.7,
+      7156,
+      7283.9,
+      7264.3,
+      7592.4,
+      7271.1,
+      7245.9,
+      7283.3,
+      7327.2,
+      7324.4,
+      7275.4,
+      7258.4,
+      7292.1,
+      7202.5
+     ],
+     "profile": false
+    }
+   },
+   "startup": [
+    {
+     "trial": 1,
+     "sidebar": 9716.1,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 9214.3,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 10.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 13,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 9189.4,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 9190.2,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 51.4,
+       "count": 24,
+       "last": {
+        "pending": 5972,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 43.1,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 705.2,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 43.6,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 2.1,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 2,
+     "sidebar": 10625.9,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 10004.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 16.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 14.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 9972.6,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 9973.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 43.6,
+       "count": 18,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 54.5,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 897.0,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 55.8,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 2.4,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 3,
+     "sidebar": 8214.3,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 7838.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 15.8,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 13.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 7807.5,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 7808.4,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.5,
+       "count": 17,
+       "last": {
+        "pending": 5951,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.5,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 539.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.2,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 4,
+     "sidebar": 6987.7,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6600.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 6.2,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.6,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6583,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6583.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 40.1,
+       "count": 24,
+       "last": {
+        "pending": 5972,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 561.6,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 28.3,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 5,
+     "sidebar": 6997.1,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6634.5,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.2,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.7,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6621.5,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6622.1,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.6,
+       "count": 22,
+       "last": {
+        "pending": 5974,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 530.7,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 28.8,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 6,
+     "sidebar": 7082.3,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6711.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6698.5,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6699.3,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.4,
+       "count": 24,
+       "last": {
+        "pending": 5973,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 552.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 32.1,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.2,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 7,
+     "sidebar": 6956.6,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6586.2,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.2,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.7,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6573.9,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6574.7,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.5,
+       "count": 18,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 548.8,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 31.6,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 8,
+     "sidebar": 7015.1,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6627.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.5,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.9,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6613.1,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6613.9,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 38.2,
+       "count": 24,
+       "last": {
+        "pending": 5972,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.3,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 566.9,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.7,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 9,
+     "sidebar": 7221.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6847,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.2,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.8,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6836,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6836.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.0,
+       "count": 19,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 32.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 537.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 31.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 10,
+     "sidebar": 7042.5,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6659.6,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 11.8,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6642.5,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6643.1,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.1,
+       "count": 17,
+       "last": {
+        "pending": 5979,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 30.8,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 551.1,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 32.9,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 11,
+     "sidebar": 7104.9,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6723,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.2,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.8,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6710.9,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6711.5,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 29.7,
+       "count": 18,
+       "last": {
+        "pending": 5966,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 33.3,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 554.3,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.8,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.4,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 12,
+     "sidebar": 7035.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6652.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.2,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.2,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6638.5,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6639.2,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 26.8,
+       "count": 18,
+       "last": {
+        "pending": 5974,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.8,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 566.9,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.8,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 13,
+     "sidebar": 6932,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6573.9,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.3,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.2,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6562,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6562.8,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.0,
+       "count": 19,
+       "last": {
+        "pending": 5974,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 524.0,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 14,
+     "sidebar": 6923.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6545.7,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 5.8,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.4,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6529.1,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6529.9,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.7,
+       "count": 20,
+       "last": {
+        "pending": 5962,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 30.8,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 547.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.2,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.6,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 15,
+     "sidebar": 7080.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6712.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 8.9,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 11.1,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6691.2,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6691.8,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.8,
+       "count": 18,
+       "last": {
+        "pending": 5959,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 537.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.1,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 16,
+     "sidebar": 7083.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6712.5,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.8,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6697.9,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6698.5,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 27.9,
+       "count": 18,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 30.8,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 539.2,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.2,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 17,
+     "sidebar": 6947,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6558.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.4,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.2,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6545.5,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6546.2,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 28.9,
+       "count": 19,
+       "last": {
+        "pending": 5960,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.7,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 569.3,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.7,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.6,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 18,
+     "sidebar": 6916.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6552.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 5.7,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.4,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6536.5,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6537.1,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 33.4,
+       "count": 18,
+       "last": {
+        "pending": 5958,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.4,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 530.9,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 19,
+     "sidebar": 7035.4,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6668.2,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.3,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 8.6,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6654.2,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6654.9,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 37.3,
+       "count": 25,
+       "last": {
+        "pending": 5972,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.7,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 544.1,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 34.2,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 20,
+     "sidebar": 7013.9,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6634.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 6.7,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6617.5,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6618.3,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 29.9,
+       "count": 17,
+       "last": {
+        "pending": 5979,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.9,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 548.9,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 32.7,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.4,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 21,
+     "sidebar": 7349.3,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6995,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 6.4,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.6,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6977.9,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6978.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 33.5,
+       "count": 19,
+       "last": {
+        "pending": 5972,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28.5,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 521.0,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.5,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 22,
+     "sidebar": 7031.9,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6662.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 1.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.4,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6650.5,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6651.3,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 31.1,
+       "count": 19,
+       "last": {
+        "pending": 5977,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.2,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 542.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.2,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 23,
+     "sidebar": 6990.5,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6627.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.9,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6612.7,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6613.3,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 44.6,
+       "count": 31,
+       "last": {
+        "pending": 5964,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.7,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 516.3,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.5,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.6,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 24,
+     "sidebar": 7043.8,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6680.6,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.8,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6664.6,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6665.2,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 30.1,
+       "count": 18,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 536.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 31,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.5,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 25,
+     "sidebar": 7076,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6704.8,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.6,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.2,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6689.9,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6690.5,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 32.9,
+       "count": 18,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 30.2,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 548.6,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 32.4,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 26,
+     "sidebar": 7071.1,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6697.5,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.3,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6682.9,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6683.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 29.9,
+       "count": 19,
+       "last": {
+        "pending": 5976,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.4,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 541.3,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 30.1,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.7,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 27,
+     "sidebar": 7037.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6667.7,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 9.5,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6652.9,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6653.6,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 42.8,
+       "count": 24,
+       "last": {
+        "pending": 5972,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 30,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 530.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.6,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 28,
+     "sidebar": 7015.6,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6640.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4.1,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.4,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5996
+       }
+      },
+      "index:parallel": {
+       "ms": 6624.5,
+       "count": 1,
+       "last": {
+        "parallel": 5996
+       }
+      },
+      "index:fallback": {
+       "ms": 6625,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 33.5,
+       "count": 21,
+       "last": {
+        "pending": 5969,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 28,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 546.4,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 31,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.3,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 29,
+     "sidebar": 7055.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6688.4,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 4,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.1,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5995
+       }
+      },
+      "index:parallel": {
+       "ms": 6673.2,
+       "count": 1,
+       "last": {
+        "parallel": 5995
+       }
+      },
+      "index:fallback": {
+       "ms": 6673.8,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 27.7,
+       "count": 16,
+       "last": {
+        "pending": 5966,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 27.4,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 532.5,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 28.9,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.4,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    },
+    {
+     "trial": 30,
+     "sidebar": 6948.2,
+     "stages": {
+      "onload": {
+       "ms": 0,
+       "count": 1
+      },
+      "layout-ready": {
+       "ms": 0,
+       "count": 1
+      },
+      "createData": {
+       "ms": 6586.1,
+       "count": 1
+      },
+      "index:state": {
+       "ms": 3.6,
+       "count": 1
+      },
+      "index:scan": {
+       "ms": 10.6,
+       "count": 1,
+       "last": {
+        "scanned": 6000,
+        "missing": 5997
+       }
+      },
+      "index:parallel": {
+       "ms": 6570.8,
+       "count": 1,
+       "last": {
+        "parallel": 5997
+       }
+      },
+      "index:fallback": {
+       "ms": 6571.4,
+       "count": 1,
+       "last": {
+        "readCount": 0
+       }
+      },
+      "index:reconcile": {
+       "ms": 26.8,
+       "count": 17,
+       "last": {
+        "pending": 5978,
+        "updated": 0
+       }
+      },
+      "ensureSideLeaf:navigator": {
+       "ms": 29.6,
+       "count": 1
+      },
+      "mount:navigator": {
+       "ms": 531.7,
+       "count": 2,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      },
+      "ensureSideLeaf:inspector": {
+       "ms": 29.1,
+       "count": 1
+      },
+      "mount:inspector": {
+       "ms": 1.4,
+       "count": 1,
+       "last": {
+        "started": true,
+        "current": true
+       }
+      }
+     },
+     "blur": {
+      "sidebar": "saturate(1.5) blur(24px)",
+      "ribbon": "saturate(1.6) blur(18px)"
+     }
+    }
+   ]
+  }
+ },
+ "installed": {
+  ".obsidian/plugins/mi-planner/main.js": "8825f9e45b8346b1e61f47112b6e01e93892d183de72ba25de18cc082e4bd4b0",
+  ".obsidian/plugins/mi-planner/manifest.json": "5455c98d26b9de50fd39b7a9e03673fb0a383954a4f1c5783a815e55be911598",
+  ".obsidian/plugins/mi-planner/styles.css": "0cf43d72f8c975e551edbd771f89dcfd0e39ea9fda7511a95c3345452ac68d7e",
+  ".obsidian/themes/MI Aurora/manifest.json": "48acb1c9eb234b13481f73fa9424bc71b123efe30a3a5678db2e9339b4fff268",
+  ".obsidian/themes/MI Aurora/theme.css": "e3821d7d8606784c296e2ef6447d292711728a4b398c18c250b7e53080451af6"
+ },
+ "typingDeltaMs": 14.2
+}
