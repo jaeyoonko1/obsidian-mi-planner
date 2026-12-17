@@ -1,0 +1,206 @@
+.mi-root .mi-issue-filters {
+  display: grid;
+  gap: var(--mi-px-8);
+  padding: var(--mi-px-8) var(--mi-pad) var(--mi-px-10);
+  border-bottom: var(--mi-px-1) solid var(--mi-line);
+}
+
+.mi-root .mi-filter-toolbar,
+.mi-root .mi-filter-facets,
+.mi-root .mi-filter-chips,
+.mi-root .mi-filter-actions,
+.mi-root .mi-filter-pop-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mi-px-6);
+}
+
+.mi-root .mi-filter-basic {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mi-px-6);
+}
+
+.mi-root .mi-filter-basic > input {
+  flex: 1 1 var(--mi-px-220);
+  min-inline-size: var(--mi-px-140);
+}
+
+.mi-root .mi-filter-chips:not(:empty) {
+  flex-basis: 100%;
+}
+
+.mi-root .mi-filter-chip.btn {
+  min-inline-size: 0;
+  max-inline-size: min(100%, var(--mi-px-300));
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--mi-sel);
+  color: var(--mi-link-fg);
+}
+
+.mi-root .mi-filter-chip.btn:hover {
+  background: var(--mi-hover);
+}
+
+.mi-root .mi-filter-facets .btn.on {
+  background: var(--mi-sel);
+  color: var(--mi-link-fg);
+}
+
+.mi-root .mi-filter-facets .btn.on:hover {
+  background: var(--mi-hover);
+}
+
+.mi-root .mi-filter-expression {
+  display: flex;
+  align-items: start;
+  gap: var(--mi-px-8);
+}
+
+.mi-root .mi-filter-expression textarea {
+  flex: 1;
+  min-inline-size: 0;
+  font-family: var(--mi-font);
+  resize: vertical;
+  max-block-size: var(--mi-px-140);
+}
+
+.mi-root .mi-filter-example code { font: inherit; }
+
+.mi-root .mi-filter-example,
+.mi-root .mi-filter-message {
+  margin: var(--mi-px-4) 0 0;
+  color: var(--mi-meta-fg);
+  font-size: var(--mi-t-sm);
+  overflow-wrap: anywhere;
+}
+
+.mi-root .mi-filter-error,
+.mi-root .mi-filter-dialog [data-saved-error]:not([hidden]) {
+  color: var(--mi-error-fg);
+}
+
+.mi-root .mi-issue-filters [aria-invalid=true] {
+  border-color: var(--mi-error-fg);
+}
+
+.mi-root .mi-filter-pop.pop {
+  position: fixed;
+  inset: auto;
+  top: calc(var(--mi-filter-top) + var(--mi-px-4));
+  left: clamp(var(--mi-px-8), var(--mi-filter-left), calc(100vw - var(--mi-px-330) - var(--mi-px-8)));
+  width: min(var(--mi-px-330), calc(100vw - var(--mi-px-16)));
+  padding: var(--mi-px-10);
+  margin: 0;
+}
+
+.mi-root .mi-filter-pop.pop.mi-above {
+  top: auto;
+  bottom: calc(100vh - var(--mi-filter-bottom) + var(--mi-px-4));
+}
+
+.mi-root .mi-filter-pop-head {
+  justify-content: space-between;
+  margin-bottom: var(--mi-px-6);
+}
+
+.mi-root .mi-filter-pop > input {
+  width: 100%;
+}
+
+.mi-root .mi-filter-values {
+  margin-top: var(--mi-px-6);
+  max-block-size: min(var(--mi-px-240), calc(var(--mi-vh-80) / 2));
+  overflow: auto;
+}
+
+.mi-root .mi-filter-values label {
+  display: flex;
+  align-items: center;
+  gap: var(--mi-px-8);
+  min-block-size: var(--mi-row);
+  padding-inline: var(--mi-px-4);
+  border-radius: var(--mi-r-ctl);
+}
+
+.mi-root .mi-filter-values label:hover {
+  background: var(--mi-hover);
+}
+
+.mi-root .mi-filter-values small {
+  color: var(--mi-meta-fg);
+}
+
+.mi-root .mi-filter-pop fieldset {
+  display: flex;
+  gap: var(--mi-px-8);
+  min-inline-size: 0;
+  padding: var(--mi-px-4);
+  margin: 0;
+  border: 0;
+}
+
+.mi-root .mi-filter-pop fieldset label {
+  flex: 1;
+  display: grid;
+  gap: var(--mi-px-4);
+  font-size: var(--mi-t-sm);
+  color: var(--mi-meta-fg);
+}
+
+.mi-root .mi-filter-pop fieldset input {
+  min-inline-size: 0;
+  width: 100%;
+}
+
+.mi-root :is(.mi-filter-dialog, .mi-bulk-dialog) {
+  color: var(--mi-text);
+  background: var(--mi-bg-elev);
+  border: var(--mi-px-1) solid var(--mi-line-2);
+  border-radius: var(--mi-r-surface);
+  box-shadow: var(--mi-shadow);
+  padding: var(--mi-pad);
+  width: min(var(--mi-px-440), var(--mi-vw-92));
+  max-height: var(--mi-vh-80);
+  overflow: auto;
+}
+
+.mi-root .mi-filter-dialog h2 {
+  margin: 0;
+  font-size: var(--mi-t-lg);
+}
+
+.mi-root .mi-filter-dialog form,
+.mi-root .mi-filter-dialog-label {
+  display: grid;
+  gap: var(--mi-px-8);
+}
+
+.mi-root .mi-filter-dialog p {
+  margin: var(--mi-px-6) 0;
+  overflow-wrap: anywhere;
+}
+
+.mi-root .mi-filter-dialog .mi-filter-actions {
+  margin-top: var(--mi-px-8);
+}
+
+.mi-root .mi-filter-dialog-label :is(input, select) {
+  min-inline-size: 0;
+  width: 100%;
+}
+
+.mi-root .mi-issue-filters [hidden],
+.mi-root .mi-issues [hidden] {
+  display: none;
+}
+
+.mi-root .mi-issue-filters input[type=checkbox],
+.mi-root .mi-issues input[type=checkbox] {
+  margin: 0;
+}

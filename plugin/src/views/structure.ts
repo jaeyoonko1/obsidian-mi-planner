@@ -14,6 +14,7 @@ import { editLevels, notifyError, offerUndo, showDialog } from "./structure/dial
 import { copyIssues, jsonObject, readDefinitions, snapshotIssue, stepRefs, trashBranch } from "./structure/records";
 import { bindIcons, boardBarHtml, dueLabel, esc, levelIcon, mark, patchRow, statusRing, structureMarkup, tool } from "./structure/render";
 import { attachMembers, boardState, boardView, columns, moveBoard, widths, type BoardView, type Mode } from "./structureBoards";
+import { addRow, bindInline, editCell } from "./issueInline";
 
 export { icon };
 export { notifyError, offerUndo, showDialog } from "./structure/dialogs";
@@ -21,11 +22,10 @@ export { jsonObject, readDefinitions, stepRefs, trashBranch } from "./structure/
 export { bindIcons, dueLabel, esc, levelIcon, mark, statusRing, tool } from "./structure/render";
 
 interface ViewState extends Omit<BoardView, "selected" | "branchFolds"> {
-  boardId: string; branchFolds: Set<string>; selected: Set<string>; anchor: string; editing: string; ref: string; refFocus: boolean; titleDraft?: string;
+  boardId: string; branchFolds: Set<string>; selected: Set<string>; anchor: string; ref: string; refFocus: boolean;
 }
 type BoardEdit = { label: string; apply: (current: Board) => Board; writes: Write[] };
 const drafts = new WeakMap<Data, Map<string, BoardEdit>>();
-const titleDrafts = new WeakMap<Data, Map<string, string>>();
 const states = new WeakMap<HTMLElement, ViewState>();
 
 export const renderStructure: Render = (host, ctx, ref) => {
@@ -41,7 +41,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
   const saved = boardView(session.byBoard[boardId], all);
   const view: ViewState = previous?.boardId === boardId ? previous : {
     ...saved, boardId, branchFolds: new Set(saved.branchFolds), selected: new Set(saved.selected),
-    anchor: saved.cursor, editing: "", ref: "", refFocus: false,
+    anchor: saved.cursor, ref: "", refFocus: false,
   };
   states.set(stateRoot, view);
   const newRef = !!route || !!createScope || view.ref !== ref;
@@ -49,8 +49,6 @@ export const renderStructure: Render = (host, ctx, ref) => {
   view.ref = ref;
   const pending = drafts.get(data) ?? new Map<string, BoardEdit>();
   drafts.set(data, pending);
-  const titles = titleDrafts.get(data) ?? new Map<string, string>();
-  titleDrafts.set(data, titles);
   let reviewed = false;
   let loading = 0;
   let boardMessage = "";
@@ -69,7 +67,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
   let grouping = "status";
   let contiguous: string[] = [];
   let folds = new Set<string>();
-  let entries: Array<Row | { group: string; label: string; count: number }> = [];
+  let entries: Array<Row | { group: string; label: string; count: number; footer?: true }> = [];
   const stats = new Map<string, { done: number; total: number }>();
   let windowStart = 0;
   let windowSize = 0;
@@ -88,12 +86,21 @@ export const renderStructure: Render = (host, ctx, ref) => {
   const scroller = host.querySelector<HTMLElement>(".st")!;
   const body = host.querySelector<HTMLElement>("[data-structure-rows]")!;
   const header = scroller.querySelector<HTMLElement>(".sth")!;
+  const inlineArea = host.querySelector<HTMLElement>("[data-structure-inline]")!;
+  const childButton = inlineArea.querySelector<HTMLButtonElement>("[data-inline-child]")!;
+  let inlineParent = "";
+  let groupController: AbortController | undefined;
+  const inline = bindInline(host, ctx, {
+    defaults: () => ({}),
+    create: values => createInline(values, inlineParent),
+    saved: id => { offerUndo(stateRoot, ctx, id + " 저장"); },
+  }, listeners.signal);
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
   function persist(flush = false): void {
     if (!active() || !boardReady && (!all || view.mode === "free")) return;
     clearTimeout(saveTimer);
-    const { boardId: _, editing, anchor, ref, refFocus, titleDraft, ...rest } = view;
+    const { boardId: _, anchor, ref, refFocus, ...rest } = view;
     session.byBoard[boardId] = { ...rest, selected: [...view.selected], branchFolds: [...view.branchFolds] };
     dirty = true;
     const save = () => {
@@ -132,24 +139,26 @@ export const renderStructure: Render = (host, ctx, ref) => {
       (kids ? '<button type="button" class="tw' + (folds.has(issue.id) ? "" : " open") + '" data-action="fold" aria-label="' +
         (folds.has(issue.id) ? "펼치기" : "접기") + '" aria-expanded="' + !folds.has(issue.id) + '">' + icon("chev") + '</button>' : '<span class="tw"></span>') +
       levelIcon(level) + '<button type="button" class="no">' + esc(issue.id) + '</button>' +
-      (view.editing === issue.id ? '<input class="edit-in" data-title-input data-original="' + esc(issue.title) + '" aria-label="이슈 제목" value="' + esc(view.titleDraft ?? issue.title) + '">' :
-        '<button type="button" class="t mi-structure-title" title="' + esc(issue.title) + '" data-action="title">' + esc(issue.title) + '</button>') +
+      editCell(issue, "title").replace('class="mi-inline-cell tt"', 'class="mi-inline-cell t mi-structure-title" data-inline-dblclick') +
       mark(issue) + (parentLevel && level && parentLevel.rank >= level.rank ?
-        '<span class="inv" title="상위보다 수준이 높거나 같아요" aria-label="역순 수준">⤴</span>' : "") + '</div>' +
-      '<div class="meta clv">' + esc(level?.name ?? issue.level) + '</div><div><button type="button" class="stc" data-action="status" aria-label="' +
+        '<span class="inv" title="상위보다 수준이 높거나 같아요" aria-label="역순 수준">⤴</span>' : "") +
+      '<span class="mi-inline-fields mi-structure-inline-fields">' + editCell(issue, "assignee") + editCell(issue, "priority") + '</span></div>' +
+      '<div class="meta clv">' + esc(level?.name ?? issue.level) + '</div><div class="mi-structure-status"><button type="button" class="stc" data-action="status" aria-label="' +
       esc(issue.id) + (issue.status === "done" ? ' 완료 해제' : ' 완료') + '" aria-pressed="' + (issue.status === "done") + '">' + statusRing(issue.status) +
       ISSUE_STATUS_LABELS[issue.status] + (summary ? '<span class="meta tnum">' + summary.done + '/' + summary.total + '</span>' : "") +
-      '</button></div><div class="path cpath">' + esc(actualPath.map(item => item.title).join(" › ") || "최상위") + '</div>' +
+      '</button>' + editCell(issue, "status").replace(/>[^<]*<\/button>$/, '>⌄</button>') +
+      '</div><div class="path cpath">' + esc(actualPath.map(item => item.title).join(" › ") || "최상위") + '</div>' +
       '<div>' + (issue.step ? '<button type="button" class="pslink" data-action="step" title="' + esc(issue.step) + '">' +
         icon("box") + esc(linked ? linked.plan.plan + " · " + linked.step.code : issue.step) + '</button>' : '<span class="meta">—</span>') +
-      '</div><div>' + esc(issue.requester || "—") + '</div><div class="mi-structure-due">' + dueLabel(issue.due, ctx.today) + '</div>' +
+      '</div><div>' + esc(issue.requester || "—") + '</div><div class="mi-structure-due">' +
+      editCell(issue, "due").replace(/>[^<]*<\/button>$/, () => '>' + dueLabel(issue.due, ctx.today) + '</button>') + '</div>' +
       (view.columns.includes(7) ? '<div class="mi-board-rank"><button type="button" data-action="priority" aria-label="' +
         esc(issue.id) + ' 중요도 ' + ISSUE_PRIORITY_LABELS[issue.priority] + '" data-priority="' + issue.priority + '">' +
         ISSUE_PRIORITY_LABELS[issue.priority] + '</button></div>' : "") + '</div>';
   }
 
   function drawRows(force = false): void {
-    if (view.editing && !force) return;
+    if (body.querySelector("[data-inline-editor], [data-inline-held]")) return;
     const dense = entries.length > 200;
     const height = parseFloat(host.ownerDocument.defaultView?.getComputedStyle(host).getPropertyValue("--mi-srh") ?? "") || 26;
     // Shift by one overscan block at a time, keeping at least half a block
@@ -160,13 +169,14 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const first = Math.min(entries.length - size, Math.max(0, block * overscan));
     const last = first + size;
     if (!force && windowStart === first && windowSize === size) return;
-    const rowsHtml = (lo: number, hi: number) => entries.slice(lo, hi).map(item => "issue" in item ? rowHtml(item) :
+    const rowsHtml = (lo: number, hi: number) => entries.slice(lo, hi).map(item => "issue" in item ? rowHtml(item) : item.footer ?
+        '<div class="mi-structure-group-add" data-inline-group="' + esc(item.group) + '">' + addRow(item.label + " 이슈 추가") + '</div>' :
         '<div class="gh mi-structure-group" data-group="' + esc(item.group) + '"><button type="button" class="pslink" data-action="group-fold" aria-expanded="' +
         !folds.has(item.group) + '">' + icon(folds.has(item.group) ? "chev" : "chevd") +
         (grouping === "status" ? statusRing(item.group as Issue["status"]) : "") + esc(item.label) +
         '<span class="meta">' + item.count + '</span></button></div>').join("");
     const previous = windowStart;
-    const reuse = dense && !force && size === windowSize && Math.abs(first - previous) < size;
+    const reuse = dense && view.mode !== "class" && !force && size === windowSize && Math.abs(first - previous) < size;
     windowStart = first;
     windowSize = size;
     // A circular pool preserves overlapping rows. Flex order and reading-flow
@@ -191,12 +201,24 @@ export const renderStructure: Render = (host, ctx, ref) => {
     }
     body.classList.toggle("mi-structure-window", dense);
     const spacer = (count: number) => dense ? '<div class="mi-structure-spacer" aria-hidden="true" style="--mi-count:' + count + '"></div>' : "";
+    groupController?.abort();
     body.innerHTML = entries.length ? spacer(first) + rowsHtml(first, last) + spacer(entries.length - last)
       : '<div class="empty">' + esc(loadError || ((!all || view.mode === "free") && !boardReady ? "보드를 불러오는 중이에요." :
         view.query || view.incomplete ? "검색 조건에 맞는 이슈가 없어요." :
         !all && !tree.nodes.size ? "이슈 불러오기로 보드에 원본을 연결하세요." :
         view.focus ? "하위 이슈가 없어요." : "이슈가 없어요. 이슈를 추가하거나 오늘 일지에서 Ctrl+Shift+Enter를 누르세요.")) + '</div>';
     bindIcons(body);
+    if (view.mode === "class") {
+      groupController = new AbortController();
+      const key = grouping;
+      for (const group of body.querySelectorAll<HTMLElement>("[data-inline-group]")) {
+        bindInline(group, ctx, {
+          defaults: () => ({}),
+          create: values => createInline(values, view.focus, { key, value: group.dataset.inlineGroup! }),
+          saved: id => offerUndo(stateRoot, ctx, id + " 저장"),
+        }, groupController.signal);
+      }
+    }
     slots.length = 0;
     if (dense) {
       for (let i = first; i < last; i++) {
@@ -331,8 +353,9 @@ export const renderStructure: Render = (host, ctx, ref) => {
       }
       entries = groupOptions(grouping, levels, fields, issues).flatMap(([group, label]): typeof entries => {
         const rows = (groups.get(group) ?? []).sort(compare);
-        if (!rows.length && (!all || query || view.incomplete)) return [];
-        return [{ group, label, count: rows.length }, ...(folds.has(group) ? [] : rows.map(issue => ({ issue, depth: 0 })))];
+        if (!rows.length && (query || view.incomplete)) return [];
+        return [{ group, label, count: rows.length }, ...(folds.has(group) ? [] :
+          [...rows.map(issue => ({ issue, depth: 0 })), { group, label, count: rows.length, footer: true as const }])];
       });
     } else entries = view.mode === "free" && !boardReady ? [] : visibleRows(tree, folds, view.focus);
     if (view.mode !== "class" && (query || view.incomplete)) entries = entries.filter(item => "issue" in item && matches(item.issue));
@@ -367,8 +390,9 @@ export const renderStructure: Render = (host, ctx, ref) => {
     toolbar.querySelector<HTMLButtonElement>('[data-action="definitions"]')!.disabled = !configReady;
     bindIcons(toolbar);
     updateSelection();
+    inlineArea.hidden = !boardReady || view.mode === "class" && entries.some(entry => "footer" in entry);
     drawRows(true);
-    if (boardReady && !ctx.selection.note && !view.editing && !busy && host.getClientRects().length) syncSelection();
+    if (boardReady && view.cursor && !ctx.selection.note && !inline.busy() && !busy && host.getClientRects().length) syncSelection();
   }
 
   function syncSelection(): void {
@@ -378,6 +402,10 @@ export const renderStructure: Render = (host, ctx, ref) => {
   }
 
   function updateSelection(): void {
+    childButton.disabled = !view.cursor && !inlineParent;
+    childButton.setAttribute("aria-pressed", String(!!inlineParent));
+    inlineArea.querySelector("[data-inline-context]")!.textContent = inlineParent
+      ? "하위 · " + (data.issues.get(inlineParent)?.title ?? inlineParent) : "최상위";
     const count = toolbar.querySelector<HTMLElement>("[data-selected-count]");
     if (count) count.textContent = view.selected.size > 1 ? view.selected.size + "개 선택" : "";
     for (const row of Array.from(body.querySelectorAll<HTMLElement>("[data-issue]"))) {
@@ -417,12 +445,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const visible = contiguous.includes(id);
     if (!visible) return;
     reveal(id);
-    if (view.editing !== id) view.titleDraft = titles.get(id);
-    view.editing = id;
-    drawRows(true);
-    const input = body.querySelector<HTMLInputElement>("[data-title-input]");
-    input?.focus();
-    input?.select();
+    body.querySelector<HTMLButtonElement>('[data-inline-id="' + CSS.escape(id) + '"][data-inline-field="title"]')?.click();
   }
 
   function setFolded(keys: Set<string>): void {
@@ -527,7 +550,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     loadError = "";
   }
 
-  async function changeBoard(edit: BoardEdit, retry = false): Promise<void> {
+  async function changeBoard(edit: BoardEdit, retry = false, retainConflict = true): Promise<void> {
     if (!boardReady || !active()) throw new Error("보드를 다시 연 다음 시도하세요.");
     if (!retry && pending.has(boardId)) throw new Error("저장하지 못한 초안을 먼저 확인하세요.");
     const next = edit.apply(board);
@@ -538,6 +561,10 @@ export const renderStructure: Render = (host, ctx, ref) => {
       await data.commit(edit.label, [{ path, expected: boardText, text }, ...edit.writes]);
     } catch (error) {
       if (!(error instanceof Error) || error.name !== "Conflict") throw error;
+      if (!retainConflict) {
+        await reloadBoard();
+        throw new Error("다른 변경이 있습니다. 최신 배치를 확인한 뒤 추가를 다시 누르세요.");
+      }
       pending.set(boardId, edit);
       reviewed = false;
       redraw();
@@ -643,7 +670,8 @@ export const renderStructure: Render = (host, ctx, ref) => {
     }
   }
 
-  async function addMember(values: Partial<Issue>, source: Issue | undefined, where: "after" | "child" | "root"): Promise<Issue> {
+  async function addMember(values: Partial<Issue>, source: Issue | undefined, where: "after" | "child" | "root",
+    retainConflict = true): Promise<Issue> {
     // Board placement and ID allocation must share one undo entry. New board rows have no journal date.
     const path = "MI/.mi/ids.json";
     const expected = await data.read(path);
@@ -654,17 +682,36 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const now = new Date().toISOString();
     const fields = issueToFrontmatter({ ...issue.fields, mi_type: "issue", mi_id: id, title: issue.title, level: issue.level,
       aliases: [issue.title], status: issue.status, priority: issue.priority, parent: "", mi_order: issue.order,
-      requester: issue.requester, mark: issue.mark, planned: "", due: "", step: "", created: now, updated: now });
+      requester: issue.requester, mark: issue.mark, planned: issue.planned, due: issue.due, step: issue.step,
+      ...("assignee" in issue ? { assignee: issue.assignee } : {}),
+      ...("labels" in issue ? { labels: issue.labels } : {}), created: now, updated: now });
     const writes: Write[] = [
       { path, expected, text: JSON.stringify({ ...ids, T: sequence }, null, 2) + "\n" },
       { path: issue.path, text: "---\n" + stringifyYaml(fields).trimEnd() + "\n---\n", expected: null },
     ];
     await changeBoard({ label: "이슈 추가", writes, apply: current => {
-      const next = attachMembers(current, [id]);
+      const next = all ? current : attachMembers(current, [id]);
       if (!source || where === "root") return next;
       return moveBoard(next, new Map(data.issues).set(id, issue), [id], source.id, where === "child" ? "inside" : "after");
-    } });
+    } }, false, retainConflict);
     return issue;
+  }
+
+  async function createInline(values: Partial<Issue>, parentId: string, group?: { key: string; value: string }): Promise<Issue> {
+    if (!boardReady || busy) throw new Error("구조를 저장 중이에요. 완료 후 다시 추가하세요.");
+    const parent = parentId ? tree.nodes.get(parentId) : undefined;
+    if (parentId && !parent) throw new Error("상위 이슈를 찾을 수 없어요. 추가 위치를 다시 선택하세요.");
+    if (group && (view.mode !== "class" || group.key !== grouping)) {
+      throw new Error("분류 기준이 바뀌었어요. 기존 분류로 돌아가거나 Esc로 초안을 취소하세요.");
+    }
+    const placed = !all || view.mode === "free";
+    const grouped = group ? groupPatch({ fields: values.fields ?? {} } as Issue, group.key, group.value, fields, levels) : {};
+    const draft: Partial<Issue> = {
+      level: childLevel(levels, parent), ...grouped, ...values, parent: placed ? "" : parentId,
+    };
+    const added = placed ? await addMember(draft, parent, parent ? "child" : "root", false) : await ctx.createIssue(draft);
+    if (active() && parent) setFolded(new Set([...folds].filter(id => id !== parent.id)));
+    return added;
   }
 
   async function add(where: "after" | "child" | "root"): Promise<void> {
@@ -783,56 +830,6 @@ export const renderStructure: Render = (host, ctx, ref) => {
     });
   }
 
-  function saveTitle(input: HTMLInputElement, cancel = false): void {
-    const id = view.editing;
-    if (!id || input.dataset.finished || !active()) return;
-    const previous = data.issues.get(id)?.title;
-    const title = input.value.trim();
-    if (!title && !cancel) {
-      ctx.notify("이슈 제목을 입력하세요.");
-      input.value = previous ?? "";
-    }
-    input.dataset.finished = "1";
-    view.titleDraft = undefined;
-    if (cancel || !title || previous === title) {
-      titles.delete(id);
-      view.editing = "";
-      drawRows(true);
-      scroller.focus();
-      return;
-    }
-    input.readOnly = true;
-    titles.set(id, title);
-    const save = async () => {
-      const issue = data.issues.get(id);
-      if (!issue) throw new Error("원본 이슈가 없어요. 휴지통을 확인하세요.");
-      const source = await snapshotIssue(data, issue);
-      const current = source.fields.title;
-      if (current !== input.dataset.original) {
-        input.dataset.original = String(current);
-        throw new Error("다른 변경이 있습니다. 최신 제목 ‘" + current + "’을 확인하고 Enter로 다시 적용하거나 Esc로 취소하세요.");
-      }
-      await ctx.patchIssue(id, { title }, {path:issue.path, text:source.text});
-    };
-    void save().then(() => {
-      if (titles.get(id) === title) titles.delete(id);
-      if (!active()) return;
-      view.editing = "";
-      offerUndo(stateRoot, ctx, "제목을 바꿨어요.");
-      redraw();
-      scroller.focus();
-      ctx.refresh();
-    }, error => {
-      notifyError(ctx, error);
-      if (!active()) return;
-      view.titleDraft = title;
-      view.editing = id;
-      input.readOnly = false;
-      delete input.dataset.finished;
-      input.focus();
-    });
-  }
-
   function search(input: HTMLInputElement): void {
     view.query = input.value;
     boardMessage = "";
@@ -847,7 +844,20 @@ export const renderStructure: Render = (host, ctx, ref) => {
 
   host.addEventListener("click", event => {
     const target = event.target as HTMLElement;
-    if (target.closest("dialog")) return;
+    if (target.closest("[data-inline-child]")) {
+      inlineParent = inlineParent ? "" : view.cursor;
+      updateSelection();
+      inline.focusAdd();
+      return;
+    }
+    if (target.closest("dialog, [data-inline-add], [data-inline-editor]")) return;
+    const cell = target.closest<HTMLElement>("[data-inline-field]");
+    if (cell && cell.dataset.inlineField !== "title") return;
+    if (cell && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      const id = cell.dataset.inlineId!;
+      if (event.detail <= 1 && (id !== view.cursor || view.selected.size !== 1)) choose(id);
+      return;
+    }
     const scope = target.closest<HTMLElement>("[data-board-scope]")?.dataset.boardScope as BoardScope | undefined;
     if (scope) { void run(() => switchScope(scope), false); return; }
     const newScope = target.closest<HTMLElement>("[data-board-new]")?.dataset.boardNew as BoardScope | undefined;
@@ -979,21 +989,24 @@ export const renderStructure: Render = (host, ctx, ref) => {
       view.anchor = id;
       clearTimeout(detail);
       updateSelection();
-    } else if (action === "title" && !view.editing && event.detail < 2) {
-      if (id !== view.cursor || view.selected.size !== 1) choose(id);
-      edit(id);
-      return;
     } else choose(id);
     persist();
     scroller.focus();
   }, options);
   body.addEventListener("dblclick", event => {
     const id = (event.target as HTMLElement).closest<HTMLElement>("[data-issue]")?.dataset.issue;
-    if (id && !(event.target as HTMLElement).closest("input,[data-action=step],[data-action=fold]")) ctx.select({ issue: id });
+    if (id && !(event.target as HTMLElement).closest("input,[data-inline-editor],[data-inline-field]:not([data-inline-field=title]),[data-action=step],[data-action=fold]")) ctx.select({ issue: id });
   }, options);
-  body.addEventListener("focusout", event => {
-    const input = event.target as HTMLInputElement;
-    if (input.matches("[data-title-input]")) saveTitle(input);
+  host.addEventListener("mi-inline-idle", () => {
+    if (inline.busy() || body.querySelector("[data-inline-held]")) return;
+    const focused = host.ownerDocument.activeElement;
+    const group = focused?.closest<HTMLElement>("[data-inline-group]")?.dataset.inlineGroup;
+    const id = focused?.closest<HTMLElement>("[data-inline-id]")?.dataset.inlineId;
+    redraw();
+    if (id && focused && !focused.isConnected) reveal(id);
+    if (group !== undefined && focused && !focused.isConnected) {
+      body.querySelector<HTMLElement>('[data-inline-group="' + CSS.escape(group) + '"] [data-inline-input=title]')?.focus();
+    }
   }, options);
   scroller.addEventListener("scroll", () => { view.scroll = scroller.scrollTop; view.left = scroller.scrollLeft; persist(); drawRows(); }, options);
   const resize = new ResizeObserver(() => drawRows());
@@ -1005,7 +1018,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     redrawQueued = true;
     queueMicrotask(() => {
       redrawQueued = false;
-      if (active() && !busy && !view.editing) redraw();
+      if (active() && !busy && !inline.busy()) redraw();
     });
   });
 
@@ -1022,11 +1035,6 @@ export const renderStructure: Render = (host, ctx, ref) => {
   host.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229 || (event.target as HTMLElement).closest("dialog")) return;
     const target = event.target as HTMLElement;
-    if (target.matches("[data-title-input]") && (event.key === "Enter" || event.key === "Escape")) {
-      event.preventDefault();
-      saveTitle(target as HTMLInputElement, event.key === "Escape");
-      return;
-    }
     if (target !== scroller) return;
     const key = event.key;
     const id = view.cursor;
@@ -1066,7 +1074,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     highlight = null;
   }
   scroller.addEventListener("dragstart", event => {
-    if ((event.target as HTMLElement).closest("input")) { event.preventDefault(); return; }
+    if ((event.target as HTMLElement).closest("input,[data-inline-field],[data-inline-editor],[data-inline-add]")) { event.preventDefault(); return; }
     drag = (event.target as HTMLElement).closest<HTMLElement>("[data-issue]")?.dataset.issue ?? "";
     if (drag && event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
@@ -1118,8 +1126,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     scroller.scrollLeft = view.left;
     drawRows();
     if (direct) reveal(direct);
-    if (view.editing) edit(view.editing);
-    else if (view.refFocus) scroller.focus({ preventScroll: true });
+    if (view.refFocus) scroller.focus({ preventScroll: true });
     if (newRef && createScope) requestName(createScope);
     if (newRef || session.lastBoardId !== boardId || !previous) announce();
   }
@@ -1139,7 +1146,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const changed = JSON.stringify(definitions.value) !== JSON.stringify(result.value);
     definitions = result;
     configReady = true;
-    if (!view.editing && boardReady && changed) redraw();
+    if (!inline.busy() && boardReady && changed) redraw();
     else {
       const button = toolbar.querySelector<HTMLButtonElement>('[data-action="definitions"]');
       if (button) button.disabled = false;
@@ -1149,15 +1156,12 @@ export const renderStructure: Render = (host, ctx, ref) => {
   if (data.plans.size > 0) void stepRefs(data).then(result => {
     if (!active()) return;
     links = result;
-    if (!view.editing && entries.some(item => "issue" in item && links.has(item.issue.step))) drawRows(true);
+    if (!inline.busy() && entries.some(item => "issue" in item && links.has(item.issue.step))) drawRows(true);
   }, error => { if (active()) notifyError(ctx, error); });
   return () => {
     const focused = host.ownerDocument.activeElement;
     view.refFocus = focused === scroller;
-    if (view.editing) {
-      view.titleDraft = body.querySelector<HTMLInputElement>("[data-title-input]")?.value;
-      if (view.titleDraft !== undefined) titles.set(view.editing, view.titleDraft);
-    }
+    groupController?.abort();
     clearTimeout(detail);
     if (dirty) persist(true);
     clearTimeout(saveTimer);

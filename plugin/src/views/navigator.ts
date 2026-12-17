@@ -152,7 +152,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const slot = host.querySelector<HTMLElement>('.mi-board-nav');
     if (!slot) return;
     const row = (id: string, name: string, count: number) =>
-      `<button type="button" class="nv${id === currentBoard ? ' on' : ''}" data-board-id="${esc(id)}"${
+      `<button type="button" class="nv${id === currentBoard ? ' mi-board-current' : ''}" data-board-id="${esc(id)}"${
         id === currentBoard ? ' aria-current="true"' : ''}>${icon('tree', 'xs')}<span class="mi-board-nav-name">${esc(name)}</span><span class="ct">${count}</span></button>`;
     const scopes = (['personal', 'department'] as const).map(scope =>
       `<button type="button" data-board-nav-scope="${scope}" aria-pressed="${scope === boardScope}">${boardScopeLabels[scope]}</button>`).join('');
@@ -200,14 +200,17 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   }
 
   const nav = (kind: Kind, glyph: MiIcon, label: string, count?: string | number) =>
-    `<button type="button" class="nv${ref === kind ? ' on' : ''}" data-nav="${kind}"${kind === 'today' ? ` aria-label="오늘 · 미완료 ${c.today}건"` : ''}>${icon(glyph)}<span>${label}</span>${count === undefined ? '' : `<span class="ct${kind === 'tasks' && c.overdue ? ' warn' : ''}">${count}</span>`}</button>`;
+    `<button type="button" class="nv${ref === kind ? ' on' : ''}" data-nav="${kind}"${ref === kind ? ' aria-current="page"' : ''}${kind === 'today' ? ` aria-label="오늘 · 미완료 ${c.today}건"` : ''}>${icon(glyph)}<span>${label}</span>${count === undefined ? '' : `<span class="ct${kind === 'tasks' && c.overdue ? ' warn' : ''}">${count}</span>`}</button>`;
   const treeRow = (depth: number, glyph: MiIcon, label: string, attrs: string, group = false, expanded = false, count = '', noteId?: string) =>
     `<button type="button" class="tr" ${indent(depth)} ${attrs}${group ? ` aria-expanded="${expanded}"` : ''}><span class="tw${expanded ? ' open' : ''}">${group ? icon('chev', 'xs') : ''}</span>${noteId ? noteGlyph(noteId, glyph) : icon(glyph)}<span class="lb">${esc(label)}</span>${count ? `<span class="rt">${count}</span>` : ''}</button>`;
   const childTool = (path:string) => `<button type="button" class="ib mi-tree-add" data-add-page="${esc(path)}" aria-label="하위 페이지 추가" title="하위 페이지 추가">${icon('plus','xs')}</button>`;
   const tool = (action: string, glyph: MiIcon, label: string) => `<button type="button" data-action="${action}" class="ib" aria-label="${label}" title="${label}">${icon(glyph, 'xs')}</button>`;
-  host.innerHTML = `<div id="lbody"><button type="button" class="find" data-action="palette">${icon('search')}<span>찾기 · 이동 · 명령</span><span class="sp"></span><kbd>Ctrl K</kbd></button>${nav('today', 'sun', '오늘', c.today)}${nav('tasks', 'check', '할일', c.overdue ? `지남 ${c.overdue} · ${c.tasks}` : c.tasks)}${nav('week', 'cal', '주간 일지')}${nav('month', 'calm', '월간 일지')}${nav('structure', 'tree', '구조', data.issues.size)}${nav('evaluation', 'table', '평가 현황판')}<div class="sec"><span>제품 · Step</span><span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div><div class="mi-products"></div><div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div><div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div></div><div class="sfoot"><span class="dot"></span><span>볼트 · 로컬</span><span class="sp"></span>${tool('settings', 'gear', '볼트 설정')}</div>`;
-  host.querySelector('[data-nav="structure"]')!.insertAdjacentHTML('afterend',
-    '<div class="mi-board-nav" role="group" aria-label="Structure 보드"></div>');
+  const issueSection = `<div class="sec" id="mi-issue-nav-label">이슈</div>
+    <div class="mi-issue-nav" role="group" aria-labelledby="mi-issue-nav-label">
+      ${nav('issues', 'search', '이슈 검색')}${nav('kanban', 'cols', '칸반')}${nav('structure', 'tree', '구조', data.issues.size)}
+    </div><div class="sec" id="mi-saved-structure-label">저장한 구조</div>
+    <div class="mi-board-nav" role="group" aria-labelledby="mi-saved-structure-label"></div>`;
+  host.innerHTML = `<div id="lbody"><button type="button" class="find" data-action="palette">${icon('search')}<span>찾기 · 이동 · 명령</span><span class="sp"></span><kbd>Ctrl K</kbd></button>${nav('today', 'sun', '오늘', c.today)}${nav('tasks', 'check', '할일', c.overdue ? `지남 ${c.overdue} · ${c.tasks}` : c.tasks)}${nav('week', 'cal', '주간 일지')}${nav('month', 'calm', '월간 일지')}${issueSection}${nav('evaluation', 'table', '평가 현황판')}<div class="sec"><span>제품 · Step</span><span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div><div class="mi-products"></div><div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div><div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div></div><div class="sfoot"><span class="dot"></span><span>볼트 · 로컬</span><span class="sp"></span>${tool('settings', 'gear', '볼트 설정')}</div>`;
   boardMarkup = '';
   drawIcons(host);
   paintBoards();

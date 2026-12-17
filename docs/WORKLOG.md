@@ -1,5 +1,44 @@
 # 작업 기록
 
+## 2026-12-17 · WP-38 · 0.6.0 이슈 검색·칸반·바로 입력 통합
+
+### 변경과 복귀
+
+- [통합 계획 Task 10](superpowers/plans/2026-12-17-jira-issues-kanban.md)의 W1 조회·저장, W2 공통 필터, W3 보드, W4 입력·탐색 계약을 대조했다. 실제 색인과 Store를 사용한다. 잘못된 링크를 구분하는 선택 속성 `FilterHost.invalidRef`를 추가했다. 저장 필터는 호스트 UUID를 쓴다.
+- `plugin/src/views/issueFilters.ts`, `issues.ts`, `kanban.ts`, `plugin/src/host.ts`, `plugin/src/main.ts`에서 잘못된 식·조합 중 입력·빈 내 이름을 검사한다. 조건 전달과 필터 복사·덮어쓰기를 막고 이름 변경과 서울 날짜 전환 때 결과와 선택을 재평가한다. 외부 변경으로 입력 중인 레인이 사라질 때 저장 또는 Esc까지 교체를 보류한다.
+- `plugin/src/views/inspector.ts`, `issueInline.ts`에서 이전 타입 우회 코드를 걷고 최신 색인으로 라벨을 변경한다. `plugin/styles/`의 issues, kanban, issue-filters, issue-inline, tokens와 관련 뷰에서 글꼴·호버·기본 버튼·입력 행·열 너비를 조정했다.
+- `qa/`의 issues, kanban, issue-inline, issue-navigation, consistency, hover, motion, update 및 wp38-perf 시험을 보강했다. 한·영 README, UX·범위·WP·결정 O-39/40·릴리스 노트·현재 상태와 플러그인 manifest·package·lock, `tools/release/package.mjs`, `tools/orchestra/`의 pilot-check·update-check를 0.6.0에 맞췄다. 외부 API·DB 마이그레이션·환경 변수·배포 매니페스트·CI·의존성 변경은 없다.
+- 합성 볼트의 숨김 폴더 포함 복사본을 0.5.5 → 0.6.0 → 0.5.5 → 0.6.0 순으로 열었다. 구버전에서 제목을 실제 수정한 뒤 별칭·본문·미지 키·담당자·라벨·일지 연결, 필터와 칸반 순서 원문, 오늘·구조 재진입을 확인했다. 복귀 시 두 JSON을 보존한다. 버전 복귀만으로 상태 변경이 취소되지 않으므로 필요하면 undo 또는 보관 원본을 파일별로 대조한다.
+
+### 1만 이슈 실앱 성능
+
+격리 Obsidian 1.13.7, 1440×900, 소프트웨어 렌더링. 색인이 준비된 동일 합성 볼트에서 매회 검색과 칸반 탭을 새로 열었다. 앱 시작·볼트 색인 시간은 제외했다. 동작별 30회, 오름차순 15번째와 29번째 값이며 단위는 ms다.
+
+| 동작 | p50 | p95 |
+| --- | ---: | ---: |
+| 검색 탭 첫 열기 | 368.2 | 433.6 |
+| 웜 검색, 5천 건 일치 | 127.8 | 183.6 |
+| 1만 건 제목 정렬 | 99.7 | 134.5 |
+| 검색에서 칸반 전환 | 306.6 | 389.9 |
+| 카드 한 장 이동·저장·표시 | 712.3 | 867.4 |
+
+보드 전환 p95가 처음 717.4ms였다. CDP CPU 프로파일에서 열별 카드 높이 측정과 DOM 쓰기가 반복돼 레이아웃 계산이 늘어나는 것을 확인했다. 공통 측정 요소를 두고 모든 열의 범위를 먼저 읽은 뒤 달라진 카드만 그리며 빈 조건의 중복 정렬을 생략했다. 전환 p95는 389.9ms로 줄었으나 300ms를 넘는다. 정렬은 헤더 변경 뒤 실제 행 교체까지 측정했다. 최대 표 행 26개, 카드 40개(기존 64개), 보드 하위 요소 1,230개(기존 1,830개). 검색·정렬 중 이슈 파일 읽기 0회, 이동 30회에 Store 커밋 30회. 첫 키·마지막 키와 화면 높이 기반 행 상한도 확인했다.
+
+### 검증 내역
+
+저장소 루트에서 빌드·단위·배포 명령을 실행했고 아래 Playwright 인자는 `plugin/`에서 `npx playwright test` 뒤에 붙였다. 외부 연결을 차단하고 격리 프로필과 루프백 CDP를 사용했다. 초기 캐시 권한 오류로 수집 전 중단, 실행 파일 탐색 실패 2건(23건 미실행), GPU 종료 3건(22건 미실행) 후 작업 트리 임시 캐시, 로컬 실행 파일, `--in-process-gpu --disable-gpu`로 실행했다. 설정 창 유지가 필요한 경우 `MI_QA_KEEP_SETTINGS=1`을 사용했고 팔레트와 알림 검사는 기본 창 닫기 동작으로 분리했다.
+
+- `npm --prefix plugin run build` 성공(strict tsc와 번들). 별도 lint 스크립트 없음. `npm --prefix plugin test` 첫 실행 232 통과·2 생략, `MI_PRODUCT_BROWSER_TEST=1`로 234 통과·0 실패(최종 재검사 동일). 모든 실행은 `NODE_OPTIONS=--test-skip-pattern=^Update.fast-forwards`로 Git 쓰기 시험 1건을 수집 대상에서 제외했다.
+- `issues kanban issue-inline issue-navigation` 초기 22 통과·4 실패. 상세 패널의 최신 라벨을 읽도록 수정하고 YAML 인용 여부와 제목 input 값을 검증하도록 시험을 고쳤다. 팔레트는 설정 창 영향이 있었다. 기본 창 동작 재실행 20 통과·6 실패는 모두 기존 렌더러 `illegal access`. 별도 `-g visual` 8 통과·0 실패.
+- `wp24-boards wp24-storage journal011 access011 storage` 25 통과·4 실패. 렌더러 3건과 노트 편집기 표시 대기 1건이다. `issue-inline issue-navigation issues wp24-storage consistency` 중 실패 관련 6건 재검사 4 통과·2 실패. `issue-navigation wp24-storage access011` 중 5건 재검사 4 통과·1 실패(S12 렌더러). Step 및 노트 검사는 재실행 통과했다.
+- `consistency motion` 중 신규 표본 1 통과·1 실패 후 글꼴 수정. `consistency hover motion` 8 통과·5 실패 후 호버 커서와 창 조건을 교정했다. `hover motion` 재검사 5 통과·2 실패(렌더러), 최종 `consistency` 6 통과·0 실패.
+- `kanban -g "invalid drafts"` 수정 전 1 실패. `kanban -g "invalid drafts|lane draft"` 독립 검토 후 보강한 두 재현은 수정 전 2 실패, 수정 후 2 통과. `wp38-perf` 첫 측정은 가상 범위 밖의 카드 선택으로 1 실패, 보류 열의 표시 카드로 고친 뒤 3회 각 1 통과. 임시 진단 `wp38-profile` 1 통과, 호환성 `wp38-roundtrip` 1 통과.
+- `node tools/release/github-assets.mjs` 성공, `node --test tools/release/install-test.mjs` 15 통과·0 실패(최종 재검사 동일). `node tools/build-release.mjs`는 작업 트리에 기존 040 이미지가 없어 두 번 중단됐다. `aurora.spec.ts -g "Aurora matrix (dark|light) normal"` 2 통과로 합성 오늘·노트 이미지 4장을 생성한 뒤 ZIP 빌드 성공. `release/github/0.6.0/` 자산 10개와 `release/MI-Planner-0.6.0.zip`을 생성하고 개별 자산 7개와 ZIP 두 개의 SHA-256을 대조했다.
+
+- 최종 분리 실행 `issues kanban issue-inline issue-navigation --grep-invert "palette and restore"` 26 통과·0 실패, `kanban -g "damaged query"` 1 통과·0 실패, `issue-navigation update.spec.ts access011 motion -g "palette and restore|ZIP 설치|S12 Ctrl|palette motion dark"` 4 통과·0 실패. 재검사에서 같은 항목을 중복 계산하지 않으면 WP-38 28/28, 기존 회귀 29/29, 일관성·호버·모션 13/13, ZIP 업데이트 1/1이 각각 한 번 이상 통과했다. 설정 창 종료 시 렌더러 오류 자체는 남는다.
+- 시각 검토 — `qa/screens/WP-38/{issues,kanban,inline,navigation}-{dark,light}.png` 8장 모두 1440×900이다. 합성 화면을 직접 열어 기존 시안의 목록·구조와 0.5.x 규칙을 대조했다. 한 글꼴, 기본 모드의 필터 저장과 고급 모드의 적용 버튼, 행 호버와 키보드 초점, 제목·메타 대비를 확인했다. 검색 표는 가로 스크롤을 유지한다. 칸반의 네 번째 열과 하단 입력이 잘리던 부분을 고쳐 기본 네 열이 양쪽 패널 사이에 보인다.
+- 미실행 — Git 쓰기가 필요한 업데이트 단위·실앱 시험, 기존 중첩 iframe 6건, 물리 한글 IME와 최저 지원 버전. 실제 회사 데이터·외부 네트워크·새 패키지·Git 쓰기·게시 없이 진행했다. QA용 GPU 플래그는 검증 후 제거했다.
+
 ## 2026-12-17 · WP-37 · 0.5.5 한글 조합 중 링크 추천과 찾기
 
 - 한 일 — `[[` 뒤 조합 글자를 검색에만 반영하고(compositionupdate) 확정 후 다시 계산한다. IME가 커서를 옮겨도 후보를 유지하고, 조합 중 클릭으로 링크가 삽입되지 않게 했다. Ctrl+F는 찾기 막대 안의 입력만 조합 중에 처리한다. Plan·Structure 검색은 입력칸을 다시 그릴 수 있어 범위에서 뺐다.

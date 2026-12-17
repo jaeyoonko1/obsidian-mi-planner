@@ -6,6 +6,7 @@ import { LEVEL_COLORS } from "../../core/structure/definitions";
 import type { MiIcon } from "../../ui/icons";
 import { drawIcons, esc as escapeText, icon } from "../../util/dom";
 import type { BoardView } from "../structureBoards";
+import { addRow } from "../issueInline";
 
 export function esc(value: unknown): string {
   return escapeText(String(value ?? ""));
@@ -47,6 +48,9 @@ export function dueLabel(date: string, today: string): string {
 export const structureMarkup = '<div class="tb mi-board-bar"></div><div data-structure-toolbar></div><div class="st" tabindex="0" aria-label="구조 표"><div class="sth">' +
   '<div>계층 / 이슈</div><div class="clv">수준</div><div>상태 · 완료</div><div class="cpath">상위 경로</div>' +
   '<div>제품 · Step</div><div>요청자</div><div class="mi-structure-due">납기</div></div><div data-structure-rows></div></div>' +
+  '<div data-structure-inline><div class="mi-structure-inline-context"><span class="meta" data-inline-context>최상위</span>' +
+  '<button type="button" class="btn ghost" data-inline-child aria-pressed="false">선택한 이슈 아래</button></div>' +
+  addRow("이슈 추가") + '</div>' +
   '<div class="hint"><span><kbd>↑↓</kbd> 이동(상세가 따라옴)</span><span><kbd>Enter</kbd> 제목</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 같은 위치 추가</span>' +
   '<span><kbd>Shift</kbd>+<kbd>Enter</kbd> 하위 추가</span><span><kbd>Alt</kbd>+<kbd>←→</kbd> 안으로·밖으로</span>' +
   '<span>끌어서 가운데=하위 · 가장자리=같은 수준</span><span><kbd>Del</kbd> 휴지통</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> 되돌리기</span></div>';

@@ -166,3 +166,9 @@ S 5개 · M 9개 · L 6개. M0 → M1a → M1b·M1c(병렬) → M1d 순으로 �
 - WP-21 두 단 편집과 줄 이동 · 기존 줄 편집 유지
 - WP-22 HTML 보기와 원본 수정 · 격리 및 선택 이관
 - WP-23 평가 현황판과 오늘 · 50×200 첫 표시 300ms, 100칸 변경 200ms 이내
+
+## WP-38 · 이슈 검색·칸반·바로 입력
+
+[통합 계획](superpowers/plans/2026-12-17-jira-issues-kanban.md) · [O-39·40](decisions.md) · [UX §3.15](ux.md) · [저장 §3.3·3.7](architecture.md)
+
+같은 원본의 검색·정렬·일괄 변경과 칸반 이동, 기존 목록·구조·상세의 바로 입력을 통합한다. 격리 실앱에서 `issues`, `kanban`, `issue-inline`, `issue-navigation`과 기존 저장·일지·접근성·시각 회귀를 확인한다. `qa/wp38-perf.spec.ts`로 합성 이슈 1만 건의 동작별 시간을 측정한다.

@@ -4,7 +4,9 @@ import { flushEditor, mountEditor } from '../editor/LineEditor';
 import type { Issue, Render } from '../contract';
 import { addDays, isDateKey, isoWeek } from '../core/dates';
 import { journalPath, splitDocument, taskLines } from '../core/journal/link';
-import { byIssueId, escapeHTML, eventTarget, markHTML, notifyError, shortDate, viewRoot } from './today';
+import { bindIssueList, byIssueId, empty, escapeHTML, eventTarget, icons, issueRow, markHTML, notifyError, shortDate, viewRoot } from './today';
+import { addRow, bindInline } from './issueInline';
+import { offerUndo } from './structure/dialogs';
 import { bindCalendarDrop } from './week';
 
 function mondayColumns(month: string): string[] {
@@ -35,6 +37,8 @@ export const renderMonth: Render = (host, ctx, ref) => {
   const currentButton = view.querySelector<HTMLButtonElement>('[data-a="current"]')!;
   const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
   const findCell = (date: string) => grid.querySelector<HTMLElement>(`[data-day="${date}"]`);
+  const issuePanels = new Map<string, { panel: HTMLElement; draw: () => void; focusAdd: () => void }>();
+  let shownIssues = '';
   let editing: {
     date: string; panel: HTMLElement; body: HTMLElement;
     ready: Promise<() => void>; cleanup?: () => void;
@@ -50,6 +54,50 @@ export const renderMonth: Render = (host, ctx, ref) => {
     closeWithMotion(active.panel);
     return true;
   };
+  function toggleIssues(date: string, focus: boolean): void {
+    if (shownIssues && shownIssues !== date) issuePanels.get(shownIssues)!.panel.hidden = true;
+    let record = issuePanels.get(date);
+    if (!record) {
+      const panel = view.ownerDocument.createElement('section');
+      panel.className = 'mi-month-issues';
+      panel.setAttribute('aria-label', shortDate(date) + ' 이슈');
+      panel.innerHTML = `<div class="ph"><b>${shortDate(date)} 이슈</b><span class="sp"></span>
+        <button type="button" class="btn" data-month-issues-close>닫기</button></div>
+        <div class="pscroll"></div>${addRow('이슈 추가')}`;
+      view.append(panel);
+      const list = panel.querySelector<HTMLElement>('.pscroll')!;
+      const draw = () => {
+        if (panel.hidden || signal.aborted || list.querySelector('[data-inline-editor]')) return;
+        const rows = [...ctx.data.issues.values()].filter(issue => issue.planned === date || issue.due === date).sort(byIssueId);
+        list.innerHTML = rows.map(issue => issueRow(ctx, issue, { planned: true, draggable: true })).join('') || empty();
+        icons(list);
+      };
+      bindIssueList(list, ctx, draw, signal);
+      const inline = bindInline(panel, ctx, {
+        defaults: () => ({ level: 'issue', status: 'todo', planned: date }),
+        create: async values => {
+          if (editing?.date === date && !await flushEditor(editing.body)) {
+            throw new Error('일지 편집을 저장한 뒤 이슈를 추가하세요.');
+          }
+          return ctx.createIssue(values);
+        },
+        saved: id => offerUndo(view, ctx, `${id} 저장`),
+      }, signal);
+      panel.addEventListener('mi-inline-idle', draw, { signal });
+      panel.querySelector('[data-month-issues-close]')!.addEventListener('click', () => {
+        panel.hidden = true;
+        shownIssues = '';
+        findCell(date)?.querySelector<HTMLElement>('[data-issues-day]')?.focus();
+      }, { signal });
+      record = { panel, draw, focusAdd: inline.focusAdd };
+      issuePanels.set(date, record);
+    }
+    shownIssues = date;
+    record.panel.hidden = false;
+    record.draw();
+    if (focus) record.focusAdd();
+    else record.panel.querySelector<HTMLElement>('[data-month-issues-close]')?.focus();
+  }
   const edit = async (date: string) => {
     if (editing?.date === date) {
       editing.body.querySelector<HTMLElement>('.le')?.focus();
@@ -155,7 +203,8 @@ export const renderMonth: Render = (host, ctx, ref) => {
     const focused = grid.ownerDocument.activeElement;
     const focusedDate = focused && grid.contains(focused)
       ? focused.closest<HTMLElement>('[data-day]')?.dataset.day : undefined;
-    const focusTarget = focused?.matches('[data-mini-edit]') ? '[data-mini-edit]' : '[data-day-open]';
+    const focusTarget = ['[data-mini-edit]', '[data-issues-day]', '[data-issues-expand]']
+      .find(selector => focused?.matches(selector)) ?? '[data-day-open]';
     const cols = mondayColumns(month);
     const end = month.slice(0, 7);
     const issues = new Map<string, Issue[]>();
@@ -182,10 +231,12 @@ export const renderMonth: Render = (host, ctx, ref) => {
           <span class="dn">${+date.slice(8)} <span class="meta" data-count>${count ? `· 기록 ${count}` : ''}</span></span>
           ${rows.slice(0, 3).map(issue => `<span class="it${issue.status === 'done' ? ' dn2' : ''}" draggable="true" data-iss="${escapeHTML(issue.id)}">${issue.due === date && issue.planned !== date ? '<span class="red">납기</span> ' : ''}${markHTML(issue.mark)}${escapeHTML(issue.title)}</span>`).join('')}
           </button><button type="button" data-mini-edit aria-label="${shortDate(date)} 일지 편집">편집</button>
-          ${rows.length > 3 ? `<span class="meta">+${rows.length - 3}</span>` : ''}</div>`;
+          ${rows.length ? `<button type="button" class="meta" data-issues-expand="${date}" aria-label="${shortDate(date)} 이슈 펼치기">${rows.length > 3 ? '+' + (rows.length - 3) : '목록'}</button>` : ''}
+          <div class="mi-month-issue-tools"><button type="button" class="btn ghost" data-issues-day="${date}" aria-label="${shortDate(date)} 이슈 추가">이슈 추가</button></div></div>`;
       }).join('')).join('');
     if (focusedDate) (findCell(focusedDate)?.querySelector<HTMLButtonElement>(focusTarget) ?? weekendButton).focus({preventScroll:true});
     for (const date of dates) if (!versions.has(date)) void loadCount(date).catch(report);
+    if (shownIssues) issuePanels.get(shownIssues)?.draw();
   };
   const changeCalendar = async (nextMonth: string, showWeekends: boolean, trigger: HTMLButtonElement) => {
     const active = editing;
@@ -200,6 +251,11 @@ export const renderMonth: Render = (host, ctx, ref) => {
     }
     month = nextMonth;
     draw();
+    if (shownIssues && !dates.includes(shownIssues)) {
+      issuePanels.get(shownIssues)!.panel.hidden = true;
+      shownIssues = '';
+      trigger.focus();
+    }
     if (hidesEditor) trigger.focus();
   };
   view.addEventListener('click', event => {
@@ -213,6 +269,11 @@ export const renderMonth: Render = (host, ctx, ref) => {
     }
     const date = eventTarget(event, '[data-day]')?.dataset.day;
     if (!date) return;
+    const add = eventTarget(event, '[data-issues-day]');
+    if (add || eventTarget(event, '[data-issues-expand]')) {
+      toggleIssues(date, !!add);
+      return;
+    }
     if (eventTarget(event, '[data-mini-edit]')) { void edit(date).catch(report); return; }
     void close().then(done => {
       if (done && !signal.aborted) ctx.open(date === ctx.today ? 'today' : 'day', date === ctx.today ? undefined : date);

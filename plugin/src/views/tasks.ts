@@ -3,6 +3,8 @@ import type { Context, Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
 import { splitDocument } from '../core/journal/link';
 import { bindIssueList, bindN, dueOrder, empty, escapeHTML, eventTarget, icon, icons, inspect, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
+import { addRow, bindInline } from './issueInline';
+import { offerUndo } from './structure/dialogs';
 
 const FILTERS = { open: '열림', today: '오늘', week: '7일 내 납기', over: '지남', mark: '★ !', done: '완료' } as const;
 type Filter = keyof typeof FILTERS;
@@ -33,7 +35,7 @@ export const renderTasks: Render = (host, ctx) => {
   let preview: HTMLElement | null = null;
   view.innerHTML = `<div class="vh"><h1>할일</h1><span class="sub"></span><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할일<kbd>N</kbd></button></div>
     <div class="tb"><div class="seg" id="fseg"></div><span class="sp"></span><label class="srch">${icon('search')}<input id="tq" type="search" placeholder="제목·번호·요청자·Step" aria-label="할일 찾기"></label></div>
-    <div class="pscroll" id="tl2" tabindex="0" aria-label="할일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>`;
+    <div class="pscroll" id="tl2" tabindex="0" aria-label="할일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>${addRow('이슈 추가')}`;
   icons(view);
   const box = view.querySelector<HTMLElement>('#tl2')!;
   const seg = view.querySelector<HTMLElement>('#fseg')!;
@@ -77,6 +79,25 @@ export const renderTasks: Render = (host, ctx) => {
     renderRows();
   };
   bindIssueList(box, ctx, draw, signal, id => { selected = id; });
+  bindInline(view, ctx, {
+    defaults: () => ({ level: 'issue', status: filter === 'done' ? 'done' : 'todo', planned: filter === 'today' ? ctx.today : '' }),
+    create: values => ctx.createIssue(values),
+    saved: id => offerUndo(view, ctx, `${id} 저장`),
+  }, signal);
+  view.addEventListener('mi-inline-idle', () => {
+    if (box.querySelector('[data-inline-editor]')) return;
+    const current = view.ownerDocument.activeElement?.closest<HTMLElement>('[data-inline-id]');
+    if (current && box.contains(current)) {
+      const index = list.findIndex(issue => issue.id === current.dataset.inlineId);
+      const height = rowHeight();
+      if (index >= 0) {
+        const top = index * height;
+        if (top < box.scrollTop) box.scrollTop = top;
+        else if (top + height > box.scrollTop + box.clientHeight) box.scrollTop = top + height - box.clientHeight;
+      }
+    }
+    draw();
+  }, { signal });
   bindN(root, quick, signal);
   view.addEventListener('click', event => {
     const key = eventTarget(event, 'button[data-f]')?.dataset.f as Filter | undefined;
@@ -105,7 +126,8 @@ export const renderTasks: Render = (host, ctx) => {
       query.select();
       return;
     }
-    if (eventTarget(event, 'button') && event.key === 'Enter') return;
+    if (eventTarget(event, '[data-inline-add], [data-inline-field], [data-inline-editor]') ||
+        eventTarget(event, 'button') && event.key === 'Enter') return;
     const index = list.findIndex(issue => issue.id === selected);
     const key = event.key.toLowerCase();
     const current = list[index];
@@ -118,6 +140,8 @@ export const renderTasks: Render = (host, ctx) => {
       box.focus({ preventScroll: true });
       renderRows();
       ctx.select({ issue: selected });
+    } else if (key === 'f2' && current) {
+      box.querySelector<HTMLButtonElement>(`[data-inline-id="${CSS.escape(current.id)}"][data-inline-field=title]`)?.click();
     } else if (key === 'x' && current && !pending) {
       pending = true;
       void toggleIssue(ctx, current, view).then(draw, report).finally(() => { pending = false; });

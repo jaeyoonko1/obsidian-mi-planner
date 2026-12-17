@@ -2,7 +2,7 @@ import type { Locator, Page } from '../plugin/node_modules/@playwright/test/inde
 import { desktop, main, nav, openNote, tick } from './auroraHarness';
 import { expect, test } from './harness';
 
-const controls = 'button,[role=button],.nv,.row,[data-iss],.tr,.chip,.seg button,.str,.grr,.lk,.wl,.idl,a';
+const controls = 'button,[role=button],.nv,.row,[data-iss],.tr,.chip,.seg button,.str,.grr,.lk,.wl,.idl,a,.kb-card,tr[data-issue]';
 
 async function sample(root: Locator, limit: number) {
   // The column editor inserts a temporary .col-grip button on pointerover.
@@ -98,7 +98,7 @@ for (const theme of ['dark', 'light']) {
       if (theme === 'light') await expect.poll(() => contrast(row)).toBeGreaterThanOrEqual(1.08);
       else await expect.poll(() => row.evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe('rgba(255, 255, 255, 0.07)');
 
-      for (const view of ['today', 'tasks', 'week', 'month', 'structure', 'evaluation', 'note']) {
+      for (const view of ['today', 'tasks', 'week', 'month', 'structure', 'issues', 'kanban', 'evaluation', 'note']) {
         if (view === 'note') await openNote(p);
         else {
           await nav(p).locator('[data-nav=' + view + ']').click();

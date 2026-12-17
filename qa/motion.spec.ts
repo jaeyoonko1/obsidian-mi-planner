@@ -1,7 +1,36 @@
 import { join } from 'node:path';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { desktop, main } from './auroraHarness';
+import { desktop, main, nav } from './auroraHarness';
 import { expect, test } from './harness';
+
+test('WP38 new surfaces · filter motion and immediate reopen', async ({}, info) => {
+  await desktop(info, async p => {
+    for (const view of ['issues', 'kanban']) {
+      await nav(p).locator(`[data-nav=${view}]`).click();
+      for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+        await p.emulateMedia({ reducedMotion });
+        const toggle = main(p).locator('[data-filter-facet=status]');
+        const state = await toggle.evaluate(button => {
+          const pop = document.getElementById(button.getAttribute('aria-controls')!)!;
+          button.click();
+          const opening = getComputedStyle(pop).animationName;
+          pop.hidePopover();
+          const closing = [pop.inert, getComputedStyle(pop).animationName];
+          pop.showPopover();
+          return { opening, closing, reopened: !pop.inert && pop.matches(':popover-open') };
+        });
+        expect(state.reopened).toBe(true);
+        if (reducedMotion === 'reduce') expect(state.closing[0]).toBe(false);
+        else {
+          expect(state.opening).toContain('mi-surface-in');
+          expect(state.closing).toEqual([true, 'mi-surface-out']);
+        }
+        await p.keyboard.press('Escape');
+        await expect(main(p).locator('.mi-filter-pop:popover-open')).toHaveCount(0);
+      }
+    }
+  });
+});
 
 for (const theme of ['dark', 'light']) {
   test('WP34 palette motion ' + theme, async ({}, info) => {

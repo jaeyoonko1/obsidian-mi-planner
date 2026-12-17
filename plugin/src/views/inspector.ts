@@ -16,6 +16,7 @@ import { splitDocument } from "../data/markdown";
 import { flushEditor, mountEditor } from "../editor/LineEditor";
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from "../ui/icons";
 import { boardScopeLabels, boardsChanged, readNamedBoards, type BoardSelection } from "./navigator";
+import { addRow, bindInline, editCell } from "./issueInline";
 import {
   bindIcons, dueLabel, esc, icon, jsonObject, levelIcon, mark, notifyError, readDefinitions,
   offerUndo, showDialog, statusRing, stepRefs, tool, trashBranch,
@@ -159,6 +160,9 @@ export const renderInspector: Render = (host, ctx) => {
   let generation = 0;
   let boardRequest = 0;
   let boardLocationMarkup = "";
+  let relatedMarkup = "";
+  let assigneeMarkup = "";
+  let currentLabelsMarkup = "";
   let busy = false;
   let issue: Issue | undefined;
   let step: StepRef | undefined;
@@ -173,12 +177,24 @@ export const renderInspector: Render = (host, ctx) => {
   host.classList.add("mi-native-inspector");
   controller.signal.addEventListener("abort", watchNoteIcons(host, data));
   bindPanelPopovers(stateRoot, host, controller.signal);
+  bindInline(host, ctx, {
+    defaults: () => issue ? { parent: issue.id, level: childLevel(levels, issue) } :
+      { step: step?.step.id, level: childLevel(levels) },
+    create: async values => {
+      await finishMemo();
+      if (!active()) throw new Error("상세를 다시 연 뒤 이슈를 추가하세요.");
+      return ctx.createIssue(values);
+    },
+    saved: id => offerUndo(stateRoot, ctx, id + " 저장"),
+  }, controller.signal);
+  host.addEventListener("mi-inline-idle", refreshInline, options);
   const hasBack = () => (historyDepth.get(stateRoot) ?? 0) > 0;
   const display = (html: string) => {
     cleanEditor?.();
     cleanEditor = undefined;
     editor = undefined;
     boardLocationMarkup = "";
+    relatedMarkup = assigneeMarkup = currentLabelsMarkup = "";
     host.innerHTML = '<div class="insp" tabindex="-1"><fieldset class="mi-detail-fields"' +
       (busy ? ' disabled' : '') + '>' + html + '</fieldset></div>';
     bindIcons(host);
@@ -300,6 +316,87 @@ export const renderInspector: Render = (host, ctx) => {
     }
   }
 
+  function relatedRows(related: Issue[]): string {
+    return related.map(item => '<div class="mi-inspector-inline-row">' +
+      '<button type="button" class="irow mi-inspector-row" data-action="issue" data-value="' + esc(item.id) + '">' +
+      statusRing(item.status) + '<span class="tt">' + esc(item.title) + '</span>' + mark(item) + dueLabel(item.due, ctx.today) +
+      '</button><div class="mi-inline-fields">' +
+      editCell(item, "title").replace(/>[^<]*<\/button>$/, '>제목 편집</button>') +
+      editCell(item, "status") + editCell(item, "assignee") + editCell(item, "due") + editCell(item, "priority") +
+      '</div></div>').join("") || empty();
+  }
+
+  function issueLabels(value: Issue): string[] {
+    return value.labels ?? [];
+  }
+
+  function labelsHtml(value: Issue): string {
+    return issueLabels(value).map(label => '<button type="button" class="chip" data-action="remove-label" data-value="' + esc(label) +
+      '" aria-label="' + esc(label + ' 라벨 제거') + '">' + esc(label) + ' ×</button>').join("");
+  }
+
+  function refreshInline(): void {
+    if (!active()) return;
+    const selected = issue && data.issues.get(issue.id);
+    const related = host.querySelector<HTMLElement>("[data-inline-related]");
+    if (related && !related.querySelector("[data-inline-editor]")) {
+      const rows = [...data.issues.values()].filter(item => selected ? item.parent === selected.id : step && item.step === step.step.id);
+      const markup = relatedRows(rows);
+      if (relatedMarkup !== markup) {
+        related.innerHTML = markup;
+        relatedMarkup = markup;
+        const count = host.querySelector<HTMLElement>("[data-inline-related-count]");
+        if (count) count.textContent = selected ? "하위 " + rows.length : String(rows.length);
+      }
+    }
+    if (!selected) return;
+    const person = host.querySelector<HTMLElement>("[data-inline-assignee]");
+    const assignee = editCell(selected, "assignee");
+    if (person && !person.querySelector("[data-inline-editor]") && assigneeMarkup !== assignee) {
+      person.innerHTML = assignee;
+      assigneeMarkup = assignee;
+    }
+    const labels = host.querySelector<HTMLElement>("[data-inline-labels]");
+    const markup = labelsHtml(selected);
+    if (labels && currentLabelsMarkup !== markup) {
+      labels.innerHTML = markup;
+      currentLabelsMarkup = markup;
+    }
+  }
+
+  function changeLabel(remove?: string): void {
+    const current = issue && data.issues.get(issue.id);
+    const input = host.querySelector<HTMLInputElement>("[data-label-input]");
+    if (!current || !input) return;
+    const value = (remove ?? input.value).trim().normalize("NFC");
+    if (!value) { input.focus(); return; }
+    const key = value.toLocaleLowerCase("ko");
+    const labels = issueLabels(current);
+    const kept = labels.filter(label => label.normalize("NFC").toLocaleLowerCase("ko") !== key);
+    if (remove === undefined && kept.length !== labels.length) {
+      ctx.notify("이미 추가한 라벨이에요. 다른 이름을 입력하세요.");
+      return;
+    }
+    run(async () => {
+      const text = await data.read(current.path);
+      const raw = text === null ? null : splitDocument(text).fields;
+      if (text === null || raw?.mi_id !== current.id || data.issues.get(current.id)?.path !== current.path) {
+        throw new Error("이슈 원본이 바뀌었어요. 상세를 다시 열고 라벨을 확인하세요.");
+      }
+      if (raw.labels != null && (!Array.isArray(raw.labels) || raw.labels.some(label => typeof label !== "string"))) {
+        throw new Error("원문 라벨 형식을 확인한 뒤 다시 시도하세요.");
+      }
+      const normalized = [...new Set((raw.labels ?? []).map((label: string) => label.trim().normalize("NFC").toLocaleLowerCase("ko")).filter(Boolean))];
+      if (JSON.stringify(normalized) !== JSON.stringify(labels.map(label => label.toLocaleLowerCase("ko")))) {
+        throw new Error("라벨이 바뀌었어요. 최신 라벨을 확인한 뒤 다시 시도하세요.");
+      }
+      await ctx.patchIssue(current.id, { labels: remove === undefined ? [...labels, value] : kept },
+        { path: current.path, text });
+      if (remove === undefined) input.value = "";
+      if (active()) { refreshInline(); offerUndo(stateRoot, ctx, "라벨을 저장했어요."); }
+    }, false);
+  }
+
   function renderIssue(value: Issue, journals: { date: string; text: string }[], notes: Note[]): void {
     const tree = buildTree(data.issues.values());
     const parents = ancestors(tree, value.id);
@@ -343,7 +440,10 @@ export const renderInspector: Render = (host, ctx) => {
         fieldRow("표시", "star", "mark", [["", "없음"], ["star", "★ 중요"], ["urgent", "! 긴급"]], value.mark)) +
       group("일정 · 사람", dateRow("planned", value.planned, ctx.today) + dateRow("due", value.due, ctx.today) +
         picker("requester", "요청자", value.requester, esc(value.requester || "없음"), chip("없음", "requester", "", !value.requester) +
-          recent.map(person => chip(person, "requester", person, value.requester === person)).join(""))) +
+          recent.map(person => chip(person, "requester", person, value.requester === person)).join("")) +
+        row("담당자", "user", '<span data-inline-assignee>' + editCell(value, "assignee") + '</span>') +
+        row("라벨", "flag", '<div class="mi-inspector-labels"><div data-inline-labels>' + labelsHtml(value) + '</div>' +
+          '<input type="text" aria-label="새 라벨" data-label-input><button type="button" class="btn" data-action="add-label">라벨 추가</button></div>')) +
       group("연결", '<div class="mi-panel-link">' + icon("box") + (linked ?
         '<button type="button" data-action="step" data-value="' + esc(linked.step.id) + '"><b>' +
         esc(linked.plan.productName + " " + linked.plan.plan + " · " + linked.step.code) + '</b><span class="meta">' + esc(detail) + '</span></button>' :
@@ -351,8 +451,9 @@ export const renderInspector: Render = (host, ctx) => {
         (value.step ? '<button type="button" class="ib" data-action="link-step" aria-label="바꾸기" title="바꾸기">' + icon("chevd") +
           '</button><button type="button" class="ib" data-action="clear-step" aria-label="연결 해제" title="연결 해제">' + icon("x") + '</button>' :
           action("link-step", "연결…")) + '</div>' +
-        row("하위 " + children.length, "sub", children.map(child => action("issue", child.title, undefined, child.id, "lnk")).join("") +
-          action("child", "하위 추가", "plus", "", "lnk")) + custom) +
+        '<div class="mi-inspector-inline-heading"><span class="meta" data-inline-related-count>하위 ' + children.length + '</span>' +
+          action("child", "하위 추가", "plus", "", "lnk") + '</div><div data-inline-related>' + relatedRows(children) + '</div>' +
+          addRow("하위 이슈 추가") + custom) +
       group("메모", '<div class="mi-inspector-memo" data-inspector-memo role="group" aria-label="이슈 메모" title="이슈 파일 본문"></div>') +
       heading("일지", journals.length) + journalList(journals) + heading("노트", notes.length, action("issue-page", "페이지로 확장", "file")) + noteList(notes) +
       '<div class="ifoot">' + tool("create-note", "노트 만들기", "file") + tool("trash", "원본 휴지통으로", "trash", "ghost danger") +
@@ -384,10 +485,10 @@ export const renderInspector: Render = (host, ctx) => {
       '</div><div class="kv">' + cell("방식", step.method) + cell("설비군 · 설비", [step.tool_group, step.tool].filter(Boolean).join(" · ")) +
       cell("PPID", step.ppid, "mono") + cell("담당", step.owner) + cell("다음 Lot", lot, risk === "bad" ? "red" : risk === "warn" ? "orange" : "") +
       cell("셋업", isStage(stage) ? STAGE_LABELS[stage] + " (" + stage + "/6)" : "") + '</div><div class="hr"></div>' +
-      heading("연결 이슈", connected.length, '<span class="sp"></span>' + action("add-issue", "이 Step에 이슈", "plus")) +
-      (connected.map(item => '<button type="button" class="irow mi-inspector-row" data-action="issue" data-value="' + esc(item.id) +
-        '">' + statusRing(item.status) + '<span class="tt">' + esc(item.title) + '</span>' + mark(item) + dueLabel(item.due, ctx.today) +
-        '</button>').join("") || empty()) + heading("노트", notes.length, ctx.selection.note ?
+      heading("연결 이슈", undefined, '<span class="meta" data-inline-related-count>' + connected.length +
+        '</span><span class="sp"></span>' + action("add-issue", "이 Step에 이슈", "plus")) +
+      '<div data-inline-related>' + relatedRows(connected) + '</div>' + addRow("연결 이슈 추가") +
+      heading("노트", notes.length, ctx.selection.note ?
         action("new-child", "새 하위 노트", "plus", ctx.selection.note) : "") + noteList(notes) +
       heading("일지 언급", journals.length) + journalList(journals) + heading("이력") +
       ((packLabel || imported) ? '<div class="irow">' + icon("clock") + '<span class="tt">' +
@@ -511,6 +612,8 @@ export const renderInspector: Render = (host, ctx) => {
       case "source": if (issue) ctx.source(issue.path); break;
       case "back": historyDepth.set(stateRoot, Math.max(0, (historyDepth.get(stateRoot) ?? 0) - 1)); ctx.action("back"); break;
       case "issue": jump({ issue: value }); break;
+      case "add-label": changeLabel(); break;
+      case "remove-label": changeLabel(value); break;
       case "board-location": {
         const id = issue?.id;
         if (id && value) run(async () => ctx.open("structure", "board:" + value + ":" + id), false);
@@ -600,6 +703,12 @@ export const renderInspector: Render = (host, ctx) => {
   host.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229 || (event.target as HTMLElement).closest("dialog")) return;
     const input = event.target as HTMLInputElement;
+    if (input.hasAttribute("data-label-input") && event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      changeLabel();
+      return;
+    }
     if (input.dataset.input && input.tagName === "INPUT" && event.key === "Enter") {
       event.preventDefault();
       input.blur();
@@ -608,8 +717,10 @@ export const renderInspector: Render = (host, ctx) => {
   host.ownerDocument.addEventListener(boardsChanged, () => { void updateBoardLocations(); }, options);
   // Keep the active memo editor mounted while another view updates the linked issue.
   const unsubscribe = data.subscribe(path => {
+    if (!path || path.startsWith("MI/이슈/")) refreshInline();
     const missingStep = issue?.step && !links.has(issue.step) && path.startsWith("MI/제품/");
-    if ((!path || missingStep) && !busy && !titleDraft && !host.contains(host.ownerDocument.activeElement)) {
+    if ((!path || missingStep) && !busy && !titleDraft && !host.hasAttribute("data-inline-held") &&
+        !host.contains(host.ownerDocument.activeElement)) {
       void paint().catch(error => notifyError(ctx, error));
       return;
     }

@@ -191,7 +191,7 @@ export default class MiPlannerPlugin extends Plugin {
       if (prev.explorerVaultWide !== next.explorerVaultWide || prev.explorerDrag !== next.explorerDrag) {
         this.refreshExplorer?.();
       }
-      this.host?.repaintSettings();
+      this.host?.repaintSettings(prev.name !== next.name);
       if (this.host) refreshRibbons(this.host.context);
     });
     this.saving = save.catch(() => undefined);

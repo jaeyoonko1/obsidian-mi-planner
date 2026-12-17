@@ -4,7 +4,7 @@ import type { App, Plugin, TFile } from 'obsidian';
 import type { Data, Issue, Note, Plan, RecordFields } from '../contract';
 import { sha256 } from '../core/hash';
 import { isDateKey } from '../core/dates';
-import { issueFromFrontmatter, noteFromFrontmatter, planFromFrontmatter } from '../core/model';
+import { issueMetadata, issueFromFrontmatter, noteFromFrontmatter, planFromFrontmatter } from '../core/model';
 import { assertVaultPath, Conflict } from './conflict';
 import { splitDocument, type Yaml } from './document';
 import { Plans } from './plans';
@@ -158,6 +158,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
         if (key.startsWith('f_') && Object.prototype.hasOwnProperty.call(fields, key)) custom[key] = fields[key];
       }
       issues.set(issue.mi_id, {
+        ...issueMetadata(fields),
         id: issue.mi_id, path, title: issue.title, level: issue.level, parent: linkedId(issue.parent ?? ''),
         order: issue.mi_order ?? 0, status: issue.status, priority: issue.priority ?? 'normal',
         mark: issue.mark ?? '', planned: issue.planned ?? '', due: issue.due ?? '', requester: issue.requester ?? '',
@@ -300,6 +301,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('create', file => {
+    if (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv') && !file.path.startsWith('MI/보관/')) {
+      notify(file.path);
+      return;
+    }
     if (!indexable(file.path)) return;
     const created = app.vault.getFileByPath(file.path);
     if (!created) return;
@@ -319,6 +324,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   }));
   plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
     if (!oldPath.startsWith('MI/') && !file.path.startsWith('MI/')) return;
+    if (oldPath.endsWith('.steps.tsv')) notify(oldPath);
     for (const path of [...pendingMetadata]) {
       if (path !== oldPath && !path.startsWith(oldPath + '/')) continue;
       pendingMetadata.delete(path);
@@ -419,6 +425,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   performance.measure('mi-planner:index:fallback', { start: fallbackStart, detail: { readCount } });
   scheduleSnapshot();
 
+  // NativeHost wraps Data with a spread but retains the original issue map.
+  workspaceYaml.set(issues, yaml);
   return {
     issues, notes, plans, journals,
     linkInfo(path) {
@@ -562,6 +570,14 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       return () => { listeners.delete(listener); };
     },
   };
+}
+
+const workspaceYaml = new WeakMap<Data['issues'], Yaml>();
+
+export function readIssueHeader(data: Data, text: string): RecordFields {
+  const yaml = workspaceYaml.get(data.issues);
+  if (!yaml) throw new Error('이슈 속성을 읽을 수 없어요. 볼트를 다시 여세요.');
+  return splitDocument(text, yaml).fields;
 }
 
 export function searchIndex(data: Data, query: string, limit = 50): Array<Issue | Note | Plan> {

@@ -41,6 +41,8 @@ interface Issue extends Frontmatter {
   planned?: string | null;
   due?: string | null;
   requester?: string | null;
+  assignee?: string | null;
+  labels?: string[] | null;
   step?: string | null;
   created?: string | null;
   updated?: string | null;
@@ -99,7 +101,7 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function isStringArray(value: unknown): value is string[] {
+export function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(isString);
 }
 
@@ -119,6 +121,29 @@ export function isStage(value: unknown): value is Stage {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 6;
 }
 
+export function normalizeLabels(labels: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of labels) {
+    const label = raw.trim().normalize('NFC');
+    const key = label.toLowerCase();
+    if (!label || seen.has(key)) continue;
+    seen.add(key);
+    result.push(label);
+  }
+  return result;
+}
+
+// Preserve incompatible legacy keys in the raw document. Only expose safe values in the index.
+export function issueMetadata(fields: Frontmatter) {
+  return {
+    assignee: isString(fields.assignee) ? fields.assignee : '',
+    labels: isStringArray(fields.labels) ? normalizeLabels(fields.labels) : [],
+    created: isString(fields.created) ? fields.created : '',
+    updated: isString(fields.updated) ? fields.updated : '',
+  };
+}
+
 export function issueFromFrontmatter(value: unknown): Issue | null {
   if (!isObject(value) || value.mi_type !== 'issue' ||
       !isString(value.mi_id) || !/^T-\d{4,}$/.test(value.mi_id) ||
@@ -128,7 +153,7 @@ export function issueFromFrontmatter(value: unknown): Issue | null {
       !optional(value.mark, mark => hasKey(ISSUE_MARK_LABELS, mark)) ||
       !optional(value.aliases, isStringArray) || !optional(value.mi_order, isFiniteNumber) ||
       !optional(value.planned, isDateOrEmpty) || !optional(value.due, isDateOrEmpty) ||
-      ![value.parent, value.requester, value.step, value.created, value.updated].every(field => optional(field, isString))) {
+      ![value.parent, value.requester, value.step].every(field => optional(field, isString))) {
     return null;
   }
   return { ...value } as Issue;

@@ -64,14 +64,25 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
         return { sizes, heights };
       });
       const rows: StyleRow[] = [];
-      for (const view of ['today', 'tasks', 'week', 'month', 'structure', 'evaluation', 'note']) {
+      for (const view of ['today', 'tasks', 'week', 'month', 'structure', 'issues', 'kanban', 'evaluation', 'note']) {
         if (view === 'note') await openNote(p);
         else {
           await nav(p).locator(`[data-nav=${view}]`).click();
           await expect(p.locator(`.mod-root [data-type="mi-${view}"]:visible`).first()).toBeVisible();
         }
         await expect(main(p).locator('.vh, .eval-title, .eval-hero').first()).toBeVisible();
+        if (view === 'issues' || view === 'kanban') {
+          await expect(main(p).locator(view === 'issues' ? 'tr[data-issue]' : '.kb-card').first()).toBeVisible();
+          await expect(main(p).locator('[data-inline-add]').first()).toBeVisible();
+          await expect(main(p).locator('.btn.pri:visible')).toHaveCount(1);
+          await main(p).locator('[data-filter-facet=status]').click();
+          await expect(main(p).locator('.mi-filter-pop:popover-open')).toBeVisible();
+          await main(p).locator('.mi-filter-pop:popover-open').evaluate(async pop => {
+            await Promise.all(pop.getAnimations().map(animation => animation.finished));
+          });
+        }
         const sample = await collectStyles(p, view);
+        if (view === 'issues' || view === 'kanban') await p.keyboard.press('Escape');
         expect(sample.length, view).toBeGreaterThan(0);
         rows.push(...sample);
       }

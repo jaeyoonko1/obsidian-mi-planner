@@ -1,11 +1,12 @@
 // Public boundary between MI surfaces and the native workspace. No vault access in views.
-export type Kind = 'today'|'tasks'|'week'|'month'|'day'|'note'|'structure'|'plan'|'evaluation'|'navigator'|'inspector'
+export type Kind = 'today'|'tasks'|'week'|'month'|'day'|'note'|'issues'|'kanban'|'structure'|'plan'|'evaluation'|'navigator'|'inspector'
 type Status = 'todo'|'doing'|'hold'|'done'
 type Mark = ''|'star'|'urgent'
 export type RecordFields = Record<string, unknown>
 export interface Issue {
  id:string; path:string; title:string; level:string; parent:string; order:number;
  status:Status; priority:'high'|'normal'|'low'; mark:Mark; planned:string; due:string;
+ assignee?:string; labels?:string[]; created?:string; updated?:string;
  requester:string; step:string; fields:RecordFields
 }
 export interface Note { page?:'html'|'table'; id:string; path:string; title:string; order:number; step:string; issue:string }

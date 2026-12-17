@@ -1,0 +1,588 @@
+import { changeIssues, type Change, type Target } from '../actions';
+import type { Render } from '../contract';
+import { isDateKey, todayInSeoul } from '../core/dates';
+import { escapeHtml as esc } from '../core/markdown/sanitize';
+import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
+import { formatQuery, runQuery, type Query, type Row, type Sort } from '../core/query';
+import { loadRows } from '../data/index';
+import { bindTopLayerMotion } from '../ui/motion';
+import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
+import { addRow, bindInline, editCell } from './issueInline';
+import { eventTarget, icons, inspect, viewRoot } from './today';
+
+const columns: readonly { field: Sort['field'] | 'labels'; name: string }[] = [
+  { field: 'key', name: '키' }, { field: 'title', name: '제목' }, { field: 'status', name: '상태' },
+  { field: 'assignee', name: '담당자' }, { field: 'requester', name: '요청자' },
+  { field: 'priority', name: '우선순위' }, { field: 'mark', name: '표시' }, { field: 'labels', name: '라벨' },
+  { field: 'project', name: '프로젝트' }, { field: 'product', name: '제품' }, { field: 'due', name: '납기' },
+  { field: 'created', name: '생성' }, { field: 'updated', name: '수정' },
+];
+const columnCount = columns.length + 1;
+const overscan = 6;
+const filterPath = 'MI/.mi/issue-filters.json';
+const isoTime = new Intl.DateTimeFormat('ko', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+function cell(text: string, title = text): string {
+  return `<span title="${esc(title)}">${esc(text || '—')}</span>`;
+}
+
+function instant(raw = ''): string {
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? cell(`${todayInSeoul(at)} ${isoTime.format(at)}`, raw) : cell(raw);
+}
+
+const options = (labels: Record<string, string>) =>
+  Object.entries(labels).map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('');
+
+function pick(field: string, label: string, labels: Record<string, string>): string {
+  return `<label>${label}<select name="${field}" aria-label="${label}"><option value="keep">유지</option>${options(labels)}</select></label>`;
+}
+
+function optionalField(field: string, label: string, input: string): string {
+  return `<div class="mi-bulk-field">
+    ${pick(field + 'Mode', label + ' 변경 방식', { set: '교체', clear: '비우기' })}
+    <label>${label}${input}</label>
+  </div>`;
+}
+
+const bulkForm = `<form>
+  <div class="mi-bulk-head"><h2>일괄 변경</h2><span class="sub" data-bulk-targets></span></div>
+  <div data-bulk-fields class="mi-bulk-fields">
+    ${pick('status', '상태', ISSUE_STATUS_LABELS)}
+    ${pick('priority', '우선순위', ISSUE_PRIORITY_LABELS)}
+    ${pick('mark', '표시', { ...ISSUE_MARK_LABELS, '': '비우기' })}
+    ${optionalField('assignee', '담당자', '<input name="assignee" type="text" autocomplete="off">')}
+    ${optionalField('due', '납기', '<input name="due" type="date">')}
+    ${optionalField('labels', '라벨', '<textarea name="labels" rows="2" placeholder="한 줄에 하나씩 입력"></textarea>')}
+  </div>
+  <div data-bulk-summary hidden><p>선택한 이슈에 다음 변경을 적용합니다.</p><ul></ul></div>
+  <p role="alert" class="mi-bulk-error" hidden></p>
+  <div class="mi-bulk-actions">
+    <button type="button" class="btn" data-bulk="cancel">취소</button>
+    <button type="button" class="btn" data-bulk="back" hidden>수정</button>
+    <button type="submit" class="btn pri" data-bulk="review">변경 확인</button>
+    <button type="submit" class="btn pri" data-bulk="confirm" hidden></button>
+  </div>
+</form>`;
+
+type BulkDraft = { change: Change; lines: string[] };
+type BulkSession = {
+  ids: readonly string[];
+  targets: readonly Target[] | null;
+  draft: BulkDraft | null;
+  saving: boolean;
+};
+
+function readBulk(form: HTMLFormElement): BulkDraft {
+  const values = new FormData(form);
+  const get = (field: string) => String(values.get(field) ?? '');
+  const change: Change = {};
+  const lines: string[] = [];
+  const status = get('status') as keyof typeof ISSUE_STATUS_LABELS;
+  const priority = get('priority') as keyof typeof ISSUE_PRIORITY_LABELS;
+  const mark = get('mark') as keyof typeof ISSUE_MARK_LABELS;
+  if (status in ISSUE_STATUS_LABELS) { change.status = status; lines.push(`상태 · ${ISSUE_STATUS_LABELS[status]}`); }
+  if (priority in ISSUE_PRIORITY_LABELS) { change.priority = priority; lines.push(`우선순위 · ${ISSUE_PRIORITY_LABELS[priority]}`); }
+  if (mark in ISSUE_MARK_LABELS) { change.mark = mark; lines.push(`표시 · ${mark ? ISSUE_MARK_LABELS[mark] : '비우기'}`); }
+  for (const [field, label] of [['assignee', '담당자'], ['due', '납기'], ['labels', '라벨']] as const) {
+    const mode = get(field + 'Mode');
+    if (mode === 'keep') continue;
+    const value = mode === 'clear' ? '' : get(field).trim();
+    if (mode === 'set' && (!value || (field === 'due' && !isDateKey(value)))) {
+      throw new Error(`${label} 값을 확인하세요. 값을 지우려면 비우기를 선택하세요.`);
+    }
+    if (field === 'labels') change.labels = value ? value.split(/\r?\n/).map(item => item.trim()).filter(Boolean) : [];
+    else change[field] = value;
+    lines.push(`${label} · ${field === 'labels' ? change.labels?.join(', ') || '비우기' : value || '비우기'}`);
+  }
+  if (!lines.length) throw new Error('변경할 값이 없어요. 하나 이상의 항목을 선택하세요.');
+  return { change, lines };
+}
+
+export const renderIssues: Render = (host, ctx, ref) => {
+  const view = viewRoot(host);
+  const doc = view.ownerDocument;
+  const win = doc.defaultView!;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const initial = readQueryRef(ref);
+  let query: Query = initial.ok ? initial.value : { where: null, order: [] };
+  let refError = initial.ok ? '' : initial.error.message;
+  let readError = '';
+  let ready = false;
+  let rows: readonly Row[] = [];
+  let results: Row[] = [];
+  let loadVersion = 0;
+  let drawVersion = 0;
+  let rendered = '';
+  let renderFrame = 0;
+  let loadFrame = 0;
+  let focusId = '';
+  let bulk: BulkSession | null = null;
+  let bulkComposing = false;
+  let outsideMarkup = '';
+  const selected = new Set<string>();
+  const pendingSaved = new Set<string>();
+  let outside: string[] = [];
+
+  view.classList.add('mi-issues');
+  view.innerHTML = `
+    <div class="vh"><h1>이슈 검색</h1><span class="sub" aria-live="polite" data-issue-count></span><span class="sp"></span>
+      <button type="button" class="btn" data-issues="kanban">칸반에서 보기</button>
+    </div>
+    <div data-issue-filters></div>
+    <div class="mi-issues-error" hidden><span role="alert"></span><button type="button" class="btn" data-issues="retry">다시 읽기</button></div>
+    <div class="mi-issues-bulk" hidden><span aria-live="polite" data-issue-selected></span>
+      <button type="button" class="btn" data-issues="bulk">일괄 변경</button>
+      <button type="button" class="btn" data-issues="deselect">선택 해제</button>
+    </div>
+    <div data-issue-outside class="mi-issues-outside" aria-live="polite" hidden></div>
+    <div data-issue-inline class="mi-issues-main">
+      <div class="mi-issues-scroll" tabindex="0" aria-label="이슈 검색 결과">
+        <div class="mi-issues-measure" aria-hidden="true"></div>
+        <table aria-label="이슈 검색 결과">
+          <colgroup><col data-field="select">${columns.map(({ field }) => `<col data-field="${field}">`).join('')}</colgroup>
+          <thead><tr>
+            <th scope="col"><input type="checkbox" aria-label="현재 결과 전체 선택" title="현재 결과 전체 선택" data-issue-all></th>
+            ${columns.map(({ field, name }) => field === 'labels'
+              ? `<th scope="col">${name}</th>`
+              : `<th scope="col" data-issue-head="${field}"><button type="button" data-issue-sort="${field}">${name}<span aria-hidden="true"></span></button></th>`).join('')}
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty mi-issues-empty" hidden><span></span><button type="button" class="btn" data-issues="reset">조건 해제</button>
+          <button type="button" class="btn" data-issues="add">이슈 추가</button></div>
+      </div>
+      <div class="mi-issues-add">${addRow('이슈 추가')}</div>
+    </div>
+    <dialog class="mi-bulk-dialog" aria-label="일괄 변경">${bulkForm}</dialog>`;
+
+  const filterEl = view.querySelector<HTMLElement>('[data-issue-filters]')!;
+  const switchButton = view.querySelector<HTMLButtonElement>('[data-issues=kanban]')!;
+  const count = view.querySelector<HTMLElement>('[data-issue-count]')!;
+  const bulkBar = view.querySelector<HTMLElement>('.mi-issues-bulk')!;
+  const bulkButton = bulkBar.querySelector<HTMLButtonElement>('[data-issues=bulk]')!;
+  const outsideMessage = view.querySelector<HTMLElement>('[data-issue-outside]')!;
+  const inlineRoot = view.querySelector<HTMLElement>('[data-issue-inline]')!;
+  const scroll = inlineRoot.querySelector<HTMLElement>('.mi-issues-scroll')!;
+  const measure = scroll.querySelector<HTMLElement>('.mi-issues-measure')!;
+  const table = scroll.querySelector('table')!;
+  const head = table.tHead!;
+  const body = table.tBodies[0];
+  const all = head.querySelector<HTMLInputElement>('[data-issue-all]')!;
+  const errorBar = view.querySelector<HTMLElement>('.mi-issues-error')!;
+  const retry = errorBar.querySelector<HTMLButtonElement>('button')!;
+  const empty = view.querySelector<HTMLElement>('.mi-issues-empty')!;
+  const dialog = view.querySelector<HTMLDialogElement>('.mi-bulk-dialog')!;
+  const form = dialog.querySelector('form')!;
+  const bulkFields = dialog.querySelector<HTMLElement>('[data-bulk-fields]')!;
+  const bulkSummary = dialog.querySelector<HTMLElement>('[data-bulk-summary]')!;
+  const bulkError = dialog.querySelector<HTMLElement>('.mi-bulk-error')!;
+  const review = dialog.querySelector<HTMLButtonElement>('[data-bulk=review]')!;
+  const confirm = dialog.querySelector<HTMLButtonElement>('[data-bulk=confirm]')!;
+  const back = dialog.querySelector<HTMLButtonElement>('[data-bulk=back]')!;
+  const cancel = dialog.querySelector<HTMLButtonElement>('[data-bulk=cancel]')!;
+  bindTopLayerMotion(dialog, () => {});
+
+  const filterValid = () => !refError && !filterEl.hasAttribute('data-query-invalid');
+  const canSelect = () => ready && filterValid() && !readError;
+  const inline = bindInline(inlineRoot, ctx, {
+    defaults: () => ({ level: 'issue', status: 'todo' }),
+    create: values => ctx.createIssue(values),
+    saved(id) {
+      pendingSaved.add(id);
+      queueLoad();
+      queueRender();
+    },
+  }, signal);
+  const filters = mountFilters(filterEl, ctx, {
+    initial: query,
+    invalidRef: !initial.ok,
+    rows: () => rows,
+    apply(next) {
+      const different = refError || formatQuery({ where: query.where, order: [] }) !== formatQuery({ where: next.where, order: [] });
+      refError = '';
+      query = next;
+      if (different) {
+        selected.clear();
+        focusId = '';
+        form.reset();
+      }
+      evaluate(true);
+    },
+  }, signal);
+
+  function paintSelection() {
+    const enabled = canSelect();
+    all.checked = results.length > 0 && results.length === selected.size;
+    all.indeterminate = selected.size > 0 && !all.checked;
+    all.disabled = !enabled || !results.length || !!bulk;
+    for (const checkbox of body.querySelectorAll<HTMLInputElement>('[data-issue-pick]')) {
+      checkbox.checked = selected.has(checkbox.dataset.issuePick!);
+      checkbox.disabled = !enabled || !!bulk;
+      checkbox.closest('tr')!.classList.toggle('sel', checkbox.checked);
+    }
+    bulkBar.hidden = !selected.size;
+    bulkBar.querySelector('[data-issue-selected]')!.textContent = `${selected.size}건 선택`;
+    bulkButton.disabled = !enabled || !!bulk;
+    switchButton.disabled = !filterValid();
+    for (const button of head.querySelectorAll<HTMLButtonElement>('[data-issue-sort]')) button.disabled = !filterValid();
+    if (bulk) paintBulk();
+  }
+
+  function paintHead() {
+    for (const header of head.querySelectorAll<HTMLElement>('[data-issue-head]')) {
+      const index = query.order.findIndex(order => order.field === header.dataset.issueHead);
+      const order = query.order[index];
+      const direction = order?.dir === 'asc' ? 'ascending' : 'descending';
+      header.setAttribute('aria-sort', index === 0 ? direction : 'none');
+      header.querySelector('span')!.textContent = order
+        ? ` ${order.dir === 'asc' ? '↑' : '↓'}${query.order.length > 1 ? index + 1 : ''}` : '';
+    }
+  }
+
+  function renderRow(row: Row, index: number): string {
+    const { issue, projectName, projectId, ref: step } = row;
+    return `<tr data-issue="${esc(issue.id)}" aria-rowindex="${index + 2}">
+      <td><input type="checkbox" data-issue-pick="${esc(issue.id)}" aria-label="${esc(issue.id)} 선택"></td>
+      <td><button type="button" class="mi-issues-key" data-issue-detail="${esc(issue.id)}">${esc(issue.id)}</button></td>
+      <td>${editCell(issue, 'title')}</td>
+      <td>${editCell(issue, 'status')}</td>
+      <td>${editCell(issue, 'assignee')}</td>
+      <td>${cell(issue.requester)}</td>
+      <td>${editCell(issue, 'priority')}</td>
+      <td>${cell(issue.mark ? ISSUE_MARK_LABELS[issue.mark] : '')}</td>
+      <td>${cell((issue.labels ?? []).join(', '))}</td>
+      <td>${cell(projectName || projectId, [projectName, projectId].filter(Boolean).join(' · '))}</td>
+      <td>${cell(step?.productName || step?.productId || '', step ? `${step.productName} · ${step.productId}` : '')}</td>
+      <td>${editCell(issue, 'due')}</td>
+      <td>${instant(issue.created)}</td><td>${instant(issue.updated)}</td>
+    </tr>`;
+  }
+
+  function renderRows() {
+    if (signal.aborted || inline.busy() || body.querySelector('input:not([type=checkbox]), select, textarea, [contenteditable=true]')) return;
+    let first = 0;
+    let end = results.length;
+    if (end > 200) {
+      const height = measure.getBoundingClientRect().height;
+      if (!height) return;
+      const visible = Math.max(0, scroll.clientHeight - head.offsetHeight);
+      const top = Math.min(scroll.scrollTop / height, Math.max(0, end - visible / height));
+      first = Math.max(0, Math.floor(top) - overscan);
+      end = Math.min(end, Math.ceil(top + visible / height) + overscan);
+    }
+    const key = `${first}:${end}:${drawVersion}`;
+    if (rendered === key) return;
+    rendered = key;
+    const oldCell = doc.activeElement?.closest<HTMLTableCellElement>('tbody td');
+    const focused = oldCell?.closest<HTMLTableRowElement>('tr[data-issue]')?.dataset.issue;
+    const cellIndex = oldCell?.cellIndex ?? 1;
+    const spacer = (length: number) => length <= 0 ? ''
+      : `<tr class="mi-issues-spacer" aria-hidden="true"><td colspan="${columnCount}" style="--mi-virtual-rows:${length}"></td></tr>`;
+    body.innerHTML = spacer(first) + results.slice(first, end).map((row, index) => renderRow(row, first + index)).join('') + spacer(results.length - end);
+    table.setAttribute('aria-rowcount', String(results.length + 1));
+    icons(body);
+    paintSelection();
+    if (focused) {
+      const same = [...body.rows].find(row => row.dataset.issue === focused);
+      const control = same?.cells[cellIndex]?.querySelector<HTMLElement>('button, input:not(:disabled)');
+      (control ?? scroll).focus({ preventScroll: true });
+    }
+  }
+
+  function queueRender() {
+    if (renderFrame || signal.aborted) return;
+    renderFrame = win.requestAnimationFrame(() => {
+      renderFrame = 0;
+      renderRows();
+    });
+  }
+
+  function evaluate(resetScroll = false) {
+    const evaluable = ready && !refError && !missingUser(query, ctx.me);
+    results = evaluable ? runQuery(rows, query, { me: ctx.me, nowMs: Date.now() }) : [];
+    const resultIds = new Set(results.map(row => row.issue.id));
+    for (const id of selected) if (!resultIds.has(id)) selected.delete(id);
+    if (evaluable && !readError && pendingSaved.size) {
+      const loadedIds = new Set(rows.map(row => row.issue.id));
+      for (const id of pendingSaved) {
+        if (!loadedIds.has(id)) continue;
+        pendingSaved.delete(id);
+        if (!resultIds.has(id) && !outside.includes(id)) outside.push(id);
+      }
+    }
+    outside = outside.filter(id => ctx.data.issues.has(id) && !resultIds.has(id));
+    const markup = outside.length ? `<span>저장했어요. 현재 조건에 포함되지 않아요.</span>
+      ${outside.map(id => `<button class="btn" type="button" data-issue-detail="${esc(id)}">${esc(id)} 상세 열기</button>`).join('')}
+      <button class="btn" type="button" data-issues="dismiss-outside">닫기</button>` : '';
+    if (outsideMarkup !== markup) {
+      outsideMarkup = markup;
+      outsideMessage.innerHTML = markup;
+    }
+    outsideMessage.hidden = !outside.length;
+    count.textContent = evaluable ? `${results.length.toLocaleString('ko')}건` : '';
+    errorBar.hidden = !(refError || readError);
+    errorBar.querySelector('span')!.textContent = refError || readError;
+    retry.hidden = !readError;
+    empty.hidden = !evaluable || !!results.length;
+    empty.querySelector('span')!.textContent = rows.length ? '조건에 맞는 이슈가 없어요.' : '첫 이슈를 추가하세요.';
+    empty.querySelector<HTMLButtonElement>('[data-issues=reset]')!.hidden = !query.where;
+    paintHead();
+    paintSelection();
+    if (resetScroll) scroll.scrollTop = 0;
+    ++drawVersion;
+    queueRender();
+  }
+
+  async function reload(version: number) {
+    try {
+      const next = await loadRows(ctx.data);
+      if (signal.aborted || version !== loadVersion) return;
+      rows = next;
+      ready = true;
+      readError = '';
+      scroll.setAttribute('aria-busy', 'false');
+      filters.refresh();
+      evaluate();
+    } catch {
+      if (signal.aborted || version !== loadVersion) return;
+      readError = '이슈와 연결 정보를 읽지 못했어요. 파일을 확인한 뒤 다시 읽으세요.';
+      scroll.setAttribute('aria-busy', 'false');
+      errorBar.hidden = false;
+      errorBar.querySelector('span')!.textContent = refError || readError;
+      retry.hidden = false;
+      paintSelection();
+    }
+  }
+
+  function queueLoad() {
+    if (signal.aborted) return;
+    ++loadVersion;
+    if (loadFrame) return;
+    loadFrame = win.requestAnimationFrame(() => {
+      loadFrame = 0;
+      void reload(loadVersion);
+    });
+  }
+
+  function bulkNotice(message = '') {
+    bulkError.textContent = message;
+    bulkError.hidden = !message;
+  }
+
+  function paintBulk() {
+    if (!bulk) return;
+    const reviewed = !!bulk.draft;
+    bulkFields.hidden = reviewed;
+    bulkSummary.hidden = !reviewed;
+    back.hidden = !reviewed;
+    review.hidden = reviewed;
+    confirm.hidden = !reviewed;
+    review.disabled = confirm.disabled = !bulk.targets || bulk.saving || !canSelect();
+    back.disabled = cancel.disabled = bulk.saving;
+    confirm.textContent = `${bulk.ids.length}건 변경`;
+    dialog.setAttribute('aria-busy', String(bulk.saving || (!bulk.targets && bulkError.hidden)));
+    for (const field of ['assignee', 'due', 'labels']) {
+      const mode = form.elements.namedItem(field + 'Mode') as HTMLSelectElement;
+      const control = form.elements.namedItem(field) as HTMLInputElement | HTMLTextAreaElement;
+      control.disabled = mode.value !== 'set';
+    }
+  }
+
+  async function openBulk() {
+    if (!canSelect() || !selected.size || bulk) return;
+    const ids = [...selected];
+    const session: BulkSession = { ids, targets: null, draft: null, saving: false };
+    const sources = ids.map(id => ({ id, path: ctx.data.issues.get(id)?.path }));
+    bulk = session;
+    bulkNotice();
+    const shown = ids.slice(0, 8).join(', ');
+    const targetsLabel = dialog.querySelector<HTMLElement>('[data-bulk-targets]')!;
+    targetsLabel.textContent = `${ids.length}건 · ${shown}${ids.length > 8 ? ` 외 ${ids.length - 8}건` : ''}`;
+    paintSelection();
+    dialog.showModal();
+    try {
+      const targets: Target[] = [];
+      for (let i = 0; i < sources.length; i += 32) {
+        const batch = await Promise.all(sources.slice(i, i + 32).map(async ({ id, path }) => {
+          const text = path ? await ctx.data.read(path) : null;
+          if (!path || text === null) throw new Error(`${id} 원본을 읽지 못했어요. 닫은 뒤 대상을 확인하세요.`);
+          return { id, path, text };
+        }));
+        if (signal.aborted || bulk !== session) return;
+        targets.push(...batch);
+      }
+      bulk.targets = targets;
+      paintBulk();
+    } catch (error) {
+      if (signal.aborted || bulk !== session) return;
+      bulkNotice(error instanceof Error ? error.message : '원본을 읽지 못했어요. 닫은 뒤 대상을 다시 선택하세요.');
+      paintBulk();
+    }
+  }
+
+  function closeBulk(saved = false) {
+    bulk = null;
+    bulkComposing = false;
+    dialog.close();
+    if (saved) {
+      selected.clear();
+      form.reset();
+    }
+    paintSelection();
+    (bulkButton.disabled || bulkBar.hidden ? scroll : bulkButton).focus({ preventScroll: true });
+  }
+
+  async function submitBulk() {
+    const session = bulk;
+    if (!session?.targets || session.saving || bulkComposing || !canSelect()) return;
+    if (!session.draft) {
+      try {
+        session.draft = readBulk(form);
+        bulkSummary.querySelector('ul')!.innerHTML = session.draft.lines.map(line => `<li>${esc(line)}</li>`).join('');
+        bulkNotice();
+        paintBulk();
+        confirm.focus();
+      } catch (error) {
+        bulkNotice(error instanceof Error ? error.message : '변경할 값을 확인하세요.');
+      }
+      return;
+    }
+
+    session.saving = true;
+    bulkNotice();
+    paintBulk();
+    try {
+      await changeIssues(ctx, session.targets, session.draft.change);
+      if (signal.aborted) return;
+      for (const id of session.ids) pendingSaved.add(id);
+      closeBulk(true);
+      queueLoad();
+    } catch (error) {
+      if (signal.aborted) return;
+      session.saving = false;
+      session.draft = null;
+      session.targets = null;
+      const reason = error instanceof Error ? error.message.trim() : '선택한 이슈를 변경하지 못했어요.';
+      bulkNotice(`${reason} 취소한 뒤 다시 열어 최신 원본을 확인하세요.`);
+      paintBulk();
+      cancel.focus();
+    }
+  }
+
+  view.addEventListener('mi-query-validity', paintSelection, { signal });
+  host.addEventListener('mi-query-context', () => {
+    if (bulk && !bulk.saving) closeBulk();
+    filters.refresh();
+    evaluate();
+  }, { signal });
+  view.addEventListener('click', event => {
+    const action = eventTarget(event, 'button[data-issues]')?.dataset.issues;
+    switch (action) {
+      case 'kanban': if (filterValid()) ctx.open('kanban', queryRef(query)); return;
+      case 'retry': queueLoad(); return;
+      case 'reset': filterEl.querySelector<HTMLButtonElement>('[data-if=reset]')?.click(); return;
+      case 'add': inline.focusAdd(); return;
+      case 'dismiss-outside': outside = []; outsideMessage.hidden = true; scroll.focus(); return;
+      case 'deselect': selected.clear(); paintSelection(); all.focus(); return;
+      case 'bulk': void openBulk(); return;
+    }
+    const field = eventTarget(event, 'button[data-issue-sort]')?.dataset.issueSort as Sort['field'] | undefined;
+    if (field && filterValid()) {
+      const first = query.order[0];
+      query = { where: query.where, order: [{ field, dir: first?.field === field && first.dir === 'asc' ? 'desc' : 'asc' }] };
+      filters.set(query);
+      evaluate(true);
+    }
+    const id = eventTarget(event, 'button[data-issue-detail]')?.dataset.issueDetail;
+    const issue = id && ctx.data.issues.get(id);
+    if (issue) inspect(ctx, issue);
+  }, { signal });
+  view.addEventListener('change', event => {
+    if (!canSelect() || bulk) return;
+    if (event.target === all) {
+      selected.clear();
+      if (all.checked) for (const { issue } of results) selected.add(issue.id);
+    } else {
+      const checkbox = eventTarget(event, 'input[data-issue-pick]') as HTMLInputElement | null;
+      if (!checkbox) return;
+      const id = checkbox.dataset.issuePick!;
+      if (checkbox.checked && results.some(({ issue }) => issue.id === id)) selected.add(id);
+      else selected.delete(id);
+    }
+    paintSelection();
+  }, { signal });
+  scroll.addEventListener('scroll', queueRender, { signal, passive: true });
+  scroll.addEventListener('focusin', event => {
+    const id = eventTarget(event, 'tr[data-issue]')?.dataset.issue;
+    if (id) focusId = id;
+  }, { signal });
+  scroll.addEventListener('focusout', queueRender, { signal });
+  scroll.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.target !== scroll || event.key !== 'Enter') return;
+    const id = results.some(row => row.issue.id === focusId) ? focusId : results[0]?.issue.id;
+    const issue = id && ctx.data.issues.get(id);
+    if (issue) { event.preventDefault(); inspect(ctx, issue); }
+  }, { signal });
+  dialog.addEventListener('change', paintBulk, { signal });
+  dialog.addEventListener('click', event => {
+    const action = eventTarget(event, 'button[data-bulk]')?.dataset.bulk;
+    if (!bulk || bulk.saving || bulkComposing) return;
+    if (action === 'cancel') closeBulk();
+    if (action === 'back') {
+      bulk.draft = null;
+      paintBulk();
+      review.focus();
+    }
+  }, { signal });
+  dialog.addEventListener('submit', event => {
+    event.preventDefault();
+    void submitBulk();
+  }, { signal });
+  dialog.addEventListener('compositionstart', () => { bulkComposing = true; }, { signal });
+  dialog.addEventListener('compositionend', () => { bulkComposing = false; }, { signal });
+  dialog.addEventListener('keydown', event => {
+    if (!bulkComposing && !event.isComposing && event.keyCode !== 229) return;
+    event.stopPropagation();
+    if (event.key === 'Enter' && (event.target as HTMLElement).tagName !== 'TEXTAREA') event.preventDefault();
+  }, { signal });
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (bulk && !bulk.saving && !bulkComposing) closeBulk();
+  }, { signal });
+
+  const reactivate = () => { filters.refresh(); queueLoad(); };
+  let showing = !!scroll.offsetWidth;
+  const size = new ResizeObserver(entries => {
+    const viewport = entries.find(entry => entry.target === scroll);
+    if (viewport) {
+      const visible = viewport.contentRect.width > 0;
+      if (visible && !showing && ready) reactivate();
+      showing = visible;
+    }
+    queueRender();
+  });
+  size.observe(scroll);
+  size.observe(measure);
+  const editing = new MutationObserver(queueRender);
+  editing.observe(body, { childList: true, subtree: true });
+  const unsubscribe = ctx.data.subscribe(path => {
+    if (path === filterPath) filters.refresh();
+    else if (!path || (path.startsWith('MI/') && !path.startsWith('MI/보관/') && /\.(?:md|tsv)$/i.test(path))) queueLoad();
+  });
+  win.addEventListener('focus', reactivate, { signal });
+  doc.addEventListener('visibilitychange', () => { if (!doc.hidden) reactivate(); }, { signal });
+  scroll.setAttribute('aria-busy', 'true');
+  evaluate();
+  queueLoad();
+  return () => {
+    controller.abort();
+    size.disconnect();
+    editing.disconnect();
+    unsubscribe();
+    win.cancelAnimationFrame(renderFrame);
+    win.cancelAnimationFrame(loadFrame);
+    dialog.close();
+  };
+};

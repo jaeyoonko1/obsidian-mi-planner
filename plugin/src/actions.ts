@@ -1,4 +1,8 @@
 import type { Context, Data, Issue, Level, Note, RecordFields, Write } from './contract';
+import { isDeepStrictEqual } from 'node:util';
+import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueFromFrontmatter, issueMetadata,
+  isStringArray, normalizeLabels } from './core/model';
+import { readIssueHeader } from './data/workspace';
 import { isDateKey } from './core/dates';
 import { Conflict } from './data/conflict';
 import { sha256 } from './core/hash';
@@ -44,7 +48,7 @@ function parentId(value: string): string {
 function issueFields(prev: Issue | null, issue: Issue, changed: Partial<Issue>): RecordFields {
   const fields: RecordFields = { ...customFields(changed.fields), updated: new Date().toISOString() };
   if (!prev) Object.assign(fields, { mi_type: 'issue', mi_id: issue.id, created: fields.updated });
-  for (const key of ['title', 'level', 'status', 'priority', 'mark', 'planned', 'due', 'requester', 'step', 'parent', 'order'] as const) {
+  for (const key of ['title', 'level', 'status', 'priority', 'mark', 'planned', 'due', 'requester', 'assignee', 'labels', 'step', 'parent', 'order'] as const) {
     if (prev && (changed[key] === undefined || issue[key] === prev[key])) continue;
     if (key === 'order') fields.mi_order = issue.order;
     else if (key === 'parent') fields.parent = issue.parent ? `[[${issue.parent}]]` : '';
@@ -56,6 +60,11 @@ function issueFields(prev: Issue | null, issue: Issue, changed: Partial<Issue>):
 
 function patch(prev: Issue, changed: Partial<Issue>): Issue {
   const next = { ...prev, ...changed, id: prev.id, path: prev.path, fields: { ...prev.fields, ...customFields(changed.fields) } };
+  if (changed.assignee !== undefined) next.assignee = changed.assignee.trim().normalize('NFC');
+  if (changed.labels !== undefined) {
+    const labels = normalizeLabels(changed.labels);
+    next.labels = isDeepStrictEqual(labels, prev.labels ?? []) ? prev.labels : labels;
+  }
   if (changed.title !== undefined) next.title = titleOf(changed.title);
   if (changed.parent !== undefined) next.parent = parentId(changed.parent);
   for (const value of [next.planned, next.due]) {
@@ -83,9 +92,10 @@ async function prepareIssue(ctx: Context, fields: Partial<Issue>) {
   }
   const issue = patch({
     id, path: `MI/이슈/${id}.md`, title: '', level: 'issue', parent, order,
-    status: 'todo', priority: 'normal', mark: '', planned: '', due: '', requester: '', step: '', fields: {},
+    status: 'todo', priority: 'normal', mark: '', planned: '', due: '', requester: '', assignee: '', labels: [], step: '', fields: {},
   }, { ...fields, title: titleOf(fields.title ?? '') });
   issue.fields = issueFields(null, issue, fields);
+  issue.created = issue.updated = issue.fields.updated as string;
   const writes: Write[] = [write, textWrite(issue.path, null, frontmatter(issue.fields))];
   return { issue, writes, ids: write };
 }
@@ -113,6 +123,15 @@ function journalWrites(entries: Iterable<JournalEdit>): Write[] {
   return writes;
 }
 
+function checkMetadata(fields: RecordFields, change: Partial<Issue>): void {
+  if (change.assignee !== undefined && fields.assignee != null && typeof fields.assignee !== 'string') {
+    throw new Error('기존 담당자 형식이 달라요. 원문에서 assignee를 문자열로 정리하세요.');
+  }
+  if (change.labels !== undefined && fields.labels != null && !isStringArray(fields.labels)) {
+    throw new Error('기존 라벨 형식이 달라요. 원문에서 labels를 문자열 배열로 정리하세요.');
+  }
+}
+
 async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<Issue>, source?: {path:string;text:string}): Promise<Write> {
   if (source && source.path !== prev.path) throw new Conflict(source.path, source.text, null);
   // Bind the write to the exact Markdown whose ID and title the editor checked.
@@ -120,15 +139,7 @@ async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<
   if (bytes === null) throw new Error('이슈 파일이 없어요. 목록을 다시 여세요.');
   const fields = issueFields(prev, next, change);
   if ('title' in fields) {
-    const header = splitDocument(bytes).header;
-    let aliases: unknown = prev.fields.aliases;
-    if (aliases === undefined && /^(?:aliases|["']aliases["'])[\t ]*:/m.test(header)) {
-      // Read only the aliases excluded from the public issue index using the host's YAML parser.
-      const hostModule = 'obsidian';
-      const { parseYaml } = require(hostModule) as Pick<typeof import('obsidian'), 'parseYaml'>;
-      const yaml = header.replace(/^\uFEFF?---[^\r\n]*(?:\r\n|\n|\r)/, '').replace(/(?:---|\.\.\.)[\t ]*(?:\r\n|\n|\r)?$/, '');
-      aliases = (parseYaml(yaml) as RecordFields | null)?.aliases;
-    }
+    const aliases = prev.fields.aliases ?? readIssueHeader(data, bytes).aliases;
     fields.aliases = [next.title, ...(Array.isArray(aliases) ? aliases.slice(1) : [])];
   }
   return { path: prev.path, fields, expected: sha256(bytes) };
@@ -138,6 +149,14 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
   const { data } = ctx;
   const prev = data.issues.get(id);
   if (!prev) throw new Error('이슈를 찾을 수 없어요. 목록을 다시 여세요.');
+  if (change.assignee !== undefined || change.labels !== undefined) {
+    const text = source?.text ?? await data.read(prev.path);
+    if (text === null) throw new Error('이슈 파일이 없어요. 목록을 다시 여세요.');
+    source ??= { path: prev.path, text };
+    const fields = readIssueHeader(data, text);
+    if (fields.mi_id !== id || fields.mi_type !== 'issue') throw new Conflict(prev.path, text, null);
+    checkMetadata(fields, change);
+  }
   const next = patch(prev, change);
   if (Object.keys(issueFields(prev, next, change)).length === 1) return;
   const writes = [await issueWrite(data, prev, next, change, source)];
@@ -170,6 +189,89 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
     writes.push(...journalWrites(entries.values()));
   }
   await data.commit(`${id} 수정`, writes);
+}
+
+export type Change = Partial<Pick<Issue, 'status' | 'assignee' | 'priority' | 'due' | 'labels' | 'mark'>>;
+export type Target = { id: string; path: string; text: string };
+
+function validateChange(change: Change): void {
+  for (const [key, value] of Object.entries(change)) {
+    if (key === 'labels' && isStringArray(value)) continue;
+    if (typeof value === 'string') {
+      if (key === 'assignee' && !/[\r\n]/.test(value)) continue;
+      if (key === 'due' && (!value || isDateKey(value))) continue;
+      if (key === 'status' && Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS, value)) continue;
+      if (key === 'priority' && Object.prototype.hasOwnProperty.call(ISSUE_PRIORITY_LABELS, value)) continue;
+      if (key === 'mark' && Object.prototype.hasOwnProperty.call(ISSUE_MARK_LABELS, value)) continue;
+    }
+    throw new Error('일괄 변경할 속성과 값을 확인하세요.');
+  }
+}
+
+function checkTarget(data: Data, target: Target, change: Change): Issue {
+  const { id, path, text } = target;
+  const prev = data.issues.get(id);
+  if (!prev || prev.id !== id || prev.path !== path) throw new Conflict(path, text, null);
+  const fields = issueFromFrontmatter(readIssueHeader(data, text));
+  if (!fields || fields.mi_id !== id) throw new Conflict(path, text, null);
+  checkMetadata(fields, change);
+  const original = { ...issueMetadata(fields), status: fields.status, mark: fields.mark ?? '',
+    priority: fields.priority ?? 'normal', due: fields.due ?? '' };
+  for (const key of Object.keys(change) as (keyof Change)[]) {
+    if (!isDeepStrictEqual(original[key], prev[key] ?? (key === 'labels' ? [] : ''))) throw new Conflict(path, text, null);
+  }
+  // Journal links also carry the title and the combined status/mark.
+  if ((change.status !== undefined || change.mark !== undefined) &&
+      (fields.title !== prev.title || original.status !== prev.status || original.mark !== prev.mark)) {
+    throw new Conflict(path, text, null);
+  }
+  return prev;
+}
+
+export async function changeIssues(ctx: Context, targets: readonly Target[], change: Change,
+  extra: readonly Write[] = []): Promise<void> {
+  const { data } = ctx;
+  const submitted = structuredClone({ targets, change, extra });
+  return serial(data, async () => {
+    const { targets, change, extra } = submitted;
+    if (!targets.length || new Set(targets.map(t => t.id)).size !== targets.length) {
+      throw new Error('대상이 없거나 중복돼요. 변경할 이슈를 다시 선택하세요.');
+    }
+    validateChange(change);
+    const rank = extra[0];
+    if (extra.length > 1 || (extra.length && (!rank || rank.path !== 'MI/.mi/kanban.json' ||
+        !('text' in rank) || typeof rank.text !== 'string' || (rank.expected !== null && typeof rank.expected !== 'string')))) {
+      throw new Error('칸반 순서 파일을 확인하고 다시 시도하세요.');
+    }
+    const writes: Write[] = [];
+    const linked = new Map<string, Issue>();
+    for (const target of targets) {
+      const prev = checkTarget(data, target, change);
+      const next = patch(prev, change);
+      if (Object.keys(issueFields(prev, next, change)).length === 1) {
+        const current = await data.read(target.path);
+        if (current !== target.text) throw new Conflict(target.path, target.text, current);
+        continue;
+      }
+      writes.push(await issueWrite(data, prev, next, change, target));
+      if (prev.status !== next.status || prev.mark !== next.mark) linked.set(next.id, next);
+    }
+    if (linked.size) {
+      const entries = await journals(data);
+      for (const { doc } of entries.values()) {
+        const ids = new Set([...taskLines(doc.lines).values()].map(row => row.id));
+        for (const id of ids) {
+          const issue = linked.get(id);
+          if (issue) rewriteLinks(doc, issue);
+        }
+      }
+      writes.push(...journalWrites(entries.values()));
+    }
+    if (rank && 'text' in rank && rank.text !== rank.expected) {
+      writes.push({ path: rank.path, text: rank.text, expected: rank.expected });
+    }
+    if (writes.length) await data.commit('이슈 일괄 변경', writes);
+  });
 }
 
 function tokenFields(ctx: Context, tokens: TaskTokens): Partial<Issue> {

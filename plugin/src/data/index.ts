@@ -4,6 +4,7 @@ import { createWorkspaceData } from './workspace';
 
 export { issueBacklinks, stepBacklinks } from './backlinks';
 export { Conflict } from './conflict';
+export { loadRows, loadFilters, saveFilters } from './issueQuery';
 export { searchIndex } from './workspace';
 
 export async function createData(app: App, plugin: Plugin): Promise<Data> {

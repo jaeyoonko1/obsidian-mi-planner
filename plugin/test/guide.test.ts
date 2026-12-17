@@ -4,6 +4,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { updateGuide, vaultSchema } from '../src/core/vaultGuide';
 
+test('issue guide documents optional assignee and labels', () => {
+  const fields = vaultSchema({}).files.issue.fields;
+  assert.equal(fields.assignee.type, 'string');
+  assert.equal(fields.labels.type, 'string[]');
+  assert.match(updateGuide(null, {}), /assignee.*labels/);
+});
+
 test('schema matches every sample MI document and every Step column', async () => {
   const root = '../sample-vault/MI';
   const {files} = vaultSchema({});

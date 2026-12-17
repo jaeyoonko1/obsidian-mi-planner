@@ -1,0 +1,194 @@
+.mi-root .mi-kanban {
+  --mi-kb-height: calc(var(--mi-row) + var(--mi-h-md) * 2 + var(--mi-px-18));
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+.mi-root .mi-kanban .vh { flex-wrap: wrap; }
+.mi-root .mi-kanban label, .mi-root .kb-configs label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mi-px-6);
+  color: var(--mi-meta-fg);
+  font-size: var(--mi-t-sm);
+}
+.mi-root .kb-live, .mi-root .kb-error {
+  padding: 0 var(--mi-pad) var(--mi-px-8);
+  font-size: var(--mi-t-sm);
+  color: var(--mi-warning-fg);
+}
+.mi-root .kb-error { color: var(--mi-error-fg); }
+.mi-root .kb-live {
+  flex: none;
+  min-height: var(--mi-row);
+  padding-block: var(--mi-px-6);
+  border-top: var(--mi-px-1) solid var(--mi-line);
+  overflow-wrap: anywhere;
+}
+.mi-root .kb-live:empty, .mi-root .kb-live:not(:empty) + .hint, .mi-root .kb-error[hidden] { display: none; }
+.mi-root .kb-grid {
+  --mi-kb-width: calc(var(--mi-kb-count) * var(--mi-px-176) + (var(--mi-kb-count) - 1) * var(--mi-px-10));
+  flex: 1;
+  min-height: var(--mi-px-300);
+  margin: 0 var(--mi-pad) var(--mi-px-8);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.mi-root .kb-heads, .mi-root .kb-body { min-width: var(--mi-kb-width); }
+.mi-root .kb-measure { position: absolute; visibility: hidden; height: var(--mi-kb-height); }
+.mi-root .kb-heads, .mi-root [data-kb-group] {
+  display: grid;
+  grid-template-columns: repeat(var(--mi-kb-count), minmax(0, 1fr));
+  gap: var(--mi-px-10);
+}
+.mi-root .kb-heads {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--mi-bg);
+  padding-bottom: var(--mi-px-6);
+}
+.mi-root [data-kb-head] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mi-px-6);
+  padding: var(--mi-px-6) var(--mi-px-8);
+  border-bottom: var(--mi-px-1) solid var(--mi-line);
+  font-size: var(--mi-t-sm);
+}
+.mi-root [data-kb-head] strong {
+  font-size: var(--mi-t-md);
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.mi-root [data-kb-head]::before {
+  content: "";
+  width: var(--mi-px-7);
+  height: var(--mi-px-7);
+  border-radius: var(--mi-pct-50);
+  background: var(--mi-muted);
+}
+.mi-root [data-first=doing]::before { background: var(--mi-accent); }
+.mi-root [data-first=hold]::before { background: var(--mi-orange); }
+.mi-root [data-first=done]::before { background: var(--mi-green); }
+.mi-root .kb-body { flex: 1; min-height: 0; }
+.mi-root [data-kb-mode=none] [data-kb-group] { height: var(--mi-pct-100); grid-template-rows: minmax(0, 1fr); }
+.mi-root [data-kb-group] h2 {
+  grid-column: 1 / -1;
+  margin: var(--mi-px-12) 0 0;
+  font-size: var(--mi-t-md);
+  color: var(--mi-text-2);
+  overflow-wrap: anywhere;
+}
+.mi-root [data-kb-column] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--mi-px-6);
+  background: var(--mi-bg-side);
+  border-radius: var(--mi-r-surface);
+}
+.mi-root [data-kb-mode]:not([data-kb-mode=none]) [data-kb-column] {
+  min-height: var(--mi-px-200);
+  max-height: var(--mi-vh-80);
+}
+.mi-root .kb-list {
+  flex: 1 1 auto;
+  overflow: auto;
+  min-height: var(--mi-h-md);
+  overscroll-behavior: contain;
+}
+.mi-root .kb-card {
+  cursor: default;
+  height: var(--mi-kb-height);
+  border-bottom: var(--mi-px-6) solid var(--mi-bg-side);
+  border-radius: var(--mi-r-surface);
+  padding: var(--mi-px-6) var(--mi-px-8);
+  background: var(--mi-bg);
+  background-clip: padding-box;
+  display: flex;
+  justify-content: space-between;
+  flex-direction: column;
+  min-width: 0;
+  line-height: var(--mi-lh);
+  transition: background-color var(--mi-fade) ease-out;
+}
+.mi-root .kb-card:hover { background-color: var(--mi-bg-elev); }
+.mi-root .kb-card:focus-within { box-shadow: inset 0 0 0 var(--mi-px-1) var(--mi-sel-bd); }
+.mi-root .kb-card > div {
+  display: flex;
+  gap: var(--mi-px-4);
+  align-items: center;
+  min-width: 0;
+}
+.mi-root .kb-card [data-kb-field] {
+  min-width: 0;
+  color: var(--mi-meta-fg);
+  font-size: var(--mi-t-sm);
+}
+.mi-root .kb-card [data-kb-field=title] {
+  color: var(--mi-text);
+  font-size: var(--mi-t-md);
+  font-weight: var(--mi-w-medium);
+}
+.mi-root .kb-card [data-kb-field=title] button { width: var(--mi-pct-100); text-align: left; }
+.mi-root .kb-card [data-kb-field=key] {
+  padding: 0 var(--mi-px-3);
+  background: none;
+  font-family: var(--mi-font);
+  color: var(--mi-meta-fg);
+}
+.mi-root .kb-card [data-kb-field=assignee] { flex: 1; }
+.mi-root .kb-card > div:last-child {
+  gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+.mi-root .kb-card > div:last-child [data-kb-field] { font-size: var(--mi-t-xs); }
+.mi-root .kb-card [data-kb-field] :is(button, input, select) {
+  min-width: 0;
+  max-width: var(--mi-pct-100);
+  padding-inline: var(--mi-px-4);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.mi-root .kb-add {
+  margin-top: auto;
+  padding: var(--mi-px-6) var(--mi-px-4) var(--mi-px-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mi-px-4);
+  min-width: 0;
+}
+.mi-root .kb-add > * { min-width: 0; max-width: var(--mi-pct-100); flex-wrap: wrap; }
+.mi-root .kb-add > select { width: var(--mi-pct-100); }
+.mi-root .kb-add .mi-inline-add {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: transparent;
+  padding-inline: 0;
+}
+.mi-root .kb-add .mi-inline-add > * { min-width: 0; width: var(--mi-pct-100); }
+.mi-root .kb-add :is([data-inline-input=title], [data-inline-input=due], [data-inline-message], [data-inline-create]) {
+  grid-column: 1 / -1;
+}
+.mi-root .kb-add [data-inline-input=priority] { grid-column: 1 / -1; }
+.mi-root .kb-grid [data-drop=in] { box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent); }
+.mi-root .kb-grid [data-drop=before] { box-shadow: inset 0 var(--mi-px-2) var(--mi-accent); }
+.mi-root .kb-grid [data-drop=after] { box-shadow: inset 0 calc(-1 * var(--mi-px-2)) var(--mi-accent); }
+.mi-root [data-kb-config] { padding-block: var(--mi-px-8); border-top: var(--mi-px-1) solid var(--mi-line); }
+.mi-root [data-kb-config] > div {
+  display: flex;
+  gap: var(--mi-px-8);
+  align-items: center;
+  flex-wrap: wrap;
+  padding-block: var(--mi-px-3);
+}
+.mi-root [data-kb-config] [data-name] { flex: 1; min-width: var(--mi-px-110); }
+.mi-root [data-kb-config] [data-wip] { width: var(--mi-px-72); }

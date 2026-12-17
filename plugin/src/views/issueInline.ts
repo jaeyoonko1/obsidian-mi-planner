@@ -1,0 +1,438 @@
+import type { Context, Issue } from '../contract';
+import { isDateKey } from '../core/dates';
+import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
+import { splitDocument } from '../data/markdown';
+import { esc } from '../util/dom';
+
+export type InlineField = 'title' | 'status' | 'assignee' | 'due' | 'priority';
+export type InlineOptions = {
+  defaults: () => Partial<Issue>
+  create: (values: Partial<Issue>) => Promise<Issue>
+  saved: (id: string) => void
+};
+
+const labels: Record<InlineField, string> = {
+  title: '이슈 제목', status: '상태', assignee: '담당자', due: '납기', priority: '우선순위',
+};
+const choices = { status: ISSUE_STATUS_LABELS, priority: ISSUE_PRIORITY_LABELS };
+const fields = Object.keys(labels) as InlineField[];
+const roots = new WeakSet<HTMLElement>();
+const drafts = new WeakMap<HTMLElement, Map<string, Draft>>();
+const conflict = '다른 곳에서 이슈를 바꿨어요. 최신 값을 확인하세요.';
+
+type Control = HTMLInputElement | HTMLSelectElement;
+type Snapshot = { path: string; text: string; value: string };
+type Draft = { data: Context['data']; initial: string; input: string; base: Promise<Snapshot | null> };
+type Edit = {
+  button: HTMLButtonElement; box: HTMLElement; input: Control; id: string; field: InlineField;
+  path: string; data: Context['data']; initial: string; snapshot: Promise<Snapshot | null>;
+  saving: boolean; failed: boolean; review: boolean;
+};
+
+function valueOf(issue: Issue, field: InlineField): string {
+  return issue[field] ?? '';
+}
+
+function labelOf(field: InlineField, value: string): string {
+  if (field === 'status' || field === 'priority') {
+    return (choices[field] as Record<string, string>)[value] || '미지정';
+  }
+  return value || (field === 'assignee' ? '미지정' : '—');
+}
+
+function control(field: InlineField, value?: string): string {
+  const attrs = ` data-inline-input="${field}" aria-label="${labels[field]}"`;
+  if (field === 'status' || field === 'priority') {
+    const options = Object.entries(choices[field]).map(([key, label]) =>
+      `<option value="${key}"${key === value ? ' selected' : ''}>${label}</option>`).join('');
+    return `<select${attrs}>${value === undefined ? `<option value="">${labels[field]} 기본값</option>` : ''}${options}</select>`;
+  }
+  return `<input type="${field === 'due' ? 'date' : 'text'}"${attrs} value="${esc(value ?? '')}"` +
+    (value === undefined && field !== 'due' ? ` placeholder="${labels[field]}"` : '') +
+    (value !== undefined ? ` class="edit-in"${field === 'title' ? ' data-title-input' : ''}` : '') + '>';
+}
+
+export function addRow(label: string): string {
+  return `<div class="mi-inline-add" data-inline-add role="group" aria-label="${esc(label)}">
+    ${control('title')}${control('status')}${control('assignee')}${control('due')}${control('priority')}
+    <button type="button" class="btn" data-inline-create>${esc(label)}</button>
+    <span class="mi-inline-feedback" role="status" data-inline-message hidden></span>
+  </div>`;
+}
+
+export function editCell(issue: Issue, field: InlineField): string {
+  const value = valueOf(issue, field);
+  return `<button type="button" class="mi-inline-cell${field === 'title' ? ' tt' : ''}" data-inline-id="${esc(issue.id)}"` +
+    ` data-inline-field="${field}" data-inline-value="${esc(value)}" aria-keyshortcuts="F2"` +
+    ` title="${esc(labels[field] + ' · ' + labelOf(field, value))}"${field === 'title' ? '' :
+      ` aria-label="${esc(labels[field] + ' · ' + labelOf(field, value))}"`}>${esc(labelOf(field, value))}</button>`;
+}
+
+async function readSnapshot(data: Context['data'], id: string, path: string, field: InlineField): Promise<Snapshot> {
+  const text = await data.read(path);
+  const raw = text === null ? null : splitDocument(text).fields;
+  if (text === null || raw?.mi_id !== id || raw.mi_type !== 'issue' || data.issues.get(id)?.path !== path) {
+    throw new Error('이슈 원본이 바뀌었어요. 목록에서 위치를 다시 확인하세요.');
+  }
+  const value = raw[field];
+  if (value != null && typeof value !== 'string') {
+    throw new Error('기존 속성 형식이 달라요. 원문에서 값을 확인하세요.');
+  }
+  return { path, text, value: typeof value === 'string' ? value : field === 'priority' ? 'normal' : '' };
+}
+
+function singleLine(value: string): string {
+  if (!value.trim() || /[\r\n]/.test(value)) throw new Error('이슈 제목을 한 줄로 입력하세요.');
+  return value.trim();
+}
+
+function message(box: HTMLElement, text: string): void {
+  const output = box.querySelector<HTMLElement>('[data-inline-message]')!;
+  output.textContent = text;
+  output.hidden = !text;
+}
+
+export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptions, signal: AbortSignal):
+  { focusAdd(): void; busy(): boolean } {
+  const doc = root.ownerDocument;
+  const listen = { signal };
+  const surface = root.closest<HTMLElement>('.mi-root') ?? root;
+  const savedDrafts = drafts.get(surface) ?? new Map<string, Draft>();
+  drafts.set(surface, savedDrafts);
+  const composing = new Set<EventTarget>();
+  const dirty = new Set<Control>();
+  const createRows = new Set<HTMLElement>();
+  let edit: Edit | undefined;
+  let delayed: ReturnType<typeof setTimeout> | undefined;
+  let delayedButton: HTMLButtonElement | undefined;
+  roots.add(root);
+  root.dataset.inlineRoot = '';
+
+  function owner(target: HTMLElement): boolean {
+    const view = target.closest<HTMLElement>('[data-inline-root]');
+    return view === root && roots.has(view);
+  }
+
+  function setHeld(): void {
+    root.toggleAttribute('data-inline-held', !!edit || !!createRows.size || !!dirty.size || !!composing.size);
+  }
+
+  function idle(): void {
+    setHeld();
+    root.dispatchEvent(new CustomEvent('mi-inline-idle', { bubbles: true }));
+  }
+
+  function focusAdd(): void {
+    [...root.querySelectorAll<HTMLInputElement>('[data-inline-add] [data-inline-input=title]')]
+      .find(input => owner(input) && !input.disabled && input.getClientRects().length)?.focus();
+  }
+
+  function finish(current: Edit, restoreFocus: boolean, id?: string): void {
+    if (edit !== current) return;
+    const hadFocus = current.box.contains(doc.activeElement);
+    edit = undefined;
+    savedDrafts.delete(current.id + '/' + current.field);
+    current.box.replaceWith(current.button);
+    const active = doc.activeElement;
+    if (restoreFocus && (hadFocus || active === doc.body)) current.button.focus({ preventScroll: true });
+    if (id) options.saved(id);
+    idle();
+    if (restoreFocus && !current.button.isConnected &&
+        (doc.activeElement === doc.body || doc.activeElement === root.closest('.mi-root'))) {
+      const selector = `[data-inline-id="${CSS.escape(current.id)}"][data-inline-field="${current.field}"]`;
+      const next = root.querySelector<HTMLElement>(selector);
+      if (next) next.focus({ preventScroll: true });
+      else focusAdd();
+    }
+  }
+
+  function begin(button: HTMLButtonElement): void {
+    if (signal.aborted || !button.isConnected || edit) return;
+    const id = button.dataset.inlineId!;
+    const field = button.dataset.inlineField as InlineField;
+    const data = ctx.data;
+    const issue = data.issues.get(id);
+    if (!issue || !fields.includes(field)) return;
+    const key = id + '/' + field;
+    const displayed = button.dataset.inlineValue ?? valueOf(issue, field);
+    const draft = savedDrafts.get(key);
+    const restore = draft?.data === data && draft.input !== displayed ? draft : undefined;
+    if (!restore) savedDrafts.delete(key);
+    const initial = restore?.initial ?? displayed;
+    const box = doc.createElement('span');
+    box.className = 'mi-inline-editor';
+    box.dataset.inlineEditor = '';
+    box.innerHTML = control(field, restore?.input ?? initial) +
+      '<span class="mi-inline-problem" hidden><span class="mi-inline-feedback" role="status" data-inline-message hidden></span>' +
+      '<button type="button" class="btn" data-inline-review>최신 값 확인</button>' +
+      '<button type="button" class="btn" data-inline-retry>다시 저장</button></span>';
+    const input = box.querySelector<Control>('[data-inline-input]')!;
+    const snapshot = restore?.base ?? readSnapshot(data, id, issue.path, field).catch(() => null);
+    edit = { button, box, input, id, field, path: issue.path, data, initial, snapshot, saving: false, failed: false, review: false };
+    setHeld();
+    button.replaceWith(box);
+    input.focus({ preventScroll: true });
+    if (input instanceof HTMLInputElement && input.type === 'text') input.select();
+  }
+
+  function problem(current: Edit, text: string, review: boolean): void {
+    current.failed = true;
+    current.review = review;
+    current.box.querySelector<HTMLElement>('.mi-inline-problem')!.hidden = false;
+    current.box.querySelector<HTMLElement>('[data-inline-review]')!.hidden = !review;
+    current.box.querySelector<HTMLButtonElement>('[data-inline-retry]')!.disabled = review;
+    message(current.box, text);
+  }
+
+  async function save(current: Edit, restoreFocus: boolean, explicit = false): Promise<void> {
+    if (edit !== current || current.saving || current.review || (current.failed && !explicit) ||
+        composing.has(current.input)) return;
+    const raw = current.input.value;
+    let value: string;
+    try {
+      value = current.field === 'title' ? singleLine(raw) : raw.trim();
+      if (current.field === 'due' && (current.input.validity.badInput || value && !isDateKey(value))) {
+        throw new Error('납기 날짜를 확인하세요.');
+      }
+    } catch (error) {
+      problem(current, (error as Error).message, false);
+      return;
+    }
+    if (value === current.initial) { finish(current, restoreFocus); return; }
+    current.saving = true;
+    current.box.setAttribute('aria-busy', 'true');
+    const hadFocus = doc.activeElement === current.input;
+    if (current.input instanceof HTMLInputElement) current.input.readOnly = true;
+    else if (restoreFocus) current.input.disabled = true;
+    try {
+      const base = await current.snapshot;
+      if (signal.aborted || edit !== current) return;
+      const indexed = ctx.data.issues.get(current.id);
+      if (!base || base.value !== current.initial || ctx.data !== current.data ||
+          indexed?.path !== base.path || valueOf(indexed, current.field) !== current.initial ||
+          await current.data.read(base.path) !== base.text) {
+        problem(current, conflict, true);
+        return;
+      }
+      if (signal.aborted || edit !== current) return;
+      await ctx.patchIssue(current.id, { [current.field]: value }, base);
+      if (!signal.aborted) finish(current, restoreFocus, current.id);
+    } catch (error) {
+      if (!signal.aborted) problem(current, error instanceof Error ? error.message :
+        '이슈를 저장하지 못했어요. 파일을 확인하고 다시 시도하세요.', error instanceof Error && error.name === 'Conflict');
+    } finally {
+      current.saving = false;
+      current.box.removeAttribute('aria-busy');
+      if (current.input instanceof HTMLInputElement) current.input.readOnly = false;
+      else current.input.disabled = false;
+      if (!signal.aborted && edit === current && restoreFocus && hadFocus && doc.activeElement === doc.body) {
+        current.input.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  async function review(current: Edit): Promise<void> {
+    if (current.saving || !current.review || composing.has(current.input)) return;
+    current.saving = true;
+    try {
+      const latest = await readSnapshot(current.data, current.id, current.path, current.field);
+      if (edit !== current || signal.aborted) return;
+      current.initial = latest.value;
+      current.snapshot = Promise.resolve(latest);
+      problem(current, `최신 값은 ‘${labelOf(current.field, latest.value)}’입니다. 초안을 다시 저장하려면 Enter를 누르세요.`, false);
+      current.input.focus();
+    } catch (error) {
+      if (!signal.aborted) message(current.box, (error as Error).message);
+    } finally { current.saving = false; }
+  }
+
+  function clear(row: HTMLElement): void {
+    for (const input of row.querySelectorAll<Control>('[data-inline-input]')) {
+      input.value = '';
+      dirty.delete(input);
+    }
+    message(row, '');
+  }
+
+  async function create(row: HTMLElement): Promise<void> {
+    if (createRows.has(row) || [...composing].some(node => node instanceof Node && row.contains(node))) return;
+    const title = row.querySelector<HTMLInputElement>('[data-inline-input=title]')!;
+    const active = doc.activeElement;
+    const controls = [...row.querySelectorAll<Control>('[data-inline-input]')];
+    const trigger = row.querySelector<HTMLButtonElement>('[data-inline-create]')!;
+    let values: Partial<Issue>;
+    try {
+      values = { ...options.defaults(), title: singleLine(title.value) };
+      for (const input of controls) {
+        const field = input.dataset.inlineInput as InlineField;
+        if (field === 'title' || !fields.includes(field)) continue;
+        const value = input.value.trim();
+        if (field === 'due' && (input.validity.badInput || value && !isDateKey(value))) throw new Error('납기 날짜를 확인하세요.');
+        if ((field === 'status' || field === 'priority') && !value) continue;
+        if (value || dirty.has(input)) Object.assign(values, { [field]: value });
+      }
+    } catch (error) {
+      message(row, (error as Error).message);
+      title.focus();
+      return;
+    }
+    createRows.add(row);
+    setHeld();
+    row.setAttribute('aria-busy', 'true');
+    trigger.disabled = true;
+    for (const input of controls) {
+      if (input instanceof HTMLInputElement) input.readOnly = true;
+      else input.disabled = true;
+    }
+    try {
+      const added = await options.create(values);
+      if (signal.aborted) return;
+      clear(row);
+      createRows.delete(row);
+      options.saved(added.id);
+      if (row.contains(doc.activeElement) || active && row.contains(active) && doc.activeElement === doc.body) title.focus();
+    } catch (error) {
+      if (!signal.aborted) message(row, (error instanceof Error ? error.message :
+        '이슈를 추가하지 못했어요. 입력을 확인하고 다시 시도하세요.'));
+    } finally {
+      createRows.delete(row);
+      row.removeAttribute('aria-busy');
+      trigger.disabled = false;
+      for (const input of controls) {
+        if (input instanceof HTMLInputElement) input.readOnly = false;
+        else input.disabled = false;
+      }
+      if (!signal.aborted) idle();
+    }
+  }
+
+  root.addEventListener('click', event => {
+    const target = event.target as HTMLElement;
+    if (!owner(target)) return;
+    const button = target.closest<HTMLButtonElement>('button');
+    if (!button) return;
+    const row = button.closest<HTMLElement>('[data-inline-add]');
+    if (button.matches('[data-inline-create]') && row) {
+      event.stopPropagation();
+      void create(row);
+    } else if (edit && edit.box.contains(button)) {
+      event.stopPropagation();
+      if (button.hasAttribute('data-inline-review')) void review(edit);
+      if (button.hasAttribute('data-inline-retry')) void save(edit, true, true);
+    } else if (button.matches('[data-inline-field]')) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.stopPropagation();
+      clearTimeout(delayed);
+      delayedButton = undefined;
+      if (edit) return;
+      if (button.matches('[data-inline-dblclick]') && event.detail > 0) {
+        if (event.detail > 1) return;
+        delayedButton = button;
+        delayed = setTimeout(() => { delayedButton = undefined; begin(button); }, 240);
+      } else begin(button);
+    }
+  }, listen);
+
+  root.addEventListener('dblclick', event => {
+    const target = event.target as HTMLElement;
+    if (!owner(target)) return;
+    if (target.closest('[data-inline-dblclick]')) {
+      clearTimeout(delayed);
+      delayedButton = undefined;
+    } else if (target.closest('[data-inline-field], [data-inline-editor], [data-inline-add]')) event.stopPropagation();
+  }, listen);
+
+  root.addEventListener('focusout', event => {
+    if (delayedButton === event.target) { clearTimeout(delayed); delayedButton = undefined; }
+    const current = edit;
+    if (!current || !current.box.contains(event.target as Node) || current.box.contains(event.relatedTarget as Node | null)) return;
+    queueMicrotask(() => {
+      if (!signal.aborted && !current.box.contains(doc.activeElement)) void save(current, false);
+    });
+  }, listen);
+
+  const changed = (event: Event) => {
+    const input = event.target as Control;
+    if (!owner(input) || !input.matches('[data-inline-add] [data-inline-input]')) return;
+    dirty.add(input);
+    setHeld();
+  };
+  root.addEventListener('input', changed, listen);
+  root.addEventListener('change', changed, listen);
+  root.addEventListener('paste', event => {
+    if (!(event.target as HTMLElement).matches('[data-inline-input=title]') ||
+        !/[\r\n]/.test(event.clipboardData?.getData('text/plain') ?? '')) return;
+    event.preventDefault();
+  }, listen);
+  root.addEventListener('compositionstart', event => {
+    const target = event.target as HTMLElement;
+    if (!owner(target) || !target.hasAttribute('data-inline-input')) return;
+    composing.add(target);
+    target.setAttribute('data-inline-composing', '');
+    setHeld();
+  }, listen);
+  root.addEventListener('compositionend', event => {
+    const target = event.target as HTMLElement;
+    if (!composing.has(target)) return;
+    queueMicrotask(() => {
+      composing.delete(target);
+      target.removeAttribute('data-inline-composing');
+      idle();
+      if (edit?.input === target && !edit.box.contains(doc.activeElement)) void save(edit, false);
+    });
+  }, listen);
+
+  root.addEventListener('keydown', event => {
+    const target = event.target as HTMLElement;
+    if (!owner(target)) return;
+    const row = target.closest<HTMLElement>('[data-inline-add]');
+    const current = edit && edit.box.contains(target) ? edit : undefined;
+    if (event.isComposing || event.keyCode === 229 || composing.has(target)) {
+      if (!row && !current) return;
+      if (event.key === 'Tab') event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (event.key === 'F2' && target instanceof HTMLButtonElement && target.matches('[data-inline-field]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearTimeout(delayed);
+      begin(target);
+    } else if (current && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!current.saving) finish(current, true);
+    } else if (current && (event.key === 'Enter' || event.key === 'Tab') && target === current.input) {
+      event.stopPropagation();
+      if (event.key === 'Enter') event.preventDefault();
+      void save(current, event.key === 'Enter', true);
+    } else if (row && event.key === 'Enter' && target.matches('input, select')) {
+      event.preventDefault();
+      event.stopPropagation();
+      void create(row);
+    } else if (row && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!createRows.has(row)) { clear(row); idle(); }
+    }
+  }, listen);
+  root.addEventListener('dragstart', event => {
+    const target = event.target as HTMLElement;
+    if (owner(target) && target.closest('[data-inline-editor], [data-inline-add], [data-inline-field]')) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, listen);
+  signal.addEventListener('abort', () => {
+    clearTimeout(delayed);
+    if (edit && edit.input.value !== edit.initial) {
+      savedDrafts.set(edit.id + '/' + edit.field, {
+        data: edit.data, initial: edit.initial, input: edit.input.value, base: edit.snapshot,
+      });
+    }
+    roots.delete(root);
+    delete root.dataset.inlineRoot;
+    delete root.dataset.inlineHeld;
+  }, { once: true });
+  return { focusAdd, busy: () => !!edit || !!createRows.size || !!composing.size };
+}

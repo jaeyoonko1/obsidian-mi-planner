@@ -9,6 +9,7 @@ import { stepRisk } from '../core/plan/risk';
 import { flushEditor, mountEditor } from '../editor/LineEditor';
 import { setMiIcon, type MiIcon } from '../ui/icons';
 import { offerUndo } from './structure';
+import { addRow, bindInline, editCell } from './issueInline';
 
 export const escapeHTML = (text: string): string => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 export const shortDate = (date: string): string => `${+date.slice(5, 7)}/${+date.slice(8)}`;
@@ -66,7 +67,10 @@ export function issueRow(ctx: Context, issue: Issue, options: { planned?: boolea
   const meta = [issue.id, issue.requester && `@${issue.requester}`, options.stepName || issue.step, options.planned && issue.planned && `계획 ${shortDate(issue.planned)}`].filter(Boolean).join(' · ');
   return `<div class="ir${done ? ' done' : ''}${ctx.selection.issue === issue.id ? ' sel' : ''}" data-iss="${escapeHTML(issue.id)}"${options.draggable ? ' draggable="true"' : ''}>
     <button type="button" class="ck${done ? ' done' : ''}" data-a="toggle" aria-label="${done ? '완료 해제' : '완료'}"><span class="box">${done ? icon('ok') : ''}</span></button>
-    <div class="ti">${markHTML(issue.mark)}<button type="button" class="tt" data-a="title" title="한 번 클릭해 고치기 · 더블클릭 상세">${escapeHTML(issue.title)}</button><span class="meta">${escapeHTML(meta)}</span></div>${dueHTML(issue.due, ctx.today)}</div>`;
+    <div class="ti">${markHTML(issue.mark)}${editCell(issue, 'title').replace('<button ', '<button data-inline-dblclick ')}
+      <span class="mi-inline-meta"><span class="meta">${escapeHTML(meta)}</span>
+        <span class="mi-inline-fields">${editCell(issue, 'status')}${editCell(issue, 'assignee')}${editCell(issue, 'priority')}</span></span></div>
+    ${editCell(issue, 'due').replace(/>[^<]*<\/button>$/, () => '>' + dueHTML(issue.due, ctx.today) + '</button>')}</div>`;
 }
 
 export async function toggleIssue(ctx: Context, issue: Issue, view?: HTMLElement): Promise<void> {
@@ -81,67 +85,26 @@ export function inspect(ctx: Context, issue: Issue): void {
 }
 
 export function bindIssueList(box: HTMLElement, ctx: Context, draw: () => void, signal: AbortSignal, selectRow?: (id: string) => void): void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let editing: HTMLInputElement | null = null;
-  let cancelEdit: (() => void) | null = null;
   const reported = (error: unknown) => notifyError(ctx, error);
-  signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
   const choose = (id: string) => {
     selectRow?.(id);
     box.querySelectorAll<HTMLElement>('[data-iss]').forEach(row => row.classList.toggle('sel', row.dataset.iss === id));
     ctx.select({ issue: id });
   };
   box.addEventListener('click', event => {
+    if (eventTarget(event, '[data-inline-field], [data-inline-editor]')) return;
     const row = eventTarget(event, '[data-iss]');
     const issue = ctx.data.issues.get(row?.dataset.iss ?? '');
-    if (!issue || editing === event.target) return;
+    if (!issue) return;
     const button = eventTarget(event, 'button[data-a]');
     if (button?.dataset.a === 'toggle' && event.detail <= 1) {
       if (button instanceof HTMLButtonElement) button.disabled = true;
       void toggleIssue(ctx, issue, box.closest<HTMLElement>('.view') ?? box).then(draw, reported).finally(() => { if (button instanceof HTMLButtonElement) button.disabled = false; });
-    } else if (button?.dataset.a === 'title' && event.detail <= 1) {
-      clearTimeout(timer);
-      const edit = () => {
-        if (!button.isConnected || signal.aborted) return;
-        const input = box.ownerDocument.createElement('input');
-        input.className = 'edit-in';
-        input.value = ctx.data.issues.get(issue.id)?.title ?? issue.title;
-        const initial = input.value;
-        input.setAttribute('aria-label', '할일 제목');
-        editing = input;
-        button.replaceWith(input);
-        input.focus();
-        input.select();
-        const finish = (save: boolean) => {
-          if (editing !== input) return;
-          editing = null;
-          cancelEdit = null;
-          input.replaceWith(button);
-          if (save && !signal.aborted && input.value.trim() && input.value.trim() !== initial) {
-            void ctx.patchIssue(issue.id, { title: input.value }).then(draw, reported);
-          }
-        };
-        cancelEdit = () => finish(false);
-        input.addEventListener('blur', () => finish(true));
-        input.addEventListener('keydown', event => {
-          if (event.isComposing || event.keyCode === 229) return;
-          if (event.key === 'Enter' || event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(event.key === 'Enter');
-            button.focus();
-          }
-        });
-      };
-      if (event.detail === 0) edit();
-      else timer = setTimeout(edit, 230);
     } else if (!button) choose(issue.id);
   }, { signal });
   box.addEventListener('dblclick', event => {
     const issue = ctx.data.issues.get(eventTarget(event, '[data-iss]')?.dataset.iss ?? '');
-    if (!issue || eventTarget(event, '.ck')) return;
-    clearTimeout(timer);
-    cancelEdit?.();
+    if (!issue || eventTarget(event, '.ck, [data-inline-editor], [data-inline-field]:not([data-inline-dblclick])')) return;
     selectRow?.(issue.id);
     inspect(ctx, issue);
   }, { signal });
@@ -189,7 +152,7 @@ export const renderToday: Render = (host, ctx, ref) => {
   let adding = false;
   view.innerHTML = `<div class="vh"><h1>오늘</h1><span class="sub tnum">${dateTitle}</span><span class="sp"></span><span class="meta tnum mi-today-count"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할일<kbd>N</kbd></button></div>
     <div class="tdy"><section class="pane mi-today-card"><div class="ph">${icon('pen')}<b>오늘 일지</b><span class="meta mono" title="${path}">${path.split('/').pop()}</span><span class="sp"></span><div class="seg" role="group" aria-label="오늘 일지 보기"><button type="button" class="on" aria-pressed="true" data-a="edit">편집</button><button type="button" aria-pressed="false" data-a="raw">원본</button></div></div><div class="pscroll" id="jrHost"></div></section>
-    <section class="pane mi-today-stack"><div class="mi-today-card mi-today-tasks"><div class="ph"><div class="seg" id="tseg" role="group" aria-label="할일 필터"></div></div><div class="pscroll" id="tlist"></div>
+    <section class="pane mi-today-stack"><div class="mi-today-card mi-today-tasks"><div class="ph"><div class="seg" id="tseg" role="group" aria-label="할일 필터"></div></div><div class="pscroll" id="tlist"></div>${addRow('이슈 추가')}
     <div class="qa">${icon('plus')}<input id="qa" placeholder="할일 추가 · @요청자 ~내일 ! 제품:이름" aria-label="빠른 할일 추가"><kbd>Enter</kbd></div></div>
     <div class="mi-today-card mi-today-steps"><div class="ph mi-step-heading">${icon('box')}<b>내 담당 Step</b><span class="meta mi-step-count"></span><span class="sp"></span><button type="button" class="btn ghost" data-a="plans">제품 열기</button></div><div class="mys"></div></div><div data-stalled></div></section></div>`;
   icons(view);
@@ -201,7 +164,7 @@ export const renderToday: Render = (host, ctx, ref) => {
   const stepList = view.querySelector<HTMLElement>('.mys')!;
 
   const drawIssues = () => {
-    if (signal.aborted || list.querySelector('.edit-in')) return;
+    if (signal.aborted) return;
     const all = [...ctx.data.issues.values()];
     const open = all.filter(issue => issue.level === 'issue' && issue.status !== 'done');
     const overdue = open.filter(issue => (dDay(issue.due, ctx.today) ?? 0) < 0).length;
@@ -212,6 +175,7 @@ export const renderToday: Render = (host, ctx, ref) => {
     };
     view.querySelector('.mi-today-count')!.innerHTML = `${overdue ? `<b class="red">지남 ${overdue}</b>` : ''}<span>납기 3일 내 <b>${groups.due.length}</b></span><span>계획 <b>${groups.plan.length}</b></span>`;
     seg.innerHTML = (['due', 'mark', 'plan'] as const).map((key, i) => `<button type="button" data-s="${key}" class="${tab === key ? 'on' : ''}" aria-pressed="${tab === key}">${['납기 임박', '★ ! 중요', '오늘 계획'][i]} <span class="n${key === 'due' && overdue ? ' warn' : ''}">${groups[key].length}</span></button>`).join('');
+    if (list.querySelector('[data-inline-editor]')) return;
     list.innerHTML = groups[tab].map(issue => issueRow(ctx, issue, { stepName: names.get(issue.step) })).join('') || empty();
     icons(list);
   };
@@ -270,6 +234,20 @@ export const renderToday: Render = (host, ctx, ref) => {
     drawIssues();
   };
   bindIssueList(list, ctx, drawIssues, signal);
+  bindInline(view, ctx, {
+    defaults: () => ({ level: 'issue', status: 'todo', ...(tab === 'plan' ? { planned: ctx.today } :
+      tab === 'due' ? { due: ctx.today } : { mark: 'star' }) }),
+    create: async values => {
+      if (values.planned && editorHost && !await flushEditor(editorHost)) {
+        throw new Error('일지 편집을 저장한 뒤 이슈를 추가하세요.');
+      }
+      return ctx.createIssue(values);
+    },
+    saved: id => offerUndo(view, ctx, `${id} 저장`),
+  }, signal);
+  view.addEventListener('mi-inline-idle', () => {
+    if (!list.querySelector('[data-inline-editor]')) drawIssues();
+  }, { signal });
   bindN(view, () => input.focus(), signal);
   view.addEventListener('click', event => {
     const next = eventTarget(event, '[data-s]')?.dataset.s;

@@ -107,6 +107,8 @@ mark:                        # "" | star | urgent
 planned: 2026-12-15          # 하기로 한 날
 due: 2026-12-17              # 납기
 requester: 정TD
+assignee: 가                 # 선택, 문자열 또는 null
+labels: [검토, 대기]         # 선택, 문자열 배열 또는 null
 step: S-28JT97
 f_custom_key: 값             # 사용자 정의 필드는 f_ 접두사
 created: 2026-12-08T09:12:00+09:00
@@ -118,6 +120,7 @@ updated: 2026-12-15T10:40:00+09:00
 - 표시 이름(한국어)은 `structure.json`에서 가져온다. 파일에는 키만 쓴다.
 - `title`이 바뀌면 `aliases[0]`도 같이 바꾼다. 파일 이름은 바꾸지 않는다(O-11).
 - 페이지로 확장한 노트는 노트 쪽 frontmatter에 `mi_issue: T-0509`를 둔다.
+- O-39의 담당자와 라벨이 없거나 null이면 색인에서만 빈 문자열과 빈 배열로 읽는다. 라벨은 앞뒤 공백을 빼고 NFC로 정규화하며 빈 값과 대소문자가 다른 중복을 빼고 첫 표기를 유지한다. 기존에 형식이 다른 값은 보존하고 해당 속성을 수정하기 전에 경고한다. 생성·수정 시각은 원문의 시간대 포함 ISO 문자열을 쓰고 누락은 빈 값으로 둔다. 편집 시 수정 시각만 갱신한다.
 
 ### 3.4 일지 파일 `MI/일지/2026/2026-12-15.md`
 
@@ -218,7 +221,10 @@ mi_pack: {owner: 나, ver: 12}
 |---|---|
 | `ids.json` | `{ "T": 524, "N": 40 }` |
 | `structure.json` | 수준 정의 `[{key,name,icon,color,rank}]`, 사용자 정의 필드 정의 `[{key,name,type,options,list,filter}]`, 분류 보기 묶기 순서, 위치 규칙 `[{when,path,priority}]` |
-| `boards/<id>.json` | 자유 배치 보드: `{name, placements: {T-0509: {parent, order}}}` |
+| `boards/default.json` | 전체 이슈의 자유 배치 `{name, placements: {T-0509: {parent, order}}}` |
+| `boards/<id>.json` | 이름 있는 구조 `{name, scope, issueIds, placements}`. scope는 personal 또는 department이고 빈 issueIds는 0건이다(O-30). |
+| `issue-filters.json` | `{"v":1,"filters":[{"id":"…","name":"이번 주","query":"due >= startOfWeek() ORDER BY due ASC"}]}` |
+| `kanban.json` | `{"v":1,"columns":[{"id":"all","name":"전체","statuses":["todo","doing","hold","done"],"wip":null}],"lane":"none","rank":[]}` |
 | `tree.json` | 노트 폴더 순서 |
 | `state.json` | 접힘(구조·일지·Plan 묶음·노트), 마지막 탭·선택·스크롤, 필터 칩, 노트 아이콘(O-34) |
 | `packs.json` | 가져온 팩: `{productId: {ver, owner, files: {path: sha256}}}` |
@@ -227,6 +233,10 @@ mi_pack: {owner: 나, ver: 12}
 O-34의 선택 키 예시는 `"noteIcon:N-0012": {"shape":"book-open","color":"teal"}`이다. 기존 볼트는 변환 없이 읽는다. `Data.remember`의 선택 인수 `{expected}`는 아이콘 키에서만 필수다. 없는 값은 null로 비교한다. Store는 대상 ID와 최신 원문을 확인하고 변경이 있을 때만 원본을 보관한다. 다른 키만 경합하면 최신 상태에 한 번 다시 병합한다. 같은 ID 충돌은 저장을 거부하고 최신 표시를 복구한다. 동일 어댑터의 최초 쓰기도 순서대로 처리한다.
 
 플러그인 `data.json`(볼트 `.obsidian/plugins/mi-planner/`)에는 설정만 둔다: 내 이름, 시작 화면, 밀도, 단축키 켬/끔, 첫 실행 완료.
+
+O-39의 두 파일은 없으면 쓰지 않고 기본값을 사용한다. 손상되거나 지원하지 않는 버전은 덮어쓰지 않는다. 저장 필터의 기본 목록은 비어 있다. 생성 시 호스트가 UUID를 발급한다. 이름은 앞뒤 공백을 빼고 NFC로 정규화하며 대소문자를 무시해 고유해야 한다. 쿼리는 함수를 유지한 정규 문자열이다.
+
+칸반은 기본적으로 상태별 네 열을 쓴다. 각 열의 ID는 고유하고 이름과 상태 목록은 비지 않는다. 네 상태는 전체에서 각각 한 번만 나타난다. wip는 null 또는 양의 정수다. lane은 none(기본), assignee, product, priority 중 하나다. rank는 중복 없는 이슈 ID 배열이며 처음에는 비어 있다. 숨긴 카드와 사라진 ID의 순서를 보존한다.
 
 ### 3.8 제품 팩 zip
 

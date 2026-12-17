@@ -1,7 +1,12 @@
 .mi-root #side .mi-board-nav {
-  margin: var(--mi-px-2) 0 var(--mi-px-8) var(--mi-px-14);
-  padding-inline-start: var(--mi-px-4);
-  border-inline-start: var(--mi-px-1) solid var(--mi-line);
+  margin-block: var(--mi-px-2) var(--mi-px-8);
+}
+.mi-root #side .mi-board-nav .mi-board-current {
+  box-shadow: inset var(--mi-px-2) 0 var(--mi-accent);
+}
+.mi-root #side .mi-board-nav .mi-board-current .mi-board-nav-name {
+  color: var(--mi-text);
+  font-weight: var(--mi-w-medium);
 }
 .mi-root #side .mi-board-nav-name {
   min-width: 0;

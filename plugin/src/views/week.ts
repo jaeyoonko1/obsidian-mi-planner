@@ -4,6 +4,7 @@ import { journalPath, splitDocument, taskLines } from '../core/journal/link';
 import { flushEditor, mountEditor } from '../editor/LineEditor';
 import { bindIssueList, dayName, dueOrder, empty, eventTarget, icon, icons, issueRow, notifyError, shortDate, viewRoot } from './today';
 import { offerUndo } from './structure';
+import { addRow, bindInline } from './issueInline';
 
 const DRAG_TYPE = 'application/x-mi-issue';
 
@@ -18,6 +19,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     highlighted?.classList.add('drop-in');
   };
   view.addEventListener('dragstart', event => {
+    if (eventTarget(event, '[data-inline-field], [data-inline-editor], [data-inline-add]')) return;
     const item = eventTarget(event, '[data-iss][draggable="true"], .tchip');
     const id = item?.dataset.iss ?? item?.dataset.issue ?? item?.dataset.t ?? item?.textContent?.trim() ?? '';
     if (!ctx.data.issues.has(id) || !event.dataTransfer) return;
@@ -69,11 +71,12 @@ export const renderWeek: Render = (host, ctx, ref) => {
   let weekends = ctx.data.state('calendarWeekends', true);
   type WeekFilter = 'p' | 'd' | 'n';
   let filter = ctx.data.state<WeekFilter>('weekFilter', 'p');
+  let selectedDate = isDateKey(ref) ? ref : '';
   const mounted = new Map<string, { body: HTMLElement; count: HTMLElement; cleanup?: () => void; revision: number }>();
   view.innerHTML = `<div class="vh"><h1>주간 일지</h1><span class="sub tnum"></span><span class="sp"></span>
     <button type="button" class="btn ghost" data-a="prev" aria-label="이전 주">${icon('back')}</button><button type="button" class="btn" data-a="current">이번 주</button><button type="button" class="btn ghost" data-a="next" aria-label="다음 주">${icon('chev')}</button>
     <span class="vsep"></span><button type="button" class="chip" data-a="wkend">주말</button></div>
-    <div class="wk"><div class="pscroll" id="days"></div><section class="pane"><div class="ph"><div class="seg" id="wseg"></div></div><div class="pscroll" id="wl"></div><div class="hint"><span>할일을 날짜로 끌면 계획일과 일지 줄이 옮겨져요 · 납기는 그대로</span></div></section></div>`;
+    <div class="wk"><div class="pscroll" id="days"></div><section class="pane"><div class="ph"><div class="seg" id="wseg"></div></div><div class="pscroll" id="wl"></div>${addRow('이슈 추가')}<div class="hint"><span>할일을 날짜로 끌면 계획일과 일지 줄이 옮겨져요 · 납기는 그대로</span></div></section></div>`;
   icons(view);
   const days = view.querySelector<HTMLElement>('#days')!;
   const list = view.querySelector<HTMLElement>('#wl')!;
@@ -89,11 +92,12 @@ export const renderWeek: Render = (host, ctx, ref) => {
     record.count.textContent = count ? `할일 ${count}` : '';
   };
   const drawIssues = () => {
-    if (signal.aborted || list.querySelector('.edit-in')) return;
+    if (signal.aborted) return;
     const open = [...ctx.data.issues.values()].filter(issue => issue.level === 'issue' && issue.status !== 'done');
     const inWeek = (date: string) => date >= week.monday && date <= week.sunday;
     const sets = { p: open.filter(issue => inWeek(issue.planned)).sort((a, b) => a.planned.localeCompare(b.planned) || dueOrder(a, b)), d: open.filter(issue => inWeek(issue.due)).sort(dueOrder), n: open.filter(issue => !issue.planned).sort(dueOrder) };
     seg.innerHTML = (['p', 'd', 'n'] as const).map((key, i) => `<button type="button" data-w="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${['계획', '납기', '날짜 없음'][i]} <span class="n">${sets[key].length}</span></button>`).join('');
+    if (list.querySelector('[data-inline-editor]')) return;
     list.innerHTML = sets[filter].map(issue => issueRow(ctx, issue, { planned: true, draggable: true })).join('') || empty();
     icons(list);
   };
@@ -114,7 +118,7 @@ export const renderWeek: Render = (host, ctx, ref) => {
       const day = view.ownerDocument.createElement('div');
       day.className = `day${date === ctx.today ? ' today' : ''}${i > 4 ? ' wkend' : ''}`;
       day.dataset.day = date;
-      day.innerHTML = `<div class="dh"><b>${dayName(date)} ${shortDate(date)}</b>${date === ctx.today ? '<span class="meta">오늘</span>' : ''}<span class="meta" data-count></span></div><div class="dbody"></div>`;
+      day.innerHTML = `<div class="dh"><button type="button" class="btn ghost" data-week-date="${date}" aria-pressed="${date === selectedDate}" title="이슈 추가 날짜 선택"><b>${dayName(date)} ${shortDate(date)}</b></button>${date === ctx.today ? '<span class="meta">오늘</span>' : ''}<span class="meta" data-count></span></div><div class="dbody"></div>`;
       days.append(day);
       const record = { body: day.querySelector<HTMLElement>('.dbody')!, count: day.querySelector<HTMLElement>('[data-count]')!, revision: 0, cleanup: undefined as (() => void) | undefined };
       mounted.set(date, record);
@@ -124,8 +128,19 @@ export const renderWeek: Render = (host, ctx, ref) => {
         else record.cleanup = cleanup;
       }, report);
     });
+    for (const button of days.querySelectorAll<HTMLElement>('[data-week-date]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.weekDate === selectedDate));
+    }
   };
   view.addEventListener('click', event => {
+    const selected = eventTarget(event, '[data-week-date]')?.dataset.weekDate;
+    if (selected) {
+      selectedDate = selected;
+      for (const button of days.querySelectorAll<HTMLElement>('[data-week-date]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.weekDate === selectedDate));
+      }
+      return;
+    }
     const action = eventTarget(event, '.vh button[data-a]')?.dataset.a;
     if (action === 'wkend') {
       weekends = !weekends;
@@ -133,6 +148,7 @@ export const renderWeek: Render = (host, ctx, ref) => {
       drawDays();
     } else if (action === 'prev' || action === 'next' || action === 'current') {
       week = isoWeek(action === 'current' ? ctx.today : addDays(week.monday, action === 'prev' ? -7 : 7));
+      selectedDate = '';
       drawDays();
       drawIssues();
     }
@@ -148,6 +164,22 @@ export const renderWeek: Render = (host, ctx, ref) => {
     else for (const date of mounted.keys()) if (journalPath(date) === path) void countTasks(date).catch(report);
   });
   bindIssueList(list, ctx, drawIssues, signal);
+  bindInline(view, ctx, {
+    defaults: () => {
+      const isCurrentWeek = ctx.today >= week.monday && ctx.today <= week.sunday;
+      const date = mounted.has(selectedDate) ? selectedDate : isCurrentWeek ? ctx.today : week.monday;
+      return { level: 'issue', status: 'todo', ...(filter === 'p' ? { planned: date } : filter === 'd' ? { due: date } : {}) };
+    },
+    create: async values => {
+      const body = values.planned && mounted.get(values.planned)?.body;
+      if (body && !await flushEditor(body)) throw new Error('일지 편집을 저장한 뒤 이슈를 추가하세요.');
+      return ctx.createIssue(values);
+    },
+    saved: id => offerUndo(view, ctx, `${id} 저장`),
+  }, signal);
+  view.addEventListener('mi-inline-idle', () => {
+    if (!list.querySelector('[data-inline-editor]')) drawIssues();
+  }, { signal });
   bindCalendarDrop(view, ctx, signal, drawIssues, async () => {
     const saves = await Promise.all([...mounted.values()].map(record => flushEditor(record.body)));
     if (!saves.every(Boolean)) throw new Error('일지 편집을 저장한 뒤 계획일을 옮기세요.');

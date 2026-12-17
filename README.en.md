@@ -46,6 +46,24 @@
 
 <a name="설치와-복귀"></a>
 
+### Issue search
+
+Open **이슈 검색** in the sidebar. In basic mode, select To do and In progress, then enter part of a title. Values within a field match any selection. Different fields must all match. Save a filter to reuse its conditions and sort order.
+
+In advanced mode, try `status IN (todo, doing) AND due >= startOfWeek() ORDER BY due ASC` for work due on or after Monday. Use `assignee = currentUser() AND title ~ "review"` to find your reviews. Set **내 이름** (My name) first.
+
+Combine `=`, `!=`, `IN`, substring match `~`, date comparisons `< <= > >=`, `AND OR NOT`, parentheses and `ORDER BY … ASC/DESC`. Use `currentUser()` with assignee or requester, and `now()` or `startOfWeek()` with due, created or updated. Calendar dates use Seoul time. Search runs locally and excludes issue bodies. There is no Jira connection.
+
+### Kanban
+
+Choose **칸반에서 보기** to carry the query to the board. Map statuses to columns and set work-in-progress (WIP) limits in **열 설정**. Limits count the entire column before quick filters and warn without blocking new cards. Group swimlanes by assignee, product or priority.
+
+Focus a card handle or key. Use the arrows to navigate, Enter for details and F2 to edit the title. Press Space to start moving, arrows to position, Enter to confirm or Esc to cancel. Choose **수동 순서** to reorder within a column.
+
+### Inline entry
+
+Type a title below a list, table or column and press Enter to create an issue with that location’s defaults. Click a cell or press F2 to edit, then Enter to save or Esc to cancel. Undo with Ctrl+Z. Saved filters live in `MI/.mi/issue-filters.json` and board settings and order in `MI/.mi/kanban.json`. For recovery, compare the relevant original in `MI/보관/<date>/` with the current file.
+
 ## Install
 
 On Windows, install with Git. If you don't have Git, install [Git for Windows](https://git-scm.com/download/win) or expand **Without Git** below.

@@ -12,6 +12,8 @@ import { DENSITIES, type Density, type MiSettings } from './settings';
 import { around } from './util/around';
 import { renderDay } from './views/day';
 import { renderInspector } from './views/inspector';
+import { renderIssues } from './views/issues';
+import { renderKanban } from './views/kanban';
 import { renderMonth } from './views/month';
 import { showIssuePage } from './views/pageMenu';
 import { renderNavigator, updateNavigator } from './views/navigator';
@@ -31,6 +33,8 @@ const views: Record<Kind, { label: string; icon: string; draw: Render }> = {
   today: { label: '오늘', icon: 'sun', draw: renderToday }, tasks: { label: '할일', icon: 'square-check', draw: renderTasks },
   week: { label: '주간 일지', icon: 'calendar', draw: renderWeek }, month: { label: '월간 일지', icon: 'calendar-days', draw: renderMonth },
   day: { label: '일지', icon: 'calendar', draw: renderDay }, note: { label: '노트', icon: 'file-text', draw: renderNote },
+  issues: { label: '이슈 검색', icon: 'list-filter', draw: renderIssues },
+  kanban: { label: '칸반', icon: 'columns-3', draw: renderKanban },
   evaluation: { label: '평가 현황판', icon: 'table', draw: renderEvaluation },
   structure: { label: '구조', icon: 'list-tree', draw: renderStructure }, plan: { label: '제품 · Step', icon: 'box', draw: renderPlan },
   navigator: { label: 'MI 탐색', icon: 'layout-dashboard', draw: renderNavigator }, inspector: { label: 'MI 상세', icon: 'panel-right', draw: renderInspector },
@@ -57,6 +61,7 @@ class Mount {
   private slot?: HTMLElement;
   private unbind?: () => void;
   private ref = '';
+  private detailSelection?: Selection;
 
   constructor(readonly kind: Kind, private readonly host: NativeHost, private readonly container: HTMLElement) {}
 
@@ -82,6 +87,7 @@ class Mount {
     this.paintDensity();
     const { slot } = this;
     if (!slot || !this.host.ready) return;
+    if (this.kind === 'inspector') this.detailSelection = this.host.context.selection;
     if(this.kind==='today' && this.host.welcome && this.root) this.root.prepend(this.host.welcome);
     if (this.kind === 'navigator') {
       if (this.navigatorData === this.host.context.data) {
@@ -138,6 +144,12 @@ class Mount {
     if (this.kind === 'navigator' && this.slot) updateNavigator(this.slot, paths);
   }
 
+  refreshQuery(): void {
+    if (this.kind === 'issues' || this.kind === 'kanban') {
+      this.slot?.firstElementChild?.dispatchEvent(new Event('mi-query-context'));
+    }
+  }
+
   followMovedNote(): void {
     if (this.kind !== 'note') return;
     const path = this.host.context.data.notes.get(this.ref)?.path;
@@ -146,8 +158,12 @@ class Mount {
 
   updateActive(kind: Kind | ''): void {
     if (this.kind !== 'navigator') return;
-    for (const item of this.root?.querySelectorAll<HTMLElement>('[data-nav]') ?? [])
-      item.classList.toggle('on', item.dataset.nav === kind);
+    for (const item of this.root?.querySelectorAll<HTMLElement>('[data-nav]') ?? []) {
+      const selected = item.dataset.nav === kind;
+      item.classList.toggle('on', selected);
+      if (selected) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
   }
 
   paintDensity(): void {
@@ -156,6 +172,8 @@ class Mount {
     this.root.dataset.lineSpacing = this.host.lineSpacing;
   }
   redraw(): void {
+    if ((this.kind === 'structure' || this.kind === 'inspector' && this.detailSelection === this.host.context.selection) &&
+        this.slot?.querySelector('[data-inline-held]')) return;
     // A location jump is a one-time request. Background redraws must not
     // reveal that issue again and undo a user's later collapse or selection.
     this.draw(this.kind === 'structure' ? this.ref.replace(/^(board:[^:]+):.+$/, '$1') : this.ref);
@@ -449,7 +467,10 @@ export class NativeHost {
           }
           if (!this.ready) return;
           shownDate = this.context.today;
-          for (const mount of this.mounts) if (mount.kind === 'today' || mount.kind === 'navigator') mount.redraw();
+          for (const mount of this.mounts) {
+            if (mount.kind === 'today' || mount.kind === 'navigator') mount.redraw();
+            else mount.refreshQuery();
+          }
           this.paintStatus();
         } finally { checkingDate = false; }
       };
@@ -671,9 +692,12 @@ export class NativeHost {
     this.appliedAppearance = mode;
   }
 
-  repaintSettings(): void {
+  repaintSettings(nameChanged = false): void {
     this.applyAppearance();
-    for (const mount of this.mounts) mount.paintDensity();
+    for (const mount of this.mounts) {
+      mount.paintDensity();
+      if (nameChanged) mount.refreshQuery();
+    }
     this.refresh();
   }
 
@@ -841,6 +865,8 @@ export class NativeHost {
       { id: 'structure', title: '구조 열기', glyph: 'tree', run: open('structure') },
       { id: 'evaluation', title: '평가 현황판 열기', glyph: 'table', run: open('evaluation') },
       command('issue-page', '이슈와 페이지 만들기', 'file', 'issue-page', 'Alt N'),
+      { id: 'issues', title: '이슈 검색 열기', glyph: 'search', run: open('issues') },
+      { id: 'kanban', title: '칸반 열기', glyph: 'cols', run: open('kanban') },
       command('new-html', '새 HTML 페이지', 'code', 'newhtml'),
       { id: 'plan', title: '제품 · Step 열기', glyph: 'box', run: open('plan') },
       command('quick-add', '이슈 추가', 'plus', 'quick', 'N'), command('palette', '찾기 팔레트', 'search', 'palette', 'Ctrl K / Ctrl Space'),
@@ -884,10 +910,24 @@ export class NativeHost {
     const capture = { capture: true, signal: abort.signal };
     trackComposition(root, abort.signal);
     const palette = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && root.contains(event.target) && event.target.hasAttribute('data-inline-input') &&
+          (event.isComposing || event.keyCode === 229 || event.target.hasAttribute('data-inline-composing')) &&
+          (event.ctrlKey || event.metaKey) && ['k', ' '].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        event.stopPropagation();
+        return false;
+      }
       if (root.contains(root.ownerDocument.activeElement) && routePaletteKey(event, this.context)) return false;
     };
     scope.register(null, null, palette);
     root.addEventListener('keydown', palette, capture);
+    scope.register([], 'F2', event => {
+      if (event.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLElement)) return;
+      const cell = event.target instanceof HTMLButtonElement && event.target.matches('[data-inline-field]')
+        ? event.target : kind === 'tasks' && event.target.id === 'tl2'
+          ? event.target.querySelector<HTMLButtonElement>('.ir.sel [data-inline-field=title]') : null;
+      if (cell && root.contains(cell)) { cell.click(); return false; }
+    });
     for (const modifiers of [['Mod'],['Mod','Shift']] as Modifier[][]) scope.register(modifiers,'F',event=>{
       if (root.contains(event.target as Node) && findShortcut(root.ownerDocument,event)) return false;
     });
