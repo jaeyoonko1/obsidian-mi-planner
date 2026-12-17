@@ -10,6 +10,8 @@
     $utf8 = [Text.UTF8Encoding]::new($false, $true)
     # The release packager escapes these messages for charset-less HTTP responses.
     $msg = ConvertFrom-StringData @'
+Extract = 먼저 압축을 푸세요 / Extract the ZIP first
+Download = 회사 네트워크가 다운로드를 막았을 수 있어요. 브라우저로 https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest 에서 MI-Planner-<버전>.zip 을 받아 압축을 풀고 install.cmd 를 더블클릭하세요.\nYour company network may have blocked the download. In your browser, open https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest and download MI-Planner-<version>.zip, extract it and double-click install.cmd.
 NoVault = 볼트가 없습니다. Obsidian에서 볼트를 만들거나 한 번 연 뒤 다시 실행하세요.\nNo vaults found. Create or open a vault in Obsidian, then run the installer again.
 Prompt = 설치할 볼트 번호를 입력하고 Enter를 누르세요.\nEnter the vault number and press Enter
 InvalidChoice = 목록에 없는 번호입니다. 다시 실행해 목록에 있는 번호를 입력하세요.\nThat number is not on the list. Run the installer again and enter a number from the list.
@@ -26,6 +28,20 @@ Open = Obsidian에서 볼트를 열고 커뮤니티 플러그인과 MI-Planner�
 Complete = MI-Planner {0} 설치 완료\nInstallation complete for MI-Planner {0}\n{1}
 Error = MI-Planner 설치 오류입니다. 볼트와 설치 파일을 확인하세요.\nMI-Planner installation failed. Check your vault and the installation files.\n{0}
 '@
+    # Explorer can launch a single file from a temporary archive directory.
+    if ($PSScriptRoot -match '\.zip(?:[.\\/]|$)') {
+        foreach ($temp in @($env:TEMP, [IO.Path]::GetTempPath())) {
+            if ($temp -and $PSScriptRoot.StartsWith($temp.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                Write-Host $msg.Extract
+                exit 1
+            }
+        }
+    }
+    if (-not $Source -and $PSScriptRoot -and
+        [IO.File]::Exists((Join-Path $PSScriptRoot 'main.js')) -and
+        [IO.File]::Exists((Join-Path $PSScriptRoot 'checksums.txt'))) {
+        $Source = $PSScriptRoot
+    }
     if (-not $Source) {
         $Source = 'https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/'
     }
@@ -73,6 +89,11 @@ Error = MI-Planner 설치 오류입니다. 볼트와 설치 파일을 확인하�
         $previousTls = [Net.ServicePointManager]::SecurityProtocol
         try {
             if ($remote) {
+                $proxy = [Net.WebRequest]::DefaultWebProxy
+                if ($proxy) {
+                    $previousCredentials = $proxy.Credentials
+                    $proxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials
+                }
                 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             } else {
                 $local = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Source)
@@ -80,13 +101,21 @@ Error = MI-Planner 설치 오류입니다. 볼트와 설치 파일을 확인하�
             foreach ($name in @('checksums.txt') + $names) {
                 $file = Join-Path $Directory $name
                 if ($remote) {
-                    Invoke-WebRequest -UseBasicParsing -Uri ($Source.TrimEnd('/') + '/' + $name) -OutFile $file
+                    try {
+                        Invoke-WebRequest -UseBasicParsing -Uri ($Source.TrimEnd('/') + '/' + $name) -OutFile $file
+                    } catch {
+                        Write-Host $msg.Download
+                        throw
+                    }
                 } else {
                     [IO.File]::Copy((Join-Path $local $name), $file)
                 }
             }
         } finally {
-            if ($remote) { [Net.ServicePointManager]::SecurityProtocol = $previousTls }
+            if ($remote) {
+                [Net.ServicePointManager]::SecurityProtocol = $previousTls
+                if ($proxy) { $proxy.Credentials = $previousCredentials }
+            }
         }
 
         $hashes = @{}

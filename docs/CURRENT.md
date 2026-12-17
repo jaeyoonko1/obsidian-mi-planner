@@ -1,5 +1,13 @@
 # 현재 상태
 
+## 2026-12-17 · WP-31 · Windows 오프라인 설치 ZIP
+
+[한국어 설치 안내](../README.md#설치) · [영어 설치 안내](../README.en.md#install) · [검증 기록](WORKLOG.md)
+
+로컬 `release/github/0.4.5/`에 `MI-Planner-0.4.5.zip`과 `MI-Planner-0.4.5.zip.sha256`을 만들었다. ZIP을 모두 풀고 `install.cmd`를 실행하면 추가 다운로드 없이 볼트를 골라 설치할 수 있다. 빌드 성공, 단위 197개 통과·2개 건너뜀, 설치 15개 통과. 온라인 403과 정상 설치는 루프백으로 검증했다.
+
+다음 WP는 미지정이다. 로컬 검증을 막는 문제는 없다. 공개 배포는 이번 범위 밖이며, 실제 회사망과 공개 릴리스 다운로드는 미확인이다. README의 Assets 그림은 이전 릴리스 화면이다.
+
 ## 2026-12-17 · WP-29 · Windows 설치 안내와 0.4.5 설치 파일
 
 [한국어 설치 안내](../README.md#설치) · [영어 설치 안내](../README.md#install) · [화면 7장](assets/install/) · [검증 기록](WORKLOG.md)

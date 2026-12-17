@@ -1,26 +1,35 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { readZip } from './archive.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const pack = join(root, 'tools/release/github-assets.mjs');
 const read = path => readFileSync(path, 'utf8');
 const digest = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 const ps = ['-NoProfile', '-ExecutionPolicy', 'Bypass'];
+const folder = 'MI-Planner-' + JSON.parse(read(join(root, 'plugin/manifest.json'))).version;
+const zip = folder + '.zip';
+const latest = 'https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest';
 
 function run(program, args, options) {
   const result = spawnSync(program, args, { timeout: 30000, ...options });
   if (result.error) throw result.error;
-  const bytes = Buffer.concat([result.stdout, result.stderr]);
+  return decode(result.status, result.stdout, result.stderr);
+}
+
+function decode(status, stdout, stderr) {
+  const bytes = Buffer.concat([stdout, stderr]);
   const output = bytes.toString('utf8');
-  return { status: result.status, output: output.includes('�') ? new TextDecoder('euc-kr').decode(bytes) : output };
+  return { status, output: output.includes('�') ? new TextDecoder('euc-kr').decode(bytes) : output };
 }
 
 function success({ status, output }) {
@@ -67,7 +76,14 @@ test('package covers all seven assets and installation preserves other plugins a
     'theme-manifest.json': 'themes/MI Aurora/manifest.json',
   };
   const names = [...Object.keys(files), 'install.ps1', 'install.cmd'];
-  assert.deepEqual(readdirSync(source).sort(), [...names, 'checksums.txt'].sort());
+  assert.deepEqual(readdirSync(source).sort(), [...names, 'checksums.txt', zip, zip + '.sha256'].sort());
+  assert.equal(read(join(source, zip + '.sha256')).trim(), `${digest(join(source, zip))}  ${zip}`);
+  const entries = readZip(readFileSync(join(source, zip)));
+  assert.deepEqual([...entries.keys()], [...names, 'checksums.txt', '설치방법.txt'].sort().map(name => folder + '/' + name));
+  for (const name of [...names, 'checksums.txt']) {
+    assert.deepEqual(entries.get(folder + '/' + name), readFileSync(join(source, name)));
+  }
+  assert.match(entries.get(folder + '/설치방법.txt').toString(), /압축.*Extract[\s\S]*install\.cmd[\s\S]*번호[\s\S]*Obsidian/);
   assert.deepEqual(read(join(source, 'checksums.txt')).trim().split(/\r?\n/).sort(),
     names.map(name => `${digest(join(source, name))}  ${name}`).sort());
   const output = success(install());
@@ -79,6 +95,86 @@ test('package covers all seven assets and installation preserves other plugins a
   }
   assert.equal(read(list), '[\r\n  "another-plugin",\r\n  "mi-planner"\r\n]\r\n');
   assert.equal(read(join(config, 'appearance.json')), '{"cssTheme":"Existing"}');
+});
+
+test('extracted CMD and PowerShell install offline without MI_SOURCE, even with a dead proxy', t => {
+  const { dir, source, appData, vault, env, config, list } = fixture(t);
+  delete env.MI_SOURCE;
+  env.HTTP_PROXY = env.HTTPS_PROXY = 'http://127.0.0.1:1';
+  env.MI_ZIP = join(source, zip);
+  env.MI_SCRIPT = join(dir, folder, 'install.ps1');
+  success(run('powershell.exe', [...ps, '-NonInteractive', '-Command',
+    'Expand-Archive -LiteralPath $env:MI_ZIP -DestinationPath .'], { cwd: dir, env }));
+  writeFileSync(join(appData, 'obsidian/obsidian.json'), JSON.stringify({ vaults: { a: { path: vault } } }));
+  const cmd = success(run('cmd.exe', ['/d', '/c', '.\\install.cmd'], {
+    cwd: join(dir, folder), env, input: '1\r\n\r\n',
+  }));
+  assert.match(cmd, /Enter the vault number/);
+  assert.deepEqual(JSON.parse(read(list)), ['another-plugin', 'mi-planner']);
+  assert.equal(digest(join(config, 'plugins/mi-planner/main.js')), digest(join(source, 'main.js')));
+  // Windows PowerShell 5.1 uses the .NET proxy, independent of HTTP_PROXY.
+  const other = join(dir, 'another vault');
+  mkdirSync(join(other, '.obsidian'), { recursive: true });
+  success(run('powershell.exe', [...ps, '-NonInteractive', '-Command',
+    '[Net.WebRequest]::DefaultWebProxy = [Net.WebProxy]::new($env:HTTPS_PROXY); & $env:MI_SCRIPT'],
+  { cwd: dir, env: { ...env, MI_VAULT: other } }));
+  assert.equal(digest(join(other, '.obsidian/themes/MI Aurora/theme.css')), digest(join(source, 'theme.css')));
+});
+
+test('403 from an explicit source or CMD bootstrap gives bilingual ZIP guidance without vault changes', async t => {
+  const { dir, source, script, env, vault } = fixture(t);
+  const before = snapshot(vault);
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    response.writeHead(403).end('authenticationrequired');
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const launcher = read(join(source, 'install.cmd')).replace(latest + '/download/install.ps1', url + '/download/install.ps1');
+  assert.ok(launcher.includes(url + '/download/install.ps1'));
+  writeFileSync(join(dir, 'install.cmd'), launcher);
+  for (const [program, args, override] of [
+    ['powershell.exe', [...ps, '-NonInteractive', '-File', script, '-Vault', vault, '-Source', url]],
+    ['powershell.exe', [...ps, '-NonInteractive', '-File', script, '-Vault', vault], { MI_SOURCE: url }],
+    ['cmd.exe', ['/d', '/c', '.\\install.cmd']],
+  ]) {
+    // Keep the Node event loop available to serve the loopback request.
+    const result = await new Promise(resolve => {
+      const child = execFile(program, args, { cwd: dir, env: { ...env, ...override }, encoding: 'buffer', timeout: 30000 },
+        (error, stdout, stderr) => resolve(decode(error?.code ?? 0, stdout, stderr)));
+      child.stdin.end('\r\n');
+    });
+    assert.equal(result.status, 1, result.output);
+    assert.deepEqual(snapshot(vault), before);
+    assert.match(result.output, /회사 네트워크/);
+    assert.ok(result.output.includes(latest), result.output);
+    assert.match(result.output, /MI-Planner-<버전>\.zip/);
+    assert.match(result.output, /MI-Planner-<version>\.zip.*extract.*install\.cmd/i);
+  }
+  assert.deepEqual(requests, ['/checksums.txt', '/checksums.txt', '/download/install.ps1']);
+});
+
+test('temporary ZIP launch stops before vault selection or bootstrap', t => {
+  const { dir, source, env, vault, appData } = fixture(t);
+  const temp = join(dir, 'Temp1_' + zip, folder);
+  mkdirSync(temp, { recursive: true });
+  const before = snapshot(vault);
+  const launcher = read(join(source, 'install.cmd')).replace(latest, 'http://127.0.0.1:1');
+  writeFileSync(join(temp, 'install.cmd'), launcher);
+  copyFileSync(join(source, 'install.ps1'), join(temp, 'install.ps1'));
+  for (const [program, args] of [
+    ['powershell.exe', [...ps, '-File', join(temp, 'install.ps1')]],
+    ['cmd.exe', ['/d', '/c', '.\\install.cmd']],
+  ]) {
+    if (program === 'cmd.exe') rmSync(join(temp, 'install.ps1'));
+    const result = run(program, args, { cwd: temp, env: { ...env, TEMP: dir, TMP: appData }, input: '\r\n' });
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /먼저 압축을 푸세요.*Extract the ZIP first/);
+    assert.doesNotMatch(result.output, /No vaults found|회사 네트워크/);
+    assert.deepEqual(snapshot(vault), before);
+  }
 });
 
 test('update backs up both directories, keeps settings and enables the plugin once', t => {
@@ -223,6 +319,7 @@ test('packaging stops before writing assets when dist has a stale version', t =>
   mkdirSync(join(dir, 'tools/release'), { recursive: true });
   mkdirSync(join(dir, 'plugin/dist'), { recursive: true });
   copyFileSync(pack, isolatedPack);
+  copyFileSync(join(root, 'tools/release/archive.mjs'), join(dir, 'tools/release/archive.mjs'));
   writeFileSync(join(dir, 'plugin/manifest.json'), '{"id":"mi-planner","version":"1.2.3"}');
   writeFileSync(join(dir, 'plugin/dist/manifest.json'), '{"id":"mi-planner","version":"1.2.2"}');
   const before = snapshot(source);

@@ -50,13 +50,13 @@
 
 On Windows, open [Obsidian](https://obsidian.md), create or open a vault (a folder for your notes), then close Obsidian.
 
-### 1. [Download install.cmd](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.cmd)
+### 1. [Download the ZIP in your browser](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest) and extract it
 
-If your browser says the file “isn’t commonly downloaded,” check that it’s `install.cmd` from the link above and click **Keep**.
+Under **Assets**, download `MI-Planner-<version>.zip`. Right-click the downloaded ZIP and choose **Extract All**.
 
-### 2. Double-click the file
+### 2. Double-click install.cmd in the extracted folder
 
-Open your **Downloads** folder and double-click **install.cmd**. If a blue **Windows protected your PC** window appears, click **More info → Run anyway**.
+Open the extracted `MI-Planner-<version>` folder and double-click **install.cmd**. If a blue **Windows protected your PC** window appears, click **More info → Run anyway**.
 
 ### 3. Choose your vault
 
@@ -73,11 +73,11 @@ Reopen the same vault in Obsidian and go to **Settings → Community plugins →
 
 **Before you start** · Install [Obsidian](https://obsidian.md) for Windows (1.7.2 or later). A vault is a folder where Obsidian keeps your notes. If this is your first time, create a new vault, give it a name and choose where to save it. Open it once, then close Obsidian.
 
-**1. Download the installer.** The link above starts the download directly. If you’re on the [GitHub release page](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest), click just **install.cmd** under **Assets**, outlined in red below.
+**1. On the [GitHub release page](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest), click `MI-Planner-<version>.zip` under Assets.** The picture shows an earlier release with a different file outlined in red.
 
-![The install.cmd download outlined in red in the GitHub Assets list](docs/assets/install/release-page.png)
+![GitHub Assets for an earlier release](docs/assets/install/release-page.png)
 
-**2. Double-click the file in Downloads.** If you can’t find it, press **Ctrl+J** in your browser and click **Show in folder** next to `install.cmd`. Double-clicking the file opens a black window like this one.
+**2. Extract the ZIP and double-click `install.cmd`.** If you can’t find the ZIP, press **Ctrl+J** in your browser and click **Show in folder** next to it. Choose **Extract All**, then run `install.cmd` in the extracted folder to open a black window like this one.
 
 ![The installer lists two vaults, My Notes and School](docs/assets/install/console-pick.png)
 
@@ -97,7 +97,8 @@ Find **MI-Planner** under **Installed plugins**. If the switch is already on the
 
 **Common problems**
 
-- **No vault list?** Open your vault once in Obsidian and close the app. Running `install.cmd` inside a vault installs there automatically. Run it from Downloads to choose from the list.
+- **Seeing 403 or `authenticationrequired` on a company network?** Use your browser to download `MI-Planner-<version>.zip` from the [latest release](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest), extract it and double-click `install.cmd`. The extracted installer needs no further downloads.
+- **No vault list?** Open your vault once in Obsidian and close the app. Running `install.cmd` inside a vault installs there automatically. Extract the ZIP outside the vault to choose from the list.
 - **Typed the wrong number?** Before pressing Enter, use Backspace. If the number wasn’t listed, close the window and try again. If you installed in another vault, turn off MI-Planner there and run the installer again for the right vault.
 - **Obsidian was still open?** Close all Obsidian windows. If installation finished, reopen the same vault. If you saw an error, run the installer again.
 - **Blocked on a work PC?** Leave the security settings in place and ask your IT team whether installation is allowed.
@@ -110,6 +111,8 @@ Find **MI-Planner** under **Installed plugins**. If the switch is already on the
 Close Obsidian and choose one method below. Run commands in the vault folder that contains `.obsidian`. After installing, follow step 4 above.
 
 **PowerShell**
+
+Your company network may block these commands. If so, use the ZIP method above.
 
 ```powershell
 irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex
@@ -125,7 +128,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/jaeyoon
 
 **What the script does** · Both commands download and run [install.ps1](install.ps1). [install.cmd](install.cmd) uses a local `install.ps1` if one is in the same folder. Only run files from a source you trust.
 
-The script downloads the plugin and MI Aurora theme from the latest GitHub release and checks their SHA-256 checksums against `checksums.txt` before installing. This check does not authenticate the installer itself. Updates keep your plugin settings and back up the previous plugin and theme in `.obsidian/plugins/.mi-planner-backup-*`.
+The script uses the plugin and MI Aurora theme from the extracted folder. Online installs download them from the latest GitHub release. Both methods verify SHA-256 checksums against `checksums.txt` before installing. This check does not authenticate the installer itself. Updates keep your plugin settings and back up the previous plugin and theme in `.obsidian/plugins/.mi-planner-backup-*`.
 
 </details>
 
@@ -145,7 +148,7 @@ All products, plans, steps, equipment, people and recipe IDs in the examples are
 
 ## Privacy
 
-MI-Planner works locally in your vault. The plugin sends no data to external services and collects no telemetry. The installer needs internet access to download releases from GitHub.
+MI-Planner works locally in your vault. The plugin sends no data to external services and collects no telemetry. Once you have the ZIP, you can install offline.
 
 ## FAQ
 

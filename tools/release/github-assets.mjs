@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeZip } from './archive.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const dist = join(root, 'plugin/dist');
@@ -39,7 +40,21 @@ for (const [name, bytes] of assets) {
   checksums.push(`${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`);
 }
 
+assets.set('checksums.txt', Buffer.from(checksums.join('')));
+const folder = `MI-Planner-${version}`;
+const contents = new Map();
+for (const [name, bytes] of assets) contents.set(`${folder}/${name}`, bytes);
+contents.set(`${folder}/설치방법.txt`, Buffer.from([
+  '1. ZIP 압축을 모두 푸세요. / Extract the ZIP.',
+  '2. 푼 폴더에서 install.cmd를 더블클릭하세요. / Double-click install.cmd in the extracted folder.',
+  '3. 볼트 번호를 입력하고 Enter를 누르세요. / Enter the vault number and press Enter.',
+  '4. Obsidian에서 커뮤니티 플러그인과 MI-Planner를 켜세요. / Enable community plugins and MI-Planner in Obsidian.',
+].join('\r\n') + '\r\n'));
+const zip = writeZip(contents);
+const digest = createHash('sha256').update(zip).digest('hex');
+
 await mkdir(out, { recursive: true });
 for (const [name, bytes] of assets) await writeFile(join(out, name), bytes);
-await writeFile(join(out, 'checksums.txt'), checksums.join(''));
+await writeFile(join(out, `${folder}.zip`), zip);
+await writeFile(join(out, `${folder}.zip.sha256`), `${digest}  ${folder}.zip\n`);
 console.log(`MI-Planner ${version} · ${out}`);

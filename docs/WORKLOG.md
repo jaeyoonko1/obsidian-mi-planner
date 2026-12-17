@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-17 · WP-31 · Windows 오프라인 설치 ZIP
+
+- 한 일 — GitHub 릴리스용 기존 자산 7개와 checksums.txt에 별도 ZIP과 ZIP용 SHA-256 파일을 추가했다. 설치 소스는 명시한 경로 또는 URL, 압축을 푼 스크립트 폴더, GitHub 순으로 선택한다. 임시 ZIP 경로에서는 압축 해제를 안내한다. 온라인 설치는 시스템 프록시의 기본 자격 증명을 사용하고 다운로드 실패 시 브라우저로 ZIP을 받는 방법을 한영으로 표시한다.
+- 변경 — install.cmd, install.ps1, tools/release/github-assets.mjs, tools/release/install-test.mjs, README.md, README.en.md, docs/WORKLOG.md, docs/CURRENT.md. 기존 설치 화면 이미지는 유지했다.
+- 검증 — plugin에서 npm run build 성공, npm test 197 통과·실패 0·건너뜀 2. node tools/release/github-assets.mjs로 0.4.5 자산 생성, ZIP 9개 항목과 자산 7개 및 ZIP의 해시 일치. node --test tools/release/install-test.mjs 15/15 통과. Windows PowerShell 5.1에서 압축 해제 후 오프라인 설치, TEMP와 TMP가 다른 임시 ZIP 경로 차단, 루프백 403 시 한영 안내·종료 코드 1·볼트 무변경을 확인했다. 별도 루프백 온라인 설치도 성공했다. 두 README의 상대 링크와 앵커 각각 23개를 확인했다.
+- 미실행·남은 것 — 단위 검사에서 제외된 Chromium 2건, 회사 PC의 인증 프록시, 탐색기에서 ZIP 내부 더블클릭과 SmartScreen, 실제 Obsidian 활성화, 공개 릴리스 업로드와 브라우저 다운로드는 미실행이다. 공개 릴리스에 ZIP을 올린 뒤 Assets 화면을 다시 캡처할 수 있다.
+
 ## 2026-12-17 · WP-29 · 초보자용 Windows 설치 안내
 
 - 한 일 — 한영 README에 네 단계와 접힌 그림·문제 해결·다른 설치 방법을 정리했다. 설치 안내는 한국어와 영어를 한 줄씩 표시하고 볼트 이름을 경로 앞에 둔다. 다운로드 폴더에서 실행 시 기존 볼트 목록 선택 동작을 확인했다.
