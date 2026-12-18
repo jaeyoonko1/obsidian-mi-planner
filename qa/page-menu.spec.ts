@@ -185,7 +185,9 @@ test('page task · Alt+N, existing issue expansion, no duplicate on reopen', asy
     await p.keyboard.press('Alt+n');
     await expect(dialog(p)).toHaveAttribute('aria-label','할일 페이지 추가');
     await button(p,'취소').click();
-    const expand = p.locator('.mi-native-inspector:visible [data-action=issue-page]');
+    await nav(p).locator('[data-nav=issues]').click();
+    await p.locator('[data-issue-detail=T-0509]').click();
+    const expand = p.locator('.mi-peek [data-action=issue-page]');
     await expand.click();
     await expect(dialog(p)).toHaveAttribute('aria-label','페이지로 확장');
     await dialog(p).getByLabel('페이지 제목').fill('연결 페이지');

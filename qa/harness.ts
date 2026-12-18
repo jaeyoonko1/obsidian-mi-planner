@@ -7,6 +7,12 @@ import { repo } from '../tools/vault-fixtures.mjs';
 
 export { expect, test } from '../plugin/node_modules/@playwright/test/index.mjs';
 
+// Selection-only tests exercise the optional dock a user has explicitly opened.
+export async function openInspectorDock(page: Page) {
+  await page.evaluate(async () => { await window.app!.workspace.ensureSideLeaf('mi-inspector', 'right', { reveal: true }); });
+  await expect(page.locator('.mod-right-split .mi-native-inspector:visible')).toBeVisible();
+}
+
 // Trust opens a separate plugin settings window in Obsidian 1.13.7.
 export async function closeTrustSettings(
   page: Page,

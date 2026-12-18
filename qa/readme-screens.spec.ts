@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { desktop, issued, main, nav, openNote, tick } from './auroraHarness';
-import { expect, test } from './harness';
+import { openInspectorDock, expect, test } from './harness';
 
 // Set MI_README_SCREENSHOTS=1 to refresh tracked images during release preparation.
 test.skip(process.env.MI_README_SCREENSHOTS !== '1', 'Release screenshots only');
@@ -69,6 +69,7 @@ for (const theme of ['dark', 'light']) {
         await main(p).locator(`[data-issue="${issue}"] button[aria-expanded="true"]`).click();
       }
       await main(p).locator('.str[data-issue="T-0509"] .lvi').click();
+      await openInspectorDock(p);
       await expect(issued(p)).toBeVisible();
       await capture('02-구조-다크');
 

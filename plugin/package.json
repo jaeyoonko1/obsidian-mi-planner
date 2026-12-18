@@ -1,6 +1,6 @@
 {
   "name": "mi-planner",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "scripts": {
     "build": "tsc && node esbuild.config.mjs",

@@ -2,7 +2,7 @@ import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const today = '2026-12-15';
 const journal = (date = today) => 'MI/일지/2026/' + date + '.md';
@@ -101,8 +101,9 @@ for (const theme of ['dark', 'light'] as const) {
         await expect(row).toContainText('300010 2D INSP · ' + plan);
         await row.click();
         await expect(screen(page, 'plan').locator('.mi-plan-heading [data-plan].on')).toHaveText(plan);
-        await expect(screen(page, 'inspector')).toContainText(id);
-        await expect(screen(page, 'inspector').locator('.mi-step-path')).toContainText(plan);
+        await expect(screen(page, 'plan').locator('.mi-peek')).toContainText(id);
+        await expect(screen(page, 'plan').locator('.mi-peek').locator('.mi-step-path')).toContainText(plan);
+        await page.keyboard.press('Escape');
         await open(page, 'today');
       }
     }, theme);
@@ -129,7 +130,8 @@ test('B10 오늘 · 나란히 보기, 세 탭과 납기순, 제목·상세·완�
     expect(await ids(rows)).toEqual(['T-0509', 'T-0510', 'T-0511', 'T-0517', 'T-0520']);
     const row = view.locator('[data-iss=T-0511]');
     await row.locator('.tt').dblclick();
-    await expect(screen(page, 'inspector')).toContainText('T-0511');
+    await expect(page.locator('.mi-peek')).toContainText('T-0511');
+    await page.keyboard.press('Escape');
     await row.locator('.tt').click();
     await expect(row.locator('.edit-in')).toBeFocused();
     await row.locator('.edit-in').press('Escape');
@@ -164,10 +166,13 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
     const view = screen(page, 'today');
     const list = view.locator('#tlist [data-iss=T-0509]');
     const line = view.locator('#jrHost .le-l:has(.tchip[data-issue=T-0509])');
+    await openInspectorDock(page);
     const detail = screen(page, 'inspector');
     const structure = screen(page, 'structure').locator('[data-issue=T-0509]');
     await view.locator('[data-s=plan]').click();
     await list.locator('.tt').dblclick();
+    await expect(page.locator('.mi-peek')).toContainText(id);
+    await page.keyboard.press('Escape');
     await expect(detail).toContainText(id);
     const check = async (title: string, status: 'doing' | 'done' | 'todo') => {
       const done = status === 'done';
@@ -269,7 +274,8 @@ test('B10 할일 목록 · 6개 필터와 필드 검색, 메모 호버, J/K/X/En
     }
     await page.keyboard.press('j');
     await page.keyboard.press('Enter');
-    await expect(screen(page, 'inspector')).toContainText('T-0511');
+    await expect(page.locator('.mi-peek')).toContainText('T-0511');
+    await page.keyboard.press('Escape');
     await box.focus();
     await page.keyboard.press('x');
     await expect.poll(() => read(issue('T-0511'))).toMatch(/status: ["']?done/);

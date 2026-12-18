@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { main, nav } from './auroraHarness';
-import { expect, test } from './harness';
+import { openInspectorDock, expect, test } from './harness';
 import { boardUI, isolatedBoards, restartBoards, shared, personalParent } from './wp24-boardHelpers';
 import { repo } from '../tools/vault-fixtures.mjs';
 
@@ -49,6 +49,7 @@ test('WP38 palette and restore', async ({}, info) => {
     await ui.importIssues([personalParent, shared]);
     await ui.pick(shared);
     const palette = page.locator('.mi-palette:visible');
+    await openInspectorDock(page);
     await ui.panel.getByRole('button', { name: '연결…' }).click();
     await expect(palette.getByRole('searchbox')).toHaveAttribute('placeholder', 'Step 코드·PPID·설비 찾기');
     await palette.getByRole('searchbox').fill('2D INSP');

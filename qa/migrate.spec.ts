@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const source = join(repo, 'qa/fixtures/mi_planner_src');
 const script = join(repo, 'tools/migrate/mi_planner_to_obsidian.py');
@@ -89,7 +89,8 @@ async function verifyImage(view: Locator, month: string, naturalWidth: number, w
 
 async function verifyDesktop(page: Page, theme: string) {
   const nav = page.locator('[data-type=mi-nav]:visible');
-  const inspector = page.locator('.mi-native-inspector:visible');
+  await openInspectorDock(page);
+  const inspector = page.locator('.mod-right-split .mi-native-inspector:visible');
   const tree = page.locator('.mod-root .mi-structure:visible');
   const day = page.locator('.mod-root .mi-day:visible');
   const today = page.locator('.mod-root [data-type=mi-today]:visible #jrHost');
@@ -126,6 +127,8 @@ async function verifyDesktop(page: Page, theme: string) {
   await nav.locator('[data-date="2026-11-30"]').click();
   await verifyImage(day, '11', 500);
   await day.locator('.tchip[data-issue=T-0022]').click();
+  await expect(page.locator('.mi-peek .itop .mono')).toHaveText('T-0022');
+  await page.keyboard.press('Escape');
   await expect(detail).toHaveText('T-0022');
   await expect(inspector.locator('[data-input=title]')).toHaveValue('초기값 기록');
   await nav.locator('[data-date="2026-12-15"]').click();
@@ -135,6 +138,8 @@ async function verifyDesktop(page: Page, theme: string) {
   await expect(today.locator('.le-l:has(.tchip)')).toHaveCSS('--mi-d', '1');
   await expect(today.locator('.le-l').filter({ hasText: '같은 위치에서 한 번 더 확인' })).toHaveCSS('--mi-d', '2');
   await link.click();
+  await expect(page.locator('.mi-peek .itop .mono')).toHaveText('T-0041');
+  await page.keyboard.press('Escape');
   await expect(detail).toHaveText('T-0041');
   await expect(inspector.locator('[data-action=issue]')).toHaveText(['관찰 기록 정비', '반복 관찰', '겨울 표본 비교']);
   await expect(inspector.locator('[data-input=title]')).toHaveValue('분포 다시 확인');

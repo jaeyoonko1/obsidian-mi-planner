@@ -5,7 +5,7 @@ import { dirname, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import type { Context } from '../plugin/src/contract';
 
 const notes = 'MI/노트/';
@@ -586,6 +586,7 @@ test('C8 · MI 우클릭·상세와 탐색기 새 하위 노트의 경로 비교
     await expect(node(p, 'A/초안.md')).toBeVisible();
     await node(p, 'A').locator('.lb').click();
     await openNote(p, 'A/A.md', 'A 본문');
+    await openInspectorDock(p);
     await p.locator('.mi-native-inspector:visible [data-action=new-child]').click();
     await createChild(p, vault, '검토', 'A');
     await expect(node(p, 'A/검토.md')).toBeVisible();
@@ -625,6 +626,7 @@ for (const theme of ['light', 'dark']) test('Visual QA · 노트 drop-in, 폴더
     await expect(node(p, folder)).toHaveAttribute('aria-expanded', 'true');
     await expect(node(p, folder).locator('.tw svg')).toBeVisible();
     await p.mouse.move(900, 800);
+    await openInspectorDock(p);
     await expect(p.locator('.mi-native-inspector:visible')).toContainText('조건 비교');
     await shot('folder-row');
     await explorer(p);
@@ -871,6 +873,7 @@ test('WP25-5 아이콘 선택과 동기화', async ({}, info) => {
     await expect(dialog).toHaveCount(0);
     expect(await initial!.evaluate(e => e.isConnected)).toBe(true);
     expect((await viewState(vault))[iconKey]).toEqual({shape:'microscope',color:'teal'});
+    await openInspectorDock(p);
     for (const root of [node(p, iconPath), title, p.locator('#insp'), p.locator('.workspace-tab-header')]) {
       await expect(root.locator(customIcon)).toHaveCount(1);
     }

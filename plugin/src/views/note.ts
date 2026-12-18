@@ -49,7 +49,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
     button.addEventListener('click', () => openNoteIconPicker(ctx, note.id, button), { signal: abort.signal });
   }
   input.readOnly = systemRoot(nodePath(path));
-  shell.querySelector('[data-page-issue]')?.addEventListener('click', () => ctx.select({ issue: note!.issue }), { signal: abort.signal });
+  shell.querySelector('[data-page-issue]')?.addEventListener('click', () => ctx.open('inspector', note!.issue), { signal: abort.signal });
   shell.querySelector('[data-expand-issue]')?.addEventListener('click', () => showIssuePage(ctx, issue), { signal: abort.signal });
   input.disabled = true;
   let cleanup = () => {};
@@ -103,7 +103,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
       ctx.notify(error instanceof Error ? error.message : '제목을 바꾸지 못했어요. 다시 시도하세요.');
     } finally { input.disabled = false; editor.inert = false; }
   }, { signal: abort.signal });
-  shell.querySelector('[data-note-step]')?.addEventListener('click', () => ctx.select({ step: record.step }), { signal: abort.signal });
+  shell.querySelector('[data-note-step]')?.addEventListener('click', () => ctx.open('inspector', record.step), { signal: abort.signal });
   cleanup = await mount(savedPath);
   input.disabled = false;
   const observer = new MutationObserver(updateMeta);

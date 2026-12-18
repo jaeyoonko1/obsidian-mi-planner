@@ -2,7 +2,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page } from '../plugin/node_modules/@playwright/test/index.mjs';
 import { issued, main, nav } from './auroraHarness';
-import { expect, test } from './harness';
+import { openInspectorDock, expect, test } from './harness';
 import { boardUI, isolatedBoards, issueHashes, read, readBoard, restartBoards, shared } from './wp24-boardHelpers';
 import { repo } from '../tools/vault-fixtures.mjs';
 
@@ -63,6 +63,7 @@ test('WP38 inline matrix', async ({}, info) => {
       if (inputType === 'select') await input.selectOption(value);
       else await input.fill(value);
       await input.press('Enter');
+      await expect(input).toHaveCount(0);
       await expect.poll(async () => fieldValue(await read(vault, path(id)), field)).toBe(value);
     }
     await center.locator('[data-f=done]').click();
@@ -88,13 +89,15 @@ test('WP38 inline matrix', async ({}, info) => {
     expect(fieldValue(await read(vault, path(grouped)), 'status')).toBe('hold');
     await center.locator('[data-mode=tree]').click();
     await boardUI(page).pick(shared);
+    await openInspectorDock(page);
+    await expect(issued(page).locator('[data-inline-open]')).toBeVisible();
     const linked = await add(issued(page), vault, '상세 하위 바로 입력');
     expect(await read(vault, path(linked))).toContain(`parent: "[[${shared}]]"`);
     await open(page, 'today');
     const step = center.locator('.mys [data-step]').first();
     const stepId = await step.getAttribute('data-step');
     await step.click();
-    const connected = await add(issued(page), vault, '상세 Step 바로 입력');
+    const connected = await add(page.locator('.mi-peek'), vault, '상세 Step 바로 입력');
     expect(fieldValue(await read(vault, path(connected)), 'step')).toBe(stepId);
   });
 });
@@ -104,6 +107,7 @@ test('WP38 inline assignee and labels', async ({}, info) => {
     const ui = boardUI(page);
     await ui.structure();
     await ui.pick(shared);
+    await openInspectorDock(page);
     const detail = issued(page);
     await detail.locator('[data-inline-assignee] [data-inline-field=assignee]').click();
     const editor = detail.locator('[data-inline-editor] [data-inline-input=assignee]');
@@ -123,6 +127,7 @@ test('WP38 inline assignee and labels', async ({}, info) => {
     await detail.getByRole('button', { name: '검토 라벨 제거' }).click();
     await expect(detail.getByRole('button', { name: '검토 라벨 제거' })).toBeHidden();
     await restartBoards(page, vault, info, async restarted => {
+      await openInspectorDock(restarted);
       await expect(issued(restarted).locator('[data-inline-assignee]')).toContainText('가');
       await expect(issued(restarted).getByRole('button', { name: '대기 라벨 제거' })).toBeVisible();
       await expect(issued(restarted).getByRole('button', { name: '검토 라벨 제거' })).toBeHidden();

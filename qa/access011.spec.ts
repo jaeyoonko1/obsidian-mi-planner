@@ -68,7 +68,8 @@ test('S12 Ctrl K, Ctrl P, 표시 설정, S14 플러그인 해제',async({},info)
  await expect(input).toBeVisible()
  await input.fill('T-0510')
  await input.press('Enter')
- await expect(p.locator('#insp:visible')).toContainText('T-0510')
+ await expect(p.locator('.mi-peek')).toContainText('T-0510')
+ await p.keyboard.press('Escape')
  phase='밀도'
  for(const d of ['normal','cozy','compact']){
  await focus()

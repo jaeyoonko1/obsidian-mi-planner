@@ -4,7 +4,7 @@ import playwright, { type Browser, type Page, type TestInfo } from '../plugin/no
 import type { Context, Write } from '../plugin/src/contract';
 import { launchObsidian } from '../tools/launch-obsidian.mjs';
 import { command, desktop, issued, monitorPageErrors, nav, note, openNote, setup, tab } from './auroraHarness';
-import { closeTrustSettings, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, expect, test, withIsolatedVault } from './harness';
 
 const noteId = 'N-0001';
 const issueId = 'T-0509';
@@ -148,6 +148,7 @@ test('S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault
     await page.getByRole('button', { name: trustName }).click();
     await expect(nav(page).locator('[data-nav=today]')).toBeVisible();
     await closeTrustSettings(page);
+    await openInspectorDock(page);
     const title = '합성 Step 재시작 노트';
     const body = '연결한 노트의 재시작 확인 본문';
     const renamed = '합성 Step 재시작 이슈';
@@ -240,6 +241,7 @@ test('S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault
       }
       await expect(issueRow(restarted)).toHaveClass(/\bsel\b/);
       await expect(issueRow(restarted)).toContainText(renamed);
+      await openInspectorDock(restarted);
       await expect(issued(restarted)).toContainText(issueId);
       expect(await readFile(issuePath, 'utf8')).toMatch(/^mi_id: ["']?T-0509["']?\r?$/m);
       expect(await readFile(path, 'utf8')).toBe(savedNote);

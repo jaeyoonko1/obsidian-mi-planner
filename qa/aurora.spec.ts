@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo, Locator } from '../plugin/node_modules/@playwright/test/index.js';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { ribbonCommands } from '../plugin/src/core/ribbon';
 
@@ -12,6 +12,7 @@ test('Aurora detail · D U R, date and requester persistence', async({},info)=>{
     await nav(p).locator('[data-nav=structure]').click();
     // The row center can hit the status toggle and refresh the inspector mid-edit.
     await main(p).locator('.str[data-issue="T-0509"] .lvi').click();
+    await openInspectorDock(p);
     const panel=issued(p);
     const read=()=>readFile(join(root,issue),'utf8');
     await expect(panel).toContainText('T-0509');
@@ -87,7 +88,10 @@ for(const theme of ['dark','light'])for(const density of ['compact','normal','co
         await expect(main(p).locator('.mi-plan-code').first()).toBeVisible();
         await record('plan');
         await openNote(p);
-        if(width>=1180) await main(p).locator('[data-page-issue]').first().click();
+        if(width>=1180) {
+          await main(p).locator('[data-page-issue]').first().click();
+          await p.locator('.mi-peek-close').click();
+        }
         await tab(p,'home');
         await record('note');
         for(const rp of ['insert','view']){await tab(p,rp);await record(rp);}
@@ -362,6 +366,7 @@ test('Aurora calendar · mini home, month save, zoom, issue memo',async({},info)
     await expect(view.locator('.mi-day .mi-ribbon:not(.mi-ribbon-mini)')).toBeVisible();
     await nav(p).locator('[data-nav=structure]').click();
     await main(p).locator('[data-issue="T-0509"]').first().click();
+    await openInspectorDock(p);
     const memo=issued(p).locator('[data-inspector-memo]');
     await memo.locator('.le').click();
     await expect(memo.locator('.mi-ribbon:not(.mi-ribbon-mini)')).toBeVisible();

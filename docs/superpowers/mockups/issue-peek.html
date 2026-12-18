@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>이슈 상세 플로팅 시안</title>
+<style>
+:root{--bg:#fff;--bg2:#f6f6f7;--tx:#1d1d1f;--mu:#6e6e73;--ln:#e5e5ea;--ac:#0a84ff;--hov:rgba(0,0,0,.05)}
+.dark{--bg:#1e1e1e;--bg2:#262626;--tx:#f2f2f7;--mu:#98989d;--ln:#38383a;--hov:rgba(255,255,255,.07)}
+body{margin:0;font:13px Pretendard,-apple-system,"Segoe UI",sans-serif;background:#ddd;display:grid;gap:24px;padding:24px}
+h2{margin:0;font-size:14px;color:#333}
+.win{width:1200px;height:600px;display:grid;grid-template-columns:200px 1fr 1fr;background:var(--bg);color:var(--tx);border-radius:10px;overflow:hidden;border:1px solid var(--ln)}
+.side{background:var(--bg2);border-right:1px solid var(--ln);padding:14px;color:var(--mu)}
+.pane{position:relative;border-right:1px solid var(--ln);overflow:hidden}
+.tab{height:32px;border-bottom:1px solid var(--ln);display:flex;align-items:center;padding:0 12px;font-size:12px;color:var(--mu)}
+.rows{padding:12px 16px}.row{height:28px;display:flex;align-items:center;gap:8px;border-radius:6px;padding:0 8px}
+.row:nth-child(3){background:var(--hov)}.id{color:var(--mu);font-size:12px}
+/* the floating detail: scoped to its pane */
+.scrim{position:absolute;inset:32px 0 0;background:rgba(0,0,0,.12);animation:fade 140ms}
+.dark .scrim{background:rgba(0,0,0,.35)}
+.peek{position:absolute;left:50%;top:calc(32px + 8%);transform:translateX(-50%);width:min(560px,calc(100% - 48px));max-height:calc(100% - 32px - 16%);
+ background:var(--bg);border:1px solid var(--ln);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.08);display:flex;flex-direction:column;animation:in 140ms cubic-bezier(.2,.8,.2,1)}
+.dark .peek{box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.ph{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--ln)}
+.ph b{font-size:15px}.sp{flex:1}.x{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--mu)}.x:hover{background:var(--hov)}
+kbd{font:11px inherit;color:var(--mu);border:1px solid var(--ln);border-radius:4px;padding:0 4px}
+.bd{padding:12px 14px;display:grid;grid-template-columns:72px 1fr;gap:8px 12px;color:var(--tx)}.bd span:nth-child(odd){color:var(--mu)}
+.note{grid-column:1/-1;border-top:1px solid var(--ln);padding-top:10px;color:var(--mu);line-height:1.6}
+@keyframes in{from{opacity:0;transform:translateX(-50%) scale(.98)}}@keyframes fade{from{opacity:0}}
+</style></head><body>
+<script>
+for (const theme of ['light','dark']) document.write(`<h2>${theme==='light'?'라이트':'다크'} · 탭을 둘로 나눈 상태에서 왼쪽 탭의 이슈를 연 경우</h2>
+<div class="win ${theme}"><div class="side">MI 탐색</div>
+<div class="pane"><div class="tab">이슈</div><div class="rows">${['DEMO-12 패턴 검사 기준 정리','DEMO-13 장비 셋업 일정','DEMO-14 측정 레시피 확인','DEMO-15 리포트 템플릿'].map(t=>`<div class="row"><span class="id">${t.split(' ')[0]}</span>${t.slice(8)}</div>`).join('')}</div>
+<div class="scrim"></div><div class="peek"><div class="ph"><span class="id">DEMO-14</span><b>측정 레시피 확인</b><span class="sp"></span><kbd>Esc</kbd><span class="x">✕</span></div>
+<div class="bd"><span>상태</span><span>진행 중</span><span>담당</span><span>@민지</span><span>납기</span><span>12/20 · D-2</span><span>Step</span><span>S03 측정</span>
+<div class="note">기존 오른쪽 상세 패널과 같은 내용·편집 기능을 그대로 보여 줍니다. 오른쪽 탭은 그대로 쓸 수 있고, 바깥을 누르거나 Esc로 닫습니다.</div></div></div></div>
+<div class="pane"><div class="tab">칸반</div><div class="rows"><div class="row">오른쪽 탭은 가려지지 않음</div></div></div></div>`);
+</script></body></html>

@@ -1,7 +1,7 @@
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { note } from './auroraHarness';
-import { expect, test } from './harness';
+import { openInspectorDock, expect, test } from './harness';
 import {
   boardPath, boardUI, child, compareBoards, departmentParent, isolatedBoards, issueHashes,
   journal, linkedMarker, other, personalParent, read, readBoard, restartBoards, shared, statePath,
@@ -77,6 +77,7 @@ test('CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노
       await parentIn(a, child, shared);
 
       await ui.pick(shared);
+      await openInspectorDock(page);
       await expect(ui.panel).toContainText('보드별 위치');
       for (const [name, parent] of [[names.a, personalParent], [names.c, departmentParent]]) {
         const title = /^title: "([^"]+)"/m.exec(await read(vault, issuePath(parent)))![1];
@@ -217,6 +218,7 @@ test('CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노
 
     await test.step('같은 격리 Vault를 재시작하고 제외는 해당 보드만 바꾼다', async () => {
       await restartBoards(page, vault, info, async restarted => {
+        await openInspectorDock(restarted);
         const screen = boardUI(restarted);
         await checkC(screen);
         await openLinked(screen);
@@ -331,6 +333,7 @@ test('CR-027 · 기존 default 보드와 단일 보기 상태를 읽고 전체 �
     await expect(ui.rows).toHaveCount(count);
     expect((await ui.names()).indexOf(shared)).toBe((await ui.names()).indexOf(departmentParent) + 1);
     await ui.pick(shared);
+    await openInspectorDock(page);
     await expect(ui.panel).toContainText(shared);
     await expect(page.locator('[data-board-exclude]:visible')).toHaveCount(0);
     for (const mode of ['class', 'tree', 'free']) {
@@ -362,6 +365,7 @@ for (const theme of ['dark', 'light'] as const) {
       await ui.open(department);
       await expect(ui.rows).toHaveCount(5);
       await ui.pick(shared);
+      await openInspectorDock(page);
       await expect(ui.panel).toContainText('보드별 위치');
       await expect(ui.panel.getByRole('button', { name: new RegExp(names.a) })).toBeVisible();
       await expect(ui.panel.getByRole('button', { name: new RegExp(names.c) })).toBeVisible();

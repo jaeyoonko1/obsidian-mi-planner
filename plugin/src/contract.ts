@@ -43,7 +43,7 @@ export interface Data {
 }
 export interface Context {
  data:Data; today:string; me:string; selection:Selection;
- open(view:Kind,ref?:string):void; source(path:string):void; select(value:Selection):void;
+ open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;
  refresh():void; notify(message:string):void; action(name:string,ref?:string):void;
  levels():Level[];
  createIssue(fields:Partial<Issue>):Promise<Issue>;

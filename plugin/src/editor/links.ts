@@ -78,7 +78,7 @@ export function followLink(ctx: Context, target: string): void {
     ctx.action('open-link', target);
   } else {
     const date = journalDate(ctx, target);
-    if (date) return ctx.open('day', date);
+    if (date) return void ctx.open('day', date);
     const note = findNote(ctx, target);
     if (note) ctx.open('note', note.id);
     else ctx.notify('링크 대상을 찾지 못했어요. 노트 이름을 확인하세요.');

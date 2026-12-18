@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import { frontmatter, issueMarkdown, planSidecar, repo, writeFixture } from '../tools/vault-fixtures.mjs';
 
 const runs = 30;
@@ -480,6 +480,7 @@ test('B8 Structure · new view, issue selection and arrows', async ({}, info) =>
     }
     record(info,'firstStructureMs',first,150);
     await expect(page.locator('[data-structure-toolbar]')).toContainText('이슈 1000');
+    await openInspectorDock(page);
     record(info,'issueMs',await switches(page,'issue'),100);
     await page.locator('.mi-structure .st').focus();
     const {frames,delayed} = await keySamples(page,false);

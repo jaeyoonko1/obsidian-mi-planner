@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator } from '../plugin/node_modules/@playwright/test/index.js';
 import { desktop, issued, main, nav } from './auroraHarness';
-import { expect, test } from './harness';
+import { openInspectorDock, expect, test } from './harness';
 
 const journal = (root: string, date: string) => join(root, 'MI', '일지', '2026', date + '.md');
 const issue = (root: string, id: string) => join(root, 'MI', '이슈', id + '.md');
@@ -164,7 +164,8 @@ async function toastLayout(toast: Locator) {
 test('WP-24 상세 저장 토스트는 300px 패널에서 문구와 되돌리기를 보여 준다', async ({}, info) => {
   await desktop(info, async (page, root) => {
     await nav(page).locator('[data-nav=structure]').click();
-    await main(page).locator('[data-issue=T-0509]').first().click();
+    await main(page).locator('.str[data-issue=T-0509] .lvi').click();
+    await openInspectorDock(page);
     const inspector = issued(page);
     const split = page.locator('.mod-right-split:has(.mi-native-inspector)');
     await split.evaluate(element => { (element as HTMLElement).style.width = '300px'; });
@@ -213,7 +214,8 @@ test('WP-24 상세 저장 토스트는 300px 패널에서 문구와 되돌리기
 test('WP-24 상세 저장 토스트는 다음 쓰기와 5초 뒤에 만료된다', async ({}, info) => {
   await desktop(info, async (page, root) => {
     await nav(page).locator('[data-nav=structure]').click();
-    await main(page).locator('[data-issue=T-0509]').first().click();
+    await main(page).locator('.str[data-issue=T-0509] .lvi').click();
+    await openInspectorDock(page);
     const inspector = issued(page);
     const toast = page.locator('.mod-right-split .mi-root > .toast.show');
     const path = issue(root, 'T-0509');

@@ -2,6 +2,7 @@ import { flushEditor, selectedImageAction } from './editor/LineEditor';
 import { emptyWorkspace, routePaletteKey, searchKey, trackComposition } from './editor/keys';
 import { Modal, Notice, Scope, ItemView, TextFileView, WorkspaceLeaf, type Modifier, type Plugin, type ViewState, type ViewStateResult } from 'obsidian';
 import { dismissUndo, undoToast } from './ui/undoToast';
+import { closeWithMotion, openWithMotion } from './ui/motion';
 import { actions } from './actions';
 import { FindController, findShortcut } from './editor/findBar';
 import type { Cleanup, Context, Data, Kind, Render, Selection } from './contract';
@@ -65,7 +66,7 @@ class Mount {
 
   constructor(readonly kind: Kind, private readonly host: NativeHost, private readonly container: HTMLElement) {}
 
-  attach(): void {
+  attach(): HTMLElement {
     this.container.empty();
     this.container.addClass('mi-host-content');
     const root = this.container.createDiv({ cls: 'mi-root', attr: { tabindex: '-1' } });
@@ -73,6 +74,7 @@ class Mount {
     this.slot = root.createDiv({ attr: { id: this.kind === 'navigator' ? 'side' : this.kind === 'inspector' ? 'insp' : 'host' } });
     this.unbind = this.host.bindKeys(root, this.kind);
     this.host.mounts.add(this);
+    return root;
   }
 
   show(ref: string): void {
@@ -104,6 +106,7 @@ class Mount {
     let target: HTMLElement;
     if (this.kind === 'navigator') target = slot;
     else if (this.kind === 'inspector') {
+      if (slot.contains(slot.ownerDocument.activeElement) && this.root?.classList.contains('mi-peek')) this.root.focus({ preventScroll: true });
       target = slot.ownerDocument.createElement('div');
       target.id = slot.id;
       slot.replaceWith(target);
@@ -314,6 +317,7 @@ export class NativeHost {
   private selection: Selection = {};
   private history: Selection[] = [];
   private priorToNote: Selection = {};
+  private peek?: { leaf: WorkspaceLeaf; current: () => boolean; panel: HTMLElement; mount: Mount; opener: HTMLElement | null };
   private readonly sourceLeaves = new WeakMap<WorkspaceLeaf, string>();
   private unsubscribe?: () => void;
   private queueFrame?: number;
@@ -331,8 +335,8 @@ export class NativeHost {
         return host.data;
       },
       get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
-      open: (kind: Kind, ref?: string) => host.run(host.open(kind, ref)),
-      source: (path: string) => host.run(host.source(path)),
+      open: (kind: Kind, ref?: string): ReturnType<Context['open']> => host.run(host.open(kind, ref)),
+      source: (path: string) => void host.run(host.source(path)),
       select: (selection: Selection) => host.select(selection),
       refresh: () => host.refresh(),
       notify: (message: string) => { new Notice(message); },
@@ -436,15 +440,18 @@ export class NativeHost {
       }));
     } catch (error) { console.warn('MI Planner could not intercept native Markdown opens.', error); }
     plugin.registerEvent(app.workspace.on('layout-change', () => {
+      this.checkPeek();
       if (this.ready) for (const leaf of app.workspace.getLeavesOfType('mi-note')) {
         if (leaf.view instanceof MiFileView) leaf.view.syncTab();
       }
     }));
     plugin.registerEvent(app.workspace.on('file-open', () => {
+      this.checkPeek();
       const leaf = app.workspace.getMostRecentLeaf(app.workspace.rootSplit);
       if (leaf) this.banner(leaf);
     }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', leaf => {
+      this.checkPeek();
       const kind = this.activeKind();
       if (this.ready && leaf?.view instanceof MiFileView && leaf.view.kind === 'note') {
         const ref = readRef(leaf.getViewState().state ?? {});
@@ -543,9 +550,6 @@ export class NativeHost {
     }
     if (previous.issue !== this.selection.issue || previous.note !== this.selection.note ||
       previous.step !== this.selection.step || previous.plan !== this.selection.plan) this.refresh('inspector');
-    const inspectorStart = performance.now();
-    await workspace.ensureSideLeaf(viewType('inspector'), 'right', { reveal: true });
-    performance.measure('mi-planner:ensureSideLeaf:inspector', { start: inspectorStart });
     const initial = this.options.settings().start === 'plan' && this.context.data.plans.size ? 'plan' : 'today';
     const saved = data.state<{kind:Kind,ref:string}|null>('lastView', null);
     const canRestore = saved && typeof saved.ref === 'string' && kinds.includes(saved.kind) && !isDock(saved.kind)
@@ -563,15 +567,7 @@ export class NativeHost {
   async open(kind: Kind, ref = ''): Promise<void> {
     if (!this.ready) return;
     const { workspace } = this.app;
-    if (kind === 'inspector') {
-      if (ref && this.context.data.issues.has(ref)) this.select({ issue: ref });
-      else if (ref) {
-        const step = (await getStepIndex(this.context.data)).find(item => item.step === ref);
-        if (step) this.select({ step: ref, plan: step.plan });
-      }
-      await workspace.ensureSideLeaf(viewType(kind), 'right', { reveal: true });
-      return;
-    }
+    if (kind === 'inspector') return this.showPeek(ref);
     if (kind === 'navigator') { await workspace.ensureSideLeaf(viewType(kind), 'left', { reveal: true }); return; }
     const { data, today } = this.context;
     if (kind === 'plan' && !ref) ref = data.plans.keys().next().value ?? '';
@@ -675,7 +671,91 @@ export class NativeHost {
     if(this.ready) this.run(this.context.data.remember('lastSelection',value));
     this.refresh('inspector');
     for (const mount of this.mounts) mount.refreshNavigator(new Set());
-    if (value.issue || value.step) this.run(this.app.workspace.ensureSideLeaf(viewType('inspector'), 'right', { reveal: true }));
+  }
+
+  private async showPeek(ref: string): Promise<void> {
+    const ws = this.app.workspace;
+    const leaf = ws.activeLeaf?.getRoot() === ws.rootSplit ? ws.activeLeaf : ws.getMostRecentLeaf(ws.rootSplit);
+    if (!leaf) return;
+    const container = leaf.view.containerEl;
+    const opener = container.ownerDocument.activeElement as HTMLElement | null;
+    const state = leaf.getViewState().state ?? {};
+    // Step indexing can finish after the user has moved to another pane or file.
+    const current = () => {
+      if (!container.isConnected || leaf.view.containerEl !== container || !container.getClientRects().length) return false;
+      const next = leaf.getViewState().state ?? {};
+      return next.file === state.file && readRef(next) === readRef(state);
+    };
+    if (ref && this.context.data.issues.has(ref)) this.select({ issue: ref });
+    else if (ref && (this.selection.step !== ref || !this.selection.plan)) {
+      const previous = this.selection;
+      const step = (await getStepIndex(this.context.data)).find(item => item.step === ref);
+      if (!this.ready || previous !== this.selection || !current()) return;
+      if (step) this.select({ step: ref, plan: step.plan });
+    }
+    if (this.peek?.leaf === leaf && this.peek.current() && this.peek.panel.isConnected) {
+      if (this.peek.panel.inert) {
+        this.peek.opener = opener;
+        this.peek.panel.parentElement?.removeClass('mi-closing');
+        openWithMotion(this.peek.panel);
+      }
+      this.peek.mount.focus();
+      return;
+    }
+    this.closePeek(false);
+    const scrim = container.createDiv({ cls: 'mi-peek-scrim' });
+    const mount = new Mount('inspector', this, scrim);
+    const panel = mount.attach();
+    panel.addClass('mi-peek');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'MI 상세');
+    const close = panel.createEl('button', { cls: 'mi-peek-close', attr: { type: 'button', 'aria-label': '닫기' } });
+    close.createEl('kbd', { text: 'Esc' });
+    close.createSpan({ text: '×' });
+    this.peek = { leaf, current, panel, mount, opener };
+    scrim.addEventListener('click', event => {
+      if (event.target === scrim || close.contains(event.target as Node)) this.closePeek();
+    });
+    // Let editors, popovers and dialogs handle Escape before the surrounding surface.
+    scrim.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          panel.querySelector('dialog[open], :popover-open, [data-inline-editor]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.closePeek();
+    });
+    mount.show('');
+    openWithMotion(panel);
+    if (container.ownerDocument.activeElement === opener) mount.focus();
+  }
+
+  private checkPeek(): void {
+    const peek = this.peek;
+    if (peek && (!peek.panel.isConnected || !peek.current())) this.closePeek(false);
+  }
+
+  private closePeek(restore = true): void {
+    const peek = this.peek;
+    if (!peek) return;
+    const scrim = peek.panel.parentElement;
+    const remove = () => {
+      if (this.peek !== peek) return;
+      this.peek = undefined;
+      peek.mount.close();
+      scrim?.remove();
+    };
+    if (!restore) return remove();
+    scrim?.addClass('mi-closing');
+    closeWithMotion(peek.panel, remove);
+    let target = peek.opener;
+    if (target && !target.isConnected) {
+      // A save may have replaced the virtualized row or card.
+      const id = target.dataset.issueDetail ?? target.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard;
+      const view = peek.leaf.view.containerEl;
+      target = id ? view.querySelector(`[data-issue-detail="${CSS.escape(id)}"], [data-kb-card="${CSS.escape(id)}"] [data-kb-field=key]`) : null;
+      target ??= view.querySelector('.view-content > .mi-root');
+    }
+    target?.focus({ preventScroll: true });
   }
 
   refresh(kind?: Kind): void {
@@ -740,8 +820,8 @@ export class NativeHost {
     finally { this.saving--; this.paintStatus(); }
   }
 
-  private run(promise: Promise<unknown>): void {
-    void promise.catch(error => {
+  private run<T>(promise: Promise<T>): Promise<T | void> {
+    return promise.catch(error => {
       console.error('MI Planner workspace action failed.', error);
       this.context.notify(error instanceof Error ? error.message : '작업을 완료하지 못했어요. 다시 시도하세요.');
     });
@@ -794,7 +874,10 @@ export class NativeHost {
       case 'newhtml': this.newNote(ref, 'html'); break;
       case 'newnote': this.newNote(ref); break;
       case 'left': this.app.workspace.leftSplit.toggle(); break;
-      case 'right': this.app.workspace.rightSplit.toggle(); break;
+      case 'right':
+        if (this.app.workspace.getLeavesOfType(viewType('inspector')).length) this.app.workspace.rightSplit.toggle();
+        else this.run(this.app.workspace.ensureSideLeaf(viewType('inspector'), 'right', { reveal: true }));
+        break;
       case 'density': {
         const densities = Object.keys(DENSITIES) as Density[];
         this.run(this.options.update({ density: densities[(densities.indexOf(this.density) + 1) % densities.length] }));
@@ -965,6 +1048,7 @@ export class NativeHost {
 
   dispose(): void {
     this.disposed = true;
+    this.closePeek(false);
     dismissUndo(this.context);
     this.unsubscribe?.();
     if (this.queueFrame !== undefined) window.cancelAnimationFrame(this.queueFrame);

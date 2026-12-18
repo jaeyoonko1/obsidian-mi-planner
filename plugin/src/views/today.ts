@@ -249,7 +249,7 @@ export const renderToday: Render = (host, ctx, ref) => {
     if (!list.querySelector('[data-inline-editor]')) drawIssues();
   }, { signal });
   bindN(view, () => input.focus(), signal);
-  view.addEventListener('click', event => {
+  view.addEventListener('click', async event => {
     const next = eventTarget(event, '[data-s]')?.dataset.s;
     if (next === 'due' || next === 'mark' || next === 'plan') selectTab(next);
     const action = eventTarget(event, 'button[data-a]')?.dataset.a;
@@ -269,9 +269,9 @@ export const renderToday: Render = (host, ctx, ref) => {
     }
     const step = eventTarget(event, '[data-step][data-plan]');
     if (step) {
-      ctx.open('plan', step.dataset.plan);
       ctx.select({ step: step.dataset.step, plan: step.dataset.plan });
-      ctx.open('inspector', step.dataset.step);
+      await ctx.open('plan', step.dataset.plan);
+      if (ctx.selection.step === step.dataset.step) ctx.open('inspector', step.dataset.step);
     }
   }, { signal });
   input.addEventListener('keydown', event => {

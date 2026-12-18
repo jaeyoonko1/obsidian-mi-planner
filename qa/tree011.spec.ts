@@ -2,7 +2,7 @@ import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const issue = (id: number) => '이슈/T-0' + id + '.md';
 const journal = '일지/2026/2026-12-15.md';
@@ -59,6 +59,7 @@ async function desktop(info: TestInfo, exercise: (ui: ReturnType<typeof controls
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
     await expect(p.locator('.mod-root [data-type=mi-today]:visible .msr').first()).toBeVisible();
     await closeTrustSettings(p);
+    await openInspectorDock(p);
     const ui = controls(p, root);
     await ui.nav.locator('[data-nav=structure]').click();
     await expect(ui.tree.locator('.str')).toHaveCount(21);

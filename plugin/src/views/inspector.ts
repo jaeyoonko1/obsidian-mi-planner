@@ -733,7 +733,8 @@ export const renderInspector: Render = (host, ctx) => {
     }
     if (input.dataset.input && input.tagName === "INPUT" && event.key === "Enter") {
       event.preventDefault();
-      input.blur();
+      if (stateRoot.classList.contains("mi-peek")) stateRoot.focus({ preventScroll: true });
+      else input.blur();
     }
   }, options);
   host.addEventListener("focusout", event => {

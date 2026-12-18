@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { readZip, writeZip } from '../plugin/src/import/zip';
 
@@ -74,6 +74,7 @@ async function session(info: TestInfo, id: string, exercise: (page: Page, root: 
     await p.getByRole('button', {name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
     await closeTrustSettings(p);
     try {
+      await openInspectorDock(p);
       await openPlan(p);
       await exercise(p, root);
       expect(errors).toEqual([]);

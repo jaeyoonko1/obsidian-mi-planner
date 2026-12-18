@@ -1,7 +1,7 @@
 import {cp, mkdir,writeFile,readFile,readdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {repo} from '../tools/vault-fixtures.mjs'
-import {test,expect,withIsolatedVault,copyBuiltPlugin,closeTrustSettings} from './harness'
+import { openInspectorDock, test,expect,withIsolatedVault,copyBuiltPlugin,closeTrustSettings } from './harness'
 
 test('S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복',async({},info)=>{
  let root=''
@@ -41,6 +41,7 @@ test('S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복',asy
  await expect.poll(()=>readFile(issuePath,'utf8')).toContain(renamed)
  await expect.poll(()=>readFile(dayPath,'utf8')).toContain(renamed)
  await row.dblclick({position:{x:35,y:11}})
+ await openInspectorDock(p);
  const insp=p.locator('.workspace-leaf-content[data-type=mi-inspector]:visible')
  await expect(insp).toContainText(id)
  await shot('01-structure')

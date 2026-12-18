@@ -591,7 +591,8 @@ test('S13 · 이미지 1개·자동/240/480/720/원본·핸들·링크 후보와
     await issue.hover();
     await expect(pane.locator('.le-link-popup')).toContainText('기준 시편 이미지 정리');
     await issue.click({ modifiers: ['Control'] });
-    await expect(p.locator('.workspace-leaf-content[data-type=mi-inspector]:visible')).toContainText('T-0517');
+    await expect(p.locator('.mi-peek')).toContainText('T-0517');
+    await p.keyboard.press('Escape');
     await at(p, first);
     await p.keyboard.insertText(' [[');
     await p.keyboard.insertText('편광 조건');

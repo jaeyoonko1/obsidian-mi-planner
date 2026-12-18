@@ -126,7 +126,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   issueEntries.length=noteEntries.length=0;
   for (const issue of ctx.data.issues.values()) issueEntries.push({ key: issue.id, group: '이슈', glyph: 'diamond',
     title: `${issue.id} ${issue.title}`, hint: issue.requester,
-    haystack: norm(`${issue.id} ${issue.title} ${issue.requester}`), run: () => ctx.select({ issue: issue.id }) });
+    haystack: norm(`${issue.id} ${issue.title} ${issue.requester}`), run: () => ctx.open('inspector', issue.id) });
   for (const note of ctx.data.notes.values()) noteEntries.push({ key: note.id, group: '노트', glyph: 'file',
     title: note.title, hint: note.id + ' · ' + logicalPath(note.path).replace(/^MI\/노트\//,''),
     haystack: norm(`${note.id} ${note.title} ${logicalPath(note.path)} ${note.path}`), run: () => ctx.open('note', note.id) });

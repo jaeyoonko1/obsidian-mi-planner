@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { desktop, main, nav, openNote, tick } from './auroraHarness';
-import { expect, test } from './harness';
+import { openInspectorDock, expect, test } from './harness';
 
 const controls = 'button,[role=button],.nv,.row,[data-iss],.tr,.chip,.seg button,.str,.grr,.lk,.wl,.idl,a,.kb-card,tr[data-issue]';
 
@@ -143,6 +143,7 @@ for (const theme of ['dark', 'light']) {
   test('hover ' + theme, async ({}, info) => {
     test.setTimeout(300_000);
     await desktop(info, async p => {
+      await openInspectorDock(p);
       const row = nav(p).locator('.nv[data-nav=tasks]');
       await row.hover();
       await p.waitForTimeout(120);
