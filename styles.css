@@ -3070,7 +3070,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
     background: var(--mi-bg-input);
     color: var(--mi-text-2);
   }
-  .mi-root .mi-structure .str :is(.no, .path) { color: var(--mi-meta-fg); }
+  .mi-root .mi-structure .str .path { color: var(--mi-meta-fg); }
   .mi-root .mi-structure .str .nm { min-width: 0; }
   .mi-root .mi-structure .str .pslink { color: var(--mi-inset-link); }
   .mi-root .mi-structure [data-structure-toolbar] .lvchip {
@@ -3381,7 +3381,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mi-root .mi-structure .str button:is(.grip, .no, [data-action="priority"]) {
+.mi-root .mi-structure .str button:is(.grip, [data-action="priority"]) {
   background: none;
   border: 0;
   box-shadow: none;
@@ -3430,9 +3430,13 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
   order: var(--mi-board-order-6);
   display: var(--mi-board-show-6) !important;
 }
-.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(8) {
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > .mi-board-rank {
   order: var(--mi-board-order-7);
   display: var(--mi-board-show-7) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > .mi-board-code {
+  order: var(--mi-board-order-8);
+  display: var(--mi-board-show-8) !important;
 }
 .mi-root .mi-board-choices {
   max-height: var(--mi-px-400);
@@ -3676,7 +3680,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-root ::-webkit-scrollbar{width:var(--mi-px-10);height:var(--mi-px-10)}.mi-root ::-webkit-scrollbar-thumb{background:var(--mi-line-2);border-radius:var(--mi-r-ctl);border:var(--mi-px-3) solid transparent;background-clip:content-box}
 .mi-root :is(.nv,.tr,.ir,.msr,.str,.grr,.irow,.mi-panel-row){line-height:var(--mi-lh)}
 .mi-root .tnum{font-variant-numeric:tabular-nums}
-.mi-root :is(.mono,.ct,.id,.idl,.no,.tchip) {
+.mi-root :is(.mono,.ct,.id,.idl,.tchip) {
   display:inline-flex; align-items:center; height:var(--mi-h-tag); border:0; border-radius:var(--mi-r-ctl);
   font-family:var(--mi-font); font-size:var(--mi-t-sm); font-variant-numeric:tabular-nums;
   color:var(--mi-meta-fg); background:none;
@@ -3823,7 +3827,6 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-root .str .tw{width:var(--mi-px-16);height:var(--mi-px-16);display:grid;place-items:center;color:var(--mi-meta-fg);border:0;background:none;padding:0;border-radius:var(--mi-r-ctl);flex:none}
 .mi-root .str .tw svg{transition:transform var(--mi-motion) var(--mi-ease)}.mi-root .str .tw.open svg{transform:rotate(90deg)}
 .mi-root .lvi{color:var(--mi-c);display:grid;place-items:center;flex:none}
-.mi-root .str .no{flex:none}
 .mi-root .str .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--mi-w-medium);border-radius:var(--mi-r-ctl);padding:var(--mi-px-1) var(--mi-px-3);margin-left:calc(-1 * var(--mi-px-3))}
 .mi-root .str.lv0 .t, .mi-root .str.lv1 .t{font-weight:var(--mi-w-bold)}
 .mi-root .str.done .t{color:var(--mi-meta-fg);text-decoration:line-through}
@@ -4070,13 +4073,13 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 }
 
 /* Only the accessory fades. Keep its layout slot and keyboard target. */
-.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw,
-             .str button.no, [data-mini-edit], .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
+.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
+             [data-mini-edit], .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
   transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
 }
 .mi-root :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
-  :is(.row-acc, .mi-tree-add, .tw, .grip, button.no, [data-mini-edit], .le-f, .sec .ib) {
+  :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
   opacity: 1;
   transition-duration: var(--mi-appear);
 }
@@ -4113,7 +4116,7 @@ body:where(:not(.is-grabbing, :has(.mi-explorer-drop-in, .mi-root :is(
     &:active { background-color: var(--mi-press) !important; transition-duration: 0ms; }
   }
   & :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
-    :is(.row-acc, .mi-tree-add, .tw, .grip, button.no, [data-mini-edit], .le-f, .sec .ib) {
+    :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
     opacity: 1;
     transition-duration: var(--mi-appear);
   }
