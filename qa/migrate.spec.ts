@@ -105,7 +105,8 @@ async function verifyDesktop(page: Page, theme: string) {
   await expect(nav.locator('[data-node] .lb')).toHaveText(['자료집', '현장 기록', '관찰', '관찰 (2)', '개요', '가이드', '기준', '기준 (2)', '기준']);
   await expect(nav.locator('[data-date]')).toHaveCount(3);
   await nav.locator('[data-nav=structure]').click();
-  await expect(tree.locator('.str .no')).toHaveText(['T-0003', 'T-0007', 'T-0012', 'T-0041', 'T-0022']);
+  await expect.poll(() => tree.locator('.str').evaluateAll(rows => rows.map(row => row.getAttribute('data-issue'))))
+    .toEqual(['T-0003', 'T-0007', 'T-0012', 'T-0041', 'T-0022']);
   await expect(tree.locator('.str .clv')).toHaveText(['에픽', '유형', '프로젝트', '이슈', '이슈']);
   await expect(tree.locator('.str .stc .mi-status-ring')).toHaveClass(
     ['doing', 'hold', 'todo', 'doing', 'done'].map(status => 'mi-status-ring mi-status-' + status));
@@ -114,7 +115,7 @@ async function verifyDesktop(page: Page, theme: string) {
     .toEqual(['0', '1', '2', '3', '3']);
   await expect(tree.locator('.str .cpath')).toHaveText(['최상위', '관찰 기록 정비', '관찰 기록 정비 › 반복 관찰',
     '반복 관찰 › 겨울 표본 비교', '반복 관찰 › 겨울 표본 비교']);
-  await tree.locator('[data-issue=T-0012] .no').click();
+  await tree.locator('.str[data-issue=T-0012] .lvi').click();
   await expect(detail).toHaveText('T-0012');
   await expect(selected('mark')).toHaveAttribute('data-value', 'star');
   await shot('structure');

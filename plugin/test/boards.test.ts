@@ -128,8 +128,23 @@ test("board names are trimmed and unique within their scope", () => {
 });
 
 
-import { boardState } from "../src/views/structureBoards";
+import { boardState, boardView, columns, widths } from "../src/views/structureBoards";
 import type { Data } from "../src/contract";
+
+test("boards and all issues keep their default columns without the issue code", () => {
+  assert.deepEqual(boardView({}).columns, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(boardView({}, true).columns, [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(boardView({ columns: [0, 7, 1] }).columns, [0, 7, 1]);
+});
+
+test("the optional issue code column defaults to 64 pixels", () => {
+  assert.equal(columns[8], "코드");
+  assert.equal(widths[8], 64);
+});
+
+test("saved views keep the issue code in its chosen position without priority", () => {
+  assert.deepEqual(boardView({ columns: [3, 8, 1] }).columns, [0, 3, 8, 1]);
+});
 
 test("0.3.0 selection is imported only for a missing default view", () => {
   const state = (extra: Record<string, unknown>) => {

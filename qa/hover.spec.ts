@@ -1,4 +1,6 @@
-import type { Locator, Page } from '../plugin/node_modules/@playwright/test/index.js';
+import { join } from 'node:path';
+import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
+import { repo } from '../tools/vault-fixtures.mjs';
 import { desktop, main, nav, openNote, tick } from './auroraHarness';
 import { expect, test } from './harness';
 
@@ -42,7 +44,7 @@ function appearance(target: Locator) {
     read(el, '::before/', '::before');
     el.querySelectorAll('button,svg,.tw,.row-acc,.go,.box').forEach((child, i) => {
       const accessory = el.matches('.row,.tr,.ir,.str,.msr,.mi-hit-row,.kb-card') &&
-        child.matches('.tw,.row-acc,.go,.grip,.no,.mi-tree-add,[data-mini-edit],[data-kb-grip]');
+        child.matches('.tw,.row-acc,.go,.grip,.mi-tree-add,[data-mini-edit],[data-kb-grip]');
       read(child, (accessory ? 'accessory' : 'child') + i + '/');
     });
     return {
@@ -89,6 +91,55 @@ async function contrast(row: Locator) {
 }
 
 for (const theme of ['dark', 'light']) {
+  test('Structure · 접힘 화살표와 코드 열 · ' + theme, async ({}, info: TestInfo) => {
+    await desktop(info, async p => {
+      const shots = process.env.MI_SHOTS === '1';
+      const capture = async (state: 'off' | 'on') => {
+        if (!shots) return;
+        await tick(p);
+        await p.screenshot({
+          path: join(repo, 'release/screens/0.6.3', `structure-code-${state}-${theme}.png`),
+          animations: 'disabled', scale: 'css',
+        });
+      };
+      await nav(p).locator('[data-nav=structure]').click();
+      const tree = p.locator('.mod-root .mi-structure:visible');
+      const parent = tree.locator('.str[data-issue="T-0506"]');
+      await expect(parent.locator('button.tw.open')).toBeVisible();
+      await expect(tree.locator('.str button.no')).toHaveCount(0);
+      await expect(tree.locator('.mi-board-code')).toHaveCount(0);
+
+      // Leave enough room for the last column in both 1440×900 captures.
+      if (shots) await p.evaluate(() => window.app!.workspace.rightSplit.collapse());
+      await parent.locator('button.tw.open').click();
+      await p.mouse.move(1, 1);
+      // Let the hover fade finish before testing the resting opacity.
+      await p.waitForTimeout(250);
+      const collapsed = parent.locator('button.tw:not(.open)');
+      await expect(collapsed).toBeInViewport();
+      await expect(collapsed).toHaveCSS('opacity', '1');
+      await expect(tree.locator('.str button.tw.open').first()).toHaveCSS('opacity', '0');
+      await capture('off');
+
+      await tree.locator('[data-action=columns]').click();
+      const dialog = p.getByRole('dialog', { name: '열 · 정렬' });
+      const code = dialog.getByRole('checkbox', { name: '코드', exact: true });
+      await expect(code).not.toBeChecked();
+      await code.check();
+      await dialog.locator('button[type=submit]').click();
+      await expect(dialog).toBeHidden();
+      await p.mouse.move(1, 1);
+      const header = tree.locator('.sth .mi-board-code');
+      await expect(header).toBeVisible();
+      await expect(header).toHaveText('코드');
+      const ids = await tree.locator('.str').evaluateAll(rows => rows.map(row => row.getAttribute('data-issue')!));
+      expect(ids.length).toBeGreaterThan(0);
+      await expect(tree.locator('.str .mi-board-code:visible')).toHaveText(ids);
+      if (shots) await expect(header).toBeInViewport({ ratio: 1 });
+      await capture('on');
+    }, theme);
+  });
+
   test('hover ' + theme, async ({}, info) => {
     test.setTimeout(300_000);
     await desktop(info, async p => {

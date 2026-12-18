@@ -12,8 +12,8 @@ import { boardPath, excludeFromBoard, issuesForBoard, newBoardId, parseBoard, va
 import { icon } from "../util/dom";
 import { editLevels, notifyError, offerUndo, showDialog } from "./structure/dialogs";
 import { copyIssues, jsonObject, readDefinitions, snapshotIssue, stepRefs, trashBranch } from "./structure/records";
-import { bindIcons, boardBarHtml, dueLabel, esc, levelIcon, mark, patchRow, statusRing, structureMarkup, tool } from "./structure/render";
-import { attachMembers, boardState, boardView, columns, moveBoard, widths, type BoardView, type Mode } from "./structureBoards";
+import { bindIcons, boardBarHtml, dueLabel, esc, levelIcon, mark, patchRow, statusRing, structureMarkup, syncBoardHeaders, tool } from "./structure/render";
+import { allIssueColumns, attachMembers, boardColumns, boardState, boardView, columns, moveBoard, widths, type BoardView, type Mode } from "./structureBoards";
 import { addRow, bindInline, editCell } from "./issueInline";
 
 export { icon };
@@ -138,7 +138,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       '<button type="button" class="grip" data-action="grip" draggable="true" aria-label="' + esc(issue.id) + ' 배치 이동">' + icon("grip") + '</button><div class="nm">' +
       (kids ? '<button type="button" class="tw' + (folds.has(issue.id) ? "" : " open") + '" data-action="fold" aria-label="' +
         (folds.has(issue.id) ? "펼치기" : "접기") + '" aria-expanded="' + !folds.has(issue.id) + '">' + icon("chev") + '</button>' : '<span class="tw"></span>') +
-      levelIcon(level) + '<button type="button" class="no">' + esc(issue.id) + '</button>' +
+      levelIcon(level) +
       editCell(issue, "title").replace('class="mi-inline-cell tt"', 'class="mi-inline-cell t mi-structure-title" data-inline-dblclick') +
       mark(issue) + (parentLevel && level && parentLevel.rank >= level.rank ?
         '<span class="inv" title="상위보다 수준이 높거나 같아요" aria-label="역순 수준">⤴</span>' : "") +
@@ -154,7 +154,8 @@ export const renderStructure: Render = (host, ctx, ref) => {
       editCell(issue, "due").replace(/>[^<]*<\/button>$/, () => '>' + dueLabel(issue.due, ctx.today) + '</button>') + '</div>' +
       (view.columns.includes(7) ? '<div class="mi-board-rank"><button type="button" data-action="priority" aria-label="' +
         esc(issue.id) + ' 중요도 ' + ISSUE_PRIORITY_LABELS[issue.priority] + '" data-priority="' + issue.priority + '">' +
-        ISSUE_PRIORITY_LABELS[issue.priority] + '</button></div>' : "") + '</div>';
+        ISSUE_PRIORITY_LABELS[issue.priority] + '</button></div>' : "") +
+      (view.columns.includes(8) ? '<div class="mi-board-code meta">' + esc(issue.id) + '</div>' : "") + '</div>';
   }
 
   function drawRows(force = false): void {
@@ -236,10 +237,11 @@ export const renderStructure: Render = (host, ctx, ref) => {
     if (!search || host.ownerDocument.activeElement !== search) {
       bar.innerHTML = boardBarHtml(all, scope, view);
     }
-    const custom = view.columns.length !== 7 || view.columns.some((key, i) => key !== i || view.widths[key] !== widths[key]);
+    const matchesLayout = (defaults: number[]) => view.columns.length === defaults.length &&
+      view.columns.every((key, i) => key === defaults[i] && view.widths[key] === widths[key]);
+    const custom = !matchesLayout(allIssueColumns);
     scroller.classList.toggle("mi-board-grid", custom);
-    scroller.classList.toggle("mi-board-auto", view.columns.length === 8 &&
-      view.columns.every((key, i) => key === i && view.widths[key] === widths[key]));
+    scroller.classList.toggle("mi-board-auto", matchesLayout(boardColumns));
     if (custom) {
       const sizes = view.columns.map(key => key ? view.widths[key] + "px" : "minmax(" + view.widths[0] + "px,1fr)");
       scroller.style.setProperty("--mi-board-grid", sizes.join(" "));
@@ -248,12 +250,10 @@ export const renderStructure: Render = (host, ctx, ref) => {
         " * var(--mi-px-10) + 2 * var(--mi-pad) + var(--mi-px-6))");
       for (let i = 0; i < columns.length; i++) {
         scroller.style.setProperty("--mi-board-order-" + i, String(view.columns.indexOf(i)));
-        scroller.style.setProperty("--mi-board-show-" + i, view.columns.includes(i) ? (i ? "block" : "flex") : "none");
+        scroller.style.setProperty("--mi-board-show-" + i, view.columns.includes(i) ? (i === 0 || i === 2 ? "flex" : "block") : "none");
       }
     }
-    if (view.columns.includes(7) && !header.querySelector(".mi-board-rank")) {
-      header.insertAdjacentHTML("beforeend", '<div class="mi-board-rank">중요도</div>');
-    } else if (!view.columns.includes(7)) header.querySelector(".mi-board-rank")?.remove();
+    syncBoardHeaders(header, view.columns);
   }
 
   function requestColumns(): void {

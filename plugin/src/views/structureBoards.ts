@@ -4,8 +4,10 @@ import { ancestors, buildTree, type Board } from "../core/structure/tree";
 import { planMove, type DropZone } from "../core/structure/move";
 
 export type Mode = "tree" | "class" | "free";
-export const columns = ["계층 / 이슈", "수준", "상태 · 완료", "상위 경로", "제품 · Step", "요청자", "납기", "중요도"];
-export const widths = [220, 50, 96, 130, 116, 54, 72, 64];
+export const columns = ["계층 / 이슈", "수준", "상태 · 완료", "상위 경로", "제품 · Step", "요청자", "납기", "중요도", "코드"];
+export const widths = [220, 50, 96, 130, 116, 54, 72, 64, 64];
+export const allIssueColumns = [0, 1, 2, 3, 4, 5, 6];
+export const boardColumns = [...allIssueColumns, 7];
 export interface BoardView {
   mode: Mode;
   folded: Record<Mode, string[]>;
@@ -59,13 +61,13 @@ export function boardView(saved: Partial<BoardView> = {}, all = false): BoardVie
   const ids = (values?: string[]) => Array.isArray(values) ? values.filter(id => typeof id === "string") : [];
   const offset = (value?: number) => Number.isFinite(value) && value! > 0 ? value! : 0;
   const order = Array.isArray(saved.columns) ? saved.columns.filter(n => Number.isInteger(n) && n > 0 && n < columns.length)
-    : columns.slice(1, all ? -1 : undefined).map((_, i) => i + 1);
+    : all ? allIssueColumns : boardColumns;
   return {
     mode: saved.mode === "class" || saved.mode === "free" ? saved.mode : "tree",
     folded: { tree: ids(saved.folded?.tree), class: ids(saved.folded?.class), free: ids(saved.folded?.free) },
     cursor: saved.cursor || "", selected: ids(saved.selected), focus: saved.focus || "", branchFolds: ids(saved.branchFolds),
     scroll: offset(saved.scroll), left: offset(saved.left), query: typeof saved.query === "string" ? saved.query : "",
-    incomplete: !!saved.incomplete, columns: [0, ...new Set(order)],
+    incomplete: !!saved.incomplete, columns: [...new Set([0, ...order])],
     widths: widths.map((width, i) => {
       const n = saved.widths?.[i];
       return n && Number.isInteger(n) && n >= 48 && n <= 800 ? n : width;

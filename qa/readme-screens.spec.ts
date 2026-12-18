@@ -68,7 +68,7 @@ for (const theme of ['dark', 'light']) {
       for (const issue of ['T-0506', 'T-0507']) {
         await main(p).locator(`[data-issue="${issue}"] button[aria-expanded="true"]`).click();
       }
-      await main(p).locator('[data-issue="T-0509"] button.no').first().click();
+      await main(p).locator('.str[data-issue="T-0509"] .lvi').click();
       await expect(issued(p)).toBeVisible();
       await capture('02-구조-다크');
 

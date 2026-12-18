@@ -180,7 +180,7 @@ test('CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노
         structureBoards: { lastBoardId: c, lastByScope: { personal: a, department: c },
           byBoard: { [a]: { folded: { tree: [personalParent] } },
             [c]: { folded: { tree: [personalParent] }, incomplete: true, cursor: shared,
-              columns: [0, 2, 3, 4, 5, 6, 7], widths: [750, 50, 96, 130, 116, 54, 72, 64], left: cScroll } } },
+              columns: [0, 2, 3, 4, 5, 6, 7], widths: [750, 50, 96, 130, 116, 54, 72, 64, 64], left: cScroll } } },
       });
     });
 

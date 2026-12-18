@@ -1,6 +1,6 @@
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
+import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
@@ -15,7 +15,8 @@ function controls(p: Page, root: string) {
   const inspector = p.locator('.mi-native-inspector:visible');
   const nav = p.locator('[data-type=mi-nav]:visible');
   const row = (id: number) => tree.locator('[data-issue="T-0' + id + '"]');
-  const pick = (id: number) => row(id).locator('.no').click();
+  const ids = () => tree.locator('.str').evaluateAll(rows => rows.map(row => row.getAttribute('data-issue')));
+  const pick = (id: number, modifiers: ('Shift' | 'Control')[] = []) => row(id).locator('.lvi').click({ modifiers });
   const tool = (name: string) => tree.locator('[data-action="' + name + '"]').click();
   const mode = (name: string) => tree.locator('[data-mode="' + name + '"]').click();
   const read = (path: string) => readFile(join(root, 'MI', path), 'utf8');
@@ -26,7 +27,7 @@ function controls(p: Page, root: string) {
       .filter(path => !/^(보관\/|\.mi\/(cache\/|state\.json$|recovery\.json$))/.test(path));
     return Object.fromEntries(await Promise.all(paths.map(async path => [path, await readFile(join(root, 'MI', path), 'base64')])));
   };
-  return { p, root, tree, inspector, nav, row, pick, tool, mode, read, snapshot,
+  return { p, root, tree, inspector, nav, row, ids, pick, tool, mode, read, snapshot,
     press: (key: string) => p.keyboard.press(key), dialog: p.locator('dialog.mi-structure-dialog:visible') };
 }
 
@@ -86,9 +87,8 @@ async function drag(source: Locator, target: Locator, fraction = .5) {
 }
 
 test('S6 · 3구역 이동, 순환 거부, 들여쓰기와 되돌리기·다시 실행', async ({}, info) => {
-  await desktop(info, async ({ p, tree, row, pick, read, press, snapshot }) => {
+  await desktop(info, async ({ p, tree, row, ids, pick, read, press, snapshot }) => {
     const before = await snapshot();
-    const ids = () => tree.locator('.str .no').allTextContents();
     const previous = await ids();
     await drag(row(503), row(509));
     await expect(p.locator('.notice').filter({ hasText: '자기 하위' })).toBeVisible();
@@ -122,12 +122,12 @@ test('S6 · 3구역 이동, 순환 거부, 들여쓰기와 되돌리기·다시 
 });
 
 test('S6 · 접힘 복원, 방향키, Esc 순서, 다중 선택과 이동 창', async ({}, info) => {
-  await desktop(info, async ({ tree, inspector, pick, row, press, tool, dialog, read }) => {
+  await desktop(info, async ({ tree, inspector, ids, pick, row, press, tool, dialog, read }) => {
     await pick(503);
     await press('ArrowLeft');
     await expect(row(509)).toHaveCount(0);
     await tool('focus');
-    await expect(tree.locator('.str .no')).toHaveText(['T-0509', 'T-0510', 'T-0511']);
+    await expect.poll(ids).toEqual(['T-0509', 'T-0510', 'T-0511']);
     await press('Escape');
     await expect(row(503)).toBeVisible();
     await expect(row(509)).toHaveCount(0);
@@ -144,9 +144,9 @@ test('S6 · 접힘 복원, 방향키, Esc 순서, 다중 선택과 이동 창', 
     await expect(tree.locator('.str')).toHaveCount(4);
     await tool('expand');
     await pick(509);
-    await row(511).locator('.no').click({ modifiers: ['Shift'] });
+    await pick(511, ['Shift']);
     await expect(tree.locator('[data-selected-count]')).toHaveText('3개 선택');
-    await row(510).locator('.no').click({ modifiers: ['Control'] });
+    await pick(510, ['Control']);
     await expect(tree.locator('[data-selected-count]')).toHaveText('2개 선택');
     await tool('move');
     await dialog.locator('[data-move-query]').fill('T-0504');

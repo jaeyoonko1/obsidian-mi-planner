@@ -31,7 +31,7 @@
 .mi-root ::-webkit-scrollbar{width:var(--mi-px-10);height:var(--mi-px-10)}.mi-root ::-webkit-scrollbar-thumb{background:var(--mi-line-2);border-radius:var(--mi-r-ctl);border:var(--mi-px-3) solid transparent;background-clip:content-box}
 .mi-root :is(.nv,.tr,.ir,.msr,.str,.grr,.irow,.mi-panel-row){line-height:var(--mi-lh)}
 .mi-root .tnum{font-variant-numeric:tabular-nums}
-.mi-root :is(.mono,.ct,.id,.idl,.no,.tchip) {
+.mi-root :is(.mono,.ct,.id,.idl,.tchip) {
   display:inline-flex; align-items:center; height:var(--mi-h-tag); border:0; border-radius:var(--mi-r-ctl);
   font-family:var(--mi-font); font-size:var(--mi-t-sm); font-variant-numeric:tabular-nums;
   color:var(--mi-meta-fg); background:none;
@@ -178,7 +178,6 @@
 .mi-root .str .tw{width:var(--mi-px-16);height:var(--mi-px-16);display:grid;place-items:center;color:var(--mi-meta-fg);border:0;background:none;padding:0;border-radius:var(--mi-r-ctl);flex:none}
 .mi-root .str .tw svg{transition:transform var(--mi-motion) var(--mi-ease)}.mi-root .str .tw.open svg{transform:rotate(90deg)}
 .mi-root .lvi{color:var(--mi-c);display:grid;place-items:center;flex:none}
-.mi-root .str .no{flex:none}
 .mi-root .str .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:var(--mi-w-medium);border-radius:var(--mi-r-ctl);padding:var(--mi-px-1) var(--mi-px-3);margin-left:calc(-1 * var(--mi-px-3))}
 .mi-root .str.lv0 .t, .mi-root .str.lv1 .t{font-weight:var(--mi-w-bold)}
 .mi-root .str.done .t{color:var(--mi-meta-fg);text-decoration:line-through}

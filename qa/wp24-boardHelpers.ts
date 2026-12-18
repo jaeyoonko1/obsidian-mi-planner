@@ -185,7 +185,7 @@ export function boardUI(page: Page) {
   }
 
   return { page, tree, rows, row, dialog, panel, menu, current, open, scope, names, create, importIssues, grip, drag,
-    pick: (id: string) => row(id).locator('.no').click(),
+    pick: (id: string) => row(id).locator('.lvi').click(),
     tool: (name: string) => tree.locator(`[data-action="${name}"]`),
     structure: () => menu.locator('[data-nav=structure]').click(),
   };

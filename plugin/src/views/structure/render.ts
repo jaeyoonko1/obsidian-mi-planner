@@ -5,7 +5,7 @@ import type { BoardScope } from "../../core/structure/boards";
 import { LEVEL_COLORS } from "../../core/structure/definitions";
 import type { MiIcon } from "../../ui/icons";
 import { drawIcons, esc as escapeText, icon } from "../../util/dom";
-import type { BoardView } from "../structureBoards";
+import { columns, type BoardView } from "../structureBoards";
 import { addRow } from "../issueInline";
 
 export function esc(value: unknown): string {
@@ -54,6 +54,14 @@ export const structureMarkup = '<div class="tb mi-board-bar"></div><div data-str
   '<div class="hint"><span><kbd>↑↓</kbd> 이동(상세가 따라옴)</span><span><kbd>Enter</kbd> 제목</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 같은 위치 추가</span>' +
   '<span><kbd>Shift</kbd>+<kbd>Enter</kbd> 하위 추가</span><span><kbd>Alt</kbd>+<kbd>←→</kbd> 안으로·밖으로</span>' +
   '<span>끌어서 가운데=하위 · 가장자리=같은 수준</span><span><kbd>Del</kbd> 휴지통</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> 되돌리기</span></div>';
+
+export function syncBoardHeaders(header: HTMLElement, visible: number[]): void {
+  for (const [key, name] of [[7, "mi-board-rank"], [8, "mi-board-code"]] as const) {
+    const cell = header.querySelector("." + name);
+    if (!visible.includes(key)) cell?.remove();
+    else if (!cell) header.insertAdjacentHTML("beforeend", '<div class="' + name + '">' + columns[key] + '</div>');
+  }
+}
 
 export function boardBarHtml(all: boolean, scope: BoardScope, view: Pick<BoardView, "query" | "incomplete">): string {
   return '<button type="button" class="btn" data-action="all" aria-pressed="' + all + '">전체 이슈</button>' +

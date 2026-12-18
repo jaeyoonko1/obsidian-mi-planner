@@ -57,13 +57,13 @@
 }
 
 /* Only the accessory fades. Keep its layout slot and keyboard target. */
-.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw,
-             .str button.no, [data-mini-edit], .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
+.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
+             [data-mini-edit], .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
   transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
 }
 .mi-root :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
-  :is(.row-acc, .mi-tree-add, .tw, .grip, button.no, [data-mini-edit], .le-f, .sec .ib) {
+  :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
   opacity: 1;
   transition-duration: var(--mi-appear);
 }
@@ -100,7 +100,7 @@ body:where(:not(.is-grabbing, :has(.mi-explorer-drop-in, .mi-root :is(
     &:active { background-color: var(--mi-press) !important; transition-duration: 0ms; }
   }
   & :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
-    :is(.row-acc, .mi-tree-add, .tw, .grip, button.no, [data-mini-edit], .le-f, .sec .ib) {
+    :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
     opacity: 1;
     transition-duration: var(--mi-appear);
   }

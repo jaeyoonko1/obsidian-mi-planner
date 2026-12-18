@@ -57,7 +57,7 @@
     background: var(--mi-bg-input);
     color: var(--mi-text-2);
   }
-  .mi-root .mi-structure .str :is(.no, .path) { color: var(--mi-meta-fg); }
+  .mi-root .mi-structure .str .path { color: var(--mi-meta-fg); }
   .mi-root .mi-structure .str .nm { min-width: 0; }
   .mi-root .mi-structure .str .pslink { color: var(--mi-inset-link); }
   .mi-root .mi-structure [data-structure-toolbar] .lvchip {

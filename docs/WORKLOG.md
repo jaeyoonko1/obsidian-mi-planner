@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-18 · WP-40 · 0.6.3 Structure 코드 열과 접힘 화살표
+
+- 이름 칸의 `button.no`(이슈 코드)를 없애고 열 8 `코드`(기본 꺼짐, 64px)로 옮겼다. 접힌 이슈의 `.tw`는 늘 보이고 펼친 이슈는 기존처럼 hover/focus에서만 보인다. 사용자 정의 열 배치에서 상태 칸이 block으로 바뀌어 글자가 밀리던 기존 문제도 flex로 고쳤다.
+- 바뀐 파일: `structureBoards.ts`, `structure.ts`, `structure/render.ts`, CSS 4개, `test/boards.test.ts`, `.no`에 의존하던 qa 7개, 버전 파일.
+- 검증: `npm test` 236 통과, tsc·build 통과. 실제 Obsidian `hover aurora migrate tree011 wp24-boards issue-inline issue-navigation` 56건 중 51 통과. 실패 5건은 기존 렌더러 `illegal access` 3건과 0.6.2에서도 실패하는 `aurora calendar mini home`, `tree011 S6 키보드 형제` 2건이다. 스크린샷 `release/screens/0.6.3/`(라이트·다크, 코드 끔·켬).
+- 미실행: readme-screens(추적 이미지를 덮어씀).
+
 ## 2026-12-17 · WP-38 · 0.6.1 README 갱신
 
 - `README.md`와 `README.en.md`에 한 줄 소개, 칸반 대표 화면, 기능 요약, 2열 × 3행 갤러리, 고급 검색 예시 3개와 지원 문법을 같은 순서로 배치했다. 설치 절부터 두 README의 끝까지 기존 문구와 일치하며 `docs/assets/install/`의 그림을 유지했다.

@@ -19,7 +19,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mi-root .mi-structure .str button:is(.grip, .no, [data-action="priority"]) {
+.mi-root .mi-structure .str button:is(.grip, [data-action="priority"]) {
   background: none;
   border: 0;
   box-shadow: none;
@@ -68,9 +68,13 @@
   order: var(--mi-board-order-6);
   display: var(--mi-board-show-6) !important;
 }
-.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > div:nth-of-type(8) {
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > .mi-board-rank {
   order: var(--mi-board-order-7);
   display: var(--mi-board-show-7) !important;
+}
+.mi-root .mi-structure .mi-board-grid :is(.sth, .str) > .mi-board-code {
+  order: var(--mi-board-order-8);
+  display: var(--mi-board-show-8) !important;
 }
 .mi-root .mi-board-choices {
   max-height: var(--mi-px-400);
