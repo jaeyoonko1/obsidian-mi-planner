@@ -7,7 +7,7 @@ import { checkPath, maxArchiveBytes, writeZip } from './archive.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 export const pluginDir = 'MI-Vault/.obsidian/plugins/mi-planner';
 const themeDir = 'MI-Vault/.obsidian/themes/MI Graphite';
-const previous = new Map([['0.4.0', '0.3.0'], ['0.4.1', '0.4.0'], ['0.4.2', '0.4.1'], ['0.4.3', '0.4.2'], ['0.4.4', '0.4.3'], ['0.4.5', '0.4.4'], ['0.5.0', '0.4.5'], ['0.5.1', '0.5.0'], ['0.5.2', '0.5.1'], ['0.5.3', '0.5.2'], ['0.5.4', '0.5.3'], ['0.5.5', '0.5.4'], ['0.6.0', '0.5.5'], ['0.6.1', '0.6.0']]);
+const previous = new Map([['0.4.0', '0.3.0'], ['0.4.1', '0.4.0'], ['0.4.2', '0.4.1'], ['0.4.3', '0.4.2'], ['0.4.4', '0.4.3'], ['0.4.5', '0.4.4'], ['0.5.0', '0.4.5'], ['0.5.1', '0.5.0'], ['0.5.2', '0.5.1'], ['0.5.3', '0.5.2'], ['0.5.4', '0.5.3'], ['0.5.5', '0.5.4'], ['0.6.0', '0.5.5'], ['0.6.1', '0.6.0'], ['0.6.2', '0.6.1']]);
 const aurora = version => version === '0.3.0' || previous.has(version);
 const auroraDir = 'MI-Vault/.obsidian/themes/MI Aurora';
 const hero = ['note-light.png','note-dark.png','today-light.png','today-dark.png'];

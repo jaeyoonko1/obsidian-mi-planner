@@ -131,6 +131,13 @@ for (const theme of ['dark', 'light']) {
   });
 }
 
+// Ctrl+Shift+F belongs to Obsidian's global search (O-41); open MI's all-notes find via Ctrl+F + scope button.
+async function openAllNotesFind(p: Page) {
+  await p.keyboard.press('Control+f');
+  const bar=findBar(p), all=bar.getByText('전체 노트',{exact:true});
+  if (await all.getAttribute('aria-pressed')!=='true') await all.click();
+  await bar.getByLabel('찾기',{exact:true}).focus();
+}
 test('A4 · 지연 저장 1초 경계와 실패 후 초안 재시도', async ({}, info) => {
   await desktop(info, async (p, root) => {
     const pane = view(p, 'today');
@@ -996,7 +1003,7 @@ test('WP25-6 전체 바꾸기 확인',async ({},info)=>{
     await at(p,row(pane,'직전 입력'));
     const a=join(root,note), b=join(root,secondNote), bar=findBar(p);
     const before=await Promise.all([a,b].map(path=>readFile(path,'utf8')));
-    await p.keyboard.press('Control+Shift+f');
+    await openAllNotesFind(p);
     const input=bar.getByLabel('찾기',{exact:true});
     await expect(input).toBeFocused();
     await input.fill('한글시료');
@@ -1086,7 +1093,7 @@ test('WP25-6 HTML 원본과 더 보기 · 연속 입력, 대소문자, 닫힌 �
   await desktop(info,async(p,root)=>{
     const pane=await openFindNote(p);
     await at(p,row(pane,'직전 입력'));
-    await p.keyboard.press('Control+Shift+f');
+    await openAllNotesFind(p);
     const bar=findBar(p),query=bar.getByLabel('찾기',{exact:true});
     await query.fill('한글시료');
     await query.fill('caseonly');
@@ -1124,7 +1131,7 @@ test('WP25-6 한 건 치환 뒤 다른 노트의 원래 일치로 이동',async(
   await desktop(info,async p=>{
     const pane=await openFindNote(p);
     await at(p,row(pane,'직전 입력'));
-    await p.keyboard.press('Control+Shift+f');
+    await openAllNotesFind(p);
     const bar=findBar(p);
     await bar.getByLabel('찾기',{exact:true}).fill('한글시료');
     await expect(bar.locator('output')).toHaveText('1/3');
@@ -1144,7 +1151,7 @@ test('WP25-6 전체 바꾸기 · 도중 보관 실패와 후속 편집 보호',a
   await desktop(info,async(p,root)=>{
     const pane=await openFindNote(p);
     await at(p,row(pane,'직전 입력'));
-    await p.keyboard.press('Control+Shift+f');
+    await openAllNotesFind(p);
     const bar=findBar(p);
     await bar.getByLabel('찾기',{exact:true}).fill('한글시료');
     await expect(bar.locator('output')).toHaveText('1/3');
@@ -1215,7 +1222,7 @@ test('WP25-6 현재 범위에 머무는 동안 닫힌 노트 변경과 재열기
   await desktop(info,async(p,root)=>{
     const pane=await openFindNote(p);
     await at(p,row(pane,'직전 입력'));
-    await p.keyboard.press('Control+Shift+f');
+    await openAllNotesFind(p);
     const bar=findBar(p),query=bar.getByLabel('찾기',{exact:true});
     await query.fill('한글시료');
     await expect(bar.locator('output')).toHaveText('1/3');

@@ -210,6 +210,8 @@ test('WP25-6 본문 범위와 원문 보존', () => {
   for(const text of ['[[대상|가]]','[가](file:///private)','\x60가\x60','<div>가</div>','![[가.png]]','[[가']) {
     assert.equal(replaceBody(text,findBody(text,'가',false),'나'),text);
   }
+  assert.equal(isFindKey({key:'f',ctrlKey:true} as KeyboardEvent),true);
+  assert.equal(isFindKey({key:'F',code:'KeyF',ctrlKey:true,shiftKey:true} as KeyboardEvent),false);
   assert.equal(isFindKey({key:'ㄹ',code:'KeyF',ctrlKey:true} as KeyboardEvent),true);
   assert.equal(isFindKey({key:'f',ctrlKey:true,keyCode:229} as KeyboardEvent),false);
   assert.equal(isFindKey({key:'f',ctrlKey:true,isComposing:true} as KeyboardEvent),false);

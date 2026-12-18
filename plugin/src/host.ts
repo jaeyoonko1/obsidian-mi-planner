@@ -945,7 +945,7 @@ export class NativeHost {
           ? event.target.querySelector<HTMLButtonElement>('.ir.sel [data-inline-field=title]') : null;
       if (cell && root.contains(cell)) { cell.click(); return false; }
     });
-    for (const modifiers of [['Mod'],['Mod','Shift']] as Modifier[][]) scope.register(modifiers,'F',event=>{
+    scope.register(['Mod'],'F',event=>{
       if (root.contains(event.target as Node) && findShortcut(root.ownerDocument,event)) return false;
     });
     for (const [key, action] of shortcuts) if (!(action === 'palette' && (key.key !== '/' || kind === 'tasks'))) scope.register(key.modifiers, key.key, event => {

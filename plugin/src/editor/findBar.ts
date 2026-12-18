@@ -65,14 +65,14 @@ export class FindController {
         if (composing || release || event.isComposing || event.keyCode===229) return;
         if (isFindKey(event)) {
           if (!editor && !inBar) {
-            if (event.shiftKey || doc.activeElement?.closest('input,textarea,select,[contenteditable=true],.mi-root,.modal-container') ||
+            if (doc.activeElement?.closest('input,textarea,select,[contenteditable=true],.mi-root,.modal-container') ||
                 doc.querySelector('.modal-container:not([style*="display: none"])')) return;
             let empty = true;
             workspace.iterateRootLeaves(leaf=>{ if (leaf.getViewState().type!=='empty') empty=false; });
             if (!empty) return;
           }
           event.preventDefault(); event.stopImmediatePropagation();
-          this.show(doc,editor,event.shiftKey || (!editor && !inBar));
+          this.show(doc,editor,!editor && !inBar);
         } else if (bar && (inBar || editor===bar.editor() && editor) &&
             (key==='Escape' || key==='F3' || (key==='Enter' && inBar && doc.activeElement?.tagName==='INPUT'))) {
           event.preventDefault(); event.stopImmediatePropagation();

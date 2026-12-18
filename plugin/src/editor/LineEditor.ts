@@ -609,7 +609,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   if (app) {
     const scope = new Scope(app.scope);
     let pushed = false;
-    scope.register(['Mod','Shift'],'F',event=>{ if (findShortcut(document,event)) return false; });
     scope.register(['Mod'],'F',event=>{ if (findShortcut(document,event)) return false; });
     scope.register([], 'Escape', event => {
       if (selectedImage) { onKey(event); return false; }

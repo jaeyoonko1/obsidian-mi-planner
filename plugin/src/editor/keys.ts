@@ -279,7 +279,7 @@ export function runStructural(action: KeyAction, doc: DocumentModel, selection: 
   }
 }
 
-export function isFindKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'isComposing' | 'keyCode'>): boolean {
-  return !event.isComposing && event.keyCode !== 229 && !event.altKey && !!(event.ctrlKey || event.metaKey) &&
+export function isFindKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'keyCode'>): boolean {
+  return !event.isComposing && event.keyCode !== 229 && !event.altKey && !event.shiftKey && !!(event.ctrlKey || event.metaKey) &&
     (event.code === 'KeyF' || event.key.toLowerCase() === 'f');
 }

@@ -356,6 +356,23 @@ test('WP25-6 범위와 단축키',async({},info)=>{
   }
   await checkSearchKeys()
   await expect(bar.getByLabel('찾기',{exact:true})).toBeFocused()
+  await p.keyboard.press('Escape')
+  await expect(bar).toHaveCount(0)
+  for(const nav of ['today','tasks']){
+   // the search pane replaces the MI sidebar, so bring the MI nav back first
+   await p.evaluate(()=>{const w=window.app!.workspace;w.iterateAllLeaves(l=>{if(l.view.containerEl.querySelector('[data-nav=tasks]'))w.revealLeaf(l)})})
+   await p.locator('[data-nav='+nav+']:visible').first().click()
+   if(nav==='today') await p.locator('.mi-today .le-t').first().click()
+   else await p.locator('.mod-root .mi-root:visible').first().click({position:{x:8,y:8}})
+   await p.keyboard.press('Control+Shift+f')
+   await expect(bar).toHaveCount(0)
+   await expect(p.locator('.workspace-leaf-content[data-type=search] input:visible').first()).toBeFocused()
+   await p.keyboard.press('Escape')
+  }
+  await p.evaluate(()=>{const w=window.app!.workspace;w.iterateAllLeaves(l=>{if(l.view.containerEl.querySelector('[data-nav=tasks]'))w.revealLeaf(l)})})
+  await p.locator('[data-nav=today]:visible').first().click()
+  await p.locator('.mi-today .le-t').first().click()
+  await p.keyboard.press('Control+f')
   await bar.getByText('전체 노트',{exact:true}).click()
   await bar.getByLabel('찾기',{exact:true}).fill('외곽')
   await expect(bar.locator('[data-find-group]').first()).toBeVisible()
