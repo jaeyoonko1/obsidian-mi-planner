@@ -11,6 +11,7 @@ import { installBundledThemes } from './setup/themes';
 import { isNewer } from './setup/update';
 import { insertSample, createWelcome, finishTrust } from './setup/wizard';
 import { installExplorer } from './views/explorer';
+import { installDragFlag } from './ui/dragFlag';
 import { UpdateBadge } from './ui/updateBadge';
 
 const updatedKey = 'mi-planner-updated';
@@ -26,6 +27,7 @@ export default class MiPlannerPlugin extends Plugin {
 
   async onload(): Promise<void> {
     performance.mark('mi-planner:onload');
+    installDragFlag(this);
     const command = this.addCommand({
       id: 'status',
       name: '상태',

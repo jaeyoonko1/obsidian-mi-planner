@@ -316,6 +316,33 @@ test('O-27 center and boundaries, body identity, collision names and cycles', ()
 const prefix = 'MI/노트/';
 const text = (id:string,order:number) => document({mi_type:'note',mi_id:id,mi_order:order},id+' body');
 const pair = {[prefix+'A.md']:text('N-0001',1), [prefix+'B.md']:text('N-0002',2), [treePath]:'{}'};
+
+for (const folder of [false,true]) test('WP-41 moving a '+(folder?'folder':'note')+' only writes its order and tree.json',async t=>{
+  const source=prefix+(folder?'C':'C.md');
+  const fx=fixture({...pair,[folder?folderBody(source):source]:text('N-0003',3)});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const paths:string[]=[];
+  fx.intercept(path=>paths.push(path));
+  const internal=t.mock.method(fx.app.vault.adapter,'process');
+  await moveEntry(ctx,source,prefix+'B.md','b');
+  assert.deepEqual(paths,folder?[]:[source]);
+  assert.equal(internal.mock.calls.filter(call=>call.arguments[0]===treePath).length,1);
+  const tree=noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)!));
+  assert.equal(tree.get(source)?.order,1.5);
+});
+
+test('WP-41 equal neighbour orders fall back to renumbering',async t=>{
+  const paths=['A','B','C'].map(name=>prefix+name+'.md');
+  const fx=fixture({...Object.fromEntries(paths.map((path,i)=>[path,text('N-000'+(i+1),0)])),[treePath]:'{}'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await moveEntry(ctx,paths[2],paths[1],'b');
+  assert.deepEqual(paths.map(path=>splitDocument(fx.files.get(path)!,yaml).fields.mi_order),[0,2,1]);
+});
+
 test('O-27 rename and order share one undo/redo entry',async t=>{
   const fx=fixture(pair);
   t.after(fx.close);

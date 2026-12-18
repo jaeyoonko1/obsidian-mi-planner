@@ -350,7 +350,10 @@ test('C5 · 일반 노트 위·아래 놓기와 형제 순서 저장', async ({}
       await drag(node(p, 'B.md'), node(p, 'A.md'), fraction);
       await expect.poll(async () => (await rows(p)).slice(0, 3)).toEqual(sequence);
       expect(await paths(vault)).toEqual(initial);
-      for (const [i, name] of sequence.entries()) expect(await read(vault, name)).toMatch(new RegExp('^mi_order: ' + i + '$', 'm'));
+      // WP-41: only the moved note gets an order between its neighbours.
+      const orders = await Promise.all(sequence.map(async name => Number((await read(vault, name)).match(/^mi_order: (.+)$/m)![1])));
+      expect(orders).toEqual([...orders].sort((x, y) => x - y));
+      expect(new Set(orders).size).toBe(orders.length);
     }
   });
 });

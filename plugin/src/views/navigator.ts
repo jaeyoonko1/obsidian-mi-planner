@@ -1,5 +1,5 @@
 import type { Data, Kind, Note, Plan, Render } from '../contract';
-import { dirname, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder } from '../core/noteTree';
+import { dirname, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
 import { boardPath, parseBoard, type BoardScope } from '../core/structure/boards';
 import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry } from '../data/folderNotes';
@@ -140,6 +140,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   const planCounts = new Map<string, { count: number; ready: number }>();
   let active = true;
   let dragging: Node | undefined;
+  let highlighted: {row: HTMLElement; zone: Zone} | undefined;
   const remembered = data.state<BoardSelection>('structureBoards', {});
   let boardScope: BoardScope = remembered.scope === 'department' ? 'department' : 'personal';
   let currentBoard = remembered.lastBoardId ?? 'default';
@@ -460,18 +461,25 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       event.dataTransfer.setData('text/plain', dragging.path);
     }
   }
-  function clear() { host.querySelectorAll('.drop-b,.drop-a,.drop-in').forEach(row => row.classList.remove('drop-b', 'drop-a', 'drop-in')); }
+  function clear() {
+    if (!highlighted) return;
+    highlighted.row.classList.remove(`drop-${highlighted.zone}`);
+    highlighted = undefined;
+  }
   function hit(event:DragEvent, row:HTMLElement) {
     const rect = row.getBoundingClientRect();
     return zone((event.clientY - rect.top) / rect.height);
   }
   function over(event: DragEvent) {
-    clear();
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
-    if (!row || !dragging || !target || target === dragging) return;
+    if (!row || !dragging || !target || target === dragging) return clear();
     event.preventDefault();
-    row.classList.add(`drop-${hit(event, row)}`);
+    const zone = hit(event, row);
+    if (highlighted?.row === row && highlighted.zone === zone) return;
+    clear();
+    row.classList.add(`drop-${zone}`);
+    highlighted = {row, zone};
   }
   function drop(event: DragEvent) {
     clear();

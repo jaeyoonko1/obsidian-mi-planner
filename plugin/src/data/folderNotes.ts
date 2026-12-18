@@ -85,6 +85,20 @@ function addMove(data:Data, moves:TreeMove[], source:string, dest:string) {
   }
 }
 
+function between(prev?:number, next?:number):number|undefined {
+  const value = prev === undefined ? next === undefined ? 0 : next - 1
+    : next === undefined ? prev + 1 : (prev + next) / 2;
+  if (![prev,next,value].every(n => n === undefined || (Number.isFinite(n) && Math.abs(n) < 1e12))) return;
+  if ((prev !== undefined && value <= prev) || (next !== undefined && value >= next)) return;
+  return value;
+}
+
+async function noteOrder(data:Data, path:string, order:number):Promise<Write> {
+  const text = await data.read(path);
+  if (text === null) throw new Error('노트가 이동됐어요. 새로 고친 뒤 다시 시도하세요.');
+  return {path, fields:{mi_order:order}, expected:sha256(text)};
+}
+
 export async function moveEntry(ctx:Context, source:string, target:string, zone:Zone):Promise<string> {
   const data = ctx.data, tree = files(data);
   if (isBody(source) && tree.kind(source) === 'file') source = nodePath(source);
@@ -108,17 +122,20 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   const src = nodes.get(source);
   const children = siblings.map(n => ({path:n.path, folder:n.note?.path !== n.path, order:n.order}));
   children.splice(offset, 0, {path, folder:!file, order:src?.order ?? -1});
+  const value = offset >= 0 && (!file || src?.note)
+    ? between(children[offset-1]?.order, children[offset+1]?.order) : undefined;
   await tree.apply(moves, async () => {
     const writes:Write[] = [];
     if (managed(source) && !managed(path)) for (const key of Object.keys(next)) {
       if (key === path || key.startsWith(path+'/')) delete next[key];
     }
-    if (managed(path)) for (const [index, child] of children.entries()) {
+    if (managed(path) && value !== undefined) {
+      if (file) writes.push(await noteOrder(data,path,value));
+      else next[path] = value;
+    } else if (managed(path)) for (const [index, child] of children.entries()) {
       if (child.folder) next[child.path] = index;
       else if (child.order !== index && (child.path !== path || src?.note)) {
-        const text = await data.read(child.path);
-        if (text === null) throw new Error('노트가 이동됐어요. 새로 고친 뒤 다시 시도하세요.');
-        writes.push({path:child.path, fields:{mi_order:index}, expected:sha256(text)});
+        writes.push(await noteOrder(data,child.path,index));
       }
     }
     if (managed(source) || managed(path)) writes.push(write(next));

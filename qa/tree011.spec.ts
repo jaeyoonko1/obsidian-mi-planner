@@ -417,10 +417,10 @@ test('페이지 트리 · 최상위 정렬, 폴더 안으로, 순환 거부, 접
     expect(await snapshot()).toEqual(before);
     await drag(node(second), node(first), .1);
     await expect(nav.locator('[data-node]').first()).toHaveAttribute('data-node', second);
-    expect((await order())[second]).toBe(0);
+    await expect.poll(async () => { const o = await order(); return o[second] < o[first]; }).toBe(true);
     await drag(node(second), node(first), .9);
     await expect(nav.locator('[data-node]').first()).toHaveAttribute('data-node', first);
-    expect((await order())[second]).toBe(1);
+    await expect.poll(async () => { const o = await order(); return o[second] > o[first]; }).toBe(true);
     await node(child).click();
     await expect(node(child)).toHaveAttribute('aria-expanded', 'false');
     // adapter.process may still be writing when an out-of-process disk read

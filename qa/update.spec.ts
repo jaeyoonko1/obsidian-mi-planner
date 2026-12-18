@@ -19,7 +19,7 @@ async function checkNow(page: Page) {
     const command = window.app!.commands.commands['mi-planner:check-update'] as { name: string; callback(): Promise<void> };
     await command.callback();
   });
-  await expect(page.locator('.notice').filter({ hasText: /업데이트|0\.6\.0/ })).toHaveCount(0);
+  await expect(page.locator('.notice').filter({ hasText: /업데이트|0\.6\.4/ })).toHaveCount(0);
 }
 
 test('Git 새 버전을 조용히 표시하고 메뉴에서 업데이트한 뒤 다시 불러온다', async ({}, info) => {
@@ -42,17 +42,17 @@ test('Git 새 버전을 조용히 표시하고 메뉴에서 업데이트한 뒤 
       await publish(['remote', 'add', 'origin', join(root, 'remote.git')]);
       const path = join(source, 'manifest.json');
       const manifest = JSON.parse(await readFile(path, 'utf8'));
-      expect(manifest.version).toBe('0.6.3');
-      await commit('0.6.3');
+      expect(manifest.version).toBe('0.6.4');
+      await commit('0.6.4');
       await git(['clone', '-b', 'dist', '--separate-git-dir', join(root, 'clone.git'), 'remote.git', plugin]);
       await writeFile(join(config, 'community-plugins.json'), '["mi-planner"]');
       await writeFile(join(plugin, 'data.json'), '{"firstRunDone":true,"updateCheck":false}');
-      await writeFile(path, JSON.stringify({ ...manifest, version: '0.6.4' }, null, 2) + '\n');
-      await commit('0.6.4');
+      await writeFile(path, JSON.stringify({ ...manifest, version: '0.6.5' }, null, 2) + '\n');
+      await commit('0.6.5');
     }, async page => {
       await checkNow(page);
-      const button = page.getByRole('button', { name: 'MI-Planner 0.6.4 업데이트' });
-      await expect(button).toHaveText('0.6.4 업데이트');
+      const button = page.getByRole('button', { name: 'MI-Planner 0.6.5 업데이트' });
+      await expect(button).toHaveText('0.6.5 업데이트');
       for (const theme of ['light', 'dark']) {
         await page.evaluate(mode => {
           document.body.classList.toggle('theme-light', mode === 'light');
@@ -65,9 +65,9 @@ test('Git 새 버전을 조용히 표시하고 메뉴에서 업데이트한 뒤 
       await button.click();
       await expect(page.getByText('이 버전 건너뛰기', { exact: true })).toBeVisible();
       await page.getByText('지금 업데이트', { exact: true }).click();
-      await expect(page.locator('.notice').filter({ hasText: 'MI-Planner 0.6.4로 업데이트했습니다.' }))
+      await expect(page.locator('.notice').filter({ hasText: 'MI-Planner 0.6.5로 업데이트했습니다.' }))
         .toHaveCount(1, { timeout: 35_000 });
-      await expect.poll(() => page.evaluate(() => window.app!.plugins.plugins['mi-planner']?.manifest.version)).toBe('0.6.4');
+      await expect.poll(() => page.evaluate(() => window.app!.plugins.plugins['mi-planner']?.manifest.version)).toBe('0.6.5');
       await expect(page.locator('.mi-update')).toBeHidden();
     });
   } finally {
