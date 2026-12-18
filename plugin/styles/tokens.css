@@ -1,4 +1,4 @@
-.mi-root, .mi-setting-segment, .notice:has(.mi-undo-toast) {
+.mi-root, .mi-toc-native, .mi-setting-segment, .notice:has(.mi-undo-toast) {
   --mi-fs: 13px;
   --mi-t-sm: calc(var(--mi-fs) * 12 / 13);
   --mi-h-sm: calc(var(--mi-fs) * 24 / 13);
@@ -9,7 +9,7 @@
 .mi-root, .mi-kanban-tab { --mi-px-88: 88px; }
 
 /* Theme and density tokens belong to each MI ItemView or MI overlay root. */
-.mi-root {
+.mi-root, .mi-toc-native {
   color-scheme: light;
   --mi-html-paper: #fff;
   --mi-font-stack: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
@@ -141,7 +141,7 @@
   --mi-vw-94: 94vw;
 }
 
-.mi-root {
+.mi-root, .mi-toc-native {
   color-scheme: light;
   --mi-bg: var(--background-primary, #ffffff);
   --mi-bg-side: var(--background-secondary, #f6f7f9);
@@ -183,7 +183,7 @@
   --mi-primary-hover: color-mix(in srgb, var(--mi-primary-bg) 94%, #000);
 }
 
-.theme-dark .mi-root, .mi-root.theme-dark {
+.theme-dark .mi-root, .mi-root.theme-dark, .theme-dark .mi-toc-native {
   color-scheme: dark;
   --mi-bg: var(--background-primary, #0c0f15);
   --mi-bg-side: var(--background-secondary, #10141c);

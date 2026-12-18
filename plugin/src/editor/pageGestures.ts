@@ -19,7 +19,7 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
   fold.className = 'chip';
   fold.title = '제목 아래를 접거나 펼쳐요 · Ctrl+Shift+[ / ]';
   fold.hidden = true;
-  root.parentElement!.querySelector('.excel-add')!.append(fold);
+  root.closest('.mi-editor')!.querySelector('.excel-add')!.append(fold);
   function headings({ rows,sections }: Outline) {
     return rows.filter((row,i) => row.type === 'line' && row.kind.startsWith('h') && sections[i].count);
   }

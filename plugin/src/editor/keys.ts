@@ -188,6 +188,22 @@ export function removeSelection(doc: DocumentModel, selection: EditorSelection):
   return start;
 }
 
+export function insertMathBlock(doc: DocumentModel, selection: EditorSelection): EditorSelection | null {
+  const { start, end } = selection;
+  const row = doc.rows[start.index];
+  if (!editable(row) || start.index !== end.index) return null;
+  const head = sliceInline(row.text, 0, start.offset);
+  const tail = sliceInline(row.text, end.offset);
+  const before = head || row.link ? [row] : [];
+  const block = ['$$', '', '$$'].map(text => makeRow({ text }, doc.eol));
+  const after = tail ? [makeRow({ text: tail }, row.eol)] : [];
+  if (!tail) block[2].eol = row.eol;
+  row.text = head;
+  row.eol = doc.eol;
+  doc.rows.splice(start.index, 1, ...before, ...block, ...after);
+  return caret(start.index + before.length + 1);
+}
+
 function enter(doc: DocumentModel, selection: EditorSelection, folded: ReadonlySet<number>): EditorSelection {
   const point = removeSelection(doc, selection);
   if (!point) return selection;

@@ -1,4 +1,7 @@
 import { tools } from '../format';
+import { escapeHtml } from '../../core/markdown/sanitize';
+import type { SlashCommand } from '../../core/tocSlash';
+import type { LinkCandidate } from '../links';
 
 const formatHints: Partial<Record<typeof tools[number][0], string>> = {
   bold: 'Ctrl+B', italic: 'Ctrl+I', underline: 'Ctrl+U', strike: 'Ctrl+-', highlight: 'Ctrl+Alt+H', clear: 'Ctrl+Shift+N',
@@ -6,6 +9,22 @@ const formatHints: Partial<Record<typeof tools[number][0], string>> = {
 
 export function button(action: string, text: string, options = ''): string {
   return '<button type="button" contenteditable="false" data-editor="' + action + '"' + options + '>' + text + '</button>';
+}
+
+export function completionMarkup(entries: (LinkCandidate | SlashCommand)[], popupId: string): string {
+  let group = '';
+  const options = entries.map((item,index) => {
+    const attrs = ' id="' + popupId + '-' + index + '" data-option="' + index +
+      '" role="option" tabindex="-1" aria-selected="false"';
+    if ('target' in item) return button('complete','<b>' + escapeHtml(item.target) +
+      '</b><span>' + escapeHtml(item.label) + '</span>',attrs);
+    const header = group === item.group ? '' : '<div class="mi-slash-group">' + item.group + '</div>';
+    group = item.group;
+    return header + button('complete','<span aria-hidden="true">' + escapeHtml(item.icon) + '</span>' +
+      escapeHtml(item.label) + '<span aria-hidden="true">' + (item.hint ?? '') + '</span>',
+      attrs + ' data-command="' + item.id + '"');
+  }).join('');
+  return options + (group ? '<div class="mi-slash-foot">↑↓ 이동　 Enter 넣기　 Esc 닫기</div>' : '');
 }
 
 export function editorMarkup(): string {

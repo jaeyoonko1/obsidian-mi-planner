@@ -4,6 +4,8 @@ import { isExcelBlock, parseExcelTable, readExcelBlock } from '../core/markdown/
 import { inlineToHtml } from '../core/markdown/inline';
 import { escapeHtml } from '../core/markdown/sanitize';
 import type { RawRow } from '../core/markdown/serialize';
+import { isToc } from '../core/tocSlash';
+import { tocBox } from './noteToc';
 
 function excelHtml(table: ReturnType<typeof parseExcelTable>): string {
   if (!table) return '';
@@ -24,8 +26,11 @@ export function renderExcelCodeBlock(source: string, host: HTMLElement): void {
   else host.textContent = source;
 }
 
-export function renderReadonly(row: RawRow, interactive = false): string {
+export function renderReadonly(row: RawRow, interactive = false, withToc = false): string {
   const block = row.block;
+  if (withToc && isToc(row)) {
+    return '<div class="le-l blk" data-row="' + row.id + '">' + tocBox(true) + '</div>';
+  }
   if (interactive && block && (isExcelBlock(block) || block.kind === 'table' ||
       (block.kind === 'code' && /^ {0,3}(?:\x60{3,}|~{3,})mi-excel-chart[ \t]*(?:\r\n?|\n|$)/.test(block.src)))) {
     return '<div class="le-l blk mi-excel" tabindex="-1" data-excel-slot data-row="' + row.id + '"></div>';

@@ -1,0 +1,24 @@
+.mi-root .mi-editor .le-l.mi-math-hidden,
+.mi-root .mi-editor .le-t[hidden],
+.mi-root .mi-editor .mi-math-source[hidden] { display: none; }
+.mi-root .mi-editor .mi-math-preview {
+  display: inline-block;
+  height: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  vertical-align: baseline;
+  cursor: text;
+  white-space: normal;
+}
+.mi-root .mi-editor .mi-math-preview.mi-math-block {
+  display: block;
+  flex: 1;
+  text-align: center;
+  overflow-x: auto;
+  padding-block: var(--mi-px-4);
+}
+.mi-root .mi-editor .mi-math-preview:hover { background: var(--mi-sel); }
+.mi-root .mi-editor .mi-math-error { color: color-mix(in srgb, var(--mi-red) 70%, var(--mi-muted)); }

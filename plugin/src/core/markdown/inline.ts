@@ -1,4 +1,5 @@
 import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from './sanitize';
+import { inlineMath, mathBlocks } from './math';
 
 export interface Style {
   bold: boolean; italic: boolean; strike: boolean; underline: boolean;
@@ -7,7 +8,7 @@ export interface Style {
 export const emptyStyle: Readonly<Style> = {
   bold: false, italic: false, strike: false, underline: false, highlight: '', color: '', size: 0,
 };
-interface Atom { kind: 'wiki' | 'link' | 'code'; target: string; raw: string; label: string }
+interface Atom { kind: 'wiki' | 'link' | 'code' | 'math'; target: string; raw: string; label: string }
 export interface StyledChar { ch: string; style: Style; atom?: Atom }
 type BooleanStyle = 'bold' | 'italic' | 'strike' | 'underline';
 type Delimiter = BooleanStyle | 'highlight' | 'span';
@@ -21,8 +22,14 @@ const linkToken = /^\[([^\[\]\n]+)\]\(([^\s()<>"]+)\)/;
 const atomCode = /^\x60([^\x60\n]+)\x60/;
 
 export interface SourceSpan { start: number; end: number }
+const displayMath = (text: string) => text.includes('$$') && mathBlocks([text]).length > 0;
 export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
+  if (displayMath(text)) return text.split('').map((ch, start) => {
+    spans?.push({ start, end: start + 1 });
+    return { ch, style: emptyStyle };
+  });
   const tokens: Token[] = [];
+  const formulas = text.includes('$') ? new Map(inlineMath(text).map(m => [m.start, m.end])) : undefined;
   const open = new Map<Delimiter, Token>();
   const push = (raw: string, atom?: Atom) => tokens.push({ raw, atom, text: atom?.label });
   const toggle = (kind: Delimiter, raw: string, style: Partial<Style>, canOpen: boolean, canClose: boolean) => {
@@ -39,6 +46,13 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
   };
   for (let i = 0; i < text.length;) {
     const ch = text[i];
+    const end = ch === '$' && formulas?.get(i);
+    if (end) {
+      const raw = text.slice(i, end);
+      push(raw, { kind: 'math', raw, target: '', label: raw });
+      i = end;
+      continue;
+    }
     if (ch === '\\' && text[i + 1] && '\\*\x60~=<[]>!#-.+_)|'.includes(text[i + 1])) {
       tokens.push({ raw: text.slice(i, i + 2), text: text[i + 1] });
       i += 2;
@@ -112,7 +126,7 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
       const value = token.text ?? token.raw;
       for (let i = 0; i < value.length; i++) {
         chars.push({ ch: value[i], style, atom: token.atom });
-        if (spans) spans.push(token.text !== undefined ? { start: offset, end: offset + token.raw.length }
+        if (spans) spans.push(token.text !== undefined && token.atom?.kind !== 'math' ? { start: offset, end: offset + token.raw.length }
           : { start: offset + i, end: offset + i + 1 });
       }
     }
@@ -124,8 +138,24 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
 export const plainText = (text: string): string => styledChars(text).map(char => char.ch).join('');
 
 export function escapePlain(text: string): string {
+  if (displayMath(text)) return text;
+  if (text.includes('$')) {
+    const math = inlineMath(text);
+    if (math.length) {
+      let offset = 0, result = '';
+      for (const span of math) {
+        result += escapeLiteral(text.slice(offset, span.start)) + text.slice(span.start, span.end);
+        offset = span.end;
+      }
+      return result + escapeLiteral(text.slice(offset));
+    }
+  }
+  return escapeLiteral(text);
+}
+
+function escapeLiteral(text: string): string {
   // Protect only characters that can start inline syntax and accidental block prefixes.
-  return text.replace(/[\\*\x60~=<>\[\]]/g, '\\$&').replace(/^( *)(?=[#!+] |-(?: |$))/, '$1\\')
+  return text.replace(/\\(?!\$)|[*\x60~=<>\[\]]/g, '\\$&').replace(/^( *)(?=[#!+] |-(?: |$))/, '$1\\')
     .replace(/^(\d+)\.(?= )/, '$1\\.');
 }
 
@@ -145,7 +175,7 @@ export function runs(chars: readonly StyledChar[]) {
 }
 
 export function serializeInline(source: readonly StyledChar[]): string {
-  const chars = source.map(char => ({ ...char, style: { ...char.style } }));
+  const chars = source.map(char => ({ ...char, atom: char.atom?.kind === 'math' ? undefined : char.atom, style: { ...char.style } }));
   for (const key of ['bold', 'italic', 'strike', 'highlight'] as const) {
     // Markdown delimiters need a non-space on both sides of a styled run.
     let start = 0;
@@ -210,7 +240,8 @@ export function inlineToHtml(text: string, interactive = true): string {
   return runs(styledChars(text)).map(({ text: value, style, atom }) => {
     let html = interactive && !atom ? idHtml(value) : escapeHtml(value);
     if (atom?.kind === 'code') html = '<code>' + html + '</code>';
-    if (interactive && atom && atom.kind !== 'code') html = '<button type="button" class="' +
+    if (atom?.kind === 'math') html = '<span class="mi-math-source">' + html + '</span>';
+    if (interactive && atom && atom.kind !== 'code' && atom.kind !== 'math') html = '<button type="button" class="' +
       (atom.kind === 'wiki' ? 'wl' : 'wl md-link') + '" data-link="' + escapeHtml(atom.target) +
       '" title="Ctrl+클릭으로 열기">' + html + '</button>';
     if (style.bold) html = '<b>' + html + '</b>';

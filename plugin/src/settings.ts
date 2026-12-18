@@ -1,5 +1,6 @@
 import { Modal, PluginSettingTab, Setting, type Plugin } from 'obsidian';
 import { MI_THEMES } from './core/themes';
+import { commandHistory } from './core/tocSlash';
 import type { UpdateBadge } from './ui/updateBadge';
 
 export type Density = 'compact' | 'normal' | 'cozy';
@@ -19,6 +20,8 @@ export interface MiSettings {
   firstRunDone: boolean;
   updateCheck: boolean;
   skipVersion: string;
+  tocHidden: boolean;
+  slashRecent: string[];
 }
 
 export const DENSITIES: Record<Density, string> = { compact: '촘촘', normal: '보통', cozy: '여유' };
@@ -41,6 +44,8 @@ export function readSettings(value: unknown): MiSettings {
     firstRunDone: data.firstRunDone === true || data.setupComplete === true,
     updateCheck: data.updateCheck !== false,
     skipVersion: typeof data.skipVersion === 'string' ? data.skipVersion : '',
+    tocHidden: data.tocHidden === true,
+    slashRecent: commandHistory(data.slashRecent),
   };
 }
 

@@ -1,5 +1,18 @@
 # 작업 기록
 
+## 2026-12-18 · WP-43 · 노트 LaTeX 수식
+
+- `core/markdown/{math,inline}.ts`, `LineEditor.ts`, `lineEditor/math.ts`, `keys.ts`, `selection.ts`, `paste.ts`, `math.css`에 내장 MathJax 미리보기·원문 편집·오류 표시를 추가했다. 메뉴 연결용 `insertMathBlock(model, selection)`을 제공한다.
+- `editor-math.test.ts` 포함 단위·Chromium 247건, 빌드, 격리 Obsidian `qa/math.spec.ts` 다크·라이트 2건 통과. 저장 원문 일치와 외부 요청 0건 확인. [화면](../qa/screens/WP-43/)은 1440×900으로 시안과 비교했다.
+- 실앱은 GPU 오류로 소프트웨어 렌더링을 사용했고 설정 창을 열어 뒀다. 물리 IME와 다른 워커의 메뉴 통합은 미실행이다.
+## 2026-12-18 · WP-43 · 0.6.5 노트 목차와 / 명령
+
+- [계획](superpowers/plans/2026-12-18-toc-slash-menu.md)에 따라 여러 단의 제목을 한 레일과 본문 목차에 표시하고 접힌 제목으로 이동하도록 했다. 읽기 보기에서는 Obsidian의 제목 캐시를 쓴다. [O-43](decisions.md)에 펜스와 설정 형식을 기록했다.
+- 기존 링크 후보와 리본·문단·링크 대화상자를 재사용해 명령 17개를 연결했다. 저장이 밀려도 입력을 계속할 수 있고, 실행 취소 한 번으로 명령 직전의 질의를 복원한다. 호스트의 편집 외부 찾기 단축키는 그대로다.
+- 변경 범위는 `plugin/src/core/tocSlash.ts`, `plugin/src/editor/`의 LineEditor·columnEditor·lineEditor·links·noteToc·pageEditorMenu·pageGestures·readonlyBlocks·ribbon·save, `plugin/src/main.ts`, `plugin/src/settings.ts`, `plugin/styles/{tokens,toc-slash}.css`다. 단위 시험 2개 파일, `qa/toc-slash.spec.ts`, `qa/update.spec.ts`, 버전 파일 3개, orchestra 검사 2개와 패키징·릴리스 문서를 갱신했다.
+- 검증은 `plugin`에서 `MI_PRODUCT_BROWSER_TEST=1`로 `npm test` 247건 통과, 실패·건너뜀 0건. `npm run build`와 도구 3개 구문 검사 통과. `npm run qa -- toc-slash.spec.ts --list`로 2건을 확인했다.
+- 합성 데이터와 모의 저장소를 사용한 Edge에서 레일 숨김·폭·접힘 해제, 목차 삽입·갱신·삭제, 취소·재실행, 조합 이벤트, 한글 필터, 키보드와 마우스 명령, 최근 순서를 확인했다. 1440×900 캡처는 `qa/screens/WP-43/edge-light.png`, `qa/screens/WP-43/edge-dark.png`다.
+- 미실행은 격리 Obsidian 기능·화면 QA, 물리 한글 IME, 설치·업데이트·배포다. 실앱 읽기 보기와 저장 후 설정 복원은 후속 확인 대상이다. 사용자 지시로 커밋하지 않았다.
 ## 2026-12-18 · WP-45 · 0.6.7 Home/End 키
 
 - 사용자 보고: Home/End가 안 먹는다. 편집기 본문 Home/End는 원래 동작했고, 키보드로 움직이는 Structure·Plan·칸반에 Home/End 처리가 없어 커서가 그대로였다.

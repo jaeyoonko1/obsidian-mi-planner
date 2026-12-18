@@ -1,4 +1,6 @@
-import { Component, Notice, Plugin, type FileSystemAdapter } from 'obsidian';
+import { Component, MarkdownRenderChild, MarkdownView, Notice, Plugin, type FileSystemAdapter } from 'obsidian';
+import { commandHistory } from './core/tocSlash';
+import { tocBox, tocLinks } from './editor/noteToc';
 import { join } from 'node:path';
 import { maintainGuide } from './data/guide';
 import { createData } from './data/index';
@@ -55,6 +57,32 @@ export default class MiPlannerPlugin extends Plugin {
         checkCallback: checking => runRibbon(id,checking) });
     }
     this.registerMarkdownCodeBlockProcessor('mi-excel-table', (source, element) => renderExcelCodeBlock(source, element));
+    this.registerMarkdownCodeBlockProcessor('mi-toc', (source, element, context) => {
+      if (source.trim()) { element.textContent = source; return; }
+      const child = new MarkdownRenderChild(element);
+      context.addChild(child);
+      element.classList.add('mi-toc-native');
+      element.innerHTML = tocBox();
+      const links = element.querySelector<HTMLElement>('[data-toc-links]')!;
+      const refresh = () => {
+        const headings = this.app.metadataCache.getCache(context.sourcePath)?.headings ?? [];
+        links.innerHTML = tocLinks(headings.filter(h => h.level <= 3 && h.heading.trim())
+          .map(h => ({id:h.position.start.line,level:h.level,text:h.heading}))) ||
+          '<span>제목을 추가하면 여기에 표시돼요.</span>';
+      };
+      refresh();
+      child.registerEvent(this.app.metadataCache.on('changed', file => {
+        if (file.path === context.sourcePath) refresh();
+      }));
+      child.registerDomEvent(links,'click',event => {
+        const button = (event.target as Element).closest('[data-toc-id]');
+        if (!button) return;
+        const view = this.app.workspace.getLeavesOfType('markdown').find(leaf => leaf.view.containerEl.contains(element))?.view;
+        if (view instanceof MarkdownView && view.file?.path === context.sourcePath) {
+          view.currentMode.applyScroll(Number(button.getAttribute('data-toc-id')));
+        } else void this.app.workspace.openLinkText('#' + button.textContent,context.sourcePath);
+      });
+    });
     this.addSettingTab(new MiSettingTab(this, {
       updates,
       conflicts: () => host.conflicts(),
@@ -179,6 +207,7 @@ export default class MiPlannerPlugin extends Plugin {
     const save = this.saving.then(async () => {
       const prev = this.miPreferences;
       const next = { ...prev, ...change };
+      if (change.slashRecent?.length) next.slashRecent = commandHistory([change.slashRecent[0], ...prev.slashRecent]);
       if (this.host?.ready) {
         const data = this.host.context.data;
         if (change.editorShortcuts !== undefined && data.state<boolean>('shortcuts', !next.editorShortcuts) !== next.editorShortcuts) {
@@ -190,6 +219,7 @@ export default class MiPlannerPlugin extends Plugin {
       }
       await this.saveData(next);
       this.miPreferences = next;
+      if (Object.keys(change).every(key => key === 'slashRecent' || key === 'tocHidden')) return;
       if (prev.explorerVaultWide !== next.explorerVaultWide || prev.explorerDrag !== next.explorerDrag) {
         this.refreshExplorer?.();
       }

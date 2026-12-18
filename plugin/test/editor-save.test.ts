@@ -68,6 +68,26 @@ test('flush waits for the latest draft, including edits during an in-flight writ
   assert.equal(env.recovery, undefined);
 });
 
+test('a slash command preserves its undo boundary even as typing continues during a delayed save', async () => {
+  const entered = deferred();
+  const release = deferred();
+  const env = fixture({ commit: async (_before, after) => {
+    if (after === '앞') { entered.resolve(); await release.promise; }
+    env.file = after;
+  } });
+  env.save.edit('앞');
+  const saving = env.save.flush();
+  await entered.promise;
+  env.save.edit('앞 /h2');
+  env.save.checkpoint();
+  env.save.edit('## 앞 ');
+  env.save.edit('## 앞 제목');
+  release.resolve();
+  assert.equal(await saving, true);
+  assert.deepEqual(env.writes.map(w => w.text), ['앞','앞 /h2','## 앞 제목']);
+  assert.equal(env.file, '## 앞 제목');
+});
+
 test('conflict compares bytes and deliberate overwrite still checks the observed external version', async () => {
   const env = fixture();
   env.save.edit('내 초안');

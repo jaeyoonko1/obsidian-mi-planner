@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>WP-43 시안 · 목차와 / 메뉴</title>
+<style>
+:root[data-theme=dark]{--bg:#0c0f15;--bg2:#10141c;--alt:#161c28;--field:#131925;--hover:rgba(255,255,255,.045);--border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.13);--text:#e7ecf5;--muted:#919cb0;--faint:#7d889d;--accent:#7ea4ff;--accentBg:rgba(126,164,255,.14);--shadow:0 12px 32px rgba(0,0,0,.5)}
+:root[data-theme=light]{--bg:#ffffff;--bg2:#f6f7fa;--alt:#eef1f6;--field:#ffffff;--hover:rgba(15,23,42,.045);--border:rgba(15,23,42,.09);--border2:rgba(15,23,42,.16);--text:#1b2230;--muted:#5d6779;--faint:#8590a3;--accent:#3a6ae0;--accentBg:rgba(58,106,224,.1);--shadow:0 12px 32px rgba(15,23,42,.14)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Pretendard","Segoe UI",system-ui,sans-serif}
+.top{display:flex;gap:8px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--border);background:var(--bg2);font-size:12px;color:var(--muted)}
+.top button{background:var(--field);color:var(--text);border:1px solid var(--border2);border-radius:6px;padding:3px 10px;cursor:pointer;font:inherit}
+.page{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:32px;max-width:1080px;margin:0 auto;padding:28px 32px}
+.crumb{font-size:12px;color:var(--muted)}
+h1{font-size:22px;margin:2px 0 18px}
+.doc h2{font-size:17px;margin:26px 0 8px}
+.doc h3{font-size:15px;margin:18px 0 6px}
+.doc p{margin:4px 0}
+.doc ul{margin:4px 0;padding-left:22px}
+/* in-note TOC block */
+.tocblock{border:1px solid var(--border);border-left:3px solid var(--accent);background:var(--bg2);border-radius:8px;padding:10px 14px;margin:6px 0 14px}
+.tocblock .cap{font-size:11px;color:var(--faint);letter-spacing:.02em;margin-bottom:4px;display:flex;justify-content:space-between}
+.tocblock a{display:block;color:var(--text);text-decoration:none;padding:1px 0;border-radius:4px}
+.tocblock a:hover{color:var(--accent)}
+.tocblock .l3{padding-left:16px;color:var(--muted)}
+/* slash */
+.line{position:relative}
+.caret{display:inline-block;width:1px;height:1.1em;background:var(--text);vertical-align:-2px;animation:b 1s steps(1) infinite}
+@keyframes b{50%{opacity:0}}
+.slashq{color:var(--accent);background:var(--accentBg);border-radius:4px;padding:0 3px}
+.menu{position:absolute;left:0;top:26px;width:300px;background:var(--field);border:1px solid var(--border2);border-radius:10px;box-shadow:var(--shadow);padding:6px;z-index:5}
+.menu .grp{font-size:11px;color:var(--faint);padding:6px 8px 2px}
+.menu button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border-radius:6px;cursor:pointer;transition:background .12s}
+.menu button:hover{background:var(--hover)}
+.menu button.on{background:var(--accentBg)}
+.menu .ic{width:26px;height:26px;border:1px solid var(--border);border-radius:6px;display:grid;place-items:center;font-size:12px;color:var(--muted);background:var(--bg2)}
+.menu .nm{flex:1}
+.menu .hint{font-size:11px;color:var(--faint)}
+.menu .foot{border-top:1px solid var(--border);margin-top:4px;padding:6px 8px 2px;font-size:11px;color:var(--faint);display:flex;gap:12px}
+/* side rail */
+.rail{position:sticky;top:20px;align-self:start;border-left:1px solid var(--border);padding-left:14px}
+.rail .cap{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--faint);margin-bottom:6px}
+.rail .cap button{all:unset;cursor:pointer;color:var(--faint);padding:0 4px;border-radius:4px}
+.rail .cap button:hover{background:var(--hover);color:var(--text)}
+.rail a{display:block;font-size:12.5px;color:var(--muted);text-decoration:none;padding:3px 8px;border-radius:6px;margin-left:-8px;transition:background .12s,color .12s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail a:hover{background:var(--hover);color:var(--text)}
+.rail a.cur{color:var(--accent);background:var(--accentBg)}
+.rail a.l3{padding-left:20px}
+.note{font-size:12px;color:var(--faint);max-width:1080px;margin:0 auto;padding:0 32px 30px}
+.note li{margin:2px 0}
+</style>
+</head>
+<body>
+<div class="top">WP-43 시안 · 목차(옆 패널 + 노트 안 블록)와 / 명령 메뉴
+  <span style="flex:1"></span>
+  <button onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">라이트 / 다크</button>
+</div>
+<div class="page">
+  <main class="doc">
+    <div class="crumb">노트 › MI 공정업무 › 설비사 평가</div>
+    <h1>TSV Reveal 설비사 간 검출력 비교</h1>
+    <div class="tocblock" role="navigation" aria-label="목차">
+      <div class="cap"><span>목차</span><span>제목이 바뀌면 자동으로 갱신돼요</span></div>
+      <a href="#a">배경</a><a href="#b">결과</a><a class="l3" href="#b1">링 영역</a><a class="l3" href="#b2">중심부</a><a href="#c">다음</a>
+    </div>
+    <h2 id="a">배경</h2>
+    <p>DEMO-HBM12 R12A 2D INSP에서 외곽 검출 건수가 설비마다 다르다는 문의.</p>
+    <ul><li>대상: OP-12(설비 A) · OP-15(설비 B)</li><li>조건: DF 경사 · 임계값 28</li></ul>
+    <h2 id="b">결과</h2>
+    <h3 id="b1">링 영역</h3>
+    <p>외곽 5mm 링에서 설비 B 검출 +38%.</p>
+    <div class="line"><span class="slashq">/표</span><span class="caret"></span>
+      <div class="menu" role="listbox" aria-label="넣기">
+        <div class="grp">블록</div>
+        <button class="on" role="option" aria-selected="true"><span class="ic">▦</span><span class="nm">표</span><span class="hint">3×3</span></button>
+        <button role="option"><span class="ic">⇅</span><span class="nm">표 붙여넣기 (엑셀)</span><span class="hint"></span></button>
+        <div class="grp">목록</div>
+        <button role="option"><span class="ic">☐</span><span class="nm">할일 표</span><span class="hint">[ ]</span></button>
+        <div class="foot"><span>↑↓ 이동</span><span>Enter 넣기</span><span>Esc 닫기</span></div>
+      </div>
+    </div>
+    <div style="height:240px"></div>
+    <h3 id="b2">중심부</h3>
+    <p>중심부는 차이 없음(+3%).</p>
+    <h2 id="c">다음</h2>
+    <ul><li>외곽 오검출 원인 분류 T-0510</li><li>임계값 28→35 검증 T-0511</li></ul>
+  </main>
+  <aside class="rail" aria-label="이 노트의 목차">
+    <div class="cap"><span>이 노트</span><button aria-label="목차 숨기기" title="목차 숨기기">⟩</button></div>
+    <a href="#a">배경</a>
+    <a href="#b" class="cur">결과</a>
+    <a href="#b1" class="l3">링 영역</a>
+    <a href="#b2" class="l3">중심부</a>
+    <a href="#c">다음</a>
+  </aside>
+</div>
+<div class="note">
+  <strong>/ 메뉴 전체 항목 (빈 상태에서 / 만 쳤을 때)</strong>
+  <ul>
+    <li>제목: 제목 1 · 제목 2 · 제목 3</li>
+    <li>목록: 글머리 목록 · 번호 목록 · 할일 체크박스</li>
+    <li>블록: 표 · 코드 블록 · 인용 · 구분선 · 접히는 영역 · 목차</li>
+    <li>링크: 이미지 · 링크 · 노트 링크 [[ · 이슈 링크</li>
+    <li>기타: 오늘 날짜</li>
+  </ul>
+  한글("표")과 영어("table") 둘 다로 걸러지고, 줄 맨 앞이나 공백 바로 뒤의 / 에서만 열려요.
+</div>
+</body>
+</html>

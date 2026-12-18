@@ -9,6 +9,36 @@ import { placeSelection } from './selection';
 import { followLink } from './links';
 import { pageBlock, pageLink, pageStyle } from './pageFormat';
 
+export function pageLinkDialog(root: HTMLElement, prepare: (url:string) => () => void) {
+  const doc = root.ownerDocument;
+  const dialog = doc.createElement('dialog');
+  dialog.className = 'mod mi-structure-dialog mi-page-dialog';
+  dialog.setAttribute('aria-label','링크 걸기');
+  dialog.innerHTML = '<form class="mi-structure-form"><div class="mh"><h2>링크 걸기</h2></div>' +
+    '<div class="mb"><label class="mi-dialog-label">링크 주소<input name="url" required placeholder="https://"></label>' +
+    '<p role="alert" class="red"></p></div><div class="mf"><span class="sp"></span>' +
+    '<button type="button" class="btn">취소</button><button type="submit" class="btn pri">링크 걸기</button></div></form>';
+  const input = dialog.querySelector('input')!;
+  dialog.querySelector('button')!.onclick = () => dialog.close();
+  input.onkeydown = e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); };
+  dialog.querySelector('form')!.onsubmit = e => {
+    e.preventDefault();
+    try {
+      const commit = prepare(input.value.trim());
+      dialog.close();
+      root.focus();
+      commit();
+    } catch (error) {
+      dialog.querySelector('[role=alert]')!.textContent = error instanceof Error ? error.message : '주소를 확인하세요.';
+      input.focus();
+    }
+  };
+  bindTopLayerMotion(dialog);
+  root.closest('.mi-root')!.append(dialog);
+  dialog.showModal();
+  input.focus();
+}
+
 // MI_Planner f04aa8c web/js/note-menu.js:8–67, contextmenu.js:88–98.
 export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: HTMLElement, event: MouseEvent, rows: Row[],
   selection: EditorSelection, changed: (range: EditorSelection) => void, enabled: () => boolean) {
@@ -90,33 +120,11 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: HTMLElemen
       const first = rows[start.index];
       if (!editable(first)) return;
       const original = first.text;
-      const dialog = doc.createElement('dialog');
-      dialog.className = 'mod mi-structure-dialog mi-page-dialog';
-      dialog.setAttribute('aria-label','링크 걸기');
-      dialog.innerHTML = '<form class="mi-structure-form"><div class="mh"><h2>링크 걸기</h2></div>' +
-        '<div class="mb"><label class="mi-dialog-label">링크 주소<input name="url" required placeholder="https://"></label>' +
-        '<p role="alert" class="red"></p></div><div class="mf"><span class="sp"></span>' +
-        '<button type="button" class="btn">취소</button><button type="submit" class="btn pri">링크 걸기</button></div></form>';
-      const input = dialog.querySelector('input')!;
-      dialog.querySelector('button')!.onclick = () => dialog.close();
-      input.onkeydown = e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault(); };
-      dialog.querySelector('form')!.onsubmit = e => {
-        e.preventDefault();
-        try {
-          if (stale() || first.text !== original) throw Error('본문이 바뀌었어요. 취소하고 다시 선택하세요.');
-          first.text = pageLink(first.text,start.offset,end.offset,input.value.trim());
-          dialog.close();
-          root.focus();
-          changed(selection);
-        } catch (error) {
-          dialog.querySelector('[role=alert]')!.textContent = error instanceof Error ? error.message : '주소를 확인하세요.';
-          input.focus();
-        }
-      };
-      bindTopLayerMotion(dialog);
-      root.closest('.mi-root')!.append(dialog);
-      dialog.showModal();
-      input.focus();
+      pageLinkDialog(root,url => {
+        if (stale() || first.text !== original) throw Error('본문이 바뀌었어요. 취소하고 다시 선택하세요.');
+        const text = pageLink(first.text,start.offset,end.offset,url);
+        return () => { first.text = text; changed(selection); };
+      });
     }, !selected || start.index !== end.index);
   }
   button(group,'표 삽입', () => root.closest('.mi-editor')!.querySelector<HTMLButtonElement>('[data-xl=plain]')!.click());

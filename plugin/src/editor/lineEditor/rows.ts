@@ -28,10 +28,10 @@ export function richText(text: string): string {
   return /<\/button>(?:<\/(?:b|i|u|s|mark|span)>)*$/.test(html) ? html + '<br>' : html;
 }
 
-export function renderEditorRows(ctx: Context, model: DocumentModel, shown: ReturnType<typeof foldPlan>): string {
+export function renderEditorRows(ctx: Context, model: DocumentModel, shown: ReturnType<typeof foldPlan>, withToc = false): string {
   return model.rows.map((row, index) => {
     if (shown[index].hidden) return '';
-    if (row.type === 'raw') return '<div contenteditable="false">' + renderReadonly(row, true) + '</div>';
+    if (row.type === 'raw') return '<div contenteditable="false">' + renderReadonly(row, true, withToc) + '</div>';
     const image = parseImage(row.text);
     const attrs = ' data-row="' + row.id + '" style="--mi-d:' + row.depth + '"';
     const fold = shown[index];

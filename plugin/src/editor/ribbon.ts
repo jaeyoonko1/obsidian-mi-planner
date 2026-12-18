@@ -38,6 +38,9 @@ interface Host {
   painter?:Style;
 }
 const hosts = new WeakMap<Context,Host>();
+export function editorPreferences(ctx:Context): Pick<Host,'settings'|'update'> | undefined {
+  return hosts.get(ctx);
+}
 export function registerRibbon(ctx:Context, settings:Host['settings'], update:Host['update']) {
   const host:Host = { settings, update, mounted:new Set() };
   hosts.set(ctx,host);

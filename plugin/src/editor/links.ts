@@ -1,4 +1,5 @@
 import type { Context, Note } from '../contract';
+import { matchQuality } from '../core/tocSlash';
 import { safeHref } from '../core/markdown/sanitize';
 
 export interface LinkCandidate { target: string; label: string }
@@ -14,16 +15,6 @@ function findNote(ctx: Context, target: string): Note | undefined {
 
 const limit = 8;
 const collator = new Intl.Collator('ko');
-
-function matchQuality(title: string, word: string): number {
-  if (title.startsWith(word)) return 3;
-  let quality = 0;
-  for (let i = title.indexOf(word); i >= 0; i = title.indexOf(word, i + 1)) {
-    if (/[\s\p{P}]/u.test(title[i - 1])) return 2;
-    quality = 1;
-  }
-  return quality;
-}
 
 export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
   type Ranked = LinkCandidate & { rank: number; recent: number; quality: number };

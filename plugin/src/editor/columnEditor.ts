@@ -9,6 +9,7 @@ import { MAX_COLUMNS, MAX_ROWS, rowsOf } from '../core/markdown/columns';
 import { addRowBelow, deleteColumn, insertColumn, mergeTarget, moveLine, rowIndexOf,
   widthsAfterDelete, widthsAfterInsert, type Layout } from '../core/markdown/columnLayout';
 import { flushEditor, mountEditor } from './LineEditor';
+import { createNoteToc } from './noteToc';
 import { routePaletteKey } from './keys';
 import { boundaryError, ColumnSession, type Frame } from './columnSession';
 import { button, confirmPanel, divider, slider, toolbar, tools } from './columnTools';
@@ -31,6 +32,7 @@ const table = '[data-excel-slot], table, [role="grid"], [data-excel-id], .mi-exc
 let helpNumber = 0;
 
 function lineIndex(row: Element): number {
+  if (row.parentElement?.matches('.le > [contenteditable=false]')) row = row.parentElement;
   let index = 0;
   for (let prev = row.previousElementSibling; prev; prev = prev.previousElementSibling) {
     index += 1 + Number(prev.querySelector(':scope > .fcnt')?.textContent || 0);
@@ -52,6 +54,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   root.innerHTML = toolbar('column-help-' + ++helpNumber);
   host.replaceChildren(root);
   const stack = root.querySelector<HTMLElement>('.col-stack')!;
+  const toc = path.startsWith('MI/노트/') ? createNoteToc(stack, ctx, abort.signal) : undefined;
   const bar = root.querySelector<HTMLElement>('.col-bar')!;
   const help = root.querySelector<HTMLElement>('.col-help')!;
   const status = bar.querySelector<HTMLElement>('[role=status]')!;
@@ -163,7 +166,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       },
       undo: () => history(true), redo: () => history(false),
     };
-    const dispose = await mountEditor(surface, { ...ctx, data }, path, ctx);
+    const dispose = await mountEditor(surface, { ...ctx, data }, path, ctx, toc);
     const ribbon = surface.querySelector<HTMLElement>('.mi-ribbon')!;
     ribbon.remove();
     // Only the parent owns the mode switch, raw source and native-editor button.
@@ -227,6 +230,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     for (const cell of cells) if (old.has(cell.id)) cell.refresh();
     paint(layout);
     activate(active());
+    toc?.refresh();
     await Promise.resolve();
   }
 
@@ -567,7 +571,10 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   root.addEventListener('pointerover', event => {
     if (drag || cells.length < 2 || event.target === handle) return;
     const row = (event.target as Element).closest<HTMLElement>('.le-l');
-    if (!row || !row.isConnected) { handle.remove(); return; }
+    if (!row || !row.isConnected || row.closest('.mi-toc-block') || row.querySelector('.mi-toc-block')) {
+      handle.remove();
+      return;
+    }
     const index = cellIndex(row);
     if (index < 0) return;
     hovered = row;

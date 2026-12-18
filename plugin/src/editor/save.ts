@@ -23,6 +23,7 @@ export class EditorSave {
   private before: FileText;
   private text: FileText;
   private replay?: TableReplay;
+  private readonly checkpoints: {text:string; version:number}[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private running?: Promise<boolean>;
   private version = 0;
@@ -51,6 +52,7 @@ export class EditorSave {
   }
 
   private adopt(text: FileText): void {
+    this.checkpoints.length = 0;
     this.before = this.text = text;
     this.replay = undefined;
     this.version++;
@@ -59,9 +61,17 @@ export class EditorSave {
   }
 
   private conflict(text: FileText): void {
+    this.checkpoints.length = 0;
     clearTimeout(this.timer);
     this.outside = text;
     this.setState('conflict');
+  }
+
+  // Preserve the pre-command bytes without holding the caret hostage to vault I/O.
+  checkpoint(): void {
+    if (!this.dirty || this.state === 'conflict' || this.text === null) return;
+    this.checkpoints.push({text:this.text,version:this.version});
+    if (this.checkpoints.length > 20) this.checkpoints.shift();
   }
 
   edit(text: string, replay?: TableReplay): void {
@@ -116,9 +126,11 @@ export class EditorSave {
   private async drain(): Promise<boolean> {
     while (this.dirty) {
       const before = this.before;
-      const after = this.text!;
-      const replay = this.replay;
-      const version = this.version;
+      const checkpoint = this.checkpoints.shift();
+      const after = checkpoint?.text ?? this.text!;
+      if (after === before) continue;
+      const replay = checkpoint ? undefined : this.replay;
+      const version = checkpoint?.version ?? this.version;
       this.setState('saving');
       let committed = false;
       try {
@@ -153,6 +165,7 @@ export class EditorSave {
         return false;
       }
     }
+    this.checkpoints.length = 0;
     this.setState('saved');
     return true;
   }

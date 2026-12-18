@@ -1,6 +1,7 @@
 import { physicalLines } from '../core/markdown/blocks';
 import { emptyStyle, escapePlain, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
 import { buildLine, parseLine } from '../core/markdown/lines';
+import { mathBlocks } from '../core/markdown/math';
 import { COLORS, HIGHLIGHTS, SIZES, palette, safeHref } from '../core/markdown/sanitize';
 
 const blocked = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'NOSCRIPT',
@@ -124,7 +125,12 @@ export function clipboardMarkdown(doc: Document, data: DataTransfer, formatting:
     if (formatted) return withoutCopiedIssueLinks(formatted);
   }
   const text = withoutCopiedIssueLinks(data.getData('text/plain'));
-  return physicalLines(text).map(({ src, eol }) => {
+  const lines = physicalLines(text);
+  const blocks = mathBlocks(lines.map(line => line.src));
+  let block = 0;
+  return lines.map(({ src, eol }, i) => {
+    if (blocks[block]?.end < i) block++;
+    if (blocks[block]?.start <= i) return src + eol;
     const row = parseLine(src);
     return (row.kind !== 'p' || row.depth ? buildLine({ ...row, text: escapePlain(row.text) }) :
       escapePlain(src)) + eol;

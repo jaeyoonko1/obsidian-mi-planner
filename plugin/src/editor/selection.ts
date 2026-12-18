@@ -25,6 +25,12 @@ function readPoint(root: HTMLElement, rows: readonly Row[], node: Node | null, o
   const range = root.ownerDocument.createRange();
   range.selectNodeContents(text);
   range.setEnd(node, offset);
+  if (text.querySelector('.mi-math-preview')) {
+    // Count the hidden original TeX once, excluding MathJax and assistive MathML.
+    const fragment = range.cloneContents();
+    fragment.querySelectorAll('.mi-math-preview').forEach(el => el.remove());
+    return { index: rowIndex(text, rows), offset: fragment.textContent?.length ?? 0 };
+  }
   return { index: rowIndex(text, rows), offset: range.toString().length };
 }
 
@@ -46,7 +52,9 @@ export function rowText(root: HTMLElement, rows: readonly Row[], index: number):
 function domPoint(root: HTMLElement, rows: readonly Row[], point: Point): [Node, number] | null {
   const text = rowText(root, rows, point.index);
   if (!text) return null;
-  const walker = root.ownerDocument.createTreeWalker(text, 4);
+  const walker = root.ownerDocument.createTreeWalker(text, 4, {
+    acceptNode: node => node.parentElement?.closest('.mi-math-preview') ? 2 : 1,
+  });
   let remaining = point.offset;
   let current: Node | null;
   while ((current = walker.nextNode())) {
