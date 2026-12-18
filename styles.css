@@ -4084,9 +4084,8 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
   transition-duration: var(--mi-appear);
 }
 
-/* Suppress transient paint across panes while a drag target is marked. */
-body:where(:not(.is-grabbing, :has(.mi-explorer-drop-in, .mi-root :is(
-    .drop-in, .drop-b, .drop-a, .col-cell[data-over], [data-image-drop],
+/* Suppress transient paint without invalidating body on every drop target change. */
+body:where(:not(.is-grabbing, .mi-dragging, :has(.mi-root :is(
     .note-table-resize[data-active], .note-excel-resize-guide)))) .mi-root {
   & :is(button, [role=button], summary, .chip, .rb, .cnt, .mi-hit, .mog .c,
         .eb-stage li[data-id], .mi-board-choices label):not(
