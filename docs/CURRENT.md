@@ -1,5 +1,9 @@
 # 현재 상태
 
+## 2026-12-18 · WP-45 · Home/End 키
+
+Structure·Plan·칸반·편집기 키 이동과 QA 4건을 추가했다. 빌드와 단위 시험 재실행 통과. 격리 Obsidian WP45 4건 통과, 관련 회귀(editor011·kanban·plan-isolated·tree011·access011)에서 남은 실패 2건(WP25-6 HTML 원본, tree011 S6 키보드 형제)은 main에서도 같이 실패한다. 0.6.7로 배포했고 다음 WP는 미지정이다. [작업 기록](WORKLOG.md)
+
 ## 2026-12-18 · WP-44 · 0.6.6 Aurora 노트 흰 배경
 
 - MI Aurora 라이트 노트 배경을 흰색으로 바꿨다(theme.css, qa/aurora-note-bg.spec.ts).

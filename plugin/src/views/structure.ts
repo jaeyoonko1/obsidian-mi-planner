@@ -429,6 +429,14 @@ export const renderStructure: Render = (host, ctx, ref) => {
     updateSelection();
   }
 
+  function extendSelection(id: string): void {
+    const bounds = [contiguous.indexOf(view.anchor), contiguous.indexOf(id)].sort((a, b) => a - b);
+    view.selected = new Set(contiguous.slice(bounds[0], bounds[1] + 1));
+    view.cursor = id;
+    clearTimeout(detail);
+    updateSelection();
+  }
+
   function reveal(id: string): void {
     const index = entries.findIndex(entry => "issue" in entry && entry.issue.id === id);
     if (index < 0) return;
@@ -978,11 +986,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     }
     if (!id || target.closest("input")) return;
     if (event.shiftKey && contiguous.includes(view.anchor)) {
-      const bounds = [contiguous.indexOf(view.anchor), contiguous.indexOf(id)].sort((a, b) => a - b);
-      view.selected = new Set(contiguous.slice(bounds[0], bounds[1] + 1));
-      view.cursor = id;
-      clearTimeout(detail);
-      updateSelection();
+      extendSelection(id);
     } else if (event.ctrlKey || event.metaKey) {
       if (!view.selected.delete(id)) view.selected.add(id);
       view.cursor = id;
@@ -1048,6 +1052,14 @@ export const renderStructure: Render = (host, ctx, ref) => {
       if (view.focus) focusBranch();
       else if (view.selected.size) { view.selected.clear(); view.cursor = ""; persist(); updateSelection(); }
       else ctx.select({});
+    } else if ((key === "Home" || key === "End") && !event.altKey && !event.metaKey) {
+      const next = contiguous[key === "Home" ? 0 : contiguous.length - 1];
+      if (!next) return;
+      if (event.shiftKey && view.selected.size && contiguous.includes(view.anchor)) {
+        extendSelection(next);
+        persist();
+        reveal(next);
+      } else go(next);
     } else if (key === "ArrowDown" || key === "ArrowUp") go(contiguous[index < 0 ? 0 : index + (key === "ArrowDown" ? 1 : -1)]);
     else if ((key === "ArrowLeft" || key === "ArrowRight") && cursor && view.mode !== "class") {
       const parent = tree.placement.get(id)?.parent ?? "";

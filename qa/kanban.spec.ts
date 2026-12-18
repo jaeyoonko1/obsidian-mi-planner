@@ -223,6 +223,18 @@ test('WP38 column mapping lanes WIP', async ({}, info) => {
   });
 });
 
+test('WP45 Kanban Home/End within the current cell', async ({}, info) => {
+  await desktop(info, async p => {
+    await open(p);
+    await query(p, 'status = doing ORDER BY key DESC');
+    await expect(column(p, 'doing').locator('[data-kb-card]')).toHaveCount(2);
+    await grip(p, 'T-0512').press('End');
+    await expect(grip(p, 'T-0509')).toBeFocused();
+    await p.keyboard.press('Home');
+    await expect(grip(p, 'T-0512')).toBeFocused();
+  });
+});
+
 test('WP38 drag keyboard undo restart', async ({}, info) => {
   await desktop(info, async (p, vault) => {
     await open(p);

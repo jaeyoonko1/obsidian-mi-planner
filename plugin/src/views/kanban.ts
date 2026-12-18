@@ -668,8 +668,10 @@ export const renderKanban: Render = (host, ctx, ref) => {
     if (composing || typing(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key;
     const arrow = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(key);
-    if (!arrow && !['Enter', ' ', 'Escape', 'F2'].includes(key)) return;
+    const edge = key === 'Home' || key === 'End';
+    if (!arrow && !edge && !['Enter', ' ', 'Escape', 'F2'].includes(key)) return;
     if (move?.keyboard) {
+      if (edge) return;
       event.preventDefault();
       event.stopPropagation();
       if (key === 'Escape') cancel();
@@ -683,7 +685,8 @@ export const renderKanban: Render = (host, ctx, ref) => {
     const id = el.dataset.kbCard!;
     event.preventDefault();
     event.stopPropagation();
-    if (key === ' ') begin(event, true);
+    if (edge) focus(cell, key === 'Home' ? 0 : cell.rows.length - 1);
+    else if (key === ' ') begin(event, true);
     else if (key === 'Enter') detail(id);
     else if (key === 'F2') el.querySelector<HTMLButtonElement>('[data-kb-field=title] button')?.click();
     else {

@@ -540,7 +540,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const action = keyAction(event, shortcuts);
     const completionKey = completion && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(event.key);
     const shiftEnter = event.key === 'Enter' && event.shiftKey && !event.altKey && !event.ctrlKey;
-    if (!action && !completionKey && !shiftEnter) return;
+    const documentEdge = target === root && event.ctrlKey && !event.metaKey && !event.altKey &&
+      (event.key === 'Home' || event.key === 'End');
+    if (!action && !completionKey && !shiftEnter && !documentEdge) return;
     const selection = getSelection();
     if (!selection && (action === 'undo' || action === 'redo') && target === root) {
       event.preventDefault();
@@ -549,6 +551,18 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     if (!selection) return;
+    if (documentEdge) {
+      const end = event.key === 'End';
+      let index = end ? model.rows.length - 1 : 0;
+      while (model.rows[index] && (shown[index].hidden || !editable(model.rows[index]))) index += end ? -1 : 1;
+      const row = model.rows[index];
+      if (!editable(row)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      placeSelection(root, model.rows, withFocus(selection, { index, offset: end ? visibleLength(row) : 0 }, event.shiftKey));
+      rowText(root, model.rows, index)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      return;
+    }
     if (completionKey && completion) {
       event.preventDefault();
       event.stopPropagation();

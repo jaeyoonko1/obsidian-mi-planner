@@ -1,5 +1,14 @@
 # 작업 기록
 
+## 2026-12-18 · WP-45 · 0.6.7 Home/End 키
+
+- 사용자 보고: Home/End가 안 먹는다. 편집기 본문 Home/End는 원래 동작했고, 키보드로 움직이는 Structure·Plan·칸반에 Home/End 처리가 없어 커서가 그대로였다.
+
+- `plugin/src/views/structure.ts`에서 첫·끝 행 이동과 Shift 범위 선택, `plan.ts`에서 행·표 양 끝 이동, `kanban.ts`에서 같은 칸의 첫·끝 카드 이동을 추가했다. `plugin/src/editor/LineEditor.ts`는 Ctrl(+Shift)+Home/End로 보이는 편집 가능 행의 처음·끝에 커서를 놓거나 선택을 확장한다.
+- `qa/tree011.spec.ts`, `qa/plan-isolated.spec.ts`, `qa/kanban.spec.ts`, `qa/editor011.spec.ts`에 WP45 시험을 추가하고 목록 4건을 확인했다.
+- `plugin/`에서 `npm run build` 통과. 최초 단위 시험에서 Plan 파싱 시간 제한을 넘겼으나 단독 시험과 `npm test` 재실행 통과(239건 통과, 실패 0건, Chromium 2건 건너뜀).
+- 격리 Obsidian 1.13.7: WP45 4건 통과. 회귀 editor011·kanban·plan-isolated·tree011·access011 실행, 남은 실패 2건(WP25-6 HTML 원본과 더 보기, tree011 S6 키보드 형제·하위 추가)은 0.6.6 빌드에서도 실패. 찾기 시각 검사 등 일부는 양쪽에서 번갈아 실패하는 불안정 시험이다. 화면 캡처는 UI 변경이 없어 생략.
+
 ## 2026-12-18 · WP-44 · 0.6.6 Aurora 노트 흰 배경
 
 - 사용자 요청: MI Aurora 라이트에서 노트 배경이 회색(앱 배경 --bg #f3f5f9가 비침). `theme/MI Aurora/theme.css`에서 라이트 테마의 MI 노트 leaf(`mi-note`)와 기본 Markdown leaf만 `--panel`(흰색)로 칠한다. 다크와 다른 MI 화면은 그대로. 테마 manifest 0.3.1.

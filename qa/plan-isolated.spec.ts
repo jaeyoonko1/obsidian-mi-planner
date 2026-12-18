@@ -3,6 +3,27 @@ import {join,dirname} from 'node:path'
 import {test,expect,measurePlan,withIsolatedVault} from './harness'
 import {repo} from '../tools/vault-fixtures.mjs'
 import {perfPlanPath,planFixture} from '../tools/gen-perf.mjs'
+import {desktop,nav} from './auroraHarness'
+
+test('WP45 Plan Home/End and Ctrl+Home/End',async({},info)=>{
+ await desktop(info,async p=>{
+  const group=nav(p).locator('[data-toggle]').filter({hasText:'DEMO-HBM12'})
+  await expect(group).toBeVisible()
+  if(await group.getAttribute('aria-expanded')==='false') await group.click()
+  await nav(p).getByText('R12A',{exact:true}).click()
+  const grid=p.locator('.mod-root .mi-plan:visible .gr')
+  const row=grid.locator('[data-step="S-28JT97"]')
+  await row.locator('.c-name').click()
+  await p.keyboard.press('End')
+  await expect(row.locator('.c-iss.act')).toBeVisible()
+  await p.keyboard.press('Home')
+  await expect(row.locator('.c-code.act')).toBeVisible()
+  await p.keyboard.press('Control+End')
+  await expect(grid.locator('[data-step="S-8FSSZ5"] .c-iss.act')).toBeVisible()
+  await p.keyboard.press('Control+Home')
+  await expect(grid.locator('[data-row="0"] .act')).toBeVisible()
+ })
+})
 
 test('Plan-only O-22 control, distinct from 6003-file cold start',async({},info)=>{
  const results=[]

@@ -956,6 +956,27 @@ async function findFixture(vault: string) {
   await writeFile(join(vault,secondNote),'---\nmi_type: note\nmi_id: N-9911\n---\n첫째 단\n<!-- column -->\n둘째 단 한글시료\n');
 }
 
+test('WP45 editor Ctrl+Home/End and Ctrl+Shift+End', async ({}, info) => {
+  await desktop(info, async p => {
+    const pane = await openFindNote(p);
+    await at(p, row(pane, '가운데'));
+    const selection = () => p.evaluate(() => {
+      const s = document.getSelection()!;
+      return [s.anchorNode?.textContent, s.anchorOffset, s.focusNode?.textContent, s.focusOffset];
+    });
+    await p.keyboard.press('Control+Home');
+    expect(await selection()).toEqual(['배경', 0, '배경', 0]);
+    await p.keyboard.press('Control+Shift+End');
+    expect(await selection()).toEqual(['배경', 0, '마지막', 3]);
+    await p.keyboard.press('Control+Home');
+    await p.keyboard.press('Control+End');
+    expect(await selection()).toEqual(['마지막', 3, '마지막', 3]);
+  }, 'dark', async vault => {
+    const file = join(vault, note);
+    await writeFile(file, (await readFile(file, 'utf8')).split('## 배경')[0] + '## 배경\n가운데\n마지막\n');
+  });
+});
+
 test('WP25-6 현재 본문 찾기', async ({},info) => {
   await desktop(info,async p=>{
     const pane = await openFindNote(p);

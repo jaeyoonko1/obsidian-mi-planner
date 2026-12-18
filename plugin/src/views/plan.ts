@@ -831,7 +831,13 @@ export const renderPlan: Render = (host, ctx, ref) => {
     const entry = active === undefined ? undefined : shown[active];
     const undoKey = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key.toLowerCase() === 'z';
     if (undoKey) undoCell();
-    else if (event.altKey || event.ctrlKey || event.metaKey) return;
+    else if (event.altKey || event.metaKey) return;
+    else if ((key === 'Home' || key === 'End') && event.target === grid && !editor) {
+      const end = key === 'End';
+      const index = event.ctrlKey ? (end ? shown.length - 1 : 0) : active ?? 0;
+      choose(index, end ? columns.length - 1 : 0);
+    }
+    else if (event.ctrlKey) return;
     else if (key === 'ArrowDown') move(1, 0);
     else if (key === 'ArrowUp') move(-1, 0);
     else if (key === 'ArrowLeft') move(0, -1);

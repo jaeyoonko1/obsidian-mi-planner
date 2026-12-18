@@ -87,6 +87,23 @@ async function drag(source: Locator, target: Locator, fraction = .5) {
   await source.dragTo(target, { targetPosition: { x: 55, y: height * fraction } });
 }
 
+test('WP45 Structure Home/End and range selection', async ({}, info) => {
+  await desktop(info, async ({ tree, pick, press }) => {
+    const rows = tree.locator('.str[data-issue]');
+    await pick(509);
+    await press('End');
+    await expect(rows.last()).toHaveClass(/cur/);
+    await press('Home');
+    await expect(rows.first()).toHaveClass(/cur/);
+    await press('Control+Shift+End');
+    await expect(rows.last()).toHaveClass(/cur/);
+    await expect(tree.locator('.str.sel')).toHaveCount(await rows.count());
+    await press('Control+Home');
+    await expect(rows.first()).toHaveClass(/cur/);
+    await expect(tree.locator('.str.sel')).toHaveCount(1);
+  });
+});
+
 test('S6 · 3구역 이동, 순환 거부, 들여쓰기와 되돌리기·다시 실행', async ({}, info) => {
   await desktop(info, async ({ p, tree, row, ids, pick, read, press, snapshot }) => {
     const before = await snapshot();
