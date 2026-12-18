@@ -1,5 +1,9 @@
 # 현재 상태
 
+## 2026-12-18 · WP-44 · 0.6.6 Aurora 노트 흰 배경
+
+- MI Aurora 라이트 노트 배경을 흰색으로 바꿨다(theme.css, qa/aurora-note-bg.spec.ts).
+
 ## 2026-12-18 · WP-42 · 0.6.5 탭 안 이슈 상세
 
 [계획](superpowers/plans/2026-12-18-issue-peek.md)에 따라 이슈·Step 상세를 현재 탭 안에 띄우고 사용자가 연 오른쪽 상세는 유지한다. 단위 241건, 빌드, 격리 Obsidian WP-42 4건 통과. 관련 회귀 45건 통과, 구조 성능과 재시작 후 연결 노트 열기 2건 실패. 다음 WP는 미지정이며 두 실패는 후속 확인이 필요하다. [작업 기록](WORKLOG.md) · [결정 O-42](decisions.md)

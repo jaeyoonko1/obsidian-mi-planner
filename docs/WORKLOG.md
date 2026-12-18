@@ -1,5 +1,11 @@
 # 작업 기록
 
+## 2026-12-18 · WP-44 · 0.6.6 Aurora 노트 흰 배경
+
+- 사용자 요청: MI Aurora 라이트에서 노트 배경이 회색(앱 배경 --bg #f3f5f9가 비침). `theme/MI Aurora/theme.css`에서 라이트 테마의 MI 노트 leaf(`mi-note`)와 기본 Markdown leaf만 `--panel`(흰색)로 칠한다. 다크와 다른 MI 화면은 그대로. 테마 manifest 0.3.1.
+- 검증: `npm test`, `npm run build` 통과. 새 실앱 검사 `qa/aurora-note-bg.spec.ts` 라이트·다크 통과(수정 전 라이트 243으로 실패 확인), `qa/update.spec.ts` 통과. 스크린샷 `qa/screens/WP-44/`.
+- 기존 실패: theme.spec Graphite 2건(파일 탐색기 항목 못 찾음). Graphite 파일은 손대지 않았다.
+
 ## 2026-12-18 · WP-42 · 0.6.5 탭 안 이슈 상세
 
 - `plugin/src/host.ts`에서 시작·선택 시 오른쪽 상세 자동 열기를 제거했다. 이슈와 Step은 현재 탭에 기존 inspector를 띄운다. 탭 변경·닫기, 포커스 복귀와 사용자가 연 사이드 뷰 동기화를 처리했다. `contract.ts`, `editor/links.ts`, `views/{inspector,note,palette,today}.ts`, `plugin/styles/interaction.css`와 버전·배포 도구·릴리스 노트를 갱신했다.

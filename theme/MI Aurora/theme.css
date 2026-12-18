@@ -236,6 +236,12 @@ body:is(.mi-density-cozy, :has(.mi-status[data-density="cozy"])),
 .workspace .mod-root .workspace-leaf:has(> [data-type^="mi-"]) {
   background-color: transparent;
 }
+body.theme-light .mod-root .workspace-leaf-content[data-type="mi-note"]:has(.mi-note-heading) {
+  background-color: var(--panel);
+}
+body.theme-light .mod-root .workspace-leaf-content[data-type="markdown"] {
+  --background-primary: var(--panel);
+}
 body:not(.is-mobile) .workspace-split.mod-left-split .workspace-sidedock-vault-profile {
   background-color: transparent;
 }
