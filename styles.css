@@ -4169,7 +4169,35 @@ body .mi-motion.mi-closing {
   pointer-events: none;
 }
 
+.workspace-leaf-content:has(> .mi-peek-scrim) { position: relative; }
+.mi-peek-scrim {
+  position: absolute; inset: 0; z-index: var(--layer-modal);
+  display: flex; justify-content: center; align-items: flex-start;
+  background: color-mix(in srgb, var(--background-modifier-cover) 30%, transparent);
+  animation: mi-backdrop-in 140ms ease-out;
+}
+.theme-dark .mi-peek-scrim { background: color-mix(in srgb, var(--background-modifier-cover) 55%, transparent); }
+.mi-peek-scrim.mi-closing { pointer-events: none; animation: mi-backdrop-out 140ms ease-in forwards; }
+.mi-peek-scrim > .mi-peek {
+  --mi-origin: top center;
+  flex: none; top: 8%; height: auto; max-height: 84%;
+  width: min(var(--mi-px-640), calc(100% - var(--mi-px-48)));
+  border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-px-10);
+  box-shadow: var(--mi-shadow); overflow: hidden; outline: none;
+}
+body .mi-peek.mi-motion.mi-closing { animation-duration: 140ms !important; }
+.mi-peek.mi-root > #insp { flex: 0 1 auto; background: var(--mi-bg); overscroll-behavior: contain; }
+.mi-peek #insp .itop { padding-right: var(--mi-px-72); }
+.mi-peek.mi-root .mi-peek-close {
+  position: absolute; top: var(--mi-px-14); right: var(--mi-px-14);
+  display: flex; align-items: center; gap: var(--mi-px-8); padding: 0 var(--mi-px-4);
+  height: var(--mi-h-sm); color: var(--mi-muted); background: var(--mi-bg);
+}
+.mi-peek-close span { font-size: var(--mi-px-18); }
+.mi-peek.mi-root .mi-peek-close:hover { background: var(--mi-active); color: var(--mi-text); }
+
 @media (prefers-reduced-motion: reduce) {
+  .mi-peek-scrim, .mi-peek-scrim.mi-closing { animation: none; }
   body .mi-motion, body .mi-motion.mi-closing, .mi-palette > .modal-bg, dialog.mi-motion::backdrop {
     animation: none !important;
     transition-duration: 0ms !important;
