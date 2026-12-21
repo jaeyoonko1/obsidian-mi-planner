@@ -12,6 +12,10 @@
 .mi-root, .mi-toc-native {
   color-scheme: light;
   --mi-html-paper: #fff;
+  --mi-shelf-glass: rgba(255,255,255,.78);
+  --mi-shelf-border: rgba(0,0,0,.08);
+  --mi-shelf-ink: #000;
+  --mi-shelf-reflection: rgba(0,0,0,.18);
   --mi-font-stack: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --mi-font: var(--mi-font-stack);
   --mi-font-d: var(--mi-font-stack);
@@ -131,7 +135,10 @@
   --mi-px-300: 300px;
   --mi-px-330: 330px;
   --mi-px-400: 400px;
+  --mi-px-420: 420px;
   --mi-px-440: 440px;
+  --mi-px-1040: 1040px;
+  --mi-px-1200: 1200px;
   --mi-px-640: 640px;
   --mi-px-760: 760px;
   --mi-px-780: 780px;
@@ -185,6 +192,9 @@
 
 .theme-dark .mi-root, .mi-root.theme-dark, .theme-dark .mi-toc-native {
   color-scheme: dark;
+  --mi-shelf-glass: rgba(40,40,43,.72);
+  --mi-shelf-border: rgba(255,255,255,.08);
+  --mi-shelf-reflection: rgba(0,0,0,.09);
   --mi-bg: var(--background-primary, #0c0f15);
   --mi-bg-side: var(--background-secondary, #10141c);
   --mi-bg-tab: var(--tab-container-background, #10141c);
@@ -2866,6 +2876,114 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-product-dialog .mi-product-pages {justify-content:flex-end;margin-top:var(--mi-px-8)}
 .mi-product-dialog .banner {margin:var(--mi-px-8) 0 0}
 .mi-product-dialog [data-mi-product-icon],.mi-plan [data-mi-product-icon] {display:inline-flex;flex:none;align-items:center}
+
+.mi-root.mi-shelf-trigger, .mi-root.mi-shelf {
+  position: fixed; inset-inline: 0; z-index: var(--layer-popover, 30); margin-inline: auto;
+}
+.mi-root.mi-shelf-trigger { z-index: calc(var(--layer-popover, 30) + 1); bottom: 0; height: var(--mi-px-6); background: transparent; }
+.mi-shelf-trigger:hover::after {
+  content: ""; position: absolute; inset-inline: 0; margin: auto; bottom: var(--mi-px-6);
+  width: var(--mi-px-116); height: var(--mi-px-4); border-radius: var(--mi-px-2);
+  background: var(--mi-muted); opacity: .35; pointer-events: none;
+}
+
+.mi-root.mi-shelf {
+  bottom: var(--mi-px-16); width: min(var(--mi-px-1040), 100% - var(--mi-px-48));
+  height: min(var(--mi-px-420), 100% - var(--mi-px-36)); border-radius: var(--mi-px-14);
+  border: var(--mi-px-1) solid var(--mi-shelf-border); box-shadow: var(--mi-shadow);
+  background: var(--mi-shelf-glass); backdrop-filter: blur(var(--mi-px-24)) saturate(1.6);
+  overflow: hidden; user-select: none;
+}
+.mi-shelf header, .mi-shelf-filters, .mi-shelf footer:not([hidden]), .mi-shelf-meta {
+  display: flex; align-items: center; gap: var(--mi-px-8);
+}
+.mi-shelf header { padding: var(--mi-px-12) var(--mi-px-14) var(--mi-px-6); }
+.mi-shelf header [data-count], .mi-shelf header kbd, .mi-shelf footer span, .mi-shelf-meta {
+  font-size: var(--mi-px-11-5); color: var(--mi-muted);
+}
+.mi-shelf header kbd { margin-left: auto; font-family: var(--mi-font); }
+.mi-root.mi-shelf header button {
+  height: var(--mi-px-22); background: transparent; padding: 0 var(--mi-px-10);
+  font-size: var(--mi-t-sm); color: var(--mi-muted); white-space: nowrap;
+}
+.mi-root.mi-shelf button[data-close] {
+  width: var(--mi-px-24); height: var(--mi-px-24); padding: 0; display: grid; place-items: center;
+}
+.mi-shelf .mi-shelf-filters {
+  margin-left: var(--mi-px-6); border-radius: var(--mi-px-8); padding: var(--mi-px-2);
+  gap: 0; background: var(--mi-hover);
+}
+.mi-root.mi-shelf button[aria-pressed=true] {
+  color: var(--mi-text); background: var(--mi-bg-elev); box-shadow: var(--mi-segment-shadow);
+}
+.mi-root.mi-shelf button:focus-visible {
+  outline: var(--mi-px-1-5) solid var(--mi-accent) !important;
+  outline-offset: var(--mi-px-1) !important;
+}
+.mi-shelf-flow {
+  position: relative; flex: 1; display: grid; place-items: center; min-height: 0;
+  mask-image: linear-gradient(transparent, var(--mi-shelf-ink) var(--mi-px-12),
+    var(--mi-shelf-ink) calc(100% - var(--mi-px-12)), transparent);
+  perspective: var(--mi-px-1200); overflow: clip; touch-action: none;
+}
+.mi-shelf-flow p { color: var(--mi-muted); }
+.mi-root.mi-shelf button.mi-shelf-card {
+  --mi-shelf-paper: color-mix(in srgb, var(--mi-bg-elev) 96%, var(--mi-text));
+  --mi-hover: color-mix(in srgb, var(--mi-shelf-paper) 95%, var(--mi-text));
+  --mi-press: color-mix(in srgb, var(--mi-shelf-paper) 88%, var(--mi-accent));
+  position: absolute; inset: 0; margin: auto; width: min(var(--mi-px-240), 90%);
+  height: min(var(--mi-px-300), 100% - var(--mi-px-24)); padding: var(--mi-px-20);
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start;
+  gap: var(--mi-px-12); overflow: hidden; border-radius: var(--mi-r-surface);
+  box-shadow: var(--mi-shadow); background-color: var(--mi-shelf-paper);
+  text-align: left; white-space: normal; overflow-wrap: anywhere;
+  -webkit-box-reflect: below var(--mi-px-4) linear-gradient(transparent 70%, var(--mi-shelf-reflection));
+  transition: transform 300ms cubic-bezier(.2,.8,.2,1), background-color var(--mi-appear) ease-out !important;
+}
+.mi-shelf-card::after {
+  content: ""; position: absolute; inset: 0; background: var(--mi-shelf-ink);
+  opacity: var(--mi-shelf-shade); transition: opacity 300ms var(--mi-ease); pointer-events: none;
+}
+.mi-root.mi-shelf.is-dragging button.mi-shelf-card, .mi-shelf.is-dragging .mi-shelf-card::after {
+  transition: none !important;
+}
+.mi-shelf-icon {
+  display: grid; place-items: center; color: var(--mi-note-icon-blue);
+  width: var(--mi-px-36); height: var(--mi-px-36); flex: none; border-radius: var(--mi-r-surface);
+  background: currentColor;
+}
+.mi-shelf [data-kind=issue] .mi-shelf-icon { color: var(--mi-note-icon-orange); }
+.mi-shelf [data-kind=journal] .mi-shelf-icon { color: var(--mi-note-icon-green); }
+.mi-root.mi-shelf .mi-shelf-icon svg.i {
+  width: var(--mi-px-20); height: var(--mi-px-20); color: var(--mi-html-paper);
+}
+.mi-shelf-card strong, .mi-shelf-preview {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.5;
+}
+.mi-shelf-card strong { font-size: var(--mi-t-lg); flex: none; }
+.mi-shelf-preview { -webkit-line-clamp: 6; font-size: var(--mi-t-sm); color: var(--mi-muted); }
+.mi-shelf-meta { margin-top: auto; width: 100%; }
+.mi-shelf-meta span:first-child { flex: 1; }
+.mi-shelf-meta span, .mi-shelf footer strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi-shelf footer { justify-content: center; padding: var(--mi-px-4) var(--mi-px-16) var(--mi-px-14); }
+.mi-shelf footer span { flex: none; }
+@keyframes mi-shelf-enter {
+  from { opacity: 0; transform: translateY(var(--mi-px-16)); }
+}
+@keyframes mi-shelf-exit {
+  to { opacity: 0; transform: translateY(var(--mi-px-16)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body .mi-shelf.mi-motion { animation: mi-shelf-enter 200ms var(--mi-ease) backwards !important; }
+  body .mi-shelf.mi-motion.mi-closing { animation: mi-shelf-exit 120ms ease-in forwards !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-root.mi-shelf button.mi-shelf-card { transition: none !important; }
+}
+@media (max-width: 480px) {
+  .mi-shelf header { flex-wrap: wrap; }
+  .mi-shelf .mi-shelf-filters { order: 1; margin: auto; }
+}
 
 /* The editor owns the ribbon. A note hoists its active column's ribbon above the grid. */
 .mi-root .mi-ribbon {
