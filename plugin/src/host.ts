@@ -564,7 +564,7 @@ export class NativeHost {
     if (width < 980) workspace.leftSplit.collapse();
   }
 
-  async open(kind: Kind, ref = ''): Promise<void> {
+  async open(kind: Kind, ref = '', newTab = false): Promise<void> {
     if (!this.ready) return;
     const { workspace } = this.app;
     if (kind === 'inspector') return this.showPeek(ref);
@@ -578,7 +578,7 @@ export class NativeHost {
       this.context.notify(kind === 'plan' ? '열 수 있는 Plan이 없어요. 제품을 가져오세요.' : '노트 파일을 찾을 수 없어요. 목록을 다시 확인하세요.');
       return;
     }
-    const list = workspace.getLeavesOfType(viewType(kind));
+    const list = newTab ? [] : workspace.getLeavesOfType(viewType(kind));
     const leaf = list.find(candidate => {
       const state = candidate.getViewState().state;
       if (file) return state?.file === file.path;

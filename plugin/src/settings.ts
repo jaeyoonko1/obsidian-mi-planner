@@ -1,6 +1,7 @@
 import { Modal, PluginSettingTab, Setting, type Plugin } from 'obsidian';
 import { MI_THEMES } from './core/themes';
 import { commandHistory } from './core/tocSlash';
+import { shelfSettings, type ShelfFilter } from './ui/recentShelfFlow';
 import type { UpdateBadge } from './ui/updateBadge';
 
 export type Density = 'compact' | 'normal' | 'cozy';
@@ -21,6 +22,9 @@ export interface MiSettings {
   updateCheck: boolean;
   skipVersion: string;
   tocHidden: boolean;
+  recentShelf: boolean;
+  recentShelfCount: number;
+  recentShelfFilter: ShelfFilter;
   slashRecent: string[];
 }
 
@@ -31,6 +35,7 @@ export const STARTS: Record<Start, string> = { today: '오늘', plan: '제품' }
 export function readSettings(value: unknown): MiSettings {
   const data = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   return {
+    ...shelfSettings(data),
     name: typeof data.name === 'string' ? data.name : typeof data.me === 'string' ? data.me : '나',
     start: data.start === 'plan' ? 'plan' : 'today',
     density: data.density === 'normal' || data.density === 'cozy' ? data.density : 'compact',
@@ -112,6 +117,14 @@ export class MiSettingTab extends PluginSettingTab {
     segment('밀도',DENSITIES,current.density,density => actions.update({density}));
     segment('줄 간격',LINE_SPACINGS,current.lineSpacing,lineSpacing => actions.update({lineSpacing}));
     segment('시작 화면',STARTS,current.start,start => actions.update({start}));
+    new Setting(containerEl).setName('전체화면 최근 노트').setDesc('화면 아래에 포인터를 두면 최근 노트를 표시합니다.')
+      .addToggle(toggle => toggle.setValue(current.recentShelf).onChange(recentShelf => update({ recentShelf })));
+    const count = new Setting(containerEl).setName('최근 노트 카드 수').setDesc(current.recentShelfCount + '장');
+    count.addSlider(slider => slider.setLimits(5, 15, 1).setValue(current.recentShelfCount).setDynamicTooltip()
+      .onChange(recentShelfCount => {
+        count.setDesc(recentShelfCount + '장');
+        update({ recentShelfCount });
+      }));
     new Setting(containerEl).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
       .setValue(current.editorShortcuts).onChange(editorShortcuts => update({ editorShortcuts })));
     new Setting(containerEl).setName('빠른 추가 마지막 값 기억').addToggle(toggle => toggle

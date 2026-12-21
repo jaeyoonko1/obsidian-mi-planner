@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-21 · WP-47 · 0.6.9 전체화면 최근 노트
+
+- [확정 요청](../tools/orchestra/briefs/WP-47.md)을 [초기 계획](superpowers/plans/2026-12-21-recent-shelf-plan.md)보다 우선했다. 화면 아래 6px에 200ms 머물면 최근 노트·일지·이슈를 3D 카드로 연다. 전체화면 자동 표시, 5~15장, 마지막 필터를 플러그인 데이터에 저장한다. 창 모드에서도 명령으로 열 수 있다.
+- 변경 범위는 `plugin/src/ui/recentShelf*.ts`, `contract.ts`, `data/workspace.ts`, `host.ts`, `views/palette.ts`, `main.ts`, `settings.ts`, `plugin/styles/{tokens,recent-shelf}.css`, 단위·실앱 검사, 버전 파일 3개, 릴리스 도구 3개와 문서다. 새 저장소와 런타임 의존성은 없다.
+- 빌드·TypeScript 미사용 검사·도구 구문 검사 통과. 브라우저 포함 단위 258/258, 합성 6천 문서 `recentFiles(8)` 60회 p95 2.14ms. 격리 Obsidian 1.13.7에서 셸프 2/2, ZIP 업데이트 표시 1/1, hover·consistency·motion 재검사 포함 15/15 통과. 시험 전용 `--in-process-gpu` 사용. 첫 회귀 5건은 설정 창 종료 후 `illegal access`, 창 유지 시 팔레트 포커스 3건 실패. 두 실행에서 실패한 항목을 포함한 기본 동작 재검사 8/8 통과.
+- [라이트·다크 캡처](../qa/screens/WP-47/)를 1440×900과 1280×720에서 확인했다. 시안의 유리 패널과 헤더를 유지하고 카드 배치와 하단 제목·위치를 바꿨다. 물리 IME·트랙패드, Git 쓰기 업데이트와 배포는 미실행이다. 커밋은 Claude가 맡는다.
+
 ## 2026-12-18 · WP-43 · 노트 LaTeX 수식
 
 - `core/markdown/{math,inline}.ts`, `LineEditor.ts`, `lineEditor/math.ts`, `keys.ts`, `selection.ts`, `paste.ts`, `math.css`에 내장 MathJax 미리보기·원문 편집·오류 표시를 추가했다. 메뉴 연결용 `insertMathBlock(model, selection)`을 제공한다.

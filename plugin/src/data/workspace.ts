@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { coldIndex, readPool } from './coldIndex';
 import type { App, Plugin, TFile } from 'obsidian';
-import type { Data, Issue, Note, Plan, RecordFields } from '../contract';
+import type { Data, Issue, Note, Plan, RecentFile, RecordFields } from '../contract';
 import { sha256 } from '../core/hash';
 import { isDateKey } from '../core/dates';
 import { issueMetadata, issueFromFrontmatter, noteFromFrontmatter, planFromFrontmatter } from '../core/model';
@@ -55,6 +55,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   }>();
   const noteTitles = new Map<string, number>();
   const opened = new WeakMap<TFile, number>();
+  const recentTime = (file: TFile) => Math.max(file.stat.mtime, opened.get(file) ?? 0);
   // The workspace restores an ordered list, without timestamps. Use file identity across renames.
   let lastOpen = Date.now() - 1;
   if (app.workspace) {
@@ -429,12 +430,28 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   workspaceYaml.set(issues, yaml);
   return {
     issues, notes, plans, journals,
+    recentFiles(limit, filter) {
+      const top: RecentFile[] = [];
+      if (!Number.isInteger(limit) || limit <= 0) return top;
+      for (const [path, { id, file, kind }] of indexed) {
+        if (kind !== 'note' && kind !== 'journal' && kind !== 'issue') continue;
+        if (filter && filter !== kind) continue;
+        const recent = recentTime(file);
+        if (top.length === limit && recent <= top[limit - 1].recent) continue;
+        let at = top.length;
+        while (at && top[at - 1].recent < recent) at--;
+        const title = kind === 'issue' ? issues.get(id)?.title : kind === 'note' ? notes.get(id)?.title : id;
+        top.splice(at, 0, { id, path, kind, title: title ?? titleOf(path), recent, mtime: file.stat.mtime });
+        if (top.length > limit) top.pop();
+      }
+      return top;
+    },
     linkInfo(path) {
       const record = indexed.get(path);
       if (!record) return;
       const { file, title, search } = record;
       const duplicate = record.kind === 'note' && (noteTitles.get(title) ?? 0) > 1;
-      return { title, search, recent: Math.max(file.stat.mtime, opened.get(file) ?? 0), duplicate };
+      return { title, search, recent: recentTime(file), duplicate };
     },
     async listBoardIds() {
       const folder = 'MI/.mi/boards';

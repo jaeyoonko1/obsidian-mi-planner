@@ -14,6 +14,7 @@ import { isNewer } from './setup/update';
 import { insertSample, createWelcome, finishTrust } from './setup/wizard';
 import { installExplorer } from './views/explorer';
 import { installDragFlag } from './ui/dragFlag';
+import { RecentShelf } from './ui/recentShelf';
 import { UpdateBadge } from './ui/updateBadge';
 
 const updatedKey = 'mi-planner-updated';
@@ -25,6 +26,7 @@ export default class MiPlannerPlugin extends Plugin {
   private refreshExplorer?: () => void;
   private saving = Promise.resolve();
   private unloaded = false;
+  private shelf?: RecentShelf;
   private updateTimer?: number;
 
   async onload(): Promise<void> {
@@ -51,6 +53,10 @@ export default class MiPlannerPlugin extends Plugin {
     const host = new NativeHost(this, { settings: () => this.miPreferences, update: change => this.update(change) });
     this.host = host;
     host.register();
+    this.shelf = new RecentShelf(host, () => this.app.workspace.getActiveFile()?.path,
+      () => this.miPreferences, recentShelfFilter => this.update({ recentShelfFilter }));
+    this.addCommand({ id: 'recent-shelf', name: '최근 노트 셸프 열기', callback: () => this.shelf?.open() })
+      .name = 'MI: 최근 노트 셸프 열기';
     const runRibbon = registerRibbon(host.context, () => this.miPreferences, change => this.update(change));
     for (const id of Object.keys(ribbonCommands) as RibbonId[]) {
       this.addCommand({ id: 'ribbon-' + id, name: '서식 리본 · ' + ribbonCommands[id][0],
@@ -219,7 +225,8 @@ export default class MiPlannerPlugin extends Plugin {
       }
       await this.saveData(next);
       this.miPreferences = next;
-      if (Object.keys(change).every(key => key === 'slashRecent' || key === 'tocHidden')) return;
+      if (prev.recentShelf !== next.recentShelf) this.shelf?.sync();
+      if (Object.keys(change).every(key => key === 'slashRecent' || key === 'tocHidden' || key.startsWith('recentShelf'))) return;
       if (prev.explorerVaultWide !== next.explorerVaultWide || prev.explorerDrag !== next.explorerDrag) {
         this.refreshExplorer?.();
       }
@@ -233,6 +240,7 @@ export default class MiPlannerPlugin extends Plugin {
   onunload(): void {
     this.unloaded = true;
     window.clearTimeout(this.updateTimer);
+    this.shelf?.dispose();
     this.host?.dispose();
   }
 }

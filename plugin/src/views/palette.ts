@@ -40,7 +40,7 @@ export function getStepIndex(data: Data): Promise<StepIndex[]> {
   return loading;
 }
 
-function rememberFocus(origin: HTMLElement | null) {
+export function rememberFocus(origin: HTMLElement | null) {
   const selection = origin instanceof HTMLInputElement || origin instanceof HTMLTextAreaElement
     ? [origin.selectionStart, origin.selectionEnd, origin.selectionDirection ?? 'none'] as const : null;
   const restoreText = origin && editorBookmark(origin);

@@ -24,7 +24,12 @@ interface TreeFiles {
  plain(path:string):Promise<void>;
  prune(path:string):Promise<void>;
 }
+export type RecentKind = 'note' | 'journal' | 'issue';
+export interface RecentFile {
+ id:string; path:string; kind:RecentKind; title:string; recent:number; mtime:number;
+}
 export interface Data {
+ recentFiles(limit:number, kind?:RecentKind):RecentFile[];
  listBoardIds():Promise<string[]>;
  reviewBoardViews():Promise<boolean>;
  tree?: TreeFiles;

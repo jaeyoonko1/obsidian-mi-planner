@@ -31,6 +31,38 @@ async function fixture(t: TestContext, files: { path: string; stat: { mtime: num
     targets: (query: string) => linkCandidates(ctx, query).map(item => item.target) };
 }
 
+test('Recent files rank opens and edits together and filter before limiting', async t => {
+  const a = note('Demo A', 1), b = note('Demo B', 2, 12);
+  const journal = { path: 'MI/일지/2026-12-15.md', stat: { mtime: 19 },
+    frontmatter: { mi_type: 'journal', mi_id: 'jr/2026-12-15' } };
+  const issue = { path: 'MI/이슈/T-2001.md', stat: { mtime: 14 },
+    frontmatter: { mi_type: 'issue', mi_id: 'T-2001', title: 'Demo Task', level: 'issue', status: 'todo' } };
+  const { ctx: {data}, workspace } = await fixture(t, [b, issue, journal, a], [a.path]);
+  assert.deepEqual(data.recentFiles(3).map(x => x.title), ['Demo A', '2026-12-15', 'Demo Task']);
+  workspace.emit('file-open', b);
+  assert.deepEqual(data.recentFiles(2, 'note').map(x => x.path), [b.path, a.path]);
+  journal.stat.mtime = Date.now() + 500;
+  assert.equal(data.recentFiles(1)[0].recent, data.linkInfo(journal.path)?.recent);
+  assert.equal(data.recentFiles(1, 'issue')[0].mtime, 14);
+  assert.equal(data.recentFiles(1, 'journal')[0].id, '2026-12-15');
+  assert.deepEqual(data.recentFiles(0), []);
+});
+
+test('Recent shelf keeps the top eight on a 6000-document index without reads', async t => {
+  const files = Array.from({ length: 6000 }, (_, i) => note('Demo ' + i, i, i));
+  const { ctx: {data} } = await fixture(t, files);
+  const samples = Array.from({ length: 60 }, () => {
+    const start = performance.now();
+    const items = data.recentFiles(8);
+    const elapsed = performance.now() - start;
+    assert.equal(items.length, 8);
+    assert.equal(items[0].path, files[5999].path);
+    assert.equal(items[7].path, files[5992].path);
+    return elapsed;
+  }).sort((a,b) => a - b);
+  t.diagnostic('recentFiles(8) / 6000 docs (ms): p95=' + samples[56].toFixed(2));
+});
+
 test('Notes come before newer tasks and journals for a short keyword', async t => {
   const tasks = Array.from({ length: 8 }, (_, i) => ({ path: `MI/이슈/T-${2000 + i}.md`, stat: { mtime: 100 + i },
     frontmatter: { mi_type: 'issue', mi_id: `T-${2000 + i}`, title: 'HBM 측정 ' + i, level: 'issue', status: 'todo' } }));

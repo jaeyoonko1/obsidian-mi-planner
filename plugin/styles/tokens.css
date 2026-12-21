@@ -12,6 +12,10 @@
 .mi-root, .mi-toc-native {
   color-scheme: light;
   --mi-html-paper: #fff;
+  --mi-shelf-glass: rgba(255,255,255,.78);
+  --mi-shelf-border: rgba(0,0,0,.08);
+  --mi-shelf-ink: #000;
+  --mi-shelf-reflection: rgba(0,0,0,.18);
   --mi-font-stack: "Pretendard Variable", Pretendard, "Segoe UI Variable Text", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   --mi-font: var(--mi-font-stack);
   --mi-font-d: var(--mi-font-stack);
@@ -131,7 +135,10 @@
   --mi-px-300: 300px;
   --mi-px-330: 330px;
   --mi-px-400: 400px;
+  --mi-px-420: 420px;
   --mi-px-440: 440px;
+  --mi-px-1040: 1040px;
+  --mi-px-1200: 1200px;
   --mi-px-640: 640px;
   --mi-px-760: 760px;
   --mi-px-780: 780px;
@@ -185,6 +192,9 @@
 
 .theme-dark .mi-root, .mi-root.theme-dark, .theme-dark .mi-toc-native {
   color-scheme: dark;
+  --mi-shelf-glass: rgba(40,40,43,.72);
+  --mi-shelf-border: rgba(255,255,255,.08);
+  --mi-shelf-reflection: rgba(0,0,0,.09);
   --mi-bg: var(--background-primary, #0c0f15);
   --mi-bg-side: var(--background-secondary, #10141c);
   --mi-bg-tab: var(--tab-container-background, #10141c);
