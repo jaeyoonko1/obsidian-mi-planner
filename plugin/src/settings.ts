@@ -60,6 +60,7 @@ interface SettingActions {
   settings(): MiSettings;
   update(change: Partial<MiSettings>): Promise<void>;
   openStructure(): void;
+  openLink(url: string): void;
   rebuild(): Promise<void>;
   notify(message: string): void;
 }
@@ -153,7 +154,7 @@ export class MiSettingTab extends PluginSettingTab {
       };
       updates.onChange();
       button.onClick(() => {
-        if (updates.state?.kind === 'nogit') window.open('https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest');
+        if (updates.state?.kind === 'nogit') actions.openLink('https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest');
         else if (updates.state?.kind === 'available') void updates.install();
         else void updates.check();
       });

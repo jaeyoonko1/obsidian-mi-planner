@@ -1,3 +1,5 @@
+import { shell } from 'electron';
+import { openExternalLink } from './editor/links';
 import { flushEditor, selectedImageAction } from './editor/LineEditor';
 import { emptyWorkspace, routePaletteKey, searchKey, trackComposition } from './editor/keys';
 import { Modal, Notice, Scope, ItemView, TextFileView, WorkspaceLeaf, type Modifier, type Plugin, type ViewState, type ViewStateResult } from 'obsidian';
@@ -828,6 +830,10 @@ export class NativeHost {
   }
 
   action(name: string, ref?: string): void {
+    if (name === 'open-link') {
+      if (ref) this.run(openExternalLink(ref, shell));
+      return;
+    }
     if (name === 'settings') {
       this.app.setting?.open();
       this.app.setting?.openTabById(this.plugin.manifest.id);
@@ -886,7 +892,6 @@ export class NativeHost {
       case 'undo': this.run(ctx.data.undo().then(() => ctx.refresh())); break;
       case 'redo': this.run(ctx.data.redo().then(() => ctx.refresh())); break;
       case 'help': this.help(); break;
-      case 'open-link': if (ref) this.run(this.app.workspace.openLinkText(ref, this.app.workspace.getActiveFile()?.path ?? '', 'tab')); break;
       case 'theme': {
         const dark = this.app.workspace.containerEl.ownerDocument.body.classList.contains('theme-dark');
         this.run(this.options.update({appearance: dark ? 'light' : 'dark'}));

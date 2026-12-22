@@ -1,5 +1,10 @@
 # 작업 기록
 
+## 2026-12-22 · WP-50 · 0.6.10 웹 링크
+
+- `plugin/src/{editor/links,host,main,settings}.ts`에서 웹 링크와 릴리스 주소를 재검증해 Electron으로 연다. `electron.d.ts`, esbuild 설정, 링크 단위 시험, `qa/{web-link,update}.spec.ts`, 버전 파일과 배포 도구를 갱신했다.
+- 빌드, 단위·Chromium 260건, 격리 Obsidian 1.13.7에서 웹 뷰어를 켠 채 `web-link` 1건(Ctrl+클릭, 우클릭), `update` 2건 통과. `page-menu`는 5건 통과, 1건(제목 접기 ‘모두 펼치기’ 버튼 찾기)은 0.6.9에서도 같이 실패한다. 실제 브라우저 실행은 기록용 함수로 대신해 미실행이다.
+
 ## 2026-12-21 · WP-47 · 0.6.9 전체화면 최근 노트
 
 - [확정 요청](../tools/orchestra/briefs/WP-47.md)을 [초기 계획](superpowers/plans/2026-12-21-recent-shelf-plan.md)보다 우선했다. 화면 아래 6px에 200ms 머물면 최근 노트·일지·이슈를 3D 카드로 연다. 전체화면 자동 표시, 5~15장, 마지막 필터를 플러그인 데이터에 저장한다. 창 모드에서도 명령으로 열 수 있다.

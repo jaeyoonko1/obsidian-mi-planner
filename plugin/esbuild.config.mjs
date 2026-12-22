@@ -49,7 +49,7 @@ if (process.argv.includes('--test')) {
     platform: 'node',
     format: 'cjs',
     target: 'es2020',
-    external: ['obsidian'],
+    external: ['obsidian', 'electron'],
     ...(!watch && { minify: true, legalComments: 'none', keepNames: true }),
     outdir,
     plugins: [{

@@ -4,7 +4,7 @@ import test, { type TestContext } from 'node:test';
 import type { App, Plugin } from 'obsidian';
 import type { Context } from '../src/contract';
 import { createWorkspaceData } from '../src/data/workspace';
-import { followLink, linkCandidates, previewLink } from '../src/editor/links';
+import { followLink, linkCandidates, openExternalLink, previewLink } from '../src/editor/links';
 
 const note = (title: string, id: number, mtime = 1, aliases?: string | string[]) => ({
   path: 'MI/노트/' + title + '.md', stat: { mtime },
@@ -111,6 +111,28 @@ test('All words must match across normalized titles, paths, aliases and issue ID
   assert.deepEqual(targets('A/오늘'), ['MI/노트/A/오늘 평가 hbm']);
   assert.deepEqual(targets('기한 t-1001'), ['T-1001']);
   assert.deepEqual(targets('검사'), []);
+});
+
+test('Web links request the external action without opening a note', async t => {
+  const { ctx, opened } = await fixture(t, []);
+  const url = 'https://example.com/a?b=1';
+  const actions: unknown[][] = [];
+  ctx.action = (...args) => { actions.push(args); };
+  followLink(ctx, url);
+  assert.deepEqual(actions, [['open-link', url]]);
+  assert.deepEqual(opened, []);
+});
+
+test('Only safe URLs reach the shell and launch errors propagate', async () => {
+  const sent: string[] = [];
+  const shell = { async openExternal(url: string) { sent.push(url); } };
+  const safe = ['https://example.com/a?b=1', 'mailto:test@example.com'];
+  for (const url of safe) await openExternalLink(url, shell);
+  for (const url of ['javascript:alert(1)', 'file:///test', 'data:text/plain,test', 'https://example.com/\n']) {
+    await assert.rejects(openExternalLink(url, shell));
+  }
+  assert.deepEqual(sent, safe);
+  await assert.rejects(openExternalLink(safe[0], { async openExternal() { throw new Error('failed'); } }), /failed/);
 });
 
 test('An alias selects the right note even when another title differs only in case', async t => {

@@ -58,6 +58,12 @@ export function completionQuery(text: string, offset: number): { start: number; 
   return match ? { start: match.index, query: match[1] } : null;
 }
 
+export async function openExternalLink(target: string, shell: typeof import('electron').shell): Promise<void> {
+  const url = safeHref(target);
+  if (!url) throw new Error('지원하지 않는 링크예요. 주소를 확인하세요.');
+  await shell.openExternal(url);
+}
+
 export function followLink(ctx: Context, target: string): void {
   if (ctx.data.issues.has(target)) {
     ctx.select({ issue: target });

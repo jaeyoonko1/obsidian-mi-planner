@@ -95,6 +95,7 @@ export default class MiPlannerPlugin extends Plugin {
       settings: () => this.miPreferences,
       update: change => this.update(change),
       openStructure: () => host.context.open('structure'),
+      openLink: url => host.action('open-link', url),
       rebuild: async () => {
         if (!this.miPreferences.firstRunDone) throw new Error('첫 실행 설정을 먼저 완료하세요.');
         await this.loadIndex();
