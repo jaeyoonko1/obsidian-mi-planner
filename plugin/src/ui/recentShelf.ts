@@ -112,7 +112,7 @@ export class RecentShelf {
   }
 
   private blocked() {
-    return document.body.matches('.mi-dragging, .is-grabbing') ||
+    return document.body.matches('.mi-dragging, .mi-resizing, .is-grabbing') ||
       Array.from(document.querySelectorAll(blockers)).some(el => el.getClientRects().length > 0);
   }
 

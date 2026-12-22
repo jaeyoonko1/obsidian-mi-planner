@@ -59,7 +59,7 @@ export function routePaletteKey(event: KeyboardEvent, ctx: Context): boolean {
   if (event.defaultPrevented || event.repeat || searchKey(event) !== 'palette') return false;
   const target = event.target;
   if (!(target instanceof HTMLElement) || composing.has(target) || target !== target.ownerDocument.activeElement ||
-      target.closest('.modal-container, dialog, [role=dialog]')) return false;
+      target.closest('.modal-container, dialog, [role=dialog]:not(.mi-month-edit[data-day-panel]), [role=dialog][aria-modal=true]')) return false;
   if (target.closest('input, textarea, select, [contenteditable=true]') &&
       !target.matches('.mi-editor .le, [data-note-title], .mi-html textarea, [data-excel-slot] td, [data-excel-slot] textarea')) return false;
   event.preventDefault();

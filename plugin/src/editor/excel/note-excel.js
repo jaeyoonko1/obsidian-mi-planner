@@ -8,6 +8,7 @@ import { planPaste } from "../../core/markdown/excel/paste-doc.js";
 
 import { excelGridHtml } from "./excel-render.js";
 import { styleTable, sumCells, tableState } from "../../core/ribbonTable";
+import { trackColumnResize } from "./column-resize.js";
 
 const directions = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
@@ -328,38 +329,22 @@ export function mountNoteExcel(block, host) {
     guide.className = "note-excel-resize-guide";
     guide.setAttribute("aria-hidden", "true");
     guide.hidden = true;
-    block.append(guide);
-    element.setPointerCapture(event.pointerId);
-    const listeners = new AbortController();
-    const options = { signal: listeners.signal };
     let moved = false;
 
     const delta = e => e.clientX - event.clientX + block.scrollLeft - startScroll;
     const width = e => Math.max(minWidth, Math.round(startWidth + delta(e)));
-    const finish = () => {
-      listeners.abort();
-      guide.remove();
-    };
-    element.addEventListener("pointermove", e => {
-      if (e.pointerId !== event.pointerId) return;
+    const started = trackColumnResize(element, event, e => {
       moved ||= Math.abs(delta(e)) >= 3;
       if (!moved) return;
       guide.hidden = false;
       guide.style.left = `${edge + width(e) - startWidth - 1}px`;
-    }, options);
-    element.addEventListener("pointerup", e => {
-      if (e.pointerId !== event.pointerId) return;
+    }, e => {
+      guide.remove();
+      if (!e || !moved || field || before !== block._source || !current()) return;
       const next = width(e);
-      finish();
-      if (!moved || next === Math.round(startWidth) || field || before !== block._source
-        || !current()) return;
-      saveColumnWidths(table, [[column, next]]);
-    }, options);
-    for (const type of ["pointercancel", "lostpointercapture"]) {
-      element.addEventListener(type, e => {
-        if (e.pointerId === event.pointerId) finish();
-      }, options);
-    }
+      if (next !== Math.round(startWidth)) saveColumnWidths(table, [[column, next]]);
+    });
+    if (started) block.append(guide);
   }
 
   function saveCell(table, position, displayText, focus = true) {

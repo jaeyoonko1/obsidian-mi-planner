@@ -363,40 +363,72 @@ test('B10 주간 · 월~일 세로 편집, 계획·납기·날짜 없음, 주말
   });
 });
 
-test('B10 월간 · 주차 열·요일 행, 오늘 강조와 기록·건수, 주말, 계획 변경·복귀와 날짜 열기', async ({}, info) => {
+test('B10 월간 · 두 방향의 주차·요일, 오늘 강조와 기록·건수, 주말, 계획 변경·복귀와 날짜 열기', async ({}, info) => {
   await run(info, async (page, read) => {
     const month = await open(page, 'month');
-    const grid = month.locator('.mog');
-    await expect(grid.locator('.hd')).toHaveText(['', '49주 · 11/30~', '50주 · 12/7~', '51주 · 12/14~', '52주 · 12/21~', '53주 · 12/28~']);
-    await expect(grid.locator('.wd')).toHaveText(['월', '화', '수', '목', '금', '토', '일']);
-    const cells = grid.locator('.c');
-    await expect(cells).toHaveCount(35);
-    const layout = await cells.evaluateAll(nodes => nodes.map(node => {
-      const { x, y } = node.getBoundingClientRect();
-      return { x, y, date: node.getAttribute('data-day') };
-    }));
-    for (const [index, cell] of layout.entries()) {
-      const column = index % 5;
-      const row = Math.floor(index / 5);
-      expect(cell.x).toBe(layout[column].x);
-      expect(cell.y).toBe(layout[row * 5].y);
-      expect(cell.date).toBe(new Date(Date.UTC(2026, 10, 30 + column * 7 + row)).toISOString().slice(0, 10));
-    }
+    const grid = month.locator('.mo > .mog');
+    const cells = grid.locator('.c[data-day]');
     const current = grid.locator('.tod');
-    await expect(current).toHaveAttribute('data-day', today);
-    await expect(current).not.toHaveCSS('box-shadow', 'none');
-    await expect(current.locator('[data-count]')).toHaveText('· 기록 4');
-    await expect(current.locator('.it')).toHaveCount(3);
-    expect(await ids(current.locator('.it'))).toEqual(['T-0509', 'T-0510', 'T-0511']);
-    const dates = await cells.locator('.dn').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().top));
-    dates.forEach((top, i) => expect(top).toBe(dates[i - i % 5]));
-    await expect(current.locator(':scope > .meta')).toHaveText('+2');
-    await expect(grid.locator('.out')).toHaveCount(4);
-    await page.screenshot({ path: info.outputPath('month.png'), scale: 'css' });
-    await month.locator('[data-a=wkend]').click();
-    await expect(cells).toHaveCount(25);
-    await month.locator('[data-a=wkend]').click();
-    await expect(cells).toHaveCount(35);
+    const issueIds = ['T-0509', 'T-0510', 'T-0511', 'T-0517', 'T-0520'];
+    const mondays = ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'];
+    for (const axis of ['across', 'down']) {
+      if (axis === 'down') await month.locator('[data-axis=down]').click();
+      await expect(grid).toHaveClass(new RegExp(axis));
+      await expect(grid.locator('.corner')).toHaveCount(1);
+      const headers = grid.locator('.hd[data-week]');
+      await expect(headers).toHaveCount(5);
+      for (const [i, monday] of mondays.entries()) {
+        await expect(headers.nth(i)).toHaveAttribute('data-week', monday);
+        await expect(headers.nth(i)).toContainText(String(49 + i));
+        if (axis === 'down') await expect(headers.nth(i)).toContainText(['11/30', '12/7', '12/14', '12/21', '12/28'][i]);
+      }
+      await expect(grid.locator('.wd')).toHaveText(['월', '화', '수', '목', '금', '토', '일']);
+      await expect(cells).toHaveCount(35);
+      await expect(current).toHaveAttribute('data-day', today);
+      await expect(current.locator('.jl').first()).toContainText('09:10');
+      await grid.evaluate(async el => {
+        await Promise.allSettled(el.getAnimations({ subtree: true }).filter(a => a.effect?.getTiming().iterations === 1)
+          .map(a => a.finished));
+      });
+      const layout = await cells.evaluateAll(nodes => nodes.map(node => {
+        const { x, y } = node.getBoundingClientRect();
+        const number = node.querySelector('.dn')!;
+        return { x, y, date: node.getAttribute('data-day'), top: number.getBoundingClientRect().top,
+          fill: getComputedStyle(number).backgroundColor };
+      }));
+      for (const [i, cell] of layout.entries()) {
+        const week = i - i % 7;
+        const weekday = i % 7;
+        const row = axis === 'across' ? week : weekday;
+        const column = axis === 'across' ? weekday : week;
+        expect(cell.date).toBe(new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10));
+        expect(cell.x).toBe(layout[column].x);
+        expect(cell.y).toBe(layout[row].y);
+        expect(cell.top).toBe(layout[row].top);
+        if (cell.date === today) expect(cell.fill).not.toBe(layout[i - 1].fill);
+      }
+      await expect(grid.locator('.out')).toHaveCount(4);
+      await expect(current.locator('[data-count]')).toHaveText('기록 4');
+      const lines = await current.locator('.jl').count();
+      const shown = await ids(current.locator('.it'));
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown).toEqual(issueIds.slice(0, shown.length));
+      // Overflow includes hidden journal lines as well as hidden issues.
+      const more = current.locator('[data-issues-expand]');
+      await expect(more).toHaveText('+' + (4 + issueIds.length - lines - shown.length));
+      await page.screenshot({ path: info.outputPath('month-' + axis + '.png'), scale: 'css' });
+      await more.click();
+      const panel = month.locator('[data-day-panel]');
+      await expect(panel.locator('.ir[data-iss]')).toHaveCount(issueIds.length);
+      expect(await ids(panel.locator('.ir[data-iss]'))).toEqual(issueIds);
+      await panel.getByRole('button', { name: '닫기', exact: true }).click();
+      await expect(panel).toHaveCount(0);
+      await month.locator('[data-a=wkend]').click();
+      await expect(cells).toHaveCount(25);
+      await month.locator('[data-a=wkend]').click();
+      await expect(cells).toHaveCount(35);
+    }
+    await month.locator('[data-axis=across]').click();
     const original = await read(journal('2026-12-14'));
     const target = grid.locator('[data-day="2026-12-17"]');
     await grid.locator('[data-day="2026-12-14"] [data-iss=T-0512]').dragTo(target);
@@ -406,10 +438,10 @@ test('B10 월간 · 주차 열·요일 행, 오늘 강조와 기록·건수, 주
     await month.locator('.toast button').click();
     await expect.poll(() => read(journal('2026-12-14'))).toBe(original);
     await expect.poll(() => read(issue('T-0512'))).toMatch(/planned: ["']?2026-12-14/);
-    await grid.locator('[data-day="2026-12-14"] .dn').click();
+    await grid.locator('[data-day="2026-12-14"] [data-day-open]').click();
     await expect(screen(page, 'day').locator('h1')).toContainText('12월 14일 월요일');
     await open(page, 'month');
-    await current.locator('.dn').click();
+    await current.locator('[data-day-open]').click();
     await expect(screen(page, 'today')).toBeVisible();
   });
 });

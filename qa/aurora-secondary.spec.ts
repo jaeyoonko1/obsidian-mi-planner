@@ -68,10 +68,12 @@ async function settle(page: Page) {
 }
 
 async function compare(reference: Page, actual: Page, name: Screen, mode: string) {
-  const url = pathToFileURL(join(repo, 'design/aurora', name + '.html'));
+  const url = pathToFileURL(name === 'month'
+    ? join(repo, 'docs/superpowers/mockups/month-journal.html')
+    : join(repo, 'design/aurora', name + '.html'));
   url.searchParams.set('mode', mode);
   await reference.goto(url.href);
-  await expect(reference.locator('.screen,dialog')).toBeVisible();
+  await expect(reference.locator(name === 'month' ? '.mog.across' : '.screen,dialog')).toBeVisible();
   await Promise.all([settle(reference), settle(actual)]);
   const path = (kind: string) => join(output, name + '-' + mode + '-' + kind + '.png');
   const options = { animations: 'disabled', scale: 'css' } as const;
@@ -164,7 +166,7 @@ for (const mode of ['dark', 'light']) test('Aurora secondary visual · ' + mode 
       await open('month');
       await expect(main.locator('.mog .tod')).toContainText('기록');
       await shot('month');
-      await main.locator('[data-day="2026-12-14"]').click();
+      await main.locator('[data-day="2026-12-14"] [data-day-open]').click();
       await expect(main.locator('.mi-day .le')).toContainText('MT-03');
       await shot('day');
 

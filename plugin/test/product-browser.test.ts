@@ -23,6 +23,7 @@ async function browserFixture(use: (page: Page) => Promise<void>): Promise<void>
         "export { parseXlsx } from './src/import/xlsx';",
         "export { parseClipboard } from './src/import/clipboard';",
         "export { renderPlan } from './src/views/plan';",
+        "export { routePaletteKey } from './src/editor/keys';",
         "export { openImport } from './src/import/importModal';",
         "export { openPack } from './src/pack/packModal';",
       ].join('\n'),
@@ -72,6 +73,31 @@ async function browserFixture(use: (page: Page) => Promise<void>): Promise<void>
     await browser.close();
   }
 }
+
+test('palette shortcuts work only in the non-modal month panel among dialogs', options, async () => {
+  await browserFixture(async page => {
+    await page.evaluate(() => {
+      document.body.innerHTML = '<section class="mi-month-edit" data-day-panel role="dialog">' +
+        '<div class="mi-editor"><div class="le" contenteditable="true"></div></div></section>';
+      document.addEventListener('keydown', event => (window as any).productFixture.routePaletteKey(event, {
+        action: (name: string) => document.body.dataset.action = name,
+      }));
+    });
+    await page.locator('.le').focus();
+    for (const key of ['Control+k', 'Control+Space']) {
+      await page.keyboard.press(key);
+      assert.equal(await page.getAttribute('body', 'data-action'), 'palette');
+      await page.evaluate(() => delete document.body.dataset.action);
+    }
+    await page.locator('section').evaluate(panel => panel.setAttribute('aria-modal', 'true'));
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.getAttribute('body', 'data-action'), null);
+    await page.locator('.mi-editor').evaluate(editor => editor.setAttribute('role', 'dialog'));
+    await page.locator('section').evaluate(panel => panel.removeAttribute('aria-modal'));
+    await page.keyboard.press('Control+Space');
+    assert.equal(await page.getAttribute('body', 'data-action'), null);
+  });
+});
 
 const worksheet = (text: string) => '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
   + text + '</sheetData></worksheet>';

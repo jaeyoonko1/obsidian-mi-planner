@@ -32,6 +32,8 @@ export const MI_ICONS = {
   imp: "download",
   exp: "upload",
   pl: "panel-left",
+  top: "panel-top",
+  open: "arrow-up-right",
   pr: "panel-right",
   moon: "moon",
   rows: "menu",

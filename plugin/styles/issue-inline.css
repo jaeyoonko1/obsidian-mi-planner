@@ -175,20 +175,3 @@
   color: var(--mi-meta-fg);
 }
 .mi-root [data-week-date][aria-pressed=true] { color: var(--mi-accent); }
-.mi-root .mi-month-issues {
-  position: absolute;
-  z-index: 3;
-  inset-inline: var(--mi-pad);
-  inset-block-end: var(--mi-pad);
-  display: flex;
-  flex-direction: column;
-  max-block-size: calc(var(--mi-pct-100) / 2);
-  background: var(--mi-bg-elev);
-  border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-r-ctl);
-  box-shadow: var(--mi-segment-shadow);
-}
-.mi-root .mi-month-issues .ph { flex: none; }
-.mi-root .mi-month-issues[hidden] { display: none; }
-.mi-root .mi-month-issues .pscroll { min-height: 0; overflow: auto; }
-.mi-root .mi-month-issue-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-4); }

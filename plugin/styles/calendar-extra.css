@@ -8,11 +8,4 @@
 .mi-root .wk > .pane {border-left:var(--mi-px-1) solid var(--mi-line)}
 .mi-root .wk .hint,
 .mi-root #tl2 + .hint {white-space:normal; max-height:none}
-.workspace:has(.mod-right-split.is-sidedock-collapsed) .mi-root :is(.tdy,.wk,.mo,#tl2 + .hint) {margin-bottom:var(--mi-px-40)}
-.mi-root .mo .mog {min-width:0; grid-template-columns:var(--mi-px-52) repeat(var(--mi-month-weeks, 5), minmax(0,1fr))}
-.mi-root .mog > button.c {display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; min-width:0; min-height:var(--mi-px-74); height:auto; text-align:left; color:inherit; font-size:var(--mi-t-sm); background:none; box-shadow:none; border:0; border-right:var(--mi-px-1) solid var(--mi-line); border-bottom:var(--mi-px-1) solid var(--mi-line); border-radius:0; padding:var(--mi-px-5) var(--mi-px-7)}
-.mi-root .mog .c .dn,
-.mi-root .mog .c .it,
-.mi-root .mog .c > .meta {display:block}
-.mi-root .mog .c .it {cursor:default}
-.mi-root .mog .c.drop-in {background:var(--mi-sel)}
+.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root :is(.tdy,.wk,#tl2 + .hint) {margin-bottom:var(--mi-px-40)}

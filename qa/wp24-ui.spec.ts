@@ -22,8 +22,8 @@ test('WP-24 월간 조합키와 셀 재생성', async ({}, info) => {
     const open = openDay(cell);
     const edit = miniEdit(cell);
 
-    await miniEdit(day(month, '2026-12-07')).focus();
-    await page.keyboard.press('Tab');
+    // Only one day participates in Tab order. Move one week down in the default layout.
+    await openDay(day(month, '2026-12-07')).press('ArrowDown');
     await expect(open).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(main(page).locator('.mi-day h1')).toContainText('12월 14일 월요일');

@@ -86,9 +86,13 @@ test('WP38 inline matrix', async ({}, info) => {
       expect(await read(vault, path(created))).toContain(`${field}: "2026-12-17"`);
     }
     await open(page, 'month');
-    await center.locator('[data-issues-day="2026-12-18"]').click();
-    const monthly = await add(center, vault, '월간 바로 입력');
+    const friday = center.locator('[data-day="2026-12-18"]');
+    await friday.hover();
+    await friday.locator('[data-issues-day]').click();
+    const monthly = await add(center.locator('[data-day-panel]'), vault, '월간 바로 입력');
     expect(await read(vault, path(monthly))).toContain('planned: "2026-12-18"');
+    await center.locator('[data-day-panel]').getByRole('button', { name: '닫기', exact: true }).click();
+    await expect(center.locator('[data-day-panel]')).toHaveCount(0);
 
     await open(page, 'structure');
     const root = await add(center.locator('[data-structure-inline]'), vault, '구조 바로 입력');

@@ -7,7 +7,7 @@
     --mi-inset-link: color-mix(in srgb, var(--mi-link-fg) 82%, var(--mi-text));
   }
 
-  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> .mo, > .wk, > [id="tl2"])) {
+  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> .wk, > [id="tl2"])) {
     & .vh, & .seg { flex-wrap: wrap; }
     & .vh h1 { white-space: nowrap; }
     & .hint {
@@ -36,17 +36,17 @@
   }
 
   .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk > .pane, .wk .day,
-      .mo, [id="tl2"], .mi-eval-page .eval-row, .mi-eval-page .eb-summary, .mi-eval-page .eb-scroll) {
+      [id="tl2"], .mi-eval-page .eval-row, .mi-eval-page .eb-summary, .mi-eval-page .eb-scroll) {
     background: var(--mi-inset-panel);
     border: var(--mi-inset-border);
     border-radius: var(--mi-r-surface);
     box-shadow: var(--shadow-1);
   }
-  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk, .mo, [id="tl2"]) {
+  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk, [id="tl2"]) {
     margin-inline: var(--mi-pad);
   }
-  .mi-root :is(.wk, .mo) { margin-bottom: var(--mi-px-12); }
-  .mi-root :is(.mi-plan .grh, .mi-structure .sth, .mo .hd, .mo .wd) {
+  .mi-root .wk { margin-bottom: var(--mi-px-12); }
+  .mi-root :is(.mi-plan .grh, .mi-structure .sth) {
     background: var(--mi-bg-input);
     color: var(--mi-muted);
     font-size: var(--mi-t-sm);
@@ -187,20 +187,6 @@
       padding: 0;
     }
   }
-  .mi-root .mo .mog {
-    min-height: var(--mi-pct-100);
-    grid-template-rows: var(--mi-px-34);
-    grid-auto-rows: minmax(var(--mi-px-80), 1fr);
-  }
-  .mi-root .mo .mog .c { font-size: var(--mi-t-sm); }
-  .mi-root .mo .mog .c .dn { font-size: var(--mi-t-sm); font-weight: var(--mi-w-bold); }
-  .mi-root .mo .mog .c.tod {
-    background: var(--nav-on);
-    box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent);
-  }
-  .mi-root .mo .mog .c.out { background: var(--seg-bg); }
-  .mi-root .mo .mog .c.drop-in { background: var(--mi-sel); }
-
   .mi-root .mi-day [data-editor-host] .le, .mi-root .mi-html :is(iframe, textarea) {
     border: var(--mi-inset-border);
     border-radius: var(--mi-r-surface);
@@ -308,41 +294,3 @@
   background: var(--seg-on,var(--background-modifier-hover)); box-shadow: var(--shadow-s);
   color: var(--text-normal); font-weight: var(--mi-w-bold);
 }
-.mi-root .view:has(> .mo), .mi-root .mo [data-day] { position: relative; }
-.mi-root .mo [data-day-open] {
-  display: block;
-  width: var(--mi-pct-100);
-  height: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--mi-r-ctl);
-  background: transparent;
-  text-align: start;
-}
-.mi-root .mo [data-day-open] .dn { padding-inline-end: var(--mi-px-36); }
-.mi-root .mo [data-mini-edit] {
-  position: absolute;
-  inset-block-start: var(--mi-px-4);
-  inset-inline-end: var(--mi-px-6);
-  height: var(--mi-h-sm);
-  opacity: 0;
-  color: var(--mi-link-fg);
-  background: var(--mi-bg-elev);
-  border: 0;
-  border-radius: var(--mi-r-ctl);
-  padding: 0 var(--mi-px-5);
-}
-.mi-root .mi-month-edit {
-  position: absolute;
-  z-index: 15;
-  width: min(calc(var(--mi-px-640) + var(--mi-px-40)), var(--mi-pct-100));
-  height: min(var(--mi-px-330), var(--mi-pct-100));
-  overflow: auto;
-  background: var(--mi-bg-elev);
-  border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-r-surface);
-  box-shadow: var(--mi-shadow);
-  padding: var(--mi-px-10);
-}
-.mi-root .mi-month-edit header { display: flex; align-items:center; justify-content:space-between; }
-.mi-root .mi-month-edit .le { min-height: var(--mi-px-100); }

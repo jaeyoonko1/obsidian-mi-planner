@@ -32,6 +32,18 @@ Every screenshot was captured in Obsidian using synthetic DEMO data.
 | **Structure** | **Notes** |
 | ![Issue hierarchy and details](design/screens/02-구조-다크.png) | ![Note editor with formatting and a table](design/screens/04-노트-다크.png) |
 
+## Using the monthly journal
+
+| Weekdays across | Weekdays down |
+| :--- | :--- |
+| ![Monthly journal with weekdays across the top and today's entries](design/screens/10-월간가로-다크.png) | ![Monthly journal with weekdays on the left and the day panel open](design/screens/11-월간세로-라이트.png) |
+
+1. **Find a date** — Open **Monthly journal (월간 일지)** in the sidebar. Use the arrow buttons or `PageUp` and `PageDown` to change months. Choose **Today (오늘)** or press `T` to return. The summary counts an issue once even if its planned date and deadline both fall in that month.
+2. **Switch layouts** — Weekdays start across the top. Select **요일 세로** or press `V` to put them on the left. The journal remembers your last layout. **Weekends (주말)** also affects the weekly journal.
+3. **Read and edit** — Move with the arrow keys and press `Enter` to open a date. Hover over a day and click the pencil or press `F2` to edit in place. Click **+** or press `N` to add an issue for that day.
+4. **See hidden entries** — `기록 4` means the journal has four lines in total. Click `+n` to see the remaining entries and issues in the day panel. In a narrow view, click the date to open this panel. Press `Esc` to save and close. If saving fails, the panel stays open with your draft.
+5. **Reschedule an issue** — Rings mark planned dates and flags mark deadlines. A red flag means an unfinished issue is overdue. Click an issue for details in the current tab. Drag either marker to move the planned date and linked journal lines. The deadline stays fixed. Choose **Undo (되돌리기)** to restore the original plan.
+
 ## Advanced search examples
 
 Open **이슈 → 이슈 검색 → 고급** (Issues → Issue search → Advanced) and run one query at a time.

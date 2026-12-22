@@ -1,160 +1,347 @@
-import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { Scope, type App } from 'obsidian';
-import { flushEditor, mountEditor } from '../editor/LineEditor';
 import type { Issue, Render } from '../contract';
 import { addDays, isDateKey, isoWeek } from '../core/dates';
-import { journalPath, splitDocument, taskLines } from '../core/journal/link';
-import { bindIssueList, byIssueId, empty, escapeHTML, eventTarget, icons, issueRow, markHTML, notifyError, shortDate, viewRoot } from './today';
-import { addRow, bindInline } from './issueInline';
-import { offerUndo } from './structure/dialogs';
+import { journalPath } from '../core/journal/link';
+import { allocate, journalLines, monthWeeks, step, type MonthAxis } from '../core/journal/month';
+import { ISSUE_STATUS_LABELS } from '../core/model';
+import { byIssueId, dayName, escapeHTML, eventTarget, icon, icons, inspect, markHTML, notifyError, shortDate, typing, viewRoot } from './today';
+import { statusRing } from './structure/render';
 import { bindCalendarDrop } from './week';
+import { monthPanel } from './monthPanel';
 
-function mondayColumns(month: string): string[] {
-  const first = isoWeek(month).monday;
-  const end = month.slice(0, 7);
-  const columns = [first];
-  for (let i = 1; i < 6; i++) {
-    const monday = addDays(first, i * 7);
-    if (!monday.startsWith(end)) break;
-    columns.push(monday);
+function gridMarkup(weeks: string[], days: number, month: string, today: string): string {
+  const current = isoWeek(today).monday;
+  let html = '<div class="corner"></div>';
+  for (let d = 0; d < days; d++) {
+    const name = '월화수목금토일'[d];
+    const now = today.startsWith(month) && name === dayName(today);
+    html += `<div class="wd${now ? ' now' : ''}" data-weekday="${d}" style="--d:${d}">${name}</div>`;
   }
-  return columns;
+  weeks.forEach((monday, w) => {
+    const week = isoWeek(monday).week;
+    const range = shortDate(monday) + ' – ' + shortDate(addDays(monday, days - 1));
+    html += `<div class="hd${monday === current ? ' now' : ''}" data-week="${monday}" style="--w:${w}" title="${week}주 · ${range}">
+      ${week}<span>주</span><span class="rng">${range}</span></div>`;
+    for (let d = 0; d < days; d++) {
+      const date = addDays(monday, d);
+      const label = shortDate(date);
+      const classes = (date.startsWith(month) ? '' : ' out') + (date === today ? ' tod' : '') + (d > 4 ? ' we' : '');
+      html += `<div class="c${classes}" data-day="${date}" role="group" tabindex="-1" aria-label="${label} ${dayName(date)}요일" style="--w:${w};--d:${d}">
+        <button type="button" tabindex="-1" data-day-open aria-label="${label} 일지 열기" aria-keyshortcuts="F2 N" title="일지 열기 · Enter">
+          <span class="dn">${+date.slice(8) === 1 && date !== today ? label : +date.slice(8)}</span></button>
+        <button type="button" tabindex="-1" data-mini-edit aria-label="${label} 일지 편집" title="일지 편집 · F2">${icon('pen')}</button>
+        <button type="button" tabindex="-1" data-issues-day="${date}" aria-label="${label} 이슈 추가" title="이슈 추가 · N">${icon('plus')}</button>
+        <span data-count hidden></span><div class="ls"></div></div>`;
+    }
+  });
+  return html;
 }
 
 export const renderMonth: Render = (host, ctx, ref) => {
   const view = viewRoot(host);
+  const doc = view.ownerDocument;
+  const win = doc.defaultView!;
   const controller = new AbortController();
   const { signal } = controller;
-  const reference = /^\d{4}-\d{2}$/.test(ref) ? `${ref}-01` : ref;
-  let month = `${(isDateKey(reference) ? reference : ctx.today).slice(0, 7)}-01`;
-  let weekends = ctx.data.state('calendarWeekends', true);
-  let dates: string[] = [];
-  const counts = new Map<string, number>();
-  const versions = new Map<string, number>();
-  view.innerHTML = '<div class="vh"><h1>월간 일지</h1><span class="sub"></span><span class="sp"></span><button type="button" class="btn" data-a="current">이번 달</button><button type="button" class="chip" data-a="wkend">주말</button></div><div class="mo"><div class="mog"></div></div>';
-  const grid = view.querySelector<HTMLElement>('.mog')!;
-  const weekendButton = view.querySelector<HTMLButtonElement>('[data-a="wkend"]')!;
-  const currentButton = view.querySelector<HTMLButtonElement>('[data-a="current"]')!;
   const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
-  const findCell = (date: string) => grid.querySelector<HTMLElement>(`[data-day="${date}"]`);
-  const issuePanels = new Map<string, { panel: HTMLElement; draw: () => void; focusAdd: () => void }>();
-  let shownIssues = '';
-  let editing: {
-    date: string; panel: HTMLElement; body: HTMLElement;
-    ready: Promise<() => void>; cleanup?: () => void;
-  } | undefined;
-  const close = async () => {
-    const active = editing;
-    if (!active) return true;
-    await active.ready;
-    if (editing !== active || signal.aborted) return false;
-    if (!await flushEditor(active.body) || editing !== active || signal.aborted) return false;
-    editing = undefined;
-    active.cleanup?.();
-    closeWithMotion(active.panel);
-    return true;
-  };
-  function toggleIssues(date: string, focus: boolean): void {
-    if (shownIssues && shownIssues !== date) issuePanels.get(shownIssues)!.panel.hidden = true;
-    let record = issuePanels.get(date);
-    if (!record) {
-      const panel = view.ownerDocument.createElement('section');
-      panel.className = 'mi-month-issues';
-      panel.setAttribute('aria-label', shortDate(date) + ' 이슈');
-      panel.innerHTML = `<div class="ph"><b>${shortDate(date)} 이슈</b><span class="sp"></span>
-        <button type="button" class="btn" data-month-issues-close>닫기</button></div>
-        <div class="pscroll"></div>${addRow('이슈 추가')}`;
-      view.append(panel);
-      const list = panel.querySelector<HTMLElement>('.pscroll')!;
-      const draw = () => {
-        if (panel.hidden || signal.aborted || list.querySelector('[data-inline-editor]')) return;
-        const rows = [...ctx.data.issues.values()].filter(issue => issue.planned === date || issue.due === date).sort(byIssueId);
-        list.innerHTML = rows.map(issue => issueRow(ctx, issue, { planned: true, draggable: true })).join('') || empty();
-        icons(list);
-      };
-      bindIssueList(list, ctx, draw, signal);
-      const inline = bindInline(panel, ctx, {
-        defaults: () => ({ level: 'issue', status: 'todo', planned: date }),
-        create: async values => {
-          if (editing?.date === date && !await flushEditor(editing.body)) {
-            throw new Error('일지 편집을 저장한 뒤 이슈를 추가하세요.');
-          }
-          return ctx.createIssue(values);
-        },
-        saved: id => offerUndo(view, ctx, `${id} 저장`),
-      }, signal);
-      panel.addEventListener('mi-inline-idle', draw, { signal });
-      panel.querySelector('[data-month-issues-close]')!.addEventListener('click', () => {
-        panel.hidden = true;
-        shownIssues = '';
-        findCell(date)?.querySelector<HTMLElement>('[data-issues-day]')?.focus();
-      }, { signal });
-      record = { panel, draw, focusAdd: inline.focusAdd };
-      issuePanels.set(date, record);
-    }
-    shownIssues = date;
-    record.panel.hidden = false;
-    record.draw();
-    if (focus) record.focusAdd();
-    else record.panel.querySelector<HTMLElement>('[data-month-issues-close]')?.focus();
+  const reference = /^\d{4}-\d{2}$/.test(ref) ? ref + '-01' : ref;
+  let month = (isDateKey(reference) ? reference : ctx.today).slice(0, 7);
+  let weekends = ctx.data.state('calendarWeekends', true);
+  let axis: MonthAxis = ctx.data.state<string>('calendarMonthAxis', 'across') === 'down' ? 'down' : 'across';
+  let selected = isDateKey(ref) ? ref : ctx.today;
+  let capacity = 1;
+  let ready = false;
+  let generation = 0;
+  const cells = new Map<string, HTMLElement>();
+  const journals = new Map<string, string[]>();
+  const pending = new Map<string, Promise<void>>();
+  const issues = new Map<string, Issue[]>();
+
+  view.classList.add('mi-month');
+  view.innerHTML = `<div class="vh"><h1></h1>
+    <div class="mi-month-nav">
+      <button type="button" class="btn ghost" data-a="prev" aria-label="이전 달" title="이전 달 · PageUp">${icon('back')}</button>
+      <button type="button" class="btn" data-a="current" title="오늘 · T">오늘</button>
+      <button type="button" class="btn ghost" data-a="next" aria-label="다음 달" title="다음 달 · PageDown">${icon('chev')}</button>
+    </div><div class="mi-month-sum"></div><span class="sp"></span>
+    <button type="button" class="chip" data-a="wkend">주말</button>
+    <div class="seg" role="group" aria-label="요일 방향">
+      <button type="button" data-axis="across" title="요일 가로 · V">${icon('top')}요일 가로</button>
+      <button type="button" data-axis="down" title="요일 세로 · V">${icon('pl')}요일 세로</button>
+    </div></div><div class="mo"><div class="mog"></div></div>`;
+  icons(view);
+  const grid = view.querySelector<HTMLElement>('.mog')!;
+  const weekendButton = view.querySelector<HTMLButtonElement>('[data-a=wkend]')!;
+  const summary = view.querySelector<HTMLElement>('.mi-month-sum')!;
+  const panel = monthPanel(view, ctx, cells, journals, issues, focusDate, signal);
+
+  function tabs(cell: HTMLElement, active: boolean) {
+    for (const button of cell.querySelectorAll('button')) button.tabIndex = active ? 0 : -1;
   }
-  const edit = async (date: string) => {
-    if (editing?.date === date) {
-      editing.body.querySelector<HTMLElement>('.le')?.focus();
+
+  function select(date: string) {
+    if (selected === date) return;
+    const old = cells.get(selected);
+    if (old) tabs(old, false);
+    selected = date;
+    tabs(cells.get(date)!, true);
+  }
+
+  function focusDate(date: string) {
+    cells.get(date)?.querySelector<HTMLButtonElement>('[data-day-open]')?.focus({ preventScroll: true });
+  }
+
+  grid.addEventListener('focusin', event => {
+    const date = eventTarget(event, '[data-day]')?.dataset.day;
+    if (date) select(date);
+  }, { signal });
+
+  function showAxis() {
+    grid.className = 'mog ' + axis;
+    for (const button of view.querySelectorAll<HTMLElement>('[data-axis]')) {
+      const active = button.dataset.axis === axis;
+      button.classList.toggle('on', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+
+  function changeAxis(next: MonthAxis) {
+    if (next === axis) return;
+    const animate = !win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const items = [...cells.values()];
+    const before = animate ? items.map(cell => cell.getBoundingClientRect()) : [];
+    for (const cell of items) {
+      for (const animation of cell.getAnimations()) if (animation.id === 'mi-month-axis') animation.cancel();
+    }
+    axis = next;
+    showAxis();
+    panel.position();
+    if (animate) {
+      const after = items.map(cell => cell.getBoundingClientRect());
+      items.forEach((cell, i) => {
+        const x = before[i].left - after[i].left;
+        const y = before[i].top - after[i].top;
+        cell.animate([{ transform: `translate(${x}px,${y}px)`, opacity: .35 }, { transform: 'none', opacity: 1 }],
+          { id: 'mi-month-axis', duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      });
+    }
+    void ctx.data.remember('calendarMonthAxis', axis).catch(report);
+  }
+
+  function measure() {
+    const first = grid.querySelector<HTMLElement>('.c');
+    if (!first) return;
+    const list = first.querySelector<HTMLElement>('.ls')!;
+    const next = Math.max(1, Math.floor(list.clientHeight / parseFloat(win.getComputedStyle(list).lineHeight)));
+    grid.classList.toggle('single', next === 1);
+    if (capacity !== next) {
+      const smaller = Math.min(capacity, next);
+      capacity = next;
+      if (ready) cells.forEach((cell, date) => {
+        const total = (journals.get(date)?.length ?? 0) + (issues.get(date)?.length ?? 0);
+        if (total > smaller) fill(cell, date);
+      });
+    }
+    panel.position();
+  }
+
+  const observer = new ResizeObserver(measure);
+  grid.parentElement!.addEventListener('scroll', panel.position, { signal });
+
+  function load(date: string, refresh = false) {
+    if (!refresh && (journals.has(date) || pending.has(date))) return pending.get(date);
+    const path = journalPath(date);
+    if (!refresh && ctx.data.tree && ctx.data.tree.kind(path) !== 'file') {
+      journals.set(date, []);
       return;
     }
-    if (!await close() || signal.aborted || editing) return;
-    const cell = findCell(date);
-    if (!cell) return;
-    view.querySelector('.mi-month-edit.mi-closing')?.remove();
-    const panel = view.ownerDocument.createElement('section');
-    panel.className = 'mi-month-edit';
-    panel.innerHTML = '<header><b></b><button class="btn" type="button">닫기</button></header><div data-ribbon-mini></div>';
-    panel.querySelector('b')!.textContent = shortDate(date)+' 일지';
-    const body = panel.querySelector<HTMLElement>('[data-ribbon-mini]')!;
-    openWithMotion(panel);
-    view.append(panel);
-    const active = editing = { date, panel, body, ready: mountEditor(body, ctx, journalPath(date)) };
-    const rect = cell.getBoundingClientRect();
-    const area = view.getBoundingClientRect();
-    panel.style.left = Math.max(0,Math.min(area.width-panel.offsetWidth,rect.left-area.left))+'px';
-    panel.style.top = Math.max(0,Math.min(area.height-panel.offsetHeight,rect.bottom-area.top))+'px';
-    const finish = () => void close().then(done => {
-      if (done && !signal.aborted) (findCell(date)?.querySelector<HTMLButtonElement>('[data-day-open]') ?? weekendButton).focus();
-    }).catch(report);
-    panel.querySelector('button')!.onclick = finish;
-    panel.addEventListener('mi-close-month-editor', finish);
-    panel.addEventListener('keydown',event => {
-      if (event.key === 'Escape' && (event.isComposing || event.keyCode === 229)) {
-        event.stopPropagation();
-      }
-    }, {capture:true});
-    panel.addEventListener('keydown',event => {
-      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && (!event.defaultPrevented || eventTarget(event, '.le'))) {
-        event.stopPropagation();
-        finish();
-      }
+    const read = ctx.data.read(path).then(text => {
+      if (signal.aborted || pending.get(date) !== read) return;
+      journals.set(date, journalLines(text ?? ''));
+      if (!ready) return;
+      const cell = cells.get(date);
+      if (cell) fill(cell, date);
+      updateJournalCount();
+      if (panel.date === date) panel.draw();
+    }).catch(report).finally(() => {
+      if (pending.get(date) === read) pending.delete(date);
     });
-    try {
-      const cleanup = await active.ready;
-      if (signal.aborted || active !== editing) { cleanup(); return; }
-      editing.cleanup = cleanup;
-      body.querySelector<HTMLElement>('.le')?.focus();
-    } catch (err) {
-      if (editing === active) editing = undefined;
-      panel.remove();
-      throw err;
+    pending.set(date, read);
+    return read;
+  }
+
+  function draw() {
+    const revision = ++generation;
+    ready = false;
+    const weeks = monthWeeks(month);
+    const days = weekends ? 7 : 5;
+    view.querySelector('h1')!.textContent = `${+month.slice(0, 4)}년 ${+month.slice(5)}월`;
+    weekendButton.classList.toggle('on', weekends);
+    weekendButton.setAttribute('aria-pressed', String(weekends));
+    observer.disconnect();
+    showAxis();
+    grid.style.setProperty('--mi-month-weeks', String(weeks.length));
+    grid.style.setProperty('--mi-month-days', String(days));
+    grid.innerHTML = gridMarkup(weeks, days, month, ctx.today);
+    cells.clear();
+    for (const cell of grid.querySelectorAll<HTMLElement>('[data-day]')) cells.set(cell.dataset.day!, cell);
+    if (!cells.has(selected)) selected = [...cells.keys()].find(date => date.startsWith(month))!;
+    tabs(cells.get(selected)!, true);
+    if (panel.date) cells.get(panel.date)?.classList.add('open');
+    icons(grid);
+    // Reuse the last capacity until ResizeObserver measures the new grid before paint.
+    observer.observe(grid.querySelector('.c')!);
+    indexIssues();
+    // Hidden weekends still count towards the month summary.
+    const dates = new Set(cells.keys());
+    for (const monday of weeks) for (let d = days; d < 7; d++) {
+      const date = addDays(monday, d);
+      if (date.startsWith(month)) dates.add(date);
     }
-  };
-  // Obsidian dispatches rename before window keydown listeners. Scope only the grid.
-  const app = (view.ownerDocument.defaultView as Window & { app?: App }).app;
+    for (const date of journals.keys()) if (!dates.has(date)) journals.delete(date);
+    for (const date of pending.keys()) if (!dates.has(date)) pending.delete(date);
+    for (const date of dates) load(date);
+    let timer: number | undefined;
+    const show = () => {
+      if (timer !== undefined) win.clearTimeout(timer);
+      if (signal.aborted || generation !== revision || ready) return;
+      ready = true;
+      cells.forEach(fill);
+      updateJournalCount();
+      panel.draw();
+    };
+    if (!pending.size) return show();
+    timer = win.setTimeout(show, 100);
+    void Promise.all(pending.values()).then(show).catch(report);
+  }
+
+  function indexIssues() {
+    issues.clear();
+    let total = 0, done = 0, late = 0;
+    for (const issue of ctx.data.issues.values()) {
+      if (issue.planned.startsWith(month) || issue.due.startsWith(month)) {
+        total++;
+        if (issue.status === 'done') done++;
+        else if (issue.due && issue.due < ctx.today) late++;
+      }
+      for (const date of [issue.planned, issue.due]) {
+        if (!cells.has(date)) continue;
+        const rows = issues.get(date) ?? [];
+        rows.push(issue);
+        issues.set(date, rows);
+        if (issue.planned === issue.due) break;
+      }
+    }
+    for (const rows of issues.values()) rows.sort(byIssueId);
+    summary.innerHTML = `<span data-sum="journal"></span><span data-sum="issues">이슈 <b>${total}</b></span>
+      <span data-sum="done">완료 <b>${done}</b></span>${late ? `<span data-sum="late">지남 <b>${late}</b></span>` : ''}`;
+    if (ready) {
+      updateJournalCount();
+      cells.forEach(fill);
+      panel.draw();
+    }
+  }
+
+  function updateJournalCount() {
+    let count = 0;
+    for (const [date, lines] of journals) if (date.startsWith(month) && lines.length) count++;
+    summary.querySelector('[data-sum=journal]')!.innerHTML = `일지 <b>${count}일</b>`;
+  }
+
+  function issueLine(issue: Issue, date: string) {
+    const due = issue.due === date && issue.planned !== date;
+    const done = issue.status === 'done';
+    const late = due && !done && date < ctx.today;
+    const title = escapeHTML(issue.title);
+    const tip = `${due ? '납기' : '계획'} · ${escapeHTML(issue.id)} · ${ISSUE_STATUS_LABELS[issue.status]}${late ? ' · 지남' : ''}\n${title}`;
+    return `<button type="button" class="it${done ? ' done' : ''}${due ? ' due' : ''}${late ? ' late' : ''}"
+      draggable="true" data-iss="${escapeHTML(issue.id)}" title="${tip}" aria-label="${tip}">
+      ${due ? icon('flag') : statusRing(issue.status)}<span class="mi-month-title">${markHTML(issue.mark)}${title}</span></button>`;
+  }
+
+  function fill(cell: HTMLElement, date: string) {
+    const list = cell.querySelector<HTMLElement>('.ls')!;
+    const lines = journals.get(date) ?? [];
+    const rows = issues.get(date) ?? [];
+    if (!lines.length && !rows.length && !list.hasChildNodes()) return;
+    const shown = allocate(lines.length, rows.length, capacity);
+    const count = cell.querySelector<HTMLElement>('[data-count]')!;
+    count.hidden = shown.journal === lines.length;
+    count.textContent = count.hidden ? '' : '기록 ' + lines.length;
+    const focused = list.contains(doc.activeElement) ? doc.activeElement as HTMLElement : null;
+    list.innerHTML = lines.slice(0, shown.journal).map(line => `<div class="jl"><span>${escapeHTML(line)}</span></div>`).join('') +
+      rows.slice(0, shown.issues).map(issue => issueLine(issue, date)).join('') +
+      (shown.rest ? `<button type="button" data-issues-expand="${date}" aria-label="${shown.rest}개 더 보기">+${shown.rest}</button>` : '');
+    icons(list);
+    tabs(list, selected === date);
+    if (focused) {
+      const selector = focused.dataset.iss ? `[data-iss="${CSS.escape(focused.dataset.iss)}"]` : '[data-issues-expand]';
+      (list.querySelector<HTMLElement>(selector) ?? cell.querySelector<HTMLElement>('[data-day-open]')!).focus({ preventScroll: true });
+    }
+  }
+
+  async function changeCalendar(next: string, showWeekends: boolean, trigger?: HTMLElement, today = false) {
+    const moving = next !== month;
+    const hide = panel.date && (moving || (!showWeekends && cells.get(panel.date)?.classList.contains('we')));
+    if ((hide && !await panel.close(false)) || signal.aborted) return;
+    if (showWeekends !== weekends) {
+      weekends = showWeekends;
+      void ctx.data.remember('calendarWeekends', weekends).catch(report);
+    }
+    if (today) selected = ctx.today;
+    else if (moving) {
+      const last = addDays(next + '-01', 31).slice(0, 7) + '-01';
+      selected = next + '-' + selected.slice(8);
+      if (!isDateKey(selected)) selected = addDays(last, -1);
+    }
+    month = next;
+    if (!weekends && '토일'.includes(dayName(selected))) {
+      const friday = addDays(isoWeek(selected).monday, 4);
+      selected = friday.startsWith(month) ? friday : addDays(friday, 3);
+    }
+    draw();
+    if (trigger) trigger.focus({ preventScroll: true });
+    else focusDate(selected);
+  }
+
+  function navigate(direction: string, trigger?: HTMLElement) {
+    const next = direction === 'current' ? ctx.today.slice(0, 7)
+      : addDays(month + '-01', direction === 'prev' ? -1 : 31).slice(0, 7);
+    void changeCalendar(next, weekends, trigger, direction === 'current').catch(report);
+  }
+
+  const openDay = (date: string) => ctx.open(date === ctx.today ? 'today' : 'day', date === ctx.today ? undefined : date);
+  view.addEventListener('mousedown', event => {
+    if (eventTarget(event, '[data-axis]') && grid.contains(doc.activeElement)) event.preventDefault();
+  }, { signal });
+  view.addEventListener('click', event => {
+    const axisButton = eventTarget(event, '[data-axis]');
+    if (axisButton) { changeAxis(axisButton.dataset.axis as MonthAxis); return; }
+    const nav = eventTarget(event, '.vh [data-a]');
+    if (nav === weekendButton) { void changeCalendar(month, !weekends, nav).catch(report); return; }
+    if (nav) { navigate(nav.dataset.a!, nav); return; }
+    const date = eventTarget(event, '.mog [data-day]')?.dataset.day;
+    if (!date) return;
+    select(date);
+    const id = eventTarget(event, 'button.it')?.dataset.iss;
+    if (id) {
+      const issue = ctx.data.issues.get(id);
+      if (issue) void panel.close(false).then(ok => { if (ok && !signal.aborted) inspect(ctx, issue); }).catch(report);
+    } else if (eventTarget(event, '[data-mini-edit]')) panel.open(date, 'edit');
+    else if (eventTarget(event, '[data-issues-day]')) panel.open(date, 'add');
+    else if (eventTarget(event, '[data-issues-expand]') || view.clientWidth <= 640) panel.open(date, 'view');
+    else void openDay(date);
+  }, { signal });
+
+  // Obsidian's rename command can run before window listeners.
+  const app = (win as Window & { app?: App }).app;
   if (app) {
     const scope = new Scope(app.scope);
     let pushed = false;
     scope.register([], 'F2', event => {
       const cell = eventTarget(event, '[data-day]');
       if (!cell || !grid.contains(cell)) return;
-      if (!event.isComposing && event.keyCode !== 229) void edit(cell.dataset.day!).catch(report);
+      if (!typing(event)) panel.open(cell.dataset.day!, 'edit');
       return false;
     });
     const pop = () => {
@@ -162,132 +349,58 @@ export const renderMonth: Render = (host, ctx, ref) => {
       pushed = false;
     };
     grid.addEventListener('focusin', () => queueMicrotask(() => {
-      if (!signal.aborted && !pushed && grid.contains(grid.ownerDocument.activeElement)) {
+      if (!signal.aborted && !pushed && grid.contains(doc.activeElement)) {
         app.keymap.pushScope(scope);
         pushed = true;
       }
-    }), {signal});
-    grid.addEventListener('focusout', pop, {signal});
-    signal.addEventListener('abort', pop, {once:true});
+    }), { signal });
+    grid.addEventListener('focusout', pop, { signal });
+    signal.addEventListener('abort', pop, { once: true });
   }
-  view.ownerDocument.defaultView!.addEventListener('keydown',event => {
-    if (event.defaultPrevented) return;
-    const cell = eventTarget(event,'[data-day]');
-    if (!cell || !grid.contains(cell) || event.key !== 'F2') return;
-    // Keep a composing F2 away from the host's rename shortcut without cancelling the IME.
-    if (event.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
-    if (
-      !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
-      event.preventDefault();
-      event.stopPropagation();
-      void edit(cell.dataset.day!).catch(report);
+  const root = view.closest('.mi-root');
+  win.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
+        !(event.target instanceof Node && (view.contains(event.target) || event.target === root)) ||
+        !(view.contains(doc.activeElement) || doc.activeElement === root)) return;
+    const cell = eventTarget(event, '.mog [data-day]');
+    if (typing(event) || eventTarget(event, '[data-ribbon-mini], [data-inline-editor]')) {
+      if (cell && event.key === 'F2') event.stopPropagation();
+      return;
     }
-  },{signal,capture:true});
-  const updateCount = (date: string) => {
-    const cell = grid.querySelector<HTMLElement>(`[data-day="${date}"] [data-count]`);
-    const count = counts.get(date);
-    if (cell) cell.textContent = count ? `· 기록 ${count}` : '';
-  };
-  const loadCount = async (date: string) => {
-    const revision = (versions.get(date) ?? 0) + 1;
-    versions.set(date, revision);
-    const text = await ctx.data.read(journalPath(date));
-    if (signal.aborted || versions.get(date) !== revision) return;
-    const { lines } = splitDocument(text ?? '');
-    const tasks = taskLines(lines);
-    counts.set(date, lines.filter((line, i) => line.text.trim() && !tasks.get(i)?.id).length);
-    updateCount(date);
-  };
-  const draw = () => {
-    if (signal.aborted) return;
-    const focused = grid.ownerDocument.activeElement;
-    const focusedDate = focused && grid.contains(focused)
-      ? focused.closest<HTMLElement>('[data-day]')?.dataset.day : undefined;
-    const focusTarget = ['[data-mini-edit]', '[data-issues-day]', '[data-issues-expand]']
-      .find(selector => focused?.matches(selector)) ?? '[data-day-open]';
-    const cols = mondayColumns(month);
-    const end = month.slice(0, 7);
-    const issues = new Map<string, Issue[]>();
-    for (const issue of ctx.data.issues.values()) {
-      for (const date of new Set([issue.planned, issue.due])) {
-        if (!date) continue;
-        if (!issues.has(date)) issues.set(date, []);
-        issues.get(date)!.push(issue);
+    const date = cell?.dataset.day ?? panel.date ?? selected;
+    if (event.code === 'KeyV') changeAxis(axis === 'across' ? 'down' : 'across');
+    else if (event.code === 'KeyT') navigate('current');
+    else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      navigate(event.key === 'PageUp' ? 'prev' : 'next', eventTarget(event, '.vh button') ?? undefined);
+    } else if (event.code === 'KeyN') panel.open(date, 'add');
+    else if (event.key === 'F2' && (cell || event.target === view.querySelector('[data-day-panel]')) && !event.shiftKey) panel.open(date, 'edit');
+    else if (event.key === 'Escape' && panel.date && !eventTarget(event, '[data-day-panel]')) void panel.close().catch(report);
+    else if (cell && event.key.startsWith('Arrow')) {
+      const target = step(date, event.key, axis);
+      const next = cells.get(target);
+      if (next && (cell.style.getPropertyValue('--w') === next.style.getPropertyValue('--w') ||
+          cell.style.getPropertyValue('--d') === next.style.getPropertyValue('--d'))) {
+        focusDate(target);
+        next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
-    }
-    view.querySelector('.sub')!.textContent = `${+month.slice(0, 4)}년 ${+month.slice(5, 7)}월 · 열=주차, 행=요일`;
-    weekendButton.classList.toggle('on', weekends);
-    weekendButton.setAttribute('aria-pressed', String(weekends));
-    grid.style.setProperty('--mi-month-weeks', String(cols.length));
-    dates = [];
-    grid.innerHTML = '<div class="hd"></div>' + cols.map(date => `<div class="hd">${isoWeek(date).week}주 · ${shortDate(date)}~</div>`).join('') +
-      Array.from({ length: weekends ? 7 : 5 }, (_, i) => `<div class="wd">${'월화수목금토일'[i]}</div>` + cols.map(monday => {
-        const date = addDays(monday, i);
-        dates.push(date);
-        const rows = issues.get(date)?.sort(byIssueId) ?? [];
-        const count = counts.get(date);
-        return `<div class="c${!date.startsWith(end) ? ' out' : ''}${date === ctx.today ? ' tod' : ''}" data-day="${date}" tabindex="-1">
-          <button type="button" data-day-open aria-label="${shortDate(date)} 일지 열기" aria-keyshortcuts="F2" title="일지 열기 · F2 칸 편집">
-          <span class="dn">${+date.slice(8)} <span class="meta" data-count>${count ? `· 기록 ${count}` : ''}</span></span>
-          ${rows.slice(0, 3).map(issue => `<span class="it${issue.status === 'done' ? ' dn2' : ''}" draggable="true" data-iss="${escapeHTML(issue.id)}">${issue.due === date && issue.planned !== date ? '<span class="red">납기</span> ' : ''}${markHTML(issue.mark)}${escapeHTML(issue.title)}</span>`).join('')}
-          </button><button type="button" data-mini-edit aria-label="${shortDate(date)} 일지 편집">편집</button>
-          ${rows.length ? `<button type="button" class="meta" data-issues-expand="${date}" aria-label="${shortDate(date)} 이슈 펼치기">${rows.length > 3 ? '+' + (rows.length - 3) : '목록'}</button>` : ''}
-          <div class="mi-month-issue-tools"><button type="button" class="btn ghost" data-issues-day="${date}" aria-label="${shortDate(date)} 이슈 추가">이슈 추가</button></div></div>`;
-      }).join('')).join('');
-    if (focusedDate) (findCell(focusedDate)?.querySelector<HTMLButtonElement>(focusTarget) ?? weekendButton).focus({preventScroll:true});
-    for (const date of dates) if (!versions.has(date)) void loadCount(date).catch(report);
-    if (shownIssues) issuePanels.get(shownIssues)?.draw();
-  };
-  const changeCalendar = async (nextMonth: string, showWeekends: boolean, trigger: HTMLButtonElement) => {
-    const active = editing;
-    const first = isoWeek(nextMonth).monday;
-    const last = addDays(mondayColumns(nextMonth).at(-1)!, showWeekends ? 6 : 4);
-    const hidesEditor = active && (active.date < first || active.date > last ||
-      (!showWeekends && active.date > addDays(isoWeek(active.date).monday, 4)));
-    if (hidesEditor && (!await close() || signal.aborted)) return;
-    if (showWeekends !== weekends) {
-      weekends = showWeekends;
-      void ctx.data.remember('calendarWeekends', weekends).catch(report);
-    }
-    month = nextMonth;
-    draw();
-    if (shownIssues && !dates.includes(shownIssues)) {
-      issuePanels.get(shownIssues)!.panel.hidden = true;
-      shownIssues = '';
-      trigger.focus();
-    }
-    if (hidesEditor) trigger.focus();
-  };
-  view.addEventListener('click', event => {
-    if (eventTarget(event, '[data-a="wkend"]') === weekendButton) {
-      void changeCalendar(month, !weekends, weekendButton).catch(report);
-      return;
-    }
-    if (eventTarget(event, '[data-a="current"]') === currentButton) {
-      void changeCalendar(`${ctx.today.slice(0, 7)}-01`, weekends, currentButton).catch(report);
-      return;
-    }
-    const date = eventTarget(event, '[data-day]')?.dataset.day;
-    if (!date) return;
-    const add = eventTarget(event, '[data-issues-day]');
-    if (add || eventTarget(event, '[data-issues-expand]')) {
-      toggleIssues(date, !!add);
-      return;
-    }
-    if (eventTarget(event, '[data-mini-edit]')) { void edit(date).catch(report); return; }
-    void close().then(done => {
-      if (done && !signal.aborted) ctx.open(date === ctx.today ? 'today' : 'day', date === ctx.today ? undefined : date);
-    }).catch(report);
-  }, { signal });
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true, signal });
+
   const unsubscribe = ctx.data.subscribe(path => {
-    if (!path || path.startsWith('MI/이슈/')) draw();
-    else {
-      const date = dates.find(value => journalPath(value) === path);
-      if (date) void loadCount(date).catch(report);
-      else if (path.startsWith('MI/일지/')) { counts.clear(); versions.clear(); }
+    if (!path || path.startsWith('MI/이슈/')) indexIssues();
+    else if (path.startsWith('MI/일지/')) {
+      const date = path.slice(-13, -3);
+      if ((journals.has(date) || pending.has(date) || cells.has(date)) && journalPath(date) === path) void load(date, true);
     }
   });
-  bindCalendarDrop(view, ctx, signal, draw);
+  bindCalendarDrop(view, ctx, signal, indexIssues, panel.flush);
   draw();
-  return () => { controller.abort(); editing?.cleanup?.(); unsubscribe(); };
+  return () => {
+    controller.abort();
+    observer.disconnect();
+    unsubscribe();
+    view.classList.remove('mi-month');
+  };
 };

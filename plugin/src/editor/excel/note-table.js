@@ -10,6 +10,7 @@ import {
 } from "../../core/markdown/excel/note-table-range.js";
 import { blockSources, clipboardToTable, escapeInline, pasteNotes, tableBlockToSource } from "../../core/markdown/excel/paste-html.js";
 import { sumCells } from "../../core/ribbonTable";
+import { trackColumnResize } from "./column-resize.js";
 const plainCellSource = text => cellSource(escapeInline(text));
 
 // Inside a table cell the innermost scope wins: these keys edit the table, not the note columns (V-008).
@@ -599,22 +600,14 @@ export function mountTable(block, table, host) {
     if (!colWidths) colWidths = [...grid.querySelectorAll("thead th")].map(th => Math.round(th.getBoundingClientRect().width));
     const startX = event.clientX;
     const startWidth = colWidths[column];
-    handle.setPointerCapture(event.pointerId);
-    handle.dataset.active = "1";
-    const move = e => {
+    const started = trackColumnResize(handle, event, e => {
       colWidths[column] = Math.max(MIN_COL, Math.round(startWidth + e.clientX - startX));
       applyWidths();
-    };
-    const up = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
+    }, () => {
       handle.removeAttribute("data-active");
       announce("열 너비는 이 화면에서만 유지돼요");
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
+    });
+    if (started) handle.dataset.active = "1";
   });
   grid.addEventListener("dblclick", event => {
     if (!event.target.closest(".note-table-resize")) return;

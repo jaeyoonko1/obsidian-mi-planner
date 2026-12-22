@@ -1,5 +1,15 @@
 # 작업 기록
 
+## 2026-12-23 · WP-49 · 0.7.2 월간 일지
+
+- 회귀 수정으로 `plugin/src/editor/keys.ts`에서 비모달 날짜 창의 찾기 단축키를 허용하고 `plugin/styles/month.css`에서 줄 높이와 다른 달 칸의 호버를 바로잡았다. `plugin/test/product-browser.test.ts`에 단축키 검사를 추가했다. 빌드와 단위·Chromium 265건 통과.
+- 월간 일지에서 요일을 가로·세로로 바꾸고 마지막 방향을 기억한다. 날짜별 일지와 이슈를 한 칸에 표시하고, 날짜 창에서 일지 편집과 이슈 추가를 함께 처리한다. [구현 계획](superpowers/plans/2026-12-22-month-journal.md) · [결정 O-46](decisions.md)
+- `plugin/src/views/month.ts`에서 파일이 없는 날의 읽기를 생략하고 대기 중인 읽기가 없으면 즉시 표시한다. 칸 높이는 기존 ResizeObserver로 측정하고, 줄 수가 바뀌어도 내용이 모두 들어가는 칸은 다시 그리지 않는다.
+- `plugin/src/editor/excel/`의 `column-resize.js`, `note-table.js`, `note-excel.js`와 `plugin/src/ui/recentShelf.ts`에서 열 너비를 조절하는 동안만 호버와 최근 노트 셸프를 억제한다. `plugin/styles/interaction.css`의 body 하위 탐색을 없애고 `calendar-extra.css`와 `month.css`의 오른쪽 패널 판정을 형제로 한정했다.
+- 빌드와 단위·Chromium 264건 통과. 오프라인 합성 화면에서 빈 달의 일지 읽기 35회 → 0회, 캐시된 일지 즉시 표시, 오른쪽 패널 접기 전후 여백, 두 종류 표의 종료·취소 처리를 확인했다.
+- 0.7.1의 상태 표시줄 여백과 월간 일지의 아래 여백이 겹쳐 Graphite에서 40px이 77px로 늘던 것을 합쳐서 40px로 맞췄다(`styles/month.css`, `qa/month.spec.ts`). 검증(0.7.1 위, 격리 Obsidian 1.13.7): 빌드, 단위·Chromium 444건 통과. `month` 15건, `update` 2건, `editor011`의 WP25-6 8건 통과. `today`·`must-fix`·`access011`·`aurora*`·`consistency`·`hover`·`journal011`·`motion`·`wp24-ui`·`issue-inline` 95건 중 91건이 통과하고 `access011` 1건과 `today` 3건은 `illegal access`로 실패했다가 재실행에서 통과했다. 이 회귀 95건과 WP25-6은 아래 여백을 고치기 전 빌드로 돌렸고, 고친 뒤에는 단위·`month`·`update`와 실패한 4건을 포함한 `today`·`access011` 일부를 다시 돌렸다. `illegal access`는 0.6.10에서도 났고 원인은 고치지 않았다. `excel20-paste`의 4초 시간 제한은 처음 전체 실행 다섯 번 중 네 번 넘었고, 단독 실행과 이후 전체 실행 두 번은 통과했다. 원인은 확인하지 않았다. 6천 문서 p95는 두 번 재서 달 이동 55·73ms(목표 100ms 달성), 방향 전환 19·18ms(목표 16ms 미달)다. 0.7.0 위에서는 102ms와 43ms였다. 따로 원인을 가리지 않았다.
+- 방향 전환은 스크립트보다 앱 전체의 스타일 재계산에 시간이 든다. 남은 원인은 Obsidian과 테마의 `:has()` 규칙과 큰 화면 트리다. 1440×900 [화면](../qa/screens/WP-49/)을 두 방향, 라이트·다크로 시안과 비교했다. 물리 한글 IME는 미실행이다.
+
 ## 2026-12-23 · WP-51·52 · 0.7.1 오늘 화면과 필수 수정
 
 - [계획](superpowers/plans/2026-12-22-today-redesign.md)에 따라 `core/today.ts`, `views/today.ts`·`todayTasks.ts`·`todayJournal.ts`·`todayMenu.ts`, `styles/today.css`로 화면을 새로 만들었다. 일지는 기존 LineEditor를 쓴다. 파일 형식 변경은 없다.

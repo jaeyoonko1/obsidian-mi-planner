@@ -359,7 +359,7 @@ test('Aurora calendar · mini home, month save, zoom, issue memo',async({},info)
     await week.locator('.le-t').first().click();
     await expect(week.locator('.mi-ribbon-mini')).toBeVisible();
     await nav(p).locator('[data-nav=month]').click();
-    const date=view.locator('[data-day="2026-12-14"]');
+    const date=view.locator('[data-day="2026-12-14"] [data-day-open]');
     await date.press('F2');
     const panel=view.locator('.mi-month-edit');
     await expect(panel.locator('.mi-ribbon-mini')).toBeVisible();

@@ -705,7 +705,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         [popup, toolbar, menu].forEach(hideWithMotion);
         return;
       }
-      if (!samePoint(selection.start, selection.end)) placeSelection(root, model.rows, caret(selection.end.index, selection.end.offset));
+      if (root.closest('.mi-month-edit')) root.dispatchEvent(new CustomEvent('mi-close-month-editor', { bubbles: true }));
+      else if (!samePoint(selection.start, selection.end)) placeSelection(root, model.rows, caret(selection.end.index, selection.end.offset));
       else root.blur();
     } else if (action === 'backspace' || action === 'delete') deletion(action, selection);
     else if (action === 'enter') breakLine(selection);
