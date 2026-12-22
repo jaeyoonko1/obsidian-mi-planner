@@ -22,6 +22,7 @@ export interface MiSettings {
   updateCheck: boolean;
   skipVersion: string;
   tocHidden: boolean;
+  officeEnabled: boolean;
   recentShelf: boolean;
   recentShelfCount: number;
   recentShelfFilter: ShelfFilter;
@@ -36,6 +37,7 @@ export function readSettings(value: unknown): MiSettings {
   const data = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   return {
     ...shelfSettings(data),
+    officeEnabled: data.officeEnabled !== false,
     name: typeof data.name === 'string' ? data.name : typeof data.me === 'string' ? data.me : '나',
     start: data.start === 'plan' ? 'plan' : 'today',
     density: data.density === 'normal' || data.density === 'cozy' ? data.density : 'compact',
@@ -126,6 +128,8 @@ export class MiSettingTab extends PluginSettingTab {
         count.setDesc(recentShelfCount + '장');
         update({ recentShelfCount });
       }));
+    new Setting(containerEl).setName('프레젠테이션 편집기').setDesc('PPTX와 POTX 파일을 엽니다. 플러그인을 다시 켜면 적용됩니다.')
+      .addToggle(toggle => toggle.setValue(current.officeEnabled).onChange(officeEnabled => update({ officeEnabled })));
     new Setting(containerEl).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
       .setValue(current.editorShortcuts).onChange(editorShortcuts => update({ editorShortcuts })));
     new Setting(containerEl).setName('빠른 추가 마지막 값 기억').addToggle(toggle => toggle

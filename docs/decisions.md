@@ -153,3 +153,12 @@ Obsidian 캐시가 우선한다. 캐시가 없으면 현재 경로에서 두 값
 2026-12-21. [사용자 확정 변경](../tools/orchestra/briefs/WP-47.md)에 따라 자동 표시는 전체화면에 한정한다. 창 모드에서도 ‘MI: 최근 노트 셸프 열기’ 명령을 쓸 수 있다. 기본 단축키는 없다. 플러그인 데이터에서 `recentShelf`는 기본 true, `recentShelfCount`는 5~15의 정수이며 기본 9, `recentShelfFilter`는 `all`(기본)·`note`·`journal`·`issue` 중 하나다.
 
 최근 순서는 링크 추천과 같은 파일 열기 시각과 수정 시각 중 더 늦은 값으로 정한다. 미리보기는 메모리에만 두고 파일 경로와 수정 시각이 일치할 때 재사용한다. 노트·일지·이슈 파일 형식과 기존 색인 저장 형식은 그대로 유지한다.
+
+## O-45 · 프레젠테이션 편집기 (WP-48)
+
+2026-12-22 오너 요청. pptx 편집기는 별도 플러그인 없이 MI-Planner 안에 둔다. 라이선스는 MIT를 유지한다. MIT인 PPTX Studio를 이식했고 고지는 `NOTICE.md`와 `main.js` 머리말에 남긴다. GPL·AGPL 편집기의 코드는 쓰지 않는다.
+
+- 런타임 의존성 0(O-16)을 유지한다. 압축은 `node:zlib`를 쓴다. 고치지 않은 파트는 압축된 바이트 그대로 저장한다.
+- 파일 바이트는 `OfficeSource`만 다룬다. 사내 문서 보호는 회사가 승인한 에이전트나 공식 API를 이 계약으로 연결한다. 권한은 명시하지 않으면 거부하고, 보호 문서의 평문은 디스크와 로그에 남기지 않는다.
+- 32MB 이하 파일은 동기로 읽는다. 비동기 읽기는 탭 배치가 끝날 때까지 약 65ms를 기다린다.
+- Office 클립보드는 `Art::GVML ClipFormat`, `Art::Table ClipFormat`, `PowerPoint 14.0 Slides Package`를 쓴다. 슬라이드 패키지의 presentation 형식은 `macroEnabled.main`이어야 PowerPoint가 받는다.

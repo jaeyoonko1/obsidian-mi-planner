@@ -15,6 +15,7 @@ Search issues, manage them on a Kanban board, and link them to journals, notes, 
 - **Structure** — View the same issues on multiple boards using hierarchies, groupings, or manual placement.
 - **Product Plans and Steps** — Preview and import Excel data, edit steps in a table, and see their linked issues.
 - **Note editor** — Manage child notes, images, formatting, and links. The `[[` link suggestions and **Ctrl+F** results update during Korean IME composition.
+- **PowerPoint editing** — Click a pptx link or embed in a note to open and edit it in a tab. Formatting, pictures, tables, equations and templates work, and slides, shapes, tables and charts copy to and from PowerPoint and Excel.
 - **Search palette** — Press **Ctrl+K** or **Ctrl+Space** to find issues, notes, and steps.
 - **Appearance** — Adjust text and control size with density and choose compact, normal, or wide line spacing. Views share one font and use macOS-style hover effects and transitions.
 - **New version notices** — Git installs show updates in the status bar and apply them with the **업데이트** (Update) button in plugin settings.

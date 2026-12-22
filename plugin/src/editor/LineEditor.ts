@@ -99,6 +99,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   const bind = { signal: abort.signal };
   const shell = document.createElement('div');
   shell.className = 'mi-editor';
+  ctx.mountOffice?.(shell, path, abort.signal);
   shell.innerHTML = editorMarkup();
   host.replaceChildren(shell);
   const root = shell.querySelector<HTMLElement>('.le')!;

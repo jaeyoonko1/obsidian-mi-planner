@@ -1,5 +1,29 @@
 # 작업 기록
 
+## 2026-12-22 · WP-48 · 0.7.0 통합, 실제 Office 왕복과 표시 보정
+
+- [G](../tools/orchestra/briefs/WP-48-G.md)는 표 스타일, 꺾인 연결선, 화살촉, 그림자, 도형 글자, 차트 서식 표시를 고쳤다. [H](../tools/orchestra/briefs/WP-48-H.md)는 실제 Office 1차 왕복에서 나온 결함(표 색, 슬라이드 패키지 형식, Excel 범위의 표 변환, 붙여넣은 차트 위치, 자리표시자 크기, 숨은 탭의 도구 막대)을 고쳤다.
+- 실제 PowerPoint 16.0·Excel 왕복은 `MI_OFFICE_LIVE=1`로 `qa/office-live.spec.ts`를 실행한다. 도형·표·슬라이드·Excel 범위·Excel 차트를 붙여 저장한 파일을 PowerPoint가 복구 창 없이 열었고, 복사한 도형과 슬라이드를 PowerPoint가 받았다.
+- 같은 PC 부하(CPU 50~70%)에서 5장 파일의 첫 화면은 중앙값 91~157ms, PowerPoint 자동화로 연 시간은 230ms다. 한가할 때 앞서 잰 값은 82ms와 135ms다. 두 값은 재는 방법이 달라 참고용이다. 50장 4.4MB는 94~117ms, 슬라이드 전환 p95 43ms, 입력 p95 13ms다.
+- 검증: 빌드, 단위 421건 통과. 격리 Obsidian 1.13.7에서 `office`와 기존 회귀(`editor011`, `note-tree`, `issue-peek`, `math`, `toc-slash`, `recent-shelf`, `web-link`, `update`)는 재실행을 포함해 모두 한 번 이상 통과했다. `recent-shelf`와 `issue-peek`에서 설정 창 종료 시의 `illegal access`가 간헐적으로 나며, 0.6.10의 `issue-peek`에서도 재현됐다. 원인은 고치지 않았다.
+- 남은 표시 차이는 그라데이션 중간 색과 차트 세로축 최댓값이다. 물리 한글 IME, 실제 보호 문서, 다른 Obsidian 버전은 미실행이다.
+
+## 2026-12-22 · WP-48 D · 수식과 클립보드 통합
+
+- [D 작업 지시](../tools/orchestra/briefs/WP-48-D.md)와 [통합 계획](superpowers/plans/2026-12-22-ppt-editor.md)에 따라 수식 표시·입력·재편집, 인라인 글자 보존, 정렬 기호, Office 개체·슬라이드 복사와 붙여넣기, HTML 표, 문서별 권한 검사를 연결했다.
+- 변경 범위는 `plugin/src/office/`의 clipboard·math·edit·ooxml·pptx·render·source·ui·view, `plugin/styles/office.css`, `plugin/test/office-math.test.ts`로 옮긴 수식 시험, `plugin/test/office-browser.test.ts`, `plugin/test/office/browser.ts`, `plugin/test/office/duplicateSlide.test.ts`, `qa/office.spec.ts`다. 외부 API·DB·설정·배포 변경은 없다.
+- 복사 표식은 마지막으로 쓴 형식과 바이트가 모두 같은지 비교한다. 시스템 쓰기가 실패하고 캐시도 금지된 문서는 원본을 지우지 않고 내부로만 복사한다. 여러 장을 그림으로 바꾸면 순서대로 한 PNG에 담는다. 슬라이드 잘라내기로 끊길 수 있는 링크는 같은 실행 취소에 포함했다.
+- `plugin`에서 `npx tsc`, `npm test` 408 통과·실패 0·기존 Plan/Excel 선택 시험 2건 생략. 대상 시험 52건, 미사용 식별자 검사, PPT 뷰 번들·QA 구문 검사 통과. 오프라인 Chromium의 가짜 소스와 클립보드로 다섯 fixture를 저장·재열기하고 원본·대상 테마, ID와 관계, 노트·링크, 권한, 인라인 수식과 실행 취소를 검사했다. [결과](../qa/results/office/)의 PPTX 9개와 ZIP 5개는 CRC·XML·관계·content type을 별도로 확인했다.
+- [1440×900 Chromium 화면](../qa/screens/WP-48/)은 라이트·다크 수식 창과 기본 화면이다. 기존 시안에는 PPT 화면이 없다. 실제 Office·Obsidian과 물리 IME는 지시에 따라 미실행이다. `qa/office.spec.ts`의 실제 Electron 왕복과 PowerPoint 복구 창·정렬 확인은 E에서 Claude가 맡는다. 별도 Markdown 내보내기와 다른 이름으로 저장 메뉴는 기반 뷰에 없다. 커밋과 배포는 하지 않았다.
+
+## 2026-12-22 · WP-48 F · PPT 열기, 저장과 화면
+
+- [F 요청](../tools/orchestra/briefs/WP-48-F.md)에 따라 `plugin/src/office/`의 `source/documents.ts`, `pptx/parse.ts`, `view/PptxView.ts`, `render/DeckViewer.ts`, `ui/Ribbon.ts`와 `plugin/styles/office.css`를 변경했다. `onLoadFile` 시작부터 첫 슬라이드를 맞춘 뒤 다음 프레임까지 잰다. 리본, 썸네일, 눈금자와 속성 창은 자리를 확보하고 첫 표시 후 붙인다. 24px 여백, 기본으로 꺼진 cm 눈금자, 리본 더 보기와 하단 조작부를 확인했다.
+- Obsidian이 DOM보다 먼저 처리하던 Ctrl+S를 PPT 뷰 Scope에서 받아 편집을 확정한 뒤 저장한다. `ooxml/zip.ts`는 기존 표 기반 CRC32를 재사용한다. `plugin/src/views/explorer.ts`는 숨은 탐색기의 강제 레이아웃을 줄였다. `office/register.ts`는 Live Preview의 기본 첨부 블록에도 삽입 카드를 연결한다. 파일 형식, 설정, 배포와 외부 API 변경은 없다.
+- `plugin/test/office-browser.test.ts`와 `qa/office.spec.ts`를 보강했다. `npx tsc` 통과, `npm test` 376 통과, 2 건너뜀(Excel HTML, 대형 Plan), 실패 0. 격리 Obsidian 1.13.7에서 office 1건과 note-tree 탐색기 2건 통과, 외부 요청 0건. 기본 GPU 프로세스 오류로 시험에서만 `--in-process-gpu`를 사용했다. [라이트](../qa/screens/WP-48/office-light.png)와 [다크](../qa/screens/WP-48/office-dark.png)를 1440×900에서 확인했다.
+- 최종 7회 중앙값은 5장 136.9ms, 50장 117.6ms였다. 5장은 읽기 대기 포함 71.3ms, ZIP 0.2ms, 파싱 3.9ms, DOM 0.8ms, 레이아웃 대기 포함 32.5ms, 다음 프레임 19.7ms, 표시 후 리본 1.8ms다. 24회씩 키 입력부터 렌더 후까지 측정한 p95는 전환 44.6ms, 글자 12.5ms였다. 부하에 따라 전환은 50ms를 넘기도 했다.
+- 5장 70ms 목표 미달. 다음은 실제 배포 환경에서 볼트 읽기와 탭 전환 대기를 분리 계측하는 일이다. 구버전 Obsidian, 물리 IME, Office 왕복, 커밋과 배포는 미실행이다.
+
 ## 2026-12-22 · WP-50 · 0.6.10 웹 링크
 
 - `plugin/src/{editor/links,host,main,settings}.ts`에서 웹 링크와 릴리스 주소를 재검증해 Electron으로 연다. `electron.d.ts`, esbuild 설정, 링크 단위 시험, `qa/{web-link,update}.spec.ts`, 버전 파일과 배포 도구를 갱신했다.

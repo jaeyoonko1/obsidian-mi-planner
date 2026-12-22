@@ -49,7 +49,9 @@ if (process.argv.includes('--test')) {
     platform: 'node',
     format: 'cjs',
     target: 'es2020',
-    external: ['obsidian', 'electron'],
+    external: ['obsidian', 'electron', '@codemirror/view'],
+    // The ported PPTX Studio license must travel with every copy of main.js.
+    banner: { js: '/*\n' + await readFile(resolve(root, '../NOTICE.md'), 'utf8').then(text => text.match(/MIT License[\s\S]*?SOFTWARE\./)[0]) + '\n*/' },
     ...(!watch && { minify: true, legalComments: 'none', keepNames: true }),
     outdir,
     plugins: [{

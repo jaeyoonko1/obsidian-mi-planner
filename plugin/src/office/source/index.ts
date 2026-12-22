@@ -1,0 +1,133 @@
+import type { FileSystemAdapter, TFile, Vault } from 'obsidian';
+import { readFileSync } from 'node:fs';
+import { todayInSeoul } from '../../core/dates';
+import { createHash, randomUUID } from 'node:crypto';
+
+export interface OfficePolicy { edit: boolean; copy: boolean; export: boolean; cache: boolean }
+export interface OfficeOpenResult { bytes: Uint8Array; policy: OfficePolicy; revision: string }
+export interface OfficeSource {
+  id: string;
+  label: string;
+  matches(file: OfficeFileRef, head: Uint8Array): boolean;
+  open(file: OfficeFileRef): Promise<OfficeOpenResult>;
+  save(file: OfficeFileRef, bytes: Uint8Array, revision: string): Promise<{ revision: string }>;
+}
+export interface OfficeFileRef { path: string; name: string; size: number; mtime: number }
+export class ProtectedDocument extends Error {
+  constructor() { super('보호된 문서'); }
+}
+
+const providers = new Map<string,OfficeSource>();
+export function registerOfficeSource(source: OfficeSource): () => void {
+  if (!source.id || source.id === 'vault' || providers.has(source.id)) throw new Error('문서 소스 ID를 확인하세요.');
+  providers.set(source.id,source);
+  return () => { if (providers.get(source.id) === source) providers.delete(source.id); };
+}
+
+export function resolveOfficeSource(file: OfficeFileRef, head: Uint8Array, fallback: OfficeSource): OfficeSource {
+  for (const source of providers.values()) if (source.matches(file,head.slice())) return source;
+  if (fallback.matches(file,head)) return fallback;
+  throw new ProtectedDocument();
+}
+
+const isZip = (b: Uint8Array) => b[0] === 80 && b[1] === 75 && b[2] === 3 && b[3] === 4;
+const revisionOf = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+const writes = new Map<string,Promise<void>>();
+
+async function read(vault: Vault, file: OfficeFileRef) {
+  const target = vault.getFileByPath(file.path);
+  if (!target) throw new Error('파일이 이동되었어요. 다시 열어 주세요.');
+  // An async read waits behind Obsidian's tab layout (about 65 ms for any size).
+  // shortcut: files over 32 MB stay async so a slow disk cannot freeze the window.
+  const adapter = vault.adapter as Partial<FileSystemAdapter> | undefined;
+  if (adapter?.getFullPath && target.stat.size <= 32 * 1024 * 1024) return new Uint8Array(readFileSync(adapter.getFullPath(file.path)));
+  return new Uint8Array(await vault.readBinary(target));
+}
+
+async function backup(vault: Vault, file: OfficeFileRef, data: Uint8Array) {
+  const path = 'MI/보관/'+todayInSeoul()+'/'+randomUUID()+'/'+file.path;
+  let folder = '';
+  for (const part of path.split('/').slice(0,-1)) {
+    folder = folder ? folder+'/'+part : part;
+    if (vault.getAbstractFileByPath(folder)) continue;
+    try { await vault.createFolder(folder); }
+    catch (error) { if (!vault.getAbstractFileByPath(folder)) throw error; }
+  }
+  await vault.createBinary(path,new Uint8Array(data).buffer);
+}
+
+export async function createUnique(vault: Vault, path: string, bytes: Uint8Array) {
+  let name = path;
+  for (let n=2; vault.getAbstractFileByPath(name); n++) name = path.replace(/(\.[^.]+)$/, ' ('+n+')$1');
+  return vault.createBinary(name, new Uint8Array(bytes).buffer);
+}
+
+export function vaultSource(vault: Vault): OfficeSource {
+  return createVaultSource(vault);
+}
+
+function createVaultSource(vault: Vault, initial?: Uint8Array): OfficeSource {
+  const backedUp = new Set<string>();
+  return {
+    id:'vault', label:'볼트',
+    matches: (file,head) => /\.p[op]tx$/i.test(file.name) && isZip(head),
+    async open(file) {
+      const bytes = initial ?? await read(vault,file);
+      initial = undefined;
+      if (!this.matches(file,bytes)) throw new ProtectedDocument();
+      return { bytes, policy:{edit:true,copy:true,export:true,cache:true}, revision:revisionOf(bytes) };
+    },
+    async save(file,bytes,revision) {
+      if (!/\.pptx$/i.test(file.name) || !isZip(bytes)) throw new ProtectedDocument();
+      const previous = writes.get(file.path) ?? Promise.resolve();
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      writes.set(file.path,pending);
+      try {
+        await previous;
+        const verify = async () => {
+          const current = await read(vault,file);
+          if (!isZip(current) || revisionOf(current) !== revision)
+            throw new Error('다른 곳에서 파일이 변경되었어요. 원본을 확인하고 다시 여세요.');
+          return current;
+        };
+        if (!backedUp.has(file.path)) {
+          await backup(vault,file,await verify());
+          backedUp.add(file.path);
+        }
+        await verify();
+        const target = vault.getFileByPath(file.path);
+        if (!target) throw new ProtectedDocument();
+        await vault.modifyBinary(target,new Uint8Array(bytes).buffer);
+        return {revision:revisionOf(bytes)};
+      } finally {
+        release();
+        if (writes.get(file.path) === pending) writes.delete(file.path);
+      }
+    },
+  };
+}
+
+export function fileRef(file: TFile): OfficeFileRef {
+  return { path:file.path, name:file.name, size:file.stat.size, mtime:file.stat.mtime };
+}
+
+export async function openOffice(vault: Vault, file: OfficeFileRef) {
+  const raw = await read(vault,file);
+  const fallback = createVaultSource(vault,raw);
+  const source = resolveOfficeSource(file,raw.slice(0,512),fallback);
+  const opened = await source.open(file);
+  if (!isZip(opened.bytes) || typeof opened.revision !== 'string' || !opened.revision) throw new ProtectedDocument();
+  const policy = Object.freeze({
+    edit:opened.policy?.edit === true, copy:opened.policy?.copy === true,
+    export:opened.policy?.export === true, cache:opened.policy?.cache === true,
+  });
+  let revision = opened.revision;
+  return {
+    bytes:opened.bytes, policy, protected:source !== fallback,
+    async save(bytes: Uint8Array) {
+      if (!policy.edit) throw new Error('읽기 전용 문서입니다.');
+      revision = (await source.save(file,bytes,revision)).revision;
+    },
+  };
+}

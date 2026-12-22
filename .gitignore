@@ -19,3 +19,4 @@ qa/screens/
 *.log
 .env*
 /run-WP-*.cmd
+qa/results/

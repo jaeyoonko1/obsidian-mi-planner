@@ -1,0 +1,1483 @@
+/* ---------------------------------------------------------------- layout */
+
+/*
+ * The deck view is a column: ribbon, viewer, and nothing else. The viewer takes
+ * whatever is left rather than a fixed height — a percentage here would add up
+ * to more than the pane once the ribbon is above it, and the whole view would
+ * scroll by exactly the ribbon's height.
+ */
+.pptx-view {
+	padding: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.pptx-viewer {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	outline: none;
+	background: var(--mi-bg-side);
+}
+
+.pptx-view > .pptx-viewer {
+	flex: 1 1 auto;
+	height: auto;
+}
+
+.pptx-viewer.is-compact {
+	height: 100%;
+	border: var(--mi-px-1) solid var(--mi-line);
+	border-radius: var(--mi-r-ctl);
+	overflow: hidden;
+}
+
+.pptx-body {
+	display: flex;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* --------------------------------------------------------------- toolbar */
+
+.pptx-toolbar {
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-12);
+	padding: var(--mi-px-4) var(--mi-px-8);
+	border-bottom: var(--mi-px-1) solid var(--mi-line);
+	background: var(--mi-bg);
+	flex: 0 0 auto;
+}
+
+.pptx-toolbar-group {
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-2);
+}
+
+.pptx-toolbar-right {
+	margin-left: auto;
+}
+
+.pptx-counter,
+.pptx-zoom-label {
+	font-size: var(--mi-t-xs);
+	color: var(--mi-muted);
+	font-variant-numeric: tabular-nums;
+	min-width: 3.5em;
+	text-align: center;
+	user-select: none;
+}
+
+.pptx-zoom-label {
+	cursor: pointer;
+}
+
+.pptx-zoom-label:hover {
+	color: var(--mi-text);
+}
+
+/* An unsaved deck gets a dot on the save button, the way a dirty tab does. */
+.pptx-save.is-dirty {
+	position: relative;
+	color: var(--mi-accent);
+}
+
+.pptx-save.is-dirty::after {
+	content: "";
+	position: absolute;
+	top: var(--mi-px-3);
+	right: var(--mi-px-3);
+	width: var(--mi-px-6);
+	height: var(--mi-px-6);
+	border-radius: 50%;
+	background: var(--mi-accent);
+}
+
+/* ----------------------------------------------------------- thumbnails */
+
+.pptx-rail {
+	flex: 0 0 calc(var(--mi-px-1) * 168);
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: var(--mi-px-8);
+	border-right: var(--mi-px-1) solid var(--mi-line);
+	background: var(--mi-bg);
+	display: flex;
+	flex-direction: column;
+	gap: var(--mi-px-8);
+}
+
+.pptx-thumb {
+	display: flex;
+	gap: var(--mi-px-4);
+	align-items: flex-start;
+	cursor: pointer;
+	border-radius: var(--mi-r-ctl);
+	padding: var(--mi-px-2);
+}
+
+.pptx-thumb:hover {
+	background: var(--mi-hover);
+}
+
+.pptx-thumb.is-active .pptx-thumb-frame {
+	outline: var(--mi-px-2) solid var(--mi-accent-strong);
+	outline-offset: var(--mi-px-1);
+}
+
+.pptx-thumb-label {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: var(--mi-px-2);
+}
+
+.pptx-thumb-number {
+	font-size: var(--mi-t-xs);
+	color: var(--mi-dim);
+	font-variant-numeric: tabular-nums;
+	min-width: 1.6em;
+	text-align: right;
+	padding-top: var(--mi-px-2);
+}
+
+/* A hidden slide: struck-through number, a mark under it, a faded picture. */
+.pptx-thumb.is-hidden-slide .pptx-thumb-number {
+	text-decoration: line-through;
+}
+
+.pptx-thumb-hidden {
+	display: flex;
+	color: var(--mi-dim);
+}
+
+.pptx-thumb-hidden svg {
+	width: var(--mi-px-12);
+	height: var(--mi-px-12);
+}
+
+.pptx-thumb.is-hidden-slide .pptx-thumb-frame {
+	opacity: 0.45;
+}
+
+.pptx-thumb-frame {
+	flex: 1 1 auto;
+	position: relative;
+	overflow: hidden;
+	border-radius: var(--mi-px-2);
+	background: var(--mi-bg);
+	box-shadow: 0 var(--mi-px-1) var(--mi-px-4) color-mix(in srgb, var(--mi-shelf-ink) 18%, transparent);
+}
+
+.pptx-thumb-frame > * {
+	transform-origin: top left;
+}
+
+/* A thumbnail is a picture of the slide; clicks belong to the rail item. */
+.pptx-thumb-frame > .pptx-slide {
+	pointer-events: none;
+}
+
+/* --------------------------------------------------------------- stage */
+
+.pptx-stage {
+	contain: layout paint style;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: clip;
+	display: flex;
+	padding: var(--mi-px-24);
+}
+
+.pptx-stage.is-zoomed {
+	overflow: auto;
+	scrollbar-width: none;
+}
+
+.pptx-viewer.is-compact .pptx-stage {
+	padding: 0;
+}
+
+.pptx-canvas {
+	position: relative;
+	flex: 0 0 auto;
+	margin: auto;
+}
+
+.pptx-slide {
+	transform-origin: top left;
+	box-shadow: 0 var(--mi-px-2) var(--mi-px-14) color-mix(in srgb, var(--mi-shelf-ink) 22%, transparent);
+	/* Slides carry their own colours; never let the Obsidian theme bleed in. */
+	color-scheme: light;
+}
+
+/* ---------------------------------------------------------------- notes */
+
+.pptx-notes {
+	flex: 0 0 auto;
+	max-height: 30%;
+	overflow-y: auto;
+	padding: var(--mi-px-8) var(--mi-px-12);
+	border-top: var(--mi-px-1) solid var(--mi-line);
+	background: var(--mi-bg);
+}
+
+.pptx-notes.is-hidden {
+	display: none;
+}
+
+.pptx-notes-title {
+	font-size: var(--mi-t-xs);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: var(--mi-dim);
+	margin-bottom: var(--mi-px-4);
+}
+
+.pptx-notes-body {
+	white-space: pre-wrap;
+	font-size: var(--mi-t-sm);
+	color: var(--mi-text);
+}
+
+.pptx-notes.is-empty .pptx-notes-body {
+	color: var(--mi-dim);
+	font-style: italic;
+}
+
+/* -------------------------------------------------------------- editing */
+
+/* Clicking selects a shape, so a stray drag must not start a text selection. */
+.pptx-view .pptx-slide {
+	user-select: none;
+}
+
+/* Embeds are read-only; there, selecting text to copy is the useful behaviour. */
+.pptx-viewer.is-compact .pptx-slide {
+	user-select: text;
+}
+
+.pptx-view .pptx-slide [data-selectable="1"] {
+	cursor: move;
+}
+
+.pptx-text[data-editable="1"] {
+	cursor: text;
+}
+
+.pptx-text.is-editing {
+	user-select: text;
+}
+
+.pptx-handle {
+	box-shadow: 0 var(--mi-px-1) var(--mi-px-3) color-mix(in srgb, var(--mi-shelf-ink) 30%, transparent);
+}
+
+.pptx-text.is-editing {
+	outline: var(--mi-px-2) solid var(--mi-accent);
+	outline-offset: var(--mi-px-2);
+	background: color-mix(in srgb, var(--mi-accent) 5%, transparent);
+	z-index: 10;
+}
+
+/*
+ * The caret is drawn outside the slide, in screen pixels, because the slide's
+ * fit-to-pane transform would otherwise scale the browser's own caret down to a
+ * grey hairline. The halo keeps it legible over dark artwork as well as light.
+ */
+.pptx-caret {
+	position: fixed;
+	width: var(--mi-px-2);
+	margin-left: calc(-1 * var(--mi-px-1));
+	z-index: 100;
+	pointer-events: none;
+	border-radius: var(--mi-px-1);
+	background: var(--mi-accent-strong, var(--mi-accent));
+	box-shadow:
+		0 0 0 var(--mi-px-1) color-mix(in srgb, var(--mi-html-paper) 85%, transparent),
+		0 0 var(--mi-px-3) color-mix(in srgb, var(--mi-shelf-ink) 45%, transparent);
+	animation: pptx-caret-blink 1.06s steps(1, end) infinite;
+}
+
+@keyframes pptx-caret-blink {
+	0%,
+	49% {
+		opacity: 1;
+	}
+	50%,
+	100% {
+		opacity: 0;
+	}
+}
+
+/* Where there is no caret to draw, such as over a highlighted range. */
+.pptx-caret.is-hidden {
+	display: none;
+}
+
+/* Taken away for a moment so the blink starts over when the caret moves. */
+.pptx-caret.is-restarting {
+	animation: none;
+}
+
+/* The box being typed in, whose own caret the painted one stands in for. */
+.pptx-caret-host {
+	caret-color: transparent;
+}
+
+.pptx-bullet {
+	cursor: default;
+}
+
+/* ------------------------------------------------------------- printing */
+
+/* The frame a deck is printed from: in the document, but taking up no room. */
+.pptx-print-frame {
+	position: fixed;
+	right: 0;
+	bottom: 0;
+	width: 0;
+	height: 0;
+	border: 0;
+}
+
+/* ------------------------------------------------------------- messages */
+
+.pptx-message {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--mi-px-8);
+	align-items: center;
+	justify-content: center;
+	min-height: 0;
+	padding: var(--mi-px-24);
+	color: var(--mi-muted);
+	text-align: center;
+}
+
+.pptx-error-title {
+	font-weight: var(--mi-w-bold);
+	color: var(--mi-text);
+}
+
+.pptx-error-detail {
+	font-size: var(--mi-t-sm);
+	max-width: 42em;
+}
+
+/* --------------------------------------------------------------- embeds */
+
+.pptx-embed {
+	display: block;
+	margin: var(--mi-px-12) 0;
+	resize: vertical;
+	overflow: hidden;
+	min-height: calc(var(--mi-px-1) * 120);
+}
+
+/* --------------------------------------------------------------- ribbon */
+
+.mi-office {
+	--mi-ribbon-tabs: calc(var(--mi-h-md) + var(--mi-px-1));
+	--mi-ribbon-body: calc(var(--mi-h-md) + var(--mi-h-tag) + var(--mi-px-6));
+}
+
+.pptx-ribbon-slot {
+	flex: 0 0 calc(var(--mi-ribbon-tabs) + var(--mi-ribbon-body) + var(--mi-px-1));
+}
+
+.pptx-ribbon-slot.is-collapsed {
+	flex-basis: calc(var(--mi-ribbon-tabs) + var(--mi-px-1));
+}
+
+.pptx-ribbon {
+	position: relative;
+	z-index: 6;
+	flex: 0 0 auto;
+	background: var(--mi-bg);
+	border-bottom: var(--mi-px-1) solid var(--mi-line);
+	user-select: none;
+}
+
+.pptx-ribbon-tabs {
+	display: flex;
+	gap: var(--mi-px-2);
+	height: var(--mi-ribbon-tabs);
+	padding: 0 var(--mi-px-6);
+	overflow-x: auto;
+	scrollbar-width: none;
+	border-bottom: var(--mi-px-1) solid var(--mi-line);
+}
+
+.pptx-ribbon-tab {
+	appearance: none;
+	cursor: pointer;
+}
+
+.pptx-ribbon-body {
+	display: flex;
+	align-items: stretch;
+	height: var(--mi-ribbon-body);
+	padding: var(--mi-px-3) var(--mi-px-6);
+	overflow: hidden;
+}
+
+.pptx-ribbon-group {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	padding: 0 var(--mi-px-8);
+	min-width: 0;
+}
+
+.pptx-ribbon-row {
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-2);
+	flex-wrap: nowrap;
+	height: var(--mi-ctl);
+	flex: 0 0 auto;
+}
+
+.pptx-ribbon-group-title {
+	font-size: var(--mi-t-xs);
+	height: var(--mi-h-tag);
+	color: var(--mi-muted);
+	text-align: center;
+	padding-top: var(--mi-px-2);
+	white-space: nowrap;
+}
+
+.pptx-ribbon-body > .pptx-ribbon-group {
+	border-inline-end: var(--mi-px-1) solid var(--mi-line);
+}
+
+.pptx-ribbon-btn {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--mi-px-4);
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: var(--mi-r-ctl);
+	padding: var(--mi-px-4) var(--mi-px-6);
+	height: var(--mi-ctl);
+	color: var(--mi-text);
+	cursor: pointer;
+	font-size: var(--mi-t-xs);
+	white-space: nowrap;
+}
+
+.pptx-ribbon-btn:hover {
+	background: var(--mi-hover);
+}
+
+.pptx-ribbon-btn.is-active {
+	background: var(--mi-sel, var(--mi-hover));
+	color: var(--mi-accent);
+}
+
+.pptx-ribbon-btn.is-disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.pptx-ribbon-btn.is-disabled:hover {
+	background: transparent;
+}
+
+.pptx-ribbon-icon {
+	display: inline-flex;
+	align-items: center;
+}
+
+.pptx-ribbon-icon .svg-icon {
+	width: var(--mi-px-16);
+	height: var(--mi-px-16);
+}
+
+.pptx-ribbon-caret .svg-icon {
+	width: var(--mi-px-11);
+	height: var(--mi-px-11);
+	opacity: 0.6;
+}
+
+.pptx-ribbon-sep {
+	width: var(--mi-px-1);
+	align-self: stretch;
+	background: var(--mi-line);
+	margin: var(--mi-px-2) var(--mi-px-4);
+}
+
+.pptx-ribbon-select {
+	height: var(--mi-ctl);
+	font-size: var(--mi-t-xs);
+	padding: 0 var(--mi-px-4);
+}
+
+/* The swatch under a colour button shows what clicking it would apply. */
+.pptx-ribbon-color {
+	flex-direction: column;
+	gap: var(--mi-px-1);
+	padding-bottom: var(--mi-px-2);
+}
+
+.pptx-ribbon-swatch {
+	width: var(--mi-px-16);
+	height: var(--mi-px-3);
+	border-radius: var(--mi-px-1);
+	border: var(--mi-px-1) solid var(--mi-line);
+}
+
+.pptx-ribbon-swatch.is-none {
+	background: repeating-linear-gradient(
+		45deg,
+		var(--mi-bg) 0 var(--mi-px-2),
+		var(--mi-dim) var(--mi-px-2) var(--mi-px-3)
+	);
+}
+
+.pptx-color-popup {
+	background: var(--mi-bg-side);
+	border: var(--mi-px-1) solid var(--mi-line);
+	border-radius: var(--mi-r-surface);
+	box-shadow: var(--mi-shadow);
+	padding: var(--mi-px-8);
+	z-index: var(--layer-menu);
+}
+
+.pptx-color-grid {
+	display: grid;
+	grid-template-columns: repeat(5, var(--mi-px-20));
+	gap: var(--mi-px-4);
+}
+
+.pptx-color-cell {
+	width: var(--mi-px-20);
+	height: var(--mi-px-20);
+	border-radius: var(--mi-px-3);
+	border: var(--mi-px-1) solid var(--mi-line);
+	cursor: pointer;
+}
+
+.pptx-color-cell:hover {
+	outline: var(--mi-px-2) solid var(--mi-accent-strong);
+	outline-offset: var(--mi-px-1);
+}
+
+.pptx-color-option {
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-6);
+	margin-top: var(--mi-px-6);
+	padding: var(--mi-px-4);
+	border-radius: var(--mi-r-ctl);
+	font-size: var(--mi-t-xs);
+	cursor: pointer;
+}
+
+.pptx-color-option:hover {
+	background: var(--mi-hover);
+}
+
+/* ----------------------------------------------------------- status bar */
+
+.pptx-statusbar {
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-8);
+	padding: var(--mi-px-2) var(--mi-px-8);
+	border-top: var(--mi-px-1) solid var(--mi-line);
+	background: var(--mi-bg);
+	flex: 0 0 auto;
+}
+
+.pptx-suggest-note {
+	font-size: var(--mi-t-xs);
+	color: var(--mi-dim);
+}
+
+/* Find and replace results. */
+.pptx-find-results {
+	max-height: 18em;
+	overflow-y: auto;
+	margin-top: var(--mi-px-8);
+}
+
+.pptx-find-count {
+	color: var(--mi-dim);
+	font-size: var(--mi-t-xs);
+	padding: var(--mi-px-4) 0;
+}
+
+.pptx-find-hit {
+	padding: var(--mi-px-4) var(--mi-px-8);
+	border-radius: var(--mi-r-ctl);
+	cursor: pointer;
+}
+
+.pptx-find-hit:hover {
+	background: var(--mi-hover);
+}
+
+.pptx-find-where {
+	font-size: var(--mi-t-xs);
+	color: var(--mi-dim);
+}
+
+.pptx-find-line {
+	font-size: var(--mi-t-sm);
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+/* Marquee and multi-selection outlines. */
+.pptx-marquee {
+	pointer-events: none;
+}
+
+/* A contextual tab disappears when it no longer applies to the selection. */
+.pptx-ribbon-tab.is-hidden {
+	display: none;
+}
+
+.pptx-ribbon-number {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--mi-px-3);
+	padding: 0 var(--mi-px-2);
+}
+
+.pptx-ribbon-number-label {
+	font-size: var(--mi-t-xs);
+	color: var(--mi-dim);
+	min-width: 1em;
+	text-align: right;
+}
+
+.pptx-ribbon-number input {
+	height: var(--mi-px-24);
+	font-size: var(--mi-t-xs);
+	padding: 0 var(--mi-px-4);
+}
+
+/* Table cells picked out for row, column and merge commands. */
+.pptx-cell-selected {
+	outline: var(--mi-px-2) solid var(--mi-accent-strong, var(--mi-accent));
+	outline-offset: calc(-1 * var(--mi-px-2));
+	background-image: linear-gradient(color-mix(in srgb, var(--mi-accent) 14%, transparent), color-mix(in srgb, var(--mi-accent) 14%, transparent));
+}
+
+/* Dragging a thumbnail to reorder the deck. */
+.pptx-thumb.is-dragging {
+	opacity: 0.4;
+}
+
+.pptx-thumb.is-drop-before {
+	box-shadow: inset 0 var(--mi-px-2) 0 0 var(--mi-accent-strong);
+}
+
+.pptx-thumb.is-drop-after {
+	box-shadow: inset 0 calc(-1 * var(--mi-px-2)) 0 0 var(--mi-accent-strong);
+}
+
+.pptx-rotate:active {
+	cursor: grabbing;
+}
+
+/* --------------------------------------------------------------- rulers */
+
+.pptx-canvas-area {
+	position: relative;
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+}
+
+.pptx-ruler {
+	position: absolute;
+	background: var(--mi-bg);
+	color: var(--mi-dim);
+	font-size: var(--mi-px-9);
+	z-index: 5;
+	overflow: hidden;
+	user-select: none;
+	touch-action: none;
+}
+
+.pptx-ruler-h {
+	top: 0;
+	left: var(--mi-px-18);
+	right: 0;
+	height: var(--mi-px-18);
+	border-bottom: var(--mi-px-1) solid var(--mi-line);
+	cursor: row-resize;
+}
+
+.pptx-ruler-v {
+	top: var(--mi-px-18);
+	left: 0;
+	bottom: 0;
+	width: var(--mi-px-18);
+	border-right: var(--mi-px-1) solid var(--mi-line);
+	cursor: col-resize;
+}
+
+.pptx-ruler-tick {
+	position: absolute;
+}
+
+.pptx-ruler-h .pptx-ruler-tick {
+	top: 0;
+	bottom: 0;
+	border-left: var(--mi-px-1) solid var(--mi-line);
+	padding-left: var(--mi-px-2);
+}
+
+.pptx-ruler-v .pptx-ruler-tick {
+	left: 0;
+	right: 0;
+	border-top: var(--mi-px-1) solid var(--mi-line);
+	padding-left: var(--mi-px-2);
+}
+
+.pptx-ruler-label {
+	display: block;
+	line-height: 1.4;
+	font-variant-numeric: tabular-nums;
+}
+
+.pptx-stage.has-rulers {
+	padding-top: calc(var(--mi-px-18) + var(--mi-px-24));
+	padding-left: calc(var(--mi-px-18) + var(--mi-px-24));
+}
+
+/* Guides are drawn inside the slide so they scale with it. */
+.pptx-user-guides {
+	mix-blend-mode: normal;
+}
+
+/* ------------------------------------------------------- selection pane */
+
+/*
+ * The strip you drag to widen the side pane. The pane's own left border is the
+ * line that is seen; this sits beside it purely to be grabbed, and only tints
+ * itself once the pointer is on it.
+ */
+.pptx-side-resizer {
+	flex: 0 0 var(--mi-px-5);
+	cursor: col-resize;
+	background: transparent;
+	transition: background 100ms ease-out;
+}
+
+.pptx-side-resizer:hover,
+.pptx-side-resizer.is-dragging {
+	background: var(--mi-accent-strong);
+}
+
+/* The shape list on top, the inspector below it; each scrolls on its own. */
+.pptx-side {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 calc(var(--mi-px-1) * 260);
+	/* The width is set on the element by the divider drag, so never grow past it. */
+	max-width: 100%;
+	border-left: var(--mi-px-1) solid var(--mi-line);
+	background: var(--mi-bg);
+	overflow: hidden;
+	min-height: 0;
+}
+
+.pptx-selection-pane {
+	display: flex;
+	flex-direction: column;
+	/* Its height is whatever the divider between the two sections was left at. */
+	flex: 0 0 auto;
+	min-height: 0;
+}
+
+/* With the inspector folded away, the list takes everything that is left. */
+.pptx-selection-pane.is-flexible {
+	flex: 1 1 auto;
+}
+
+.pptx-selection-pane.is-collapsed,
+.pptx-inspector-pane.is-collapsed {
+	flex: 0 0 auto;
+}
+
+.pptx-selection-pane.is-collapsed .pptx-pane-list,
+.pptx-inspector-pane.is-collapsed .pptx-inspector-body {
+	display: none;
+}
+
+/* The line between the two sections; the inspector's own border is what shows. */
+.pptx-pane-splitter {
+	flex: 0 0 var(--mi-px-5);
+	cursor: row-resize;
+	background: transparent;
+	transition: background 100ms ease-out;
+}
+
+.pptx-pane-splitter:hover,
+.pptx-pane-splitter.is-dragging {
+	background: var(--mi-accent-strong);
+}
+
+.pptx-pane-splitter.is-hidden {
+	display: none;
+}
+
+.pptx-inspector-pane {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	border-top: var(--mi-px-1) solid var(--mi-line);
+}
+
+.pptx-pane-copy {
+	padding: var(--mi-px-2);
+}
+
+.pptx-pane-copy .svg-icon {
+	width: var(--mi-px-14);
+	height: var(--mi-px-14);
+}
+
+/* Values are here to be read off and pasted into a script, so let them select. */
+.pptx-inspector-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 0 var(--mi-px-8) var(--mi-px-8);
+	user-select: text;
+}
+
+.pptx-props {
+	display: flex;
+	flex-direction: column;
+}
+
+.pptx-prop {
+	display: flex;
+	gap: var(--mi-px-6);
+	font-size: var(--mi-t-xs);
+	line-height: 1.55;
+}
+
+.pptx-prop-key {
+	flex: 0 0 36%;
+	color: var(--mi-dim);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pptx-prop-value {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-family: var(--mi-mono);
+	word-break: break-word;
+}
+
+.pptx-prop-value.is-editable {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--mi-px-1) var(--mi-px-4);
+}
+
+/* A field that reads as text until you click it, so the pane stays a readout. */
+.pptx-prop-input {
+	/* The EMU note drops to its own line rather than squeezing the field. */
+	flex: 1 1 calc(var(--mi-px-1) * 70);
+	min-width: 0;
+	height: var(--mi-px-20);
+	padding: 0 var(--mi-px-3);
+	background: transparent;
+	border: var(--mi-px-1) solid transparent;
+	border-radius: var(--mi-r-ctl);
+	font-family: var(--mi-mono);
+	font-size: var(--mi-t-xs);
+	color: var(--mi-text);
+}
+
+.pptx-prop-input:hover {
+	border-color: var(--mi-line);
+}
+
+.pptx-prop-input:focus {
+	border-color: var(--mi-accent-strong);
+	background: var(--mi-bg);
+	outline: none;
+}
+
+.pptx-prop-note {
+	flex: 0 0 auto;
+	color: var(--mi-dim);
+	font-size: var(--mi-px-10);
+	white-space: nowrap;
+}
+
+.pptx-pane-note {
+	margin-top: var(--mi-px-4);
+	font-size: var(--mi-t-xs);
+	color: var(--mi-dim);
+}
+
+.pptx-xml {
+	margin: var(--mi-px-8) 0 0;
+	padding: var(--mi-px-4);
+	background: var(--mi-bg-side);
+	border-radius: var(--mi-r-ctl);
+	font-size: var(--mi-px-11);
+	line-height: 1.4;
+	white-space: pre;
+	overflow: auto;
+	max-height: 46vh;
+	tab-size: 2;
+}
+
+/* The whole bar folds the section, so it reads and behaves as one control. */
+.pptx-pane-title {
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-4);
+	font-size: var(--mi-t-xs);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: var(--mi-dim);
+	padding: var(--mi-px-8) var(--mi-px-8) var(--mi-px-4);
+	cursor: pointer;
+	user-select: none;
+}
+
+.pptx-pane-title:hover {
+	color: var(--mi-muted);
+}
+
+.pptx-pane-heading {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pptx-pane-chevron {
+	display: inline-flex;
+	align-items: center;
+}
+
+.pptx-pane-chevron .svg-icon {
+	width: var(--mi-px-12);
+	height: var(--mi-px-12);
+}
+
+.pptx-pane-list {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	padding: 0 var(--mi-px-4) var(--mi-px-8);
+}
+
+.pptx-pane-row {
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-2);
+	padding: var(--mi-px-2) var(--mi-px-4);
+	border-radius: var(--mi-r-ctl);
+	cursor: pointer;
+	font-size: var(--mi-t-xs);
+}
+
+.pptx-pane-row:hover {
+	background: var(--mi-hover);
+}
+
+.pptx-pane-row.is-selected {
+	background: var(--mi-sel, var(--mi-hover));
+	color: var(--mi-accent);
+}
+
+.pptx-pane-row.is-hidden .pptx-pane-name {
+	opacity: 0.45;
+	font-style: italic;
+}
+
+.pptx-pane-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pptx-pane-eye .svg-icon,
+.pptx-pane-move .svg-icon {
+	width: var(--mi-px-14);
+	height: var(--mi-px-14);
+}
+
+.pptx-pane-move,
+.pptx-pane-eye {
+	opacity: 0.55;
+	flex: 0 0 auto;
+	padding: var(--mi-px-1);
+}
+
+.pptx-pane-row:hover .pptx-pane-move,
+.pptx-pane-row:hover .pptx-pane-eye {
+	opacity: 1;
+}
+
+.pptx-pane-rename {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: var(--mi-t-xs);
+	height: var(--mi-px-20);
+	padding: 0 var(--mi-px-4);
+}
+
+.pptx-pane-empty {
+	padding: var(--mi-px-8);
+	color: var(--mi-dim);
+	font-size: var(--mi-t-xs);
+}
+
+/* ---------------------------------------------- ribbon: collapse & compact */
+
+.pptx-ribbon-tabs {
+	position: relative;
+}
+
+.pptx-ribbon-collapse {
+	margin-left: auto;
+	align-self: center;
+	padding: var(--mi-px-2) var(--mi-px-4);
+}
+
+.pptx-ribbon-collapse .svg-icon {
+	width: var(--mi-px-14);
+	height: var(--mi-px-14);
+}
+
+/* ----------------------------------------------- floating selection toolbar */
+
+.pptx-context-toolbar {
+	position: fixed;
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-1);
+	padding: var(--mi-px-3);
+	background: var(--mi-bg-side);
+	border: var(--mi-px-1) solid var(--mi-line);
+	border-radius: var(--mi-r-surface);
+	box-shadow: var(--mi-shadow);
+	z-index: var(--layer-popover, 30);
+}
+
+.pptx-ctx-btn {
+	appearance: none;
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--mi-px-26);
+	height: var(--mi-ctl);
+	padding: 0;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	border-radius: var(--mi-r-ctl);
+	color: var(--mi-text);
+	cursor: pointer;
+}
+
+.pptx-ctx-btn:hover {
+	background: var(--mi-hover);
+}
+
+.pptx-ctx-btn.is-active {
+	background: var(--mi-sel, var(--mi-hover));
+	color: var(--mi-accent);
+}
+
+.pptx-ctx-btn .svg-icon {
+	width: var(--mi-px-16);
+	height: var(--mi-px-16);
+}
+
+.pptx-ctx-btn.has-menu::after {
+	content: "";
+	position: absolute;
+	right: var(--mi-px-2);
+	bottom: var(--mi-px-2);
+	border-left: var(--mi-px-3) solid transparent;
+	border-top: var(--mi-px-3) solid currentColor;
+	opacity: 0.5;
+}
+
+.pptx-ctx-swatch {
+	position: absolute;
+	left: var(--mi-px-5);
+	right: var(--mi-px-5);
+	bottom: var(--mi-px-3);
+	height: var(--mi-px-3);
+	border-radius: var(--mi-px-1);
+	border: var(--mi-px-1) solid var(--mi-line);
+}
+
+.pptx-ctx-swatch.is-none {
+	background: repeating-linear-gradient(
+		45deg,
+		var(--mi-bg) 0 var(--mi-px-2),
+		var(--mi-dim) var(--mi-px-2) var(--mi-px-3)
+	);
+}
+
+.pptx-ctx-sep {
+	width: var(--mi-px-1);
+	align-self: stretch;
+	margin: var(--mi-px-2) var(--mi-px-3);
+	background: var(--mi-line);
+}
+
+/* ------------------------------------------------------- canvas feedback */
+
+/* A faint outline on hover says "this is a thing you can pick up". */
+.pptx-view .pptx-slide [data-selectable="1"]:hover {
+	outline: var(--mi-px-1) solid color-mix(in srgb, var(--mi-accent) 45%, transparent);
+	outline-offset: 0;
+}
+
+.pptx-status {
+	font-size: var(--mi-t-xs);
+	color: var(--mi-dim);
+	margin-left: var(--mi-px-8);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 40%;
+}
+
+/* ------------------------------------------------------------ presenting */
+
+/*
+ * The slide show covers everything, fullscreen or not: the same fixed box is
+ * the fullscreen element when the platform grants it and a window-sized cover
+ * when it does not.
+ */
+.pptx-presenter {
+	position: fixed;
+	inset: 0;
+	z-index: var(--layer-modal);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	background: var(--mi-shelf-ink);
+	outline: none;
+	cursor: none;
+}
+
+.pptx-presenter.is-showing-controls {
+	cursor: default;
+}
+
+.pptx-presenter-frame {
+	position: relative;
+	flex: none;
+	overflow: hidden;
+}
+
+.pptx-presenter-layer {
+	position: absolute;
+	inset: 0;
+	transform-origin: center;
+}
+
+.pptx-presenter-layer > .pptx-slide {
+	position: absolute;
+	top: 0;
+	left: 0;
+}
+
+.pptx-presenter-end {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--mi-shelf-ink);
+}
+
+.pptx-presenter-end-text {
+	color: color-mix(in srgb, var(--mi-html-paper) 70%, transparent);
+	font-size: var(--mi-t-md);
+}
+
+.pptx-presenter-controls {
+	position: absolute;
+	left: var(--mi-px-16);
+	bottom: var(--mi-px-16);
+	display: flex;
+	align-items: center;
+	gap: var(--mi-px-4);
+	padding: var(--mi-px-2) var(--mi-px-8);
+	border-radius: var(--mi-r-surface);
+	background: color-mix(in srgb, var(--mi-shelf-ink) 60%, transparent);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 160ms ease-out;
+}
+
+.pptx-presenter.is-showing-controls .pptx-presenter-controls {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+/* Without a pointer to move there is no other way to find them. */
+@media (hover: none) {
+	.pptx-presenter-controls {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+
+.pptx-presenter-btn {
+	color: color-mix(in srgb, var(--mi-html-paper) 85%, transparent);
+}
+
+.pptx-presenter-btn:hover {
+	color: var(--mi-html-paper);
+}
+
+.pptx-presenter-counter {
+	min-width: 4em;
+	text-align: center;
+	color: color-mix(in srgb, var(--mi-html-paper) 75%, transparent);
+	font-size: var(--mi-t-sm);
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- motion */
+
+/*
+ * Motion is only used to explain a change: which way the deck moved, that a
+ * slide was added, that a toolbar belongs to the thing under it. Anything that
+ * fires while typing or dragging is deliberately left alone.
+ */
+.pptx-canvas.is-enter-forward > .pptx-slide {
+	animation: pptx-slide-in-forward 100ms ease-out;
+}
+
+.pptx-canvas.is-enter-back > .pptx-slide {
+	animation: pptx-slide-in-back 100ms ease-out;
+}
+
+@keyframes pptx-slide-in-forward {
+	from {
+		opacity: 0.9;
+		translate: 0 var(--mi-px-10);
+	}
+}
+
+@keyframes pptx-slide-in-back {
+	from {
+		opacity: 0.9;
+		translate: 0 calc(-1 * var(--mi-px-10));
+	}
+}
+
+.pptx-thumb.is-new .pptx-thumb-frame {
+	animation: pptx-thumb-in 420ms ease-out;
+}
+
+@keyframes pptx-thumb-in {
+	from {
+		opacity: 0;
+		transform: scale(0.9);
+	}
+	60% {
+		outline: var(--mi-px-2) solid var(--mi-accent-strong);
+		outline-offset: var(--mi-px-1);
+	}
+}
+
+.pptx-thumb {
+	transition: background 120ms ease-out;
+}
+
+.pptx-context-toolbar {
+	transition:
+		opacity 110ms ease-out,
+		transform 110ms ease-out;
+}
+
+.pptx-context-toolbar.is-hidden {
+	opacity: 0;
+	transform: translateY(var(--mi-px-4));
+	pointer-events: none;
+}
+
+.pptx-ribbon.is-collapsed .pptx-ribbon-body { display: none; }
+
+.pptx-ribbon-btn,
+.pptx-ctx-btn,
+.pptx-ribbon-tab {
+	transition:
+		background 100ms ease-out,
+		color 100ms ease-out;
+}
+
+/* Someone who has asked for less motion gets none of it. */
+@media (prefers-reduced-motion: reduce) {
+	.pptx-canvas.is-enter-forward > .pptx-slide,
+	.pptx-canvas.is-enter-back > .pptx-slide,
+	.pptx-thumb.is-new .pptx-thumb-frame,
+	/* A caret that does not blink is still a caret; it just sits there. */
+	.pptx-caret {
+		animation: none;
+	}
+
+	.pptx-context-toolbar,
+	.pptx-presenter-controls,
+	.pptx-ribbon-body,
+	.pptx-thumb,
+	.pptx-ribbon-btn,
+	.pptx-ctx-btn,
+	.pptx-ribbon-tab {
+		transition: none;
+	}
+}
+
+.mi-office.pptx-view { contain: layout paint style; padding: 0; font: var(--mi-t-md)/1.4 var(--mi-font); color: var(--mi-text); }
+.mi-office .pptx-ribbon :is(button, select, input) {
+  flex: none;
+  height: var(--mi-h-sm);
+  min-height: var(--mi-h-sm);
+  font: var(--mi-t-sm)/1.4 var(--mi-font);
+  border-radius: var(--mi-r-ctl);
+  box-shadow: none;
+}
+.mi-office .pptx-ribbon button {
+  border: 0;
+  color: var(--mi-muted);
+  background: transparent;
+  padding: 0 var(--mi-px-6);
+}
+.mi-office .pptx-ribbon button.pptx-ribbon-tab {
+  height: var(--mi-h-md);
+  padding: 0 var(--mi-px-12);
+  border-radius: 0;
+}
+.mi-office .pptx-ribbon button.pptx-ribbon-tab.is-active {
+  box-shadow: inset 0 calc(-1 * var(--mi-px-2)) var(--mi-accent);
+  color: var(--mi-text);
+  font-weight: var(--mi-w-medium);
+}
+.mi-office .pptx-ribbon button:hover:not(:disabled) { color: var(--mi-text); }
+.mi-office .pptx-ribbon button:not(.pptx-ribbon-tab):hover:not(:disabled) { background: var(--mi-hover); }
+.mi-office .pptx-ribbon button.pptx-ribbon-btn.is-active { color: var(--mi-accent); }
+.mi-office .pptx-ribbon-group { flex: none; }
+.mi-office .pptx-ribbon-more { align-self: center; margin-left: var(--mi-px-6); white-space: nowrap; }
+.mi-office .pptx-ribbon-overflow {
+  position: absolute;
+  top: 100%;
+  right: var(--mi-px-6);
+  width: max-content;
+  max-width: calc(100% - var(--mi-px-12));
+  max-height: 50vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--mi-px-8);
+  border-radius: var(--mi-r-surface);
+  border: var(--mi-px-1) solid var(--mi-line);
+  background: var(--mi-bg);
+  box-shadow: 0 var(--mi-px-4) var(--mi-px-14) color-mix(in srgb, var(--mi-shelf-ink) 15%, transparent);
+}
+.mi-office .pptx-ribbon-overflow .pptx-ribbon-row {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--mi-h-md);
+}
+.mi-office .pptx-ribbon-overflow .pptx-ribbon-group + .pptx-ribbon-group {
+  border-top: var(--mi-px-1) solid var(--mi-line);
+  padding-top: var(--mi-px-6);
+}
+.mi-office .pptx-ribbon [hidden] { display: none; }
+.mi-office .pptx-statusbar { height: calc(var(--mi-h-md) + var(--mi-px-4)); }
+.mi-office .pptx-statusbar .pptx-toolbar-right {
+  margin-left: 0;
+  padding-left: var(--mi-px-8);
+  border-left: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-office .pptx-statusbar .pptx-status { order: 1; }
+.mi-office .pptx-statusbar button { height: var(--mi-h-sm); border-radius: var(--mi-r-ctl); }
+.mi-office .pptx-thumb {
+  flex: none; height: auto; width: 100%; border: 0; box-shadow: none;
+  background: transparent; white-space: normal; font-weight: var(--mi-w-regular);
+}
+.mi-office .pptx-thumb:hover { background: var(--mi-hover); }
+.mi-office .pptx-thumb-frame { min-width: 0; aspect-ratio: 16 / 9; }
+.mi-office .pptx-thumb-frame > .pptx-slide { position: absolute !important; inset: 0; text-align: initial; }
+.mi-office .pptx-zoom-label, .pptx-find-hit, .pptx-color-cell, .pptx-pane-title {
+  box-shadow: none; height: auto; border: 0; background: transparent;
+}
+.pptx-find-hit { width: 100%; display: block; text-align: start; white-space: normal; }
+.markdown-source-view .file-embed:has(> .mi-office-card) > .file-embed-title { display: none; }
+.mi-office-card, .mi-root button.mi-office-card {
+  display: inline-flex; flex-direction: column; height: auto; max-width: 100%; align-items: start;
+  padding: var(--mi-px-6); gap: var(--mi-px-4); vertical-align: middle; cursor: pointer;
+  border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface);
+  color: var(--mi-accent); background: var(--mi-bg); font: var(--mi-t-sm)/1.4 var(--mi-font);
+  box-shadow: none; white-space: normal; overflow-wrap: anywhere;
+}
+.mi-office-card:hover { border-color: var(--mi-accent); }
+.mi-office-card canvas { width: min(100%, calc(var(--mi-ctl) * 14)); height: auto; pointer-events: none; }
+.mi-office-no-copy, .mi-office-no-copy * { -webkit-user-drag: none; }
+.mi-office-no-copy :not([contenteditable=true], [contenteditable=true] *) { user-select: none; }
+
+.mi-office .pptx-math { display: inline-block; cursor: text; vertical-align: middle; }
+.mi-office .pptx-math math { pointer-events: none; font-size: inherit; color: inherit; }
+.mi-office .pptx-equation {
+  width: min(90%, calc(var(--mi-ctl) * 18)); padding: var(--mi-px-16);
+  border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface);
+  background: var(--mi-bg); color: var(--mi-text); font: var(--mi-t-md)/1.5 var(--mi-font);
+}
+.mi-office .pptx-equation::backdrop { background: color-mix(in srgb, var(--mi-shelf-ink) 35%, transparent); }
+.mi-office .pptx-equation[open] { display: grid; gap: var(--mi-px-12); }
+.mi-office .pptx-equation :is(.pptx-structures,footer) { display: flex; flex-wrap: wrap; gap: var(--mi-px-4); }
+.mi-office .pptx-equation footer { justify-content: end; }
+.mi-office .pptx-equation textarea { width: 100%; resize: vertical; font-family: monospace; }
+.mi-office .pptx-math-preview {
+  padding: var(--mi-px-12); min-height: calc(var(--mi-ctl) * 3); max-height: 35vh; overflow: auto;
+  font-size: var(--mi-t-lg); text-align: center; background: var(--mi-hover); border-radius: var(--mi-r-surface);
+}
+
+.mi-office.pptx-view { position: relative; }
+.mi-office .pptx-paste-options {
+  position: absolute; right: var(--mi-px-16); bottom: calc(var(--mi-ctl) * 2);
+  z-index: var(--layer-popover, 30); padding: var(--mi-px-4);
+  background: var(--mi-bg); border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface);
+}
+.mi-office .pptx-paste-options button { font-size: var(--mi-t-sm); display: block; width: 100%; }
+.mi-office .pptx-paste-options button:hover { background: var(--mi-hover); }
+
+.mi-office .pptx-equation .pptx-structures { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mi-office .pptx-equation button, .mi-office .pptx-paste-options button {
+  color: var(--mi-text); border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface);
+  background: var(--mi-bg-elev); height: var(--mi-ctl); white-space: nowrap;
+}
+.mi-office .pptx-equation button:hover { background: var(--mi-hover); }
+.mi-office .pptx-equation button.mod-cta { color: var(--mi-on-accent); background: var(--mi-primary-bg); }
+.mi-office .pptx-equation textarea { padding: var(--mi-px-8); color: var(--mi-text); background: var(--mi-bg-input); }
+.mi-office .pptx-equation textarea:focus { outline: var(--mi-px-1) solid var(--mi-accent); }
+.mi-office .pptx-equation, .mi-office .pptx-paste-options { box-shadow: var(--mi-shadow); }

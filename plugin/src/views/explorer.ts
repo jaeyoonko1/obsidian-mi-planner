@@ -12,6 +12,15 @@ const tokens = ['--mi-sel', '--mi-sel-bd', '--mi-px-1', '--mi-px-2', '--mi-accen
 export function installExplorer(plugin: Plugin, ctx: Context, settings: () => MiSettings): () => void {
   const { workspace } = plugin.app;
   const roots = new Map<HTMLElement, () => void>();
+  const visible = new Set<HTMLElement>();
+  const visibility = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const root = entry.target as HTMLElement;
+      if (entry.isIntersecting && roots.has(root)) visible.add(root);
+      else visible.delete(root);
+    }
+    schedule();
+  });
   const notes = explorerNotes(plugin, ctx, settings, schedule);
   let frame = 0;
   let failed = false;
@@ -39,8 +48,17 @@ export function installExplorer(plugin: Plugin, ctx: Context, settings: () => Mi
   }
   function paint() {
     const active = workspace.getActiveFile()?.path;
-    for (const root of roots.keys()) {
-      if (!root.isConnected || !root.getClientRects().length) continue;
+    if (!visible.size) return;
+    // Read all theme values before mutating the explorer. Hidden panes must
+    // not force a layout on every file-open and active-leaf-change event.
+    const sample = workspace.containerEl.ownerDocument.querySelector('.mi-status.mi-root');
+    const style = sample && getComputedStyle(sample);
+    const values = style && tokens.map(token => style.getPropertyValue(token));
+    for (const root of visible) {
+      if (!root.isConnected) continue;
+      values?.forEach((value,i) => {
+        if (root.style.getPropertyValue(tokens[i]) !== value) root.style.setProperty(tokens[i],value);
+      });
       probe(root);
       for (const row of root.querySelectorAll<HTMLElement>(rows)) {
         const path = row.dataset.path!;
@@ -137,6 +155,7 @@ export function installExplorer(plugin: Plugin, ctx: Context, settings: () => Mi
   }
 
   function attach(root: HTMLElement) {
+    visibility.observe(root);
     const observer = new MutationObserver(schedule);
     root.ownerDocument.addEventListener(noteIconChanged, schedule);
     observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-path'] });
@@ -149,6 +168,8 @@ export function installExplorer(plugin: Plugin, ctx: Context, settings: () => Mi
       for (const type of events) root.addEventListener(type, drag, true);
     } catch (error) { disableDrag(error); }
     roots.set(root, () => {
+      visibility.unobserve(root);
+      visible.delete(root);
       observer.disconnect();
       root.ownerDocument.removeEventListener(noteIconChanged, schedule);
       for (const marker of root.querySelectorAll('.mi-explorer-icon')) marker.remove();
@@ -179,12 +200,8 @@ export function installExplorer(plugin: Plugin, ctx: Context, settings: () => Mi
       if (!current.has(root)) { detach(); roots.delete(root); }
     }
     if (!settings().explorerDrag) clearDrag();
-    // Copy just the theme tokens. Applying .mi-root would override native Explorer layout.
-    const sample = workspace.containerEl.ownerDocument.querySelector('.mi-status.mi-root');
-    const style = sample && getComputedStyle(sample);
     for (const root of current) {
       if (!roots.has(root)) attach(root);
-      if (style) for (const token of tokens) root.style.setProperty(token, style.getPropertyValue(token));
       probe(root);
     }
     schedule();
@@ -194,6 +211,7 @@ export function installExplorer(plugin: Plugin, ctx: Context, settings: () => Mi
   plugin.registerEvent(workspace.on('file-open', schedule));
   plugin.registerEvent(workspace.on('active-leaf-change', refresh));
   plugin.register(() => {
+    visibility.disconnect();
     for (const detach of roots.values()) detach();
     roots.clear();
     if (frame) window.cancelAnimationFrame(frame);

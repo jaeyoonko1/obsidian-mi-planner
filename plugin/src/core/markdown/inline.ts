@@ -58,6 +58,15 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
       i += 2;
       continue;
     }
+    if (ch === '!' && text.startsWith('![[', i)) {
+      const embed = wikiToken.exec(text.slice(i + 1));
+      if (embed && /\.pptx(?:#(?:\d+|id=\d+))?$/i.test(embed[1])) {
+        const raw = '!' + embed[0];
+        push(raw, { kind: 'wiki', raw, target: embed[1], label: embed[2] || embed[1] });
+        i += raw.length;
+        continue;
+      }
+    }
     if (ch === '[' || ch === '\x60') {
       const rest = text.slice(i);
       const wiki = ch === '[' ? wikiToken.exec(rest) : null;
@@ -243,7 +252,8 @@ export function inlineToHtml(text: string, interactive = true): string {
     if (atom?.kind === 'math') html = '<span class="mi-math-source">' + html + '</span>';
     if (interactive && atom && atom.kind !== 'code' && atom.kind !== 'math') html = '<button type="button" class="' +
       (atom.kind === 'wiki' ? 'wl' : 'wl md-link') + '" data-link="' + escapeHtml(atom.target) +
-      '" title="Ctrl+클릭으로 열기">' + html + '</button>';
+      (atom.raw.startsWith('![[') ? '" data-office-embed title="프레젠테이션 열기">' :
+        '" title="Ctrl+클릭으로 열기">') + html + '</button>';
     if (style.bold) html = '<b>' + html + '</b>';
     if (style.italic) html = '<i>' + html + '</i>';
     if (style.strike) html = '<s>' + html + '</s>';

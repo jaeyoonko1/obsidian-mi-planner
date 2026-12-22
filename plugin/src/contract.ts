@@ -47,6 +47,7 @@ export interface Data {
  subscribe(fn:(path:string)=>void):()=>void
 }
 export interface Context {
+ mountOffice?(root:HTMLElement,path:string,signal:AbortSignal):void;
  data:Data; today:string; me:string; selection:Selection;
  open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;
  refresh():void; notify(message:string):void; action(name:string,ref?:string):void;

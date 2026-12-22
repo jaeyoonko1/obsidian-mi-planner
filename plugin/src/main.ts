@@ -14,12 +14,21 @@ import { isNewer } from './setup/update';
 import { insertSample, createWelcome, finishTrust } from './setup/wizard';
 import { installExplorer } from './views/explorer';
 import { installDragFlag } from './ui/dragFlag';
+import { installOffice } from './office/register';
+import type { OfficeSource } from './office/source';
 import { RecentShelf } from './ui/recentShelf';
 import { UpdateBadge } from './ui/updateBadge';
 
 const updatedKey = 'mi-planner-updated';
 
 export default class MiPlannerPlugin extends Plugin {
+  registerOfficeSource(source: OfficeSource): () => void {
+    const { registerOfficeSource } = require('./office/source') as typeof import('./office/source');
+    const remove = registerOfficeSource(source);
+    this.register(remove);
+    return remove;
+  }
+
   private miPreferences = readSettings(null);
   private host?: NativeHost;
   private dataScope?: Component;
@@ -53,6 +62,7 @@ export default class MiPlannerPlugin extends Plugin {
     const host = new NativeHost(this, { settings: () => this.miPreferences, update: change => this.update(change) });
     this.host = host;
     host.register();
+    if (this.miPreferences.officeEnabled) installOffice(this, host.context);
     this.shelf = new RecentShelf(host, () => this.app.workspace.getActiveFile()?.path,
       () => this.miPreferences, recentShelfFilter => this.update({ recentShelfFilter }));
     this.addCommand({ id: 'recent-shelf', name: '최근 노트 셸프 열기', callback: () => this.shelf?.open() })
