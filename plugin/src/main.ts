@@ -11,7 +11,9 @@ import { NativeHost } from './host';
 import { MiSettingTab, readSettings, type MiSettings } from './settings';
 import { installBundledThemes } from './setup/themes';
 import { isNewer } from './setup/update';
-import { insertSample, createWelcome, finishTrust } from './setup/wizard';
+import { createWelcome, finishTrust } from './setup/wizard';
+import { insertSample } from './setup/sampleFiles';
+import examples from 'mi:sample';
 import { installExplorer } from './views/explorer';
 import { installDragFlag } from './ui/dragFlag';
 import { installOffice } from './office/register';
@@ -135,13 +137,14 @@ export default class MiPlannerPlugin extends Plugin {
         const hasContent = this.app.vault.getMarkdownFiles().some(file => file.path.startsWith('MI/'));
         const bundled = !hasContent && this.app.vault.getName() === 'MI-Vault'
           && this.app.vault.getFiles().length === 0;
-        host.welcome = createWelcome(this.app.workspace.containerEl.ownerDocument, this.miPreferences, hasContent, async (options, sample) => {
-          if (sample) await insertSample(host.context.data);
+        host.welcome = createWelcome(this.app.workspace.containerEl.ownerDocument, this.miPreferences, async (options, sample) => {
+          if (sample) await insertSample(host.context.data, examples);
           await this.prepareGuide();
           await this.update(options);
           host.welcome = undefined;
           host.refresh('today');
           await host.showStart(true);
+          if (sample) new Notice('예시를 넣었어요. 명령 팔레트에서 “MI: 예시 데이터 치우기”로 치울 수 있어요.');
         });
         void this.loadIndex().then(async () => {
           if (this.unloaded) return;

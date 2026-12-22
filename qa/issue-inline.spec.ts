@@ -37,13 +37,22 @@ async function add(scope: Locator, vault: string, text: string): Promise<string>
 test('WP38 inline matrix', async ({}, info) => {
   await isolatedBoards(info, async (page, vault) => {
     const center = main(page);
-    await center.locator('[data-s=plan]').click();
+    await center.locator('[data-a=details]').click();
+    await page.locator('.menu:visible').getByText('자세히 추가',{exact:true}).click();
     const planned = await add(center, vault, '오늘 바로 입력');
     expect(await read(vault, path(planned))).toMatch(/^planned: "2026-12-15"$/m);
-    await center.locator('[data-s=due]').click();
+    const form = center.locator('.today-compose');
+    await form.locator('[data-inline-input=due]').fill('2026-12-15');
+    await form.locator('[data-inline-input=assignee]').fill('나');
+    await form.locator('[data-inline-input=priority]').selectOption('high');
+    await form.locator('[data-inline-input=status]').selectOption('doing');
     const due = await add(center, vault, '납기 바로 입력');
     expect(await read(vault, path(due))).toMatch(/^due: "2026-12-15"$/m);
-    await center.locator('[data-s=mark]').click();
+    for (const [key,value] of [['assignee','나'],['status','doing'],['priority','high']]) {
+      expect(fieldValue(await read(vault,path(due)),key)).toBe(value);
+    }
+    await center.locator('[data-a=scope]').click();
+    await page.locator('.menu:visible').getByText('중요·긴급만 보기',{exact:true}).click();
     const marked = await add(center, vault, '중요 바로 입력');
     expect(await read(vault, path(marked))).toMatch(/^mark: "star"$/m);
 
@@ -94,7 +103,9 @@ test('WP38 inline matrix', async ({}, info) => {
     const linked = await add(issued(page), vault, '상세 하위 바로 입력');
     expect(await read(vault, path(linked))).toContain(`parent: "[[${shared}]]"`);
     await open(page, 'today');
-    const step = center.locator('.mys [data-step]').first();
+    await center.locator('[data-a=scope]').click();
+    await page.locator('.menu:visible').getByText('중요·긴급만 보기',{exact:true}).click();
+    const step = center.locator('.today-step').first();
     const stepId = await step.getAttribute('data-step');
     await step.click();
     const connected = await add(page.locator('.mi-peek'), vault, '상세 Step 바로 입력');

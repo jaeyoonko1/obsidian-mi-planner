@@ -114,7 +114,13 @@ export function bindRibbon(actions:CommandActions):RibbonBindings {
   };
 }
 
-export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, actions:Actions, signal:AbortSignal) {
+export interface JournalRibbon {
+  collapsed(): boolean;
+  toggle(): void;
+  reveal(): void;
+}
+
+export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, actions:Actions, signal:AbortSignal, journal?:JournalRibbon) {
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
   const host = hosts.get(ctx);
@@ -122,7 +128,12 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
   const el = doc.createElement('div');
   el.className = 'mi-ribbon ribbon'+(mini?' mi-ribbon-mini':'');
   el.innerHTML = ribbonMarkup(mini);
-  if (mini) shell.append(el); else shell.prepend(el);
+  if (journal) {
+    const slot = doc.createElement('div');
+    slot.className = 'today-tools';
+    slot.append(el);
+    shell.prepend(slot);
+  } else if (mini) shell.append(el); else shell.prepend(el);
   const pop = el.querySelector<HTMLElement>('.mi-ribbon-pop')!;
   const body = el.querySelector<HTMLElement>('.rbody')!;
   const tabs = [...el.querySelectorAll<HTMLButtonElement>('.rtab')];
@@ -133,7 +144,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
   let currentMenu:Menu | undefined;
   let grid:Grid | undefined;
   let pane = 'home';
-  const collapsed = () => !mini && ctx.data.state('ribbon-collapsed',false);
+  const collapsed = () => journal?.collapsed() ?? (!mini && ctx.data.state('ribbon-collapsed',false));
   const container = () => shell.closest<HTMLElement>('.col-root') ?? shell;
   const bind = {signal};
   function hide() {
@@ -141,6 +152,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     currentMenu = undefined;
   }
   function popup(menu:Menu) {
+    journal?.reveal();
     if (currentMenu === menu && pop.matches(':popover-open')) return hide();
     hide();
     const target = menu === 'more' ? el.querySelector<HTMLElement>('[data-more]') : find(menu);
@@ -245,6 +257,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     await host.update(change);
   };
   async function minimize(value:boolean) {
+    if (journal) return journal.toggle();
     await ctx.data.remember('ribbon-collapsed',value);
     refreshRibbons(ctx);
     actions.strip();
@@ -292,7 +305,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     catch (error) { ctx.notify(error instanceof Error ? error.message : '리본 명령을 실행하지 못했어요. 선택 영역을 확인하세요.'); }
     if (!signal.aborted) refresh();
   }
-  const instance:Mounted = {el, refresh, run, active:id => actions.enabled() && el.isConnected && !!el.getClientRects().length &&
+  const instance:Mounted = {el, refresh, run, active:id => actions.enabled() && el.isConnected && !!(journal ? root : el).getClientRects().length &&
     (!tableCommands.has(id) || !!grid && grid.isConnected)};
   host?.mounted.add(instance);
   signal.addEventListener('abort',() => {
@@ -346,6 +359,11 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     e.preventDefault();
     e.stopImmediatePropagation();
   },{capture:true,signal});
+  if (journal) shell.parentElement?.addEventListener('mi-ribbon-change', () => {
+    if (collapsed()) hide();
+    refresh();
+    actions.strip();
+  }, bind);
   showPane('home');
   refresh();
   return { el, refresh, collapsed, run };

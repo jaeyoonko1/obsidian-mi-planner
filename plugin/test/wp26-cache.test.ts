@@ -52,8 +52,8 @@ function fixture(t: TestContext, files: File[], snapshot: unknown) {
       read = load;
       return createWorkspaceData(app, plugin, { parse: JSON.parse, stringify: JSON.stringify });
     },
-    async saved() {
-      const [value] = await once(vault, indexPath, { signal: AbortSignal.timeout(3000) });
+    async saved(timeout = 3000) {
+      const [value] = await once(vault, indexPath, { signal: AbortSignal.timeout(timeout) });
       return value;
     },
   };
@@ -176,4 +176,22 @@ test('snapshot save writes v2 with stats only for indexed paths during startup r
   });
   assert.deepEqual(midScan, { v: 2, files: { [a.path]: { ...a.stat, fields: a.fields } } });
   assert.equal(data.notes.size, 2);
+});
+
+test('lost first read retries only the missing note, without publishing an empty snapshot', {timeout:8000}, async t => {
+  const a = note('N-0001');
+  const f = fixture(t, [a], {});
+  let late!: (value: string) => void;
+  const saved = f.saved(7000);
+  const data = await f.start(async file => {
+    if (f.reads.length === 1) {
+      f.metadata.emit('changed', note('N-0002'), '', {});
+      return new Promise<string>(resolve => { late = resolve; });
+    }
+    return source(file.fields);
+  });
+  late(source({...a.fields, mi_order:999}));
+  assert.deepEqual(await saved, {v:2, files:{[a.path]:{...a.stat, fields:a.fields}}});
+  assert.deepEqual(f.reads,[a.path,a.path]);
+  assert.equal(data.notes.get('N-0001')?.order,20);
 });

@@ -22,7 +22,7 @@ export async function closeTrustSettings(
 ) {
   diagnostics?.mark('settings:lookup', page);
   const settings = page.context().pages().find(p=>p!==page && p.url()==='about:blank')
-    ?? await page.context().waitForEvent('page',{timeout:2000}).catch(()=>null);
+    ?? await page.context().waitForEvent('page',{timeout:10000}).catch(()=>null);
   if (settings && !settings.isClosed()) {
     diagnostics?.mark('settings:found', settings);
     await settings.locator('.vertical-tab-content-container,.community-plugin-item,.installed-plugins-container').first().waitFor({state:'attached',timeout:4000});

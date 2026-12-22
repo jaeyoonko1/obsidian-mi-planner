@@ -34,7 +34,7 @@ for (const [name,data] of readZip(archive)){
 }
 await extract(work,previous??bytes)
 const nextVersion=JSON.parse(readZip(bytes).get('pilot-release.json')).version
-const usesAurora=version=>['0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.5.0','0.5.1','0.5.2','0.5.3','0.5.4','0.5.5','0.6.0','0.6.1','0.6.3','0.6.4','0.6.5','0.6.6','0.6.7','0.6.8','0.6.9','0.6.10','0.7.0'].includes(version)
+const usesAurora=version=>['0.3.0','0.4.0','0.4.1','0.4.2','0.4.3','0.4.4','0.4.5','0.5.0','0.5.1','0.5.2','0.5.3','0.5.4','0.5.5','0.6.0','0.6.1','0.6.3','0.6.4','0.6.5','0.6.6','0.6.7','0.6.8','0.6.9','0.6.10','0.7.0','0.7.1'].includes(version)
 const metrics={sha256:digest,versions:[],steps:[],renderer:[],errors:[],restart:false}
 const exe=process.env.MI_OBSIDIAN_EXE || resolve('../MI-Studio/Runtime-1.13.7/Obsidian.exe')
 const check = async iteration=>{
@@ -84,12 +84,23 @@ const check = async iteration=>{
    .map(pg=>pg.waitForEvent('close',{timeout:4000})))
  assert.equal(c.pages().filter(pg=>pg!==p&&pg.url()==='about:blank').length,0,'unexpected settings window')
  assert.ok(await p.locator('body').evaluate(b=>b.classList.contains('theme-dark')))
- assert.equal(await p.locator('.mi-welcome [name=sample]').isChecked(),true)
+ const demo=p.getByRole('button',{name:'예시로 둘러보기',exact:true})
+ if(previous) assert.equal(await p.locator('.mi-welcome [name=sample]').isChecked(),true)
+ else {
+   assert.equal(await p.locator('.mi-welcome [name=user]').inputValue(),'')
+   assert.ok(await demo.isVisible())
+ }
  assert.equal(await p.locator('.mi-welcome [name=density]').inputValue(),'compact')
  assert.equal(await p.locator('.mi-welcome [name=start]').inputValue(),'today')
  await snap('02-wizard')
- await first.click()
- metrics.steps.push('시작하기')
+ if(previous){
+   await first.click()
+   metrics.steps.push('시작하기')
+ }else{
+   await p.locator('.mi-welcome [name=user]').fill('합성 담당')
+   await demo.click()
+   metrics.steps.push('이름 입력','예시로 둘러보기')
+ }
  }
  const nav=p.locator('.workspace-leaf-content[data-type=mi-nav]:visible')
  await nav.locator('[data-nav=today]').waitFor()
@@ -106,7 +117,7 @@ const check = async iteration=>{
  await p.locator('[data-type=mi-today]:visible .le').first().waitFor()
  await p.locator('.mi-welcome').waitFor({state:'detached'})
  await p.locator('[data-type=mi-today]:visible').getByText('외곽 오검출 원인 분류',{exact:false}).first().waitFor()
- assert.equal(metrics.steps.length,3)
+ assert.equal(metrics.steps.length,previous?3:4)
  metrics.installMs=Date.now()-start
  await snap('03-today')
  if(usesAurora(version)){

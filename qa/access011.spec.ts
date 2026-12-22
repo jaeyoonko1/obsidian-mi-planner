@@ -337,6 +337,8 @@ test('WP25-6 범위와 단축키',async({},info)=>{
   await writeFile(join(vault,'기본.md'),'합성 본문')
  },async p=>{
   p.setDefaultTimeout(6500)
+  // Today shows the journal beside the tasks only on a wide tab.
+  await p.setViewportSize({width:1600,height:900})
   await p.clock.setFixedTime(new Date('2026-12-15T09:10:00+09:00'))
   await p.waitForFunction(()=>window.app!.metadataCache.initialized&&window.app!.metadataCache.isCacheClean())
   await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click()

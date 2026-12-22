@@ -57,7 +57,7 @@ async function desktop(info: TestInfo, exercise: (ui: ReturnType<typeof controls
       return cache.initialized && cache.isCacheClean();
     });
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-    await expect(p.locator('.mod-root [data-type=mi-today]:visible .msr').first()).toBeVisible();
+    await expect(p.locator('.mod-root [data-type=mi-today]:visible .today-step').first()).toBeVisible();
     await closeTrustSettings(p);
     await openInspectorDock(p);
     const ui = controls(p, root);

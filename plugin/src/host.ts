@@ -1,18 +1,21 @@
 import { shell } from 'electron';
 import { openExternalLink } from './editor/links';
 import { flushEditor, selectedImageAction } from './editor/LineEditor';
-import { emptyWorkspace, routePaletteKey, searchKey, trackComposition } from './editor/keys';
+import { bodyShortcut, canRouteBodyKey, emptyWorkspace, routePaletteKey, trackComposition, workspaceBlocked } from './editor/keys';
 import { Modal, Notice, Scope, ItemView, TextFileView, WorkspaceLeaf, type Modifier, type Plugin, type ViewState, type ViewStateResult } from 'obsidian';
 import { dismissUndo, undoToast } from './ui/undoToast';
 import { closeWithMotion, openWithMotion } from './ui/motion';
-import { actions } from './actions';
+import { actions, afterActions } from './actions';
 import { FindController, findShortcut } from './editor/findBar';
 import type { Cleanup, Context, Data, Kind, Render, Selection } from './contract';
 import { isDateKey, todayInSeoul } from './core/dates';
 import { openImport } from './import/importModal';
 import { openPack } from './pack/packModal';
 import { DENSITIES, type Density, type MiSettings } from './settings';
+import { clearSample } from './setup/sampleFiles';
+import examples from 'mi:sample';
 import { around } from './util/around';
+import { refreshStatusInset, watchStatusInset } from './util/statusInset';
 import { renderDay } from './views/day';
 import { renderInspector } from './views/inspector';
 import { renderIssues } from './views/issues';
@@ -74,7 +77,9 @@ class Mount {
     const root = this.container.createDiv({ cls: 'mi-root', attr: { tabindex: '-1' } });
     this.root = root;
     this.slot = root.createDiv({ attr: { id: this.kind === 'navigator' ? 'side' : this.kind === 'inspector' ? 'insp' : 'host' } });
-    this.unbind = this.host.bindKeys(root, this.kind);
+    const unbindKeys = this.host.bindKeys(root, this.kind);
+    const unwatch = watchStatusInset(root);
+    this.unbind = () => { unbindKeys(); unwatch(); };
     this.host.mounts.add(this);
     return root;
   }
@@ -328,6 +333,7 @@ export class NativeHost {
   private saving = 0;
   private saveFailed = false;
   private disposed = false;
+  private pendingPalette = false;
 
   constructor(private readonly plugin: Plugin, private readonly options: HostOptions) {
     const host = this;
@@ -367,31 +373,57 @@ export class NativeHost {
       app.workspace.iterateRootLeaves(leaf => { types.push(leaf.view.getViewType()); });
       return emptyWorkspace(types);
     };
-    const onEmptyKey = (event: KeyboardEvent) => {
-      if (this.ready && event.target === doc.activeElement && searchKey(event) === 'palette' &&
+    // A redraw can detach the focused control without focusing its replacement.
+    // The most recent root leaf may be behind a sidebar or a native Markdown tab.
+    const activeMiTab = () => {
+      const leaf = app.workspace.activeLeaf;
+      if (!leaf || leaf.getRoot() !== app.workspace.rootSplit ||
+          !(leaf.view instanceof MiView || leaf.view instanceof MiFileView) ||
+          leaf.view.containerEl.ownerDocument !== doc || isDock(leaf.view.kind)) return;
+      return leaf.view;
+    };
+    const onWorkspaceKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const action = bodyShortcut(event);
+      if (action && (this.ready || action === 'palette') && activeMiTab() && canRouteBodyKey(doc,event)) {
+        if (action === 'palette' && event.repeat) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.action(action);
+        return false;
+      }
+      if (this.ready && event.target === doc.activeElement && action === 'palette' &&
           blank() && routePaletteKey(event, this.context)) return false;
     };
-    const emptyKeys = app.scope.register(null, null, onEmptyKey);
+    const workspaceKeys = app.scope.register(null, null, onWorkspaceKey);
     // Obsidian 1.13 handles insert-link before app.scope handlers, even on its empty tab.
-    const emptyScope = new Scope(app.scope);
-    emptyScope.register(null, null, onEmptyKey);
+    const workspaceScope = new Scope(app.scope);
+    workspaceScope.register(null, null, onWorkspaceKey);
     let pushed = false;
-    const syncEmpty = () => {
-      const needed = this.ready && blank();
+    const syncWorkspaceScope = () => {
+      const needed = (doc.activeElement === doc.body && !!activeMiTab() && !workspaceBlocked(doc)) ||
+        (this.ready && blank());
       if (needed === pushed) return;
       pushed = needed;
-      if (pushed) app.keymap.pushScope(emptyScope);
-      else app.keymap.popScope(emptyScope);
+      if (pushed) app.keymap.pushScope(workspaceScope);
+      else app.keymap.popScope(workspaceScope);
     };
-    plugin.registerDomEvent(doc, 'focusin', syncEmpty);
+    plugin.registerDomEvent(doc, 'focusin', syncWorkspaceScope);
+    // A redraw while another window had focus left the scope unregistered.
+    plugin.registerDomEvent(doc.defaultView!, 'focus', syncWorkspaceScope);
+    // A theme can move the status bar without resizing it.
+    plugin.registerEvent(app.workspace.on('css-change', () => refreshStatusInset(doc)));
     // Closing a modal can leave BODY active without dispatching focusin.
     plugin.registerDomEvent(doc, 'focusout', event => {
-      if (!event.relatedTarget) queueMicrotask(syncEmpty);
+      if (!event.relatedTarget) queueMicrotask(syncWorkspaceScope);
     });
-    plugin.registerEvent(app.workspace.on('layout-change', syncEmpty));
+    plugin.registerEvent(app.workspace.on('layout-change', syncWorkspaceScope));
+    plugin.registerEvent(app.workspace.on('active-leaf-change', syncWorkspaceScope));
+    // Chrome may omit focusout when a focused descendant is removed.
+    plugin.registerDomEvent(doc.defaultView!, 'keydown', onWorkspaceKey, true);
     plugin.register(() => {
-      if (pushed) app.keymap.popScope(emptyScope);
-      app.scope.unregister(emptyKeys);
+      if (pushed) app.keymap.popScope(workspaceScope);
+      app.scope.unregister(workspaceKeys);
     });
     const scheme = app.workspace.containerEl.ownerDocument.defaultView!.matchMedia('(prefers-color-scheme: dark)');
     const applySystem = () => {
@@ -442,6 +474,7 @@ export class NativeHost {
       }));
     } catch (error) { console.warn('MI Planner could not intercept native Markdown opens.', error); }
     plugin.registerEvent(app.workspace.on('layout-change', () => {
+      refreshStatusInset(doc);
       this.checkPeek();
       if (this.ready) for (const leaf of app.workspace.getLeavesOfType('mi-note')) {
         if (leaf.view instanceof MiFileView) leaf.view.syncTab();
@@ -454,6 +487,7 @@ export class NativeHost {
     }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', leaf => {
       this.checkPeek();
+      if (leaf && !(leaf.view instanceof MiView || leaf.view instanceof MiFileView)) this.pendingPalette = false;
       const kind = this.activeKind();
       if (this.ready && leaf?.view instanceof MiFileView && leaf.view.kind === 'note') {
         const ref = readRef(leaf.getViewState().state ?? {});
@@ -564,6 +598,14 @@ export class NativeHost {
     const width = workspace.containerEl.ownerDocument.defaultView?.innerWidth ?? 1440;
     if (width < 1180) workspace.rightSplit.collapse();
     if (width < 980) workspace.leftSplit.collapse();
+    if (this.pendingPalette) {
+      this.pendingPalette = false;
+      const doc = workspace.containerEl.ownerDocument;
+      const leaf = workspace.activeLeaf;
+      if (!workspaceBlocked(doc) && leaf?.getRoot() === workspace.rootSplit &&
+          (leaf.view instanceof MiView || leaf.view instanceof MiFileView) &&
+          (doc.activeElement === doc.body || doc.activeElement?.matches('.mi-host-content > .mi-root'))) this.action('palette');
+    }
   }
 
   async open(kind: Kind, ref = '', newTab = false): Promise<void> {
@@ -592,8 +634,10 @@ export class NativeHost {
       await leaf.setViewState({ type: viewType(kind), state });
     }
     await workspace.revealLeaf(leaf);
-    workspace.setActiveLeaf(leaf, { focus: true });
-    if (leaf.view instanceof MiView || leaf.view instanceof MiFileView) leaf.view.mount.focus();
+    // The palette may have opened while startup was restoring the saved tab.
+    const paletteOpen = !!leaf.view.containerEl.ownerDocument.querySelector('.mi-palette input');
+    workspace.setActiveLeaf(leaf, { focus: !paletteOpen });
+    if (!paletteOpen && (leaf.view instanceof MiView || leaf.view instanceof MiFileView)) leaf.view.mount.focus();
     if (kind === 'note' && data.notes.has(ref)) this.selectNote(ref);
     else if (kind !== 'note' && this.selection.note) this.select(this.priorToNote);
     await data.remember('lastView',{kind,ref:isBoardRequest(kind, ref) ? '' : ref});
@@ -839,7 +883,10 @@ export class NativeHost {
       this.app.setting?.openTabById(this.plugin.manifest.id);
       return;
     }
-    if (!this.ready) return;
+    if (!this.ready) {
+      if (name === 'palette' && !this.disposed) this.pendingPalette = true;
+      return;
+    }
     const ctx = this.context;
     const activePlan = ref || ctx.selection.plan || (this.activeKind() === 'plan' ? this.stateRef('plan') : undefined);
     switch (name) {
@@ -854,7 +901,15 @@ export class NativeHost {
         break;
       }
       case 'back': this.selection = this.history.pop() ?? {}; this.refresh('inspector'); break;
-      case 'palette': openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined); break;
+      case 'palette':
+        this.pendingPalette = false;
+        openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined);
+        break;
+      case 'clear-sample':
+        this.run(clearSample(ctx.data, examples).then(count => {
+          ctx.notify(count ? `예시 파일 ${count}개를 휴지통으로 옮겼어요. 수정한 파일은 남겼어요.` : '치울 예시 파일이 없어요.');
+        }));
+        break;
       case 'step-link': openPalette(this.app, ctx, this.commands(), this.density, ref || ctx.selection.issue); break;
       case 'import': openImport(ctx, activePlan); break;
       case 'packin': openPack(ctx, 'in', activePlan); break;
@@ -889,8 +944,8 @@ export class NativeHost {
         this.run(this.options.update({ density: densities[(densities.indexOf(this.density) + 1) % densities.length] }));
         break;
       }
-      case 'undo': this.run(ctx.data.undo().then(() => ctx.refresh())); break;
-      case 'redo': this.run(ctx.data.redo().then(() => ctx.refresh())); break;
+      case 'undo': this.run(afterActions(ctx.data, () => ctx.data.undo()).then(() => ctx.refresh())); break;
+      case 'redo': this.run(afterActions(ctx.data, () => ctx.data.redo()).then(() => ctx.refresh())); break;
       case 'help': this.help(); break;
       case 'theme': {
         const dark = this.app.workspace.containerEl.ownerDocument.body.classList.contains('theme-dark');
@@ -992,6 +1047,7 @@ export class NativeHost {
       ] : []),
       ...(register || remove ? [image] : []),
       command('undo', '되돌리기', 'undo', 'undo'), command('redo', '다시 실행', 'undo', 'redo'),
+      command('clear-sample', '예시 데이터 치우기', 'trash', 'clear-sample'),
       command('settings', '설정', 'gear', 'settings'), command('help', '단축키 도움말', 'help', 'help', '?'),
     ];
   }

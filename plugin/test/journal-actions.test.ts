@@ -212,6 +212,18 @@ test('quick add creates a journal and remembers defaults; creating a note uses i
   await assert.rejects(ctx.newNote('합성 노트', second.id, '분류'), /같은 이름/);
 });
 
+test('quick add in the marked scope keeps the issue visible and gives explicit urgency precedence', async () => {
+  const { ctx, files, history } = fixture();
+  const star = await quickAdd(ctx, '중요 검증 ~내일', 'star');
+  const urgent = await quickAdd(ctx, '긴급 검증 !', 'star');
+  assert.equal(star.mark, 'star');
+  assert.equal(star.planned, today);
+  assert.equal(star.due, tomorrow);
+  assert.equal(urgent.mark, 'urgent');
+  assert.equal(history.length, 2);
+  assert.equal(files.get(firstPath), newJournal(today) + '- [*] 중요 검증 [[T-0001]]\n- [!] 긴급 검증 [[T-0002]]\n');
+});
+
 test('inserting a link uses the indexed title and mark and retains only one link per saved day', async () => {
   const { ctx, files, history } = fixture();
   const issue = await ctx.createIssue({ title: '정식 제목', planned: today, status: 'hold', mark: 'star', due: today });

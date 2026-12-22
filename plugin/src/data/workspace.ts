@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { coldIndex, readPool } from './coldIndex';
+import { coldIndex, readPool, startupRead } from './coldIndex';
 import type { App, Plugin, TFile } from 'obsidian';
 import type { Data, Issue, Note, Plan, RecentFile, RecordFields } from '../contract';
 import { sha256 } from '../core/hash';
@@ -92,6 +92,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     notify(path);
   }, yaml);
   const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
+  const main = app.workspace?.containerEl?.ownerDocument.defaultView ?? undefined;
 
   function notify(path: string): void {
     planStore.invalidate(path);
@@ -209,7 +210,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
 
   async function loadCache(path: string): Promise<RecordFields> {
     try {
-      const saved: unknown = await store.loadInternal(path, {});
+      const load = () => store.loadInternal(path, {});
+      const saved: unknown = await startupRead(load, load, main);
       return object(saved) ? saved : {};
     } catch (error) {
       console.warn('MI Planner could not read local state.', { path, error });
@@ -218,9 +220,11 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   }
 
   function scheduleSnapshot(): void {
+    if (disposed) return;
     clearTimeout(cacheTimer);
     cacheTimer = setTimeout(() => {
-      void store.enqueue(() => {
+      void store.enqueue(async () => {
+        if (disposed || (startupReads && pendingMetadata.size && !metadata.size)) return;
         const files: Record<string, SnapshotEntry> = {};
         for (const [path, fields] of metadata) {
           const stat = indexed.get(path)?.stat;
@@ -398,7 +402,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     let fields: RecordFields | undefined;
     let text: string | null;
     try {
-      text = await store.read(path);
+      const read = () => store.read(path);
+      text = await startupRead(read, read, main);
     } catch (error) {
       if (disposed || !pendingMetadata.has(path) || file.path !== path) return;
       const entry = savedFiles?.[path];
@@ -573,6 +578,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       const file = app.vault.getFileByPath(path);
       return file ? app.vault.getResourcePath(file) : '';
     },
+    trashUnchangedAttachment: (path, hash) => store.trashUnchangedAttachment(path, hash),
     move: (path, to) => store.enqueue(async () => {
       assertVaultPath(path);
       assertVaultPath(to);

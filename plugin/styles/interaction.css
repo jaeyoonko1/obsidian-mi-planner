@@ -31,7 +31,7 @@
 }
 
 /* Keep the insertion line on .tr.drop-b and the cursor on .str intact. */
-.mi-root :is(.nv, .tr, .row, .ir, .msr, .irow, .pi, .mi-hit-row):not(.drop-b, .drop-a, .drop-in) {
+.mi-root :is(.nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row):not(.drop-b, .drop-a, .drop-in) {
   position: relative;
   isolation: isolate;
   &::before {
@@ -62,7 +62,7 @@
   opacity: 0;
   transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
 }
-.mi-root :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
+.mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
   :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
   opacity: 1;
   transition-duration: var(--mi-appear);
@@ -75,7 +75,7 @@ body:where(:not(.is-grabbing, .mi-dragging, :has(.mi-root :is(
         .eb-stage li[data-id], .mi-board-choices label):not(
           :disabled, [aria-disabled=true], .on, .sel, [aria-pressed=true], [aria-selected=true],
           .lk, .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
-          .nv, .tr, .row, .ir, .msr, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
+          .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
           .str *, .grr *, tbody > tr *, .mi-icon-colors button
         ) {
     &:hover { background-color: var(--mi-hover) !important; transition-duration: var(--mi-appear); }
@@ -84,7 +84,7 @@ body:where(:not(.is-grabbing, .mi-dragging, :has(.mi-root :is(
     &.btn.pri:hover { background-color: color-mix(in srgb, var(--mi-primary-bg) 92%, white) !important; }
     &.btn.pri:active { background-color: color-mix(in srgb, var(--mi-primary-bg) 88%, black) !important; }
   }
-  & :is(.nv, .tr, .row, .ir, .msr, .irow, .pi, .mi-hit-row):not(
+  & :is(.nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row):not(
       :disabled, [aria-disabled=true], .sel, .on, [aria-selected=true],
       :has(:is(input, textarea, [contenteditable], .le, :disabled):hover)
     ) {
@@ -98,7 +98,7 @@ body:where(:not(.is-grabbing, .mi-dragging, :has(.mi-root :is(
     &:hover { background-color: var(--mi-row-hover) !important; transition-duration: var(--mi-appear); }
     &:active { background-color: var(--mi-press) !important; transition-duration: 0ms; }
   }
-  & :is(.row, .ir, .msr, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
+  & :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
     :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
     opacity: 1;
     transition-duration: var(--mi-appear);

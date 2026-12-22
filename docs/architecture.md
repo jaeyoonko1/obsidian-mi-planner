@@ -226,7 +226,7 @@ mi_pack: {owner: 나, ver: 12}
 | `issue-filters.json` | `{"v":1,"filters":[{"id":"…","name":"이번 주","query":"due >= startOfWeek() ORDER BY due ASC"}]}` |
 | `kanban.json` | `{"v":1,"columns":[{"id":"all","name":"전체","statuses":["todo","doing","hold","done"],"wip":null}],"lane":"none","rank":[]}` |
 | `tree.json` | 노트 폴더 순서 |
-| `state.json` | 접힘(구조·일지·Plan 묶음·노트), 마지막 탭·선택·스크롤, 필터 칩, 노트 아이콘(O-34) |
+| `state.json` | 접힘(구조·일지·Plan 묶음·노트), 마지막 탭·선택·스크롤, 필터 칩, 노트 아이콘(O-34), 첫 실행에서 생성한 예시 파일의 경로별 SHA-256(선택 키 `sampleFiles`, 없으면 치우기 대상 없음) |
 | `packs.json` | 가져온 팩: `{productId: {ver, owner, files: {path: sha256}}}` |
 | `cache/index.json` | 재생성 가능한 시작 색인 스냅샷(O-35). `{ "v": 2, "files": { "<볼트 상대 경로>": { "mtime": 1234, "size": 64, "fields": {} } } }`에 수정 시각(ms), 크기(바이트), 검증한 frontmatter를 저장한다. |
 

@@ -43,6 +43,7 @@ export interface Data {
  undo():Promise<void>; redo():Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
  attach(file:Blob,name:string):Promise<string>; resource(path:string):string;
+ trashUnchangedAttachment(path:string, expectedHash:string):Promise<boolean>;
  move(path:string,to:string):Promise<void>;
  subscribe(fn:(path:string)=>void):()=>void
 }

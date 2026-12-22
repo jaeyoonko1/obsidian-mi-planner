@@ -43,7 +43,7 @@ function appearance(target: Locator) {
     read(el, '');
     read(el, '::before/', '::before');
     el.querySelectorAll('button,svg,.tw,.row-acc,.go,.box').forEach((child, i) => {
-      const accessory = el.matches('.row,.tr,.ir,.str,.msr,.mi-hit-row,.kb-card') &&
+      const accessory = el.matches('.row,.tr,.ir,.str,.today-step,.today-task,.mi-hit-row,.kb-card') &&
         child.matches('.tw,.row-acc,.go,.grip,.mi-tree-add,[data-mini-edit],[data-kb-grip]');
       read(child, (accessory ? 'accessory' : 'child') + i + '/');
     });

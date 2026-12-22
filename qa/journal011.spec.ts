@@ -51,7 +51,7 @@ async function run(info: TestInfo, exercise: (page: Page, read: (path: string) =
       });
       phase = '플러그인 신뢰';
       await page.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-      await expect(screen(page, 'today').locator('.msr')).toHaveCount(7);
+      await expect(screen(page, 'today').locator('.today-step')).toHaveCount(7);
       phase = '설정 창 닫기';
       await closeTrustSettings(page);
       await expect(page.locator('body')).toHaveClass(new RegExp('theme-' + theme));
@@ -70,22 +70,25 @@ for (const theme of ['dark', 'light'] as const) {
   test('A6 · 내 담당 Step 구분과 Lot 정렬, Plan과 상세 이동 · ' + theme, async ({}, info) => {
     await run(info, async page => {
       const view = screen(page, 'today');
-      const rows = view.locator('.msr');
-      await expect(rows.locator('.due')).toHaveText(['12/14 지남', '12/17 D-2', ...Array(4).fill('12/22 D-7'), '12/29 D-14']);
-      await expect(rows.locator('.dots i')).toHaveCount(42);
-      await expect(rows.locator('.mono')).toHaveText(['300020', '300010', '400010', '300010', '300020', '400010', '600010']);
+      const rows = view.locator('.today-step');
+      await expect(rows.locator('.today-when')).toHaveText(['어제', '목요일', ...Array(4).fill('12월 22일'), '12월 29일']);
+      await expect(rows.locator('.today-ring circle[pathLength="6"]')).toHaveCount(7);
+      expect(await rows.locator('.today-ring circle + circle').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('stroke-dasharray')))).toEqual(
+        Array(7).fill(expect.stringMatching(/^[0-5] 6$/)));
+      expect(await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-code')))).toEqual(['300020', '300010', '400010', '300010', '300020', '400010', '600010']);
       const root = view.locator('.mi-root');
       for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
         await page.setViewportSize({ width, height });
         for (const density of ['compact', 'normal', 'cozy']) {
           await expect(root).toHaveAttribute('data-density', density);
           await expect.poll(() => rows.evaluateAll(nodes => nodes.flatMap(row => {
-            const parts = [...row.querySelectorAll('.mono,.nm,.meta,.dots,.due')];
+            const parts = [...row.querySelectorAll('.today-text,.today-ring,.today-when')];
             return parts.filter(part => part.scrollWidth > part.clientWidth || part.getBoundingClientRect().right > row.getBoundingClientRect().right).map(el => el.textContent);
           }))).toEqual([]);
-          await expect.poll(() => view.locator('.mys').evaluate(el => {
+          await expect.poll(() => view.locator('.today-scroll').evaluate(el => {
             const bar = document.querySelector('.status-bar')?.getBoundingClientRect();
-            const rect = el.getBoundingClientRect();
+            el.scrollTop = el.scrollHeight;
+            const rect = el.querySelector('.today-step:last-child')!.getBoundingClientRect();
             return !bar || rect.right <= bar.left ? 0 : rect.bottom - bar.top;
           })).toBeLessThanOrEqual(0);
           await page.screenshot({ path: info.outputPath('today-' + theme + '-' + density + '-' + width + '.png'), scale: 'css', animations: 'disabled' });
@@ -95,10 +98,11 @@ for (const theme of ['dark', 'light'] as const) {
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       for (const [id, plan] of [['S-28JT97', 'R12A'], ['S-HTPRE9', 'R12B']]) {
-        const row = view.locator('.msr[data-step="' + id + '"]');
-        await expect(row).toHaveAttribute('title', 'DEMO-HBM12');
+        const row = view.locator('.today-step[data-step="' + id + '"]');
+        await expect(row).toHaveAttribute('title', /DEMO-HBM12 · 300010 2D INSP/);
         await expect(row).not.toContainText('DEMO-HBM12');
-        await expect(row).toContainText('300010 2D INSP · ' + plan);
+        await expect(row.locator('.today-text > span')).toHaveText('2D INSP');
+        await expect(row.locator('small')).toContainText(plan + ' · ');
         await row.click();
         await expect(screen(page, 'plan').locator('.mi-plan-heading [data-plan].on')).toHaveText(plan);
         await expect(screen(page, 'plan').locator('.mi-peek')).toContainText(id);
@@ -110,39 +114,50 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
-test('B10 오늘 · 나란히 보기, 세 탭과 납기순, 제목·상세·완료·되돌리기, 빠른 추가', async ({}, info) => {
+test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·완료·되돌리기, 빠른 추가', async ({}, info) => {
   await run(info, async (page, read) => {
     const view = screen(page, 'today');
-    const panes = await view.locator('.tdy .pane').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    const panes = await view.locator('.today-layout .today-column').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     expect(panes).toHaveLength(2);
     expect(panes[0].top).toBe(panes[1].top);
     expect(panes[0].right).toBeLessThanOrEqual(panes[1].left);
     expect(panes[0].width).toBeGreaterThan(0);
-    await expect(view.locator('#tseg [data-s=due]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(view.locator('#tseg .n')).toHaveText(['4', '3', '5']);
-    const rows = view.locator('#tlist .ir');
-    expect(await ids(rows)).toEqual(['T-0520', 'T-0510', 'T-0509', 'T-0511']);
-    await view.locator('[data-s=mark]').click();
-    expect(await ids(rows)).toEqual(['T-0510', 'T-0513', 'T-0520']);
-    await expect(rows.locator('.mk.star')).toHaveCount(1);
-    await expect(rows.locator('.mk.urgent')).toHaveCount(2);
-    await view.locator('[data-s=plan]').click();
-    expect(await ids(rows)).toEqual(['T-0509', 'T-0510', 'T-0511', 'T-0517', 'T-0520']);
+    const rows = view.locator('.today-task');
+    await expect(view.locator('[data-a=scope]')).toContainText('내 담당');
+    await expect(view.locator('[data-group] .today-section small')).toHaveText(['1','4','1','3']);
+    expect(await ids(view.locator('[data-bucket=late]'))).toEqual(['T-0520']);
+    expect((await ids(view.locator('[data-bucket=today]'))).sort()).toEqual(['T-0509','T-0510','T-0511','T-0512']);
+    expect(await ids(view.locator('[data-bucket=soon]'))).toEqual(['T-0513']);
+    const marked = async () => {
+      await view.locator('[data-a=scope]').click();
+      await page.locator('.menu:visible').getByText('중요·긴급만 보기',{exact:true}).click();
+    };
+    await marked();
+    expect(await ids(rows)).toEqual(['T-0520','T-0510','T-0513']);
+    await expect(rows.locator('.today-mark.star')).toHaveCount(1);
+    await expect(rows.locator('.today-mark.urgent')).toHaveCount(2);
+    await marked();
+    expect((await ids(view.locator('[data-planned="2026-12-15"]'))).sort()).toEqual(['T-0509','T-0510','T-0511','T-0520']);
+    await expect(view.locator('#jrHost .tchip')).toHaveCount(5);
     const row = view.locator('[data-iss=T-0511]');
-    await row.locator('.tt').dblclick();
+    await row.locator('.today-title').dblclick();
     await expect(page.locator('.mi-peek')).toContainText('T-0511');
     await page.keyboard.press('Escape');
-    await row.locator('.tt').click();
+    await row.locator('.today-title').click();
+    await expect(row.locator('.edit-in')).toHaveCount(0);
+    await row.press('F2');
     await expect(row.locator('.edit-in')).toBeFocused();
     await row.locator('.edit-in').press('Escape');
-    await row.locator('.ck').click();
-    await expect(row.locator('.ck.done')).toBeVisible();
+    await row.locator('.today-check').click();
+    await expect(row.locator('.today-check[aria-label="완료 해제"]')).toBeVisible();
     await expect(view.locator('.le-l:has([data-issue=T-0511]) .mbox.done')).toBeVisible();
     await view.locator('.toast button').click();
-    await expect(row.locator('.ck')).toHaveAttribute('aria-label', '완료');
-    await view.locator('[data-a=raw]').click();
-    await expect(view.locator('pre.raw')).toContainText('[[T-0511]]');
-    await view.locator('[data-a=edit]').click();
+    await expect(row.locator('.today-check')).toHaveAttribute('aria-label', '완료');
+    await view.locator('[data-a=journal-menu]').click();
+    await page.locator('.menu:visible').getByText('원본 보기',{exact:true}).click();
+    await expect(view.locator('#jrHost > pre.raw')).toContainText('[[T-0511]]');
+    await view.locator('[data-a=journal-menu]').click();
+    await page.locator('.menu:visible').getByText('편집으로 돌아가기',{exact:true}).click();
     await expect(view.locator('#jrHost .le')).toBeVisible();
     await view.locator('[data-a=add]').click();
     const input = view.locator('#qa');
@@ -164,13 +179,12 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
   await run(info, async (page, read) => {
     const id = 'T-0509';
     const view = screen(page, 'today');
-    const list = view.locator('#tlist [data-iss=T-0509]');
+    const list = view.locator('.today-task[data-iss=T-0509]');
     const line = view.locator('#jrHost .le-l:has(.tchip[data-issue=T-0509])');
     await openInspectorDock(page);
     const detail = screen(page, 'inspector');
     const structure = screen(page, 'structure').locator('[data-issue=T-0509]');
-    await view.locator('[data-s=plan]').click();
-    await list.locator('.tt').dblclick();
+    await list.locator('.today-title').dblclick();
     await expect(page.locator('.mi-peek')).toContainText(id);
     await page.keyboard.press('Escape');
     await expect(detail).toContainText(id);
@@ -184,8 +198,11 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
       await expect(detail.locator('[data-input=title]')).toHaveValue(title);
       await expect(detail.locator('[data-field=status][aria-pressed=true]')).toHaveAttribute('data-value', status);
       if (!await view.isVisible()) await open(page, 'today');
-      await expect(list.locator('.tt')).toHaveText(title);
-      await expect(list.locator('.ck')).toHaveAttribute('aria-label', done ? '완료 해제' : '완료');
+      if (done) await expect(list).toHaveCount(0);
+      else {
+        await expect(list.locator('.today-title')).toHaveText(title);
+        await expect(list.locator('.today-check')).toHaveAttribute('aria-label','완료');
+      }
       await expect(line.locator('.le-t')).toHaveText(title);
       await expect(line.locator('.mbox')).toHaveAttribute('aria-label', done ? '완료 해제' : '완료');
       await page.screenshot({ path: info.outputPath('S4-' + status + '-' + title + '.png'), scale: 'css' });
@@ -199,10 +216,10 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
       await input.press('Enter');
     };
     await test.step('오늘 목록', async () => {
-      await list.locator('.tt').click();
+      await list.press('F2');
       await rename(list.locator('.edit-in'), '비교 평가');
       await check('비교 평가', 'doing');
-      await list.locator('.ck').click();
+      await list.locator('.today-check').click();
       await check('비교 평가', 'done');
     });
     await test.step('상세 칩', async () => {

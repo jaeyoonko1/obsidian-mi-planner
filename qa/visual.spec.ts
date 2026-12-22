@@ -28,7 +28,10 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  await closeTrustSettings(p)
  await p.locator('.mi-root:visible').first().waitFor({timeout:12000})
  const wizard=p.getByRole('button',{name:'시작하기',exact:true})
- if(await wizard.isVisible())await wizard.click()
+ if(await wizard.isVisible()){
+   await p.locator('.mi-welcome [name=user]').fill('합성 담당')
+   await wizard.click()
+ }
  const nav=p.locator('.workspace-leaf-content[data-type=mi-nav]:visible')
  await nav.waitFor({timeout:4500}).catch(async error=>{
  console.log('error',await p.evaluate(()=>[document.body.innerText.slice(-260),[...document.querySelectorAll('.workspace-leaf-content')].map(x=>x.getAttribute('data-type')),typeof window.app?.workspace.ensureSideLeaf]))
@@ -49,14 +52,14 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
   if(code.getBoundingClientRect().right>cell.getBoundingClientRect().right+1)issues.push('clipped code '+code.textContent)
  }
  const visible=(x:HTMLElement)=>x.offsetWidth>0&&x.offsetHeight>0
- const boxes=el.querySelectorAll<HTMLElement>('.vh,.vh > button,.toolbar,.grh,.mi-welcome,.topbar,.gr [role=gridcell].c-code,.gr .c-code,.mi-plan-code')
+ const boxes=el.querySelectorAll<HTMLElement>('.today-heading,.today-heading > button,.vh,.vh > button,.toolbar,.grh,.mi-welcome,.topbar,.gr [role=gridcell].c-code,.gr .c-code,.mi-plan-code')
  for(const b of boxes){
  if(!visible(b))continue
  if(b.scrollWidth>b.clientWidth+1)issues.push(b.className+' overflow '+(b.scrollWidth-b.clientWidth))
  const rect=b.getBoundingClientRect()
  if(rect.left<-1||rect.right>innerWidth+1)issues.push(b.className+' outside')
  }
- for (const bar of el.querySelectorAll('.vh,.toolbar,.grh')){
+ for (const bar of el.querySelectorAll('.today-heading,.vh,.toolbar,.grh')){
  const children=Array.from(bar.children).filter((b):b is HTMLElement=>b instanceof HTMLElement&&visible(b)&&getComputedStyle(b).position!=='absolute')
  for(let i=1;i<children.length;i++){
  const a=children[i-1].getBoundingClientRect(),b=children[i].getBoundingClientRect()
@@ -110,7 +113,7 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  await nav.getByText('TSV Reveal 설비사 간 검출력 비교',{exact:true}).first().click({timeout:3000})
  await p.locator('.mod-root [data-type=mi-note]:visible').first().waitFor({timeout:4000})
  await shot('note')
- await click('.mod-root [data-a=raw],.mod-root button:text-is("원문")')
+ await click('.mod-root .mi-note [data-editor=raw]')
  await expect(p.locator('.mod-root .raw:visible').first()).toContainText('배경')
  await shot('source')
  await nav.locator('[data-date="2026-12-14"]').click({timeout:3000})

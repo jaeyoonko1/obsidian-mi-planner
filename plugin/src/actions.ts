@@ -15,6 +15,11 @@ import { DEFAULT_LEVELS, DEFINITIONS_PATH, levelList, type Definitions } from '.
 const IDS = 'MI/.mi/ids.json';
 const queues = new WeakMap<Data, Promise<unknown>>();
 
+// Undo pressed while an action is still being written must wait for that action.
+export function afterActions<T>(data: Data, operation: () => Promise<T>): Promise<T> {
+  return serial(data, operation);
+}
+
 function serial<T>(data: Data, operation: () => Promise<T>): Promise<T> {
   const result = (queues.get(data) ?? Promise.resolve()).then(operation);
   const tail = result.catch(() => undefined);
@@ -284,14 +289,15 @@ function tokenFields(ctx: Context, tokens: TaskTokens): Partial<Issue> {
   };
 }
 
-export function quickAdd(ctx: Context, text: string): Promise<Issue> {
+export function quickAdd(ctx: Context, text: string, defaultMark: '' | 'star' = ''): Promise<Issue> {
   return serial(ctx.data, async () => {
     const tokens = parseTaskTokens(text, ctx.today);
     const remember = ctx.data.state('quickAddRemember', true);
     const defaults = remember ? ctx.data.state('quickAddDefaults', { requester: '', product: '' }) : { requester: '', product: '' };
     const requester = tokens.requester ?? defaults.requester;
     const product = tokens.product ?? defaults.product;
-    const { issue, writes } = await prepareIssue(ctx, { ...tokenFields(ctx, { ...tokens, requester, product }), planned: ctx.today });
+    const fields = tokenFields(ctx, { ...tokens, requester, product });
+    const { issue, writes } = await prepareIssue(ctx, { ...fields, mark: fields.mark || defaultMark, planned: ctx.today });
     const path = journalPath(ctx.today);
     const entry = journalEdit(path, await ctx.data.read(path));
     appendLines(entry.doc, [issueLine(issue, entry.doc.end)]);

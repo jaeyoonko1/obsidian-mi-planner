@@ -180,7 +180,7 @@ export async function audit(p:Page,view:string){
     },.05);
     const composite = new Set<string>();
     const ratios:Record<string,number>={};
-    const select='.mi-root :is(.le-t,.meta,.hint,.sec,.gl,.lb,.ct,.vh,.sub,.name,.desc,.path,.vtitle,.mi-panel-value,.rtab,.title,.sfoot,.gl-t,.code,.t,.lbl,.stat,.sum,.subtle,.muted,.card-h,.rt,.mi-note-meta,.mi-n-head,.note-meta,.clabel,.mi-meta,.stitle,.mi-today-card,.mi-crumb,.mi-dim,.le-h,.vh h1,.vh h2)';
+    const select='.mi-root :is(.le-t,.meta,.hint,.sec,.gl,.lb,.ct,.vh,.sub,.name,.desc,.path,.vtitle,.mi-panel-value,.rtab,.title,.sfoot,.gl-t,.code,.t,.lbl,.stat,.sum,.subtle,.muted,.card-h,.rt,.mi-note-meta,.mi-n-head,.note-meta,.clabel,.mi-meta,.stitle,.today-heading,.today-title,.today-section,.today-text small,.today-when,.today-late,.today-hint,.mi-crumb,.mi-dim,.le-h,.vh h1,.vh h2)';
     for(const node of document.querySelectorAll<HTMLElement>(select)){
       if(!visible(node)||node.closest('[disabled]')||!node.textContent?.trim())continue;
       const cs=getComputedStyle(node);
@@ -196,7 +196,7 @@ export async function audit(p:Page,view:string){
       if(ratio<4.5) issues.add('contrast '+key+' '+ratio.toFixed(2)+' '+cs.color+' on '+bgColor.map(Math.round).join(','));
     }
     if(root.scrollWidth>root.clientWidth+1)issues.add('root overflow '+(root.scrollWidth-root.clientWidth));
-    for(const bar of document.querySelectorAll<HTMLElement>('.mi-ribbon,.vh,.toolbar,.mi-panel-row,.mi-today-card .card-h,.mi-board-bar,.mi-board-locations')){
+    for(const bar of document.querySelectorAll<HTMLElement>('.mi-ribbon,.vh,.toolbar,.mi-panel-row,.today-heading,.mi-board-bar,.mi-board-locations')){
       if(!visible(bar)) continue;
       const frame=bar.getBoundingClientRect();
       const buttons=[...bar.querySelectorAll<HTMLElement>('button')].filter(e=>visible(e)&&!e.closest('[popover]'));

@@ -4,7 +4,7 @@ import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { splitDocument } from '../data/markdown';
 import { esc } from '../util/dom';
 
-export type InlineField = 'title' | 'status' | 'assignee' | 'due' | 'priority';
+export type InlineField = 'title' | 'status' | 'assignee' | 'planned' | 'due' | 'priority';
 export type InlineOptions = {
   defaults: () => Partial<Issue>
   create: (values: Partial<Issue>) => Promise<Issue>
@@ -12,7 +12,7 @@ export type InlineOptions = {
 };
 
 const labels: Record<InlineField, string> = {
-  title: '이슈 제목', status: '상태', assignee: '담당자', due: '납기', priority: '우선순위',
+  title: '이슈 제목', status: '상태', assignee: '담당자', due: '납기', planned: '할 날', priority: '우선순위',
 };
 const choices = { status: ISSUE_STATUS_LABELS, priority: ISSUE_PRIORITY_LABELS };
 const fields = Object.keys(labels) as InlineField[];
@@ -48,7 +48,7 @@ function control(field: InlineField, value?: string): string {
       `<option value="${key}"${key === value ? ' selected' : ''}>${label}</option>`).join('');
     return `<select${attrs}>${value === undefined ? `<option value="">${labels[field]} 기본값</option>` : ''}${options}</select>`;
   }
-  return `<input type="${field === 'due' ? 'date' : 'text'}"${attrs} value="${esc(value ?? '')}"` +
+  return `<input type="${field === 'due' || field === 'planned' ? 'date' : 'text'}"${attrs} value="${esc(value ?? '')}"` +
     (value === undefined && field !== 'due' ? ` placeholder="${labels[field]}"` : '') +
     (value !== undefined ? ` class="edit-in"${field === 'title' ? ' data-title-input' : ''}` : '') + '>';
 }
@@ -206,8 +206,8 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     let value: string;
     try {
       value = current.field === 'title' ? singleLine(raw) : raw.trim();
-      if (current.field === 'due' && (current.input.validity.badInput || value && !isDateKey(value))) {
-        throw new Error('납기 날짜를 확인하세요.');
+      if ((current.field === 'due' || current.field === 'planned') && (current.input.validity.badInput || value && !isDateKey(value))) {
+        throw new Error(current.field === 'planned' ? '할 날을 확인하세요.' : '납기 날짜를 확인하세요.');
       }
     } catch (error) {
       problem(current, (error as Error).message, false);

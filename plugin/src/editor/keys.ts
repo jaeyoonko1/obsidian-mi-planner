@@ -23,6 +23,25 @@ export function emptyWorkspace(types: readonly string[]): boolean {
   return types.every(type => type === 'empty');
 }
 
+export function bodyShortcut(event: Parameters<typeof keyAction>[0]): 'palette' | 'undo' | 'redo' | undefined {
+  if (event.ctrlKey === event.metaKey) return;
+  if (searchKey(event)) return 'palette';
+  const action = keyAction(event);
+  if (action === 'undo' || action === 'redo') return action;
+}
+
+export function workspaceBlocked(doc: Document): boolean {
+  return !doc.hasFocus() || !!doc.querySelector(
+    '.modal-container, dialog[open], .prompt, [role=dialog]:not([hidden]), .menu, :popover-open');
+}
+
+export function canRouteBodyKey(doc: Document, event: KeyboardEvent): boolean {
+  const target = event.target;
+  const active = doc.activeElement;
+  return (!active || active === doc.body || !active.isConnected) &&
+    (target === doc.body || (target instanceof Node && !target.isConnected)) && !workspaceBlocked(doc);
+}
+
 // Native scopes can run before DOM keydown and before the editor releases composition.
 const composing = new WeakSet<EventTarget>();
 export function trackComposition(root: HTMLElement, signal: AbortSignal): void {

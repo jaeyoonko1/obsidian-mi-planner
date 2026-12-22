@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { startupRead } from '../src/data/coldIndex';
+import { bodyShortcut } from '../src/editor/keys';
+import { bottomOverlap } from '../src/util/statusInset';
+import type { Data, Write } from '../src/contract';
+import { sha256 } from '../src/core/hash';
+import { clearSample, insertSample } from '../src/setup/sampleFiles';
+import { Store } from '../src/data/store';
+import type { App } from 'obsidian';
+
+test('sample cleanup checks ownership, content and the bundled path list, including binary changes', async () => {
+  const fixed = 'MI/이슈/T-0001.md', edited = 'MI/노트/N-0001.md', existing = 'MI/일지/기존.md';
+  const chart = 'MI/첨부/w03-edge-compare.png';
+  const sample = {files:{[fixed]:'합성',[edited]:'기록',[existing]:'기존'},image:btoa('png')};
+  const files = new Map([[existing,'기존']]);
+  let state:Record<string,string> = {};
+  let binary = '';
+  const file = {path:chart,stat:{mtime:1,size:3}};
+  const app = {vault:{
+    getFileByPath:() => file,
+    readBinary:async () => new TextEncoder().encode(binary).buffer,
+    trash:async (target:unknown,system:boolean) => {
+      assert.equal(target,file);
+      assert.equal(system,false);
+      binary = '';
+    },
+  }} as unknown as App;
+  const store = new Store(app,() => {},{parse:JSON.parse,stringify:JSON.stringify});
+  const data = {
+    state:() => structuredClone(state),
+    remember:async (_key:string, value:typeof state) => { state = structuredClone(value); },
+    read:async (path:string) => files.get(path) ?? null,
+    resource:() => binary,
+    attach:async (blob:Blob) => { binary = await blob.text(); return chart; },
+    trashUnchangedAttachment:store.trashUnchangedAttachment.bind(store),
+    commit:async (_label:string,writes:Write[]) => {
+      for (const write of writes) {
+        if ('text' in write) {
+          assert.equal(files.has(write.path),false);
+          files.set(write.path,write.text);
+        } else {
+          assert.ok('trash' in write);
+          assert.equal(write.expected,sha256(files.get(write.path)!));
+          files.delete(write.path);
+        }
+      }
+    },
+  } as unknown as Data;
+  await insertSample(data,sample);
+  assert.deepEqual(Object.keys(state).sort(),[fixed,edited,chart].sort());
+  files.set(edited,'수정');
+  files.set('MI/개인.md','합성');
+  state['MI/개인.md'] = sha256('합성');
+  binary = 'new';
+  assert.equal(await clearSample(data,sample),1);
+  assert.deepEqual([...files],[[existing,'기존'],[edited,'수정'],['MI/개인.md','합성']]);
+  assert.equal(binary,'new');
+  assert.equal(await clearSample(data,sample),0);
+  binary = '';
+  await insertSample(data,sample);
+  assert.equal(await clearSample(data,sample),2);
+  assert.equal(binary,'');
+});
+
+test('BODY fallback handles repeated undo and search, not composition or unrelated keys', () => {
+  const key = {ctrlKey:true, metaKey:false, shiftKey:false, altKey:false, key:'z',code:'KeyZ',keyCode:90,isComposing:false};
+  assert.equal(bodyShortcut(key),'undo');
+  assert.equal(bodyShortcut({...key,shiftKey:true}),'redo');
+  assert.equal(bodyShortcut({...key,key:'ㅏ',code:'KeyK'}),'palette');
+  for (const mods of [{keyCode:229},{isComposing:true},{ctrlKey:false},{altKey:true},{key:'x',code:'KeyX'}])
+    assert.equal(bodyShortcut({...key,...mods}),undefined);
+});
+
+test('status inset is the actual intersection, excluding adjacent panes and hidden bars', () => {
+  const pane = {left:200, right:700, top:50, bottom:900};
+  const bar = {left:650, right:1440, top:874.5, bottom:900};
+  assert.equal(bottomOverlap(pane,bar),25.5);
+  assert.equal(bottomOverlap({...pane,right:650},bar),0);
+  assert.equal(bottomOverlap({...pane,bottom:874.5},bar),0);
+  assert.equal(bottomOverlap(pane,{...bar,left:700,right:700}),0);
+  assert.equal(bottomOverlap(pane,{...bar,top:900}),0);
+});
+
+test('lost startup read resumes once, slow original can still win and late replies are ignored', async () => {
+  const calls: string[] = [];
+  const read = (ms:number, value:string) => async () => { calls.push(value); await delay(ms); return value; };
+  assert.equal(await startupRead(() => new Promise<string>(() => {}),read(1,'retry'),undefined,5),'retry');
+  assert.equal(await startupRead(read(30,'slow'),read(60,'late'),undefined,5),'slow');
+  assert.equal(await startupRead(read(60,'late-original'),read(1,'fast'),undefined,5),'fast');
+  await delay(70);
+  assert.deepEqual(calls,['retry','slow','late','late-original','fast']);
+  await assert.rejects(startupRead(async () => { throw Error('denied'); },read(1,'unexpected'),undefined,5),/denied/);
+  assert.ok(!calls.includes('unexpected'));
+});
+
+test('welcome requires an explicit choice and the palette fits the native modal', async t => {
+  const load = createRequire(resolve('package.json'));
+  const {chromium} = load('playwright') as typeof import('playwright');
+  const {build} = load('esbuild') as typeof import('esbuild');
+  const bundle = await build({entryPoints:['src/setup/wizard.ts'],bundle:true,platform:'browser',
+    external:['obsidian'],globalName:'wizard',write:false});
+  const browser = await chromium.launch({channel:'msedge'});
+  t.after(() => browser.close());
+  const p = await browser.newPage({offline:true});
+  await p.setContent('<div class="mi-palette"><div class="modal" style="width:558px;overflow:auto"><div class="modal-content" style="width:526px"><div class="mi-root mi-overlay-root"><div class="pal"><input></div></div></div></div></div>');
+  for (const path of ['styles/tokens.css','styles/views.css','src/util/host.css']) await p.addStyleTag({path});
+  await p.addScriptTag({content:`
+    window.require = () => ({PluginSettingTab:class {},Modal:class {}});
+    HTMLElement.prototype.createEl = function(tag,props) { return this.appendChild(Object.assign(document.createElement(tag),props)); };
+    ${bundle.outputFiles[0].text}
+    window.saved = [];
+    window.start = () => document.body.append(wizard.createWelcome(document,{name:'나',start:'today',density:'compact'},
+      async (options,sample) => saved.push([options.name,sample])));
+    start();
+  `});
+  await t.test('empty name, normal submit, explicit demo', async () => {
+    const field = p.locator('[name=user]');
+    assert.equal(await field.inputValue(),'');
+    const start = p.getByText('시작하기',{exact:true});
+    await start.click();
+    assert.match(await p.locator('[role=status]').innerText(),/이름/);
+    await field.fill('합성');
+    await field.press('Enter');
+    await p.evaluate('start()');
+    await field.fill('예시');
+    await p.getByText('예시로 둘러보기',{exact:true}).click({timeout:1000});
+    assert.deepEqual(await p.evaluate('saved'),[['합성',false],['예시',true]]);
+  });
+  await t.test('no overflow', async () => {
+    for (const selector of ['.modal','.modal-content'])
+      assert.equal(await p.locator(selector).evaluate(el => el.scrollWidth-el.clientWidth),0);
+  });
+  await t.test('removed button routes twice, input and open modal retain their own keys', async () => {
+    const keys = await build({entryPoints:['src/editor/keys.ts'],bundle:true,platform:'browser',
+      external:['node:crypto'],globalName:'keys',write:false});
+    await p.addScriptTag({content:keys.outputFiles[0].text});
+    await p.evaluate(() => {
+      document.body.innerHTML = '<button>완료</button><aside><input></aside><div contenteditable="true">본문</div>';
+      const actions:string[] = (window as any).actions = [];
+      window.addEventListener('keydown', event => {
+        const keys = (window as any).keys;
+        if (!keys.canRouteBodyKey(document,event)) return;
+        const action = keys.bodyShortcut(event);
+        if (action) { actions.push(action); event.preventDefault(); }
+      });
+      const button = document.querySelector('button')!;
+      button.focus();
+      button.remove();
+    });
+    await p.keyboard.press('Control+z');
+    await p.keyboard.press('Control+z');
+    await p.keyboard.press('Control+k');
+    for (const selector of ['aside input','[contenteditable]']) {
+      await p.locator(selector).focus();
+      await p.keyboard.press('Control+z');
+      await p.keyboard.press('Control+k');
+    }
+    await p.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      document.body.appendChild(document.createElement('div')).className='modal-container';
+    });
+    await p.keyboard.press('Control+k');
+    assert.deepEqual(await p.evaluate('actions'),['undo','undo','palette']);
+  });
+  await t.test('only intersecting roots move, including sidebars and narrow note panes', async () => {
+    const status = await build({entryPoints:['src/util/statusInset.ts'],bundle:true,platform:'browser',
+      globalName:'statusInset',write:false});
+    await p.addScriptTag({content:status.outputFiles[0].text});
+    await p.evaluate(() => {
+      document.body.innerHTML = '<div class="mi-host-content" style="display:flex;position:fixed;inset:0">' +
+        ['side','host','insp'].map(id => '<div class="mi-root"><div id="'+id+'"></div></div>').join('') +
+        '</div><div class="status-bar" style="position:fixed;right:0;bottom:0;width:20%;height:31px"></div>';
+      document.querySelectorAll('.mi-root').forEach(root => (window as any).statusInset.watchStatusInset(root));
+    });
+    async function check(expected:number[]) {
+      await p.waitForFunction(values => Array.from(document.querySelectorAll('.mi-root')).every((root,i) =>
+        parseFloat(getComputedStyle(root).paddingBottom) === values[i]),expected,{timeout:2000});
+    }
+    const bar = p.locator('.status-bar');
+    await check([0,0,31]);
+    await bar.evaluate(el => {el.style.width='66%'; el.style.height='44px';});
+    await check([0,44,44]);
+    await p.setViewportSize({width:720,height:800});
+    await bar.evaluate(el => el.style.width='100%');
+    await check([44,44,44]);
+    await bar.evaluate(el => el.style.visibility='hidden');
+    await check([0,0,0]);
+    await bar.evaluate(el => {el.style.visibility='visible'; el.style.display='none';});
+    await check([0,0,0]);
+  });
+});

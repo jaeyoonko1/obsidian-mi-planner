@@ -29,7 +29,7 @@
 }
 .mi-root ::selection{background:var(--mi-sel)}
 .mi-root ::-webkit-scrollbar{width:var(--mi-px-10);height:var(--mi-px-10)}.mi-root ::-webkit-scrollbar-thumb{background:var(--mi-line-2);border-radius:var(--mi-r-ctl);border:var(--mi-px-3) solid transparent;background-clip:content-box}
-.mi-root :is(.nv,.tr,.ir,.msr,.str,.grr,.irow,.mi-panel-row){line-height:var(--mi-lh)}
+.mi-root :is(.nv,.tr,.ir,.str,.grr,.irow,.mi-panel-row){line-height:var(--mi-lh)}
 .mi-root .tnum{font-variant-numeric:tabular-nums}
 .mi-root :is(.mono,.ct,.id,.idl,.tchip) {
   display:inline-flex; align-items:center; height:var(--mi-h-tag); border:0; border-radius:var(--mi-r-ctl);
@@ -107,18 +107,11 @@
 .mi-root .ring{width:var(--mi-px-14);height:var(--mi-px-14);flex:none}
 
 /* ---------- 오늘 ---------- */
-.mi-root .tdy{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(var(--mi-px-330),1fr);border-top:var(--mi-px-1) solid var(--mi-line)}
 .mi-root .pane{min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .mi-root .pane+.pane{border-left:var(--mi-px-1) solid var(--mi-line)}
 .mi-root .ph{height:var(--mi-px-38);display:flex;align-items:center;gap:var(--mi-px-8);padding:0 calc(var(--mi-pad) - var(--mi-px-6)) 0 var(--mi-pad);flex:none;border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm);color:var(--mi-muted)}
 .mi-root .ph b{color:var(--mi-text);font-weight:var(--mi-w-bold)}.mi-root .ph svg{color:var(--mi-meta-fg)}
 .mi-root .pscroll{flex:1;overflow:auto;min-height:0}
-.mi-root .qa{flex:none;border-top:var(--mi-px-1) solid var(--mi-line);padding:var(--mi-px-7) var(--mi-pad);display:flex;align-items:center;gap:var(--mi-px-8);color:var(--mi-meta-fg)}
-.mi-root .qa input{flex:1;border:0;outline:0;background:none;font-size:var(--mi-t-sm);color:var(--mi-text);min-width:0}
-.mi-root .qa input::placeholder{color:var(--mi-meta-fg)}
-.mi-root .mys{flex:none;max-height:var(--mi-pct-42);overflow:auto;border-top:var(--mi-px-1) solid var(--mi-line)}
-.mi-root .msr{height:var(--mi-row);display:grid;grid-template-columns:var(--mi-px-54) minmax(0,1fr) var(--mi-px-72) var(--mi-px-78);align-items:center;gap:var(--mi-px-8);padding:0 var(--mi-pad);border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm)}
-.mi-root .msr .nm{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 
 /* ---------- 줄 편집기 (MI_Planner lineeditor 이식 대상) ---------- */
 .mi-root .le{padding:var(--mi-px-8) var(--mi-pad) var(--mi-px-48) var(--mi-px-34);outline:none}
@@ -314,7 +307,7 @@
 @container (max-width:920px){.mi-root .sth, .mi-root .str{grid-template-columns:minmax(0,1fr) var(--mi-px-50) var(--mi-px-96) var(--mi-px-116) var(--mi-px-54) var(--mi-px-72)}.mi-root .cpath{display:none!important}}
 @container (max-width:700px){.mi-root .sth, .mi-root .str{grid-template-columns:minmax(0,1fr) var(--mi-px-92) var(--mi-px-54) var(--mi-px-72)}.mi-root .cpath, .mi-root .clv, .mi-root .str>div:nth-child(6), .mi-root .sth>div:nth-child(5){display:none!important}}
 
-.mi-root :is(.srch, .qa, .pal):focus-within {
+.mi-root :is(.srch, .pal):focus-within {
   box-shadow:inset 0 0 0 var(--mi-px-1) var(--mi-accent);
 }
 

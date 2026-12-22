@@ -1,0 +1,184 @@
+/* Today uses the leaf's inline size even when the workspace is split. */
+.mi-root .mi-today {
+  --mi-today-body: calc(var(--mi-fs) * 14 / 13);
+  --mi-today-head: calc(var(--mi-fs) * 17 / 13);
+  --mi-today-32: calc(var(--mi-px-16) * 2);
+  --mi-today-secondary: color-mix(in srgb, var(--mi-muted) 80%, var(--mi-text));
+  --mi-today-control: color-mix(in srgb, var(--mi-text) 62%, var(--mi-bg));
+  overflow: hidden;
+  background: var(--mi-bg);
+  color: var(--mi-text);
+  container-name: today;
+}
+.mi-root .mi-today [hidden] { display: none !important; }
+.mi-root .today-layout {
+  flex: 1; display: grid; min-height: 0;
+  grid-template-columns: minmax(calc(var(--mi-px-400) - var(--mi-px-40)),5fr) minmax(0,7fr);
+}
+.mi-root .today-column { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.mi-root .today-log { position: relative; border-inline-start: var(--mi-px-1) solid var(--mi-line); }
+.mi-root .today-heading {
+  flex: none; display: flex; align-items: center; gap: var(--mi-px-2); height: var(--mi-px-72);
+  padding: var(--mi-px-16) var(--mi-px-20) 0 var(--mi-today-32);
+}
+.mi-root .today-log .today-heading { padding-inline-start: var(--mi-px-40); }
+.mi-root .today-heading :is(h1,h2) {
+  flex: 1; margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: calc(var(--mi-fs) * 24 / 13); line-height: var(--mi-today-32); font-weight: 700;
+  letter-spacing: var(--mi-tracking-xl); color: var(--mi-text);
+}
+.mi-root .today-heading h2 { font-size: var(--mi-today-head); font-weight: var(--mi-w-bold); letter-spacing: var(--mi-tracking-lg); }
+.mi-root .mi-today :is(.today-heading,.today-section,.today-actions,.today-quick) button,
+.mi-root .mi-today :is(button.today-row,.today-more,.today-filter,[data-a=settings],[data-a=close-add]) {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--mi-px-4); flex: none;
+  background: none; border: 0; box-shadow: none; padding: 0; white-space: nowrap;
+  color: var(--mi-today-secondary); font-weight: var(--mi-w-regular); font-size: var(--mi-t-md);
+}
+.mi-root .mi-today :is(.today-heading,.today-section,.today-actions,.today-quick) button:is(:hover,[aria-expanded=true]),
+.mi-root .mi-today :is(.today-filter,.today-more,[data-a=settings],[data-a=close-add]):hover {
+  background: var(--mi-hover);
+}
+.mi-root .mi-today .today-heading button { height: var(--mi-today-32); padding-inline: var(--mi-px-8); }
+.mi-root .mi-today .today-heading button.today-icon {
+  width: var(--mi-today-32); font-size: var(--mi-t-lg); font-weight: var(--mi-w-medium); padding: 0;
+}
+.mi-root .today-heading [data-a=add] svg.i { width: var(--mi-px-20); height: var(--mi-px-20); }
+.mi-root .today-switch { display: none; }
+.mi-root .mi-today :is(.today-scroll,#jrHost) {
+  flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: transparent transparent;
+  overscroll-behavior: contain;
+}
+.mi-root .mi-today :is(.today-scroll,#jrHost):is(:hover,:focus-within) { scrollbar-color: var(--mi-line-2) transparent; }
+.mi-root .today-scroll {
+  padding: var(--mi-px-4) var(--mi-px-20) var(--mi-px-72);
+  user-select: none; font-size: var(--mi-today-body); container: today-list / inline-size;
+}
+.mi-root .today-section {
+  display: flex; align-items: center; gap: var(--mi-px-6); justify-content: space-between;
+  min-height: var(--mi-px-28); margin-top: var(--mi-px-20); padding-inline: var(--mi-px-12);
+  font-size: var(--mi-t-md); font-weight: var(--mi-w-bold); color: var(--mi-today-secondary);
+}
+.mi-root [data-group=late] .today-section,
+.mi-root [data-group=late][hidden] + [data-group=today] .today-section { margin-top: 0; }
+.mi-root .today-section small { font-size: inherit; font-weight: var(--mi-w-regular); margin-inline-start: var(--mi-px-6); }
+.mi-root .mi-today .today-row {
+  display: flex; align-items: center; gap: var(--mi-px-12); min-width: 0;
+  padding: 0 var(--mi-px-12); min-height: var(--mi-px-36); border-radius: var(--mi-px-8);
+  color: var(--mi-text); font-size: var(--mi-today-body); line-height: var(--mi-px-20);
+}
+.mi-root .mi-today .today-scroll button.today-row {
+  width: var(--mi-pct-100); text-align: start; padding-inline: var(--mi-px-12);
+  gap: var(--mi-px-12); color: var(--mi-text); font-size: var(--mi-today-body);
+}
+.mi-root .mi-today .today-row:not(.today-quick):hover { background: var(--mi-hover); }
+.mi-root .mi-today .today-task[aria-selected=true] { background: var(--mi-sel); }
+.mi-root .mi-today .today-list:not(:focus-within) .today-task[aria-selected=true] { background: var(--mi-hover); }
+.mi-root .mi-today :is(.today-task,button,input):focus-visible {
+  outline: var(--mi-px-2) solid var(--mi-link-fg) !important;
+  outline-offset: calc(-1 * var(--mi-px-2)) !important;
+}
+.mi-root .today-task > span:first-child { display: flex; flex: none; }
+.mi-root .today-task .today-check {
+  position: relative; display: grid; place-items: center; padding: 0; border-radius: var(--mi-pct-50);
+  height: var(--mi-px-18); width: var(--mi-px-18); border: var(--mi-px-1-5) solid var(--mi-today-control);
+  background: transparent; box-shadow: none; color: var(--mi-on-accent);
+}
+.mi-root .today-check::after { content: ""; position: absolute; inset: calc(-1 * var(--mi-px-9)); }
+.mi-root .today-check svg.i { width: var(--mi-px-12); height: var(--mi-px-12); opacity: 0; stroke-width: 2.2; }
+.mi-root .today-task.done .today-check { background: var(--mi-primary-bg); border-color: var(--mi-primary-bg); }
+.mi-root .done .today-check svg { opacity: 1; }
+.mi-root .today-text { display: flex; align-items: center; min-width: 0; flex: 1; gap: var(--mi-px-6); }
+.mi-root .today-text > :is(span,small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mi-root .today-text > small { flex: 1 1 0; }
+.mi-root .today-text > small, .mi-root .today-when, .mi-root .done .today-text {
+  color: var(--mi-today-secondary); font-size: var(--mi-t-md);
+}
+.mi-root .today-text .today-mark { display: inline-flex; flex: none; font-weight: 700; }
+.mi-root .today-mark.star svg.i { color: var(--mi-warning-fg); fill: currentColor; }
+.mi-root .mi-today :is(.today-late,.today-when.bad,.today-mark.urgent,.w2 .stall-badge,.w2 .today-when,.wn2) { color: var(--mi-error-fg); }
+.mi-root .today-end { display: flex; flex: none; align-items: center; gap: var(--mi-px-8); }
+.mi-root .today-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mi-root .today-when:empty, .mi-root .today-actions { display: none; }
+.mi-root .today-task:is(:hover,:focus-within):not(.done,:has([data-inline-editor])) .today-actions { display: flex; }
+.mi-root .mi-today :is(.today-actions,.today-quick) button { width: var(--mi-px-28); height: var(--mi-px-28); font-size: var(--mi-t-lg); }
+.mi-root .mi-today .today-quick { flex-wrap: wrap; row-gap: 0; color: var(--mi-today-secondary); }
+.mi-root .today-quick > .mi-cal-icon { width: var(--mi-px-18); height: var(--mi-px-18); align-items: center; justify-content: center; }
+.mi-root .today-quick:focus-within > .mi-cal-icon { border: var(--mi-px-1-5) dashed var(--mi-today-control); border-radius: var(--mi-pct-50); }
+.mi-root .today-quick:focus-within > .mi-cal-icon svg { display: none; }
+.mi-root .today-quick:not(:focus-within,:hover) [data-a=details]:not(:focus-visible) { opacity: 0; }
+.mi-root .mi-today .today-quick #qa {
+  flex: 1; min-width: 0; height: var(--mi-px-36); padding: 0; color: var(--mi-text);
+  user-select: text; border: 0; box-shadow: none; background: none; outline: none !important;
+}
+.mi-root .today-quick #qa::placeholder { color: var(--mi-today-secondary); opacity: 1; }
+.mi-root .today-hint {
+  display: none; flex: 1 0 var(--mi-pct-100); min-width: 0; white-space: pre; overflow: hidden;
+  text-overflow: ellipsis; font-size: var(--mi-t-md); padding: 0 0 var(--mi-px-8) var(--mi-px-30);
+}
+.mi-root .today-quick:focus-within .today-hint { display: block; }
+.mi-root .today-hint b { color: var(--mi-link-fg); font-weight: var(--mi-w-medium); }
+.mi-root .mi-today .today-scroll .today-more {
+  width: var(--mi-pct-100); height: var(--mi-px-36); justify-content: flex-start;
+  padding-inline: calc(var(--mi-px-30) + var(--mi-px-12)); color: var(--mi-link-fg); font-size: var(--mi-today-body);
+}
+.mi-root .mi-today .today-text .edit-in { height: var(--mi-px-28); }
+.mi-root .today-empty { padding: var(--mi-vh-11) var(--mi-today-32) var(--mi-px-16); text-align: center; color: var(--mi-today-secondary); }
+.mi-root .today-empty p { margin: 0; font-size: var(--mi-today-head); font-weight: var(--mi-w-bold); color: var(--mi-text); }
+.mi-root .today-empty small { font-size: var(--mi-today-body); }
+.mi-root .today-empty svg.i { height: var(--mi-today-32); width: var(--mi-today-32); margin-bottom: var(--mi-px-14); }
+.mi-root .today-marked :is(.today-steps,[data-stalled]) { display: none; }
+.mi-root .today-ring { flex: none; width: var(--mi-px-18); height: var(--mi-px-18); rotate: -90deg; fill: none; stroke: var(--mi-line-2); stroke-width: 2.5; }
+.mi-root .today-ring circle + circle { stroke: var(--mi-today-secondary); }
+.mi-root .mi-today .stall-list { list-style: none; padding: 0; margin: 0; }
+.mi-root .mi-today .stall:not(.open) li:nth-child(n+6) { display: none; }
+.mi-root .mi-today .stall .today-section { flex-wrap: wrap; row-gap: 0; }
+.mi-root .mi-today .stall-counts { display: inline-flex; gap: var(--mi-px-6); margin-inline-end: auto; }
+.mi-root .mi-today .stall-counts b { font-weight: var(--mi-w-regular); }
+.mi-root .mi-today .stall-badge, .mi-root .mi-today .wn1 { color: var(--mi-warning-fg); font-size: var(--mi-t-md); }
+.mi-root .mi-today .stall .today-filter { padding-inline: var(--mi-px-4); }
+.mi-root .mi-today .stall .today-filter[aria-pressed=true] { background: var(--mi-sel); color: var(--mi-link-fg); }
+.mi-root .mi-today :is(.stall-more,.stall-empty,.panel-foot,[data-a=settings]) {
+  margin-inline: var(--mi-px-12); color: var(--mi-today-secondary); font-size: var(--mi-t-md);
+}
+.mi-root .mi-today #jrHost > div, .mi-root .mi-today #jrHost .mi-editor { min-height: var(--mi-pct-100); }
+.mi-root .mi-today #jrHost .mi-editor { display: flex; flex-direction: column; min-height: 100cqh; }
+.mi-root .mi-today #jrHost { container-type: size; }
+.mi-root .mi-today #jrHost .le, .mi-root .mi-today #jrHost > pre {
+  flex: 1; padding: var(--mi-px-4) var(--mi-px-40) var(--mi-px-100);
+  margin: 0; max-width: var(--mi-px-760); font-size: var(--mi-t-lg); overflow-wrap: anywhere;
+}
+.mi-root .mi-today #jrHost > pre { white-space: pre-wrap; font-size: var(--mi-t-md); }
+.mi-root .mi-today #jrHost .mi-wide .le { max-width: none; }
+.mi-root .mi-today .today-tools { flex: none; position: sticky; top: 0; z-index: 8; }
+.mi-root .mi-today .today-log[data-format=closed] .today-tools,
+.mi-root .mi-today .today-tools ~ .excel-add { display: none; }
+.mi-root .mi-today .today-log[data-format=floating] .today-tools { height: 0; }
+.mi-root .mi-today #jrHost .ftb { flex-wrap: wrap; }
+.mi-root .mi-today .today-log .mi-ribbon { margin: 0 var(--mi-px-16) var(--mi-px-6); flex: none; }
+.mi-root .mi-today .today-log[data-format=floating] .mi-ribbon {
+  position: relative; top: var(--mi-px-4); box-shadow: var(--mi-shadow);
+  background: var(--mi-bg); border-radius: var(--mi-r-surface);
+}
+.mi-root .mi-today .toast > * { white-space: nowrap; }
+@container today (width < 740px) {
+  .mi-root .today-layout { grid-template-columns: minmax(0,1fr); }
+  .mi-root .today-layout[data-current=list] .today-log, .mi-root .today-layout[data-current=log] .today-list { display: none; }
+  .mi-root .today-log { border: 0; }
+  .mi-root .today-switch { display: flex; padding: var(--mi-px-2); margin-right: var(--mi-px-4); background: var(--mi-hover); border-radius: var(--mi-px-8); }
+  .mi-root .mi-today .today-switch button { height: var(--mi-px-28); }
+  .mi-root .mi-today .today-switch button[aria-pressed=true] { color: var(--mi-text); background: var(--mi-bg); box-shadow: var(--mi-segment-shadow); }
+  .mi-root .today-heading { padding-inline: var(--mi-px-20) var(--mi-px-12); }
+  .mi-root .today-log .today-heading { padding-inline-start: var(--mi-px-36); }
+  .mi-root .today-heading h1 { font-size: calc(var(--mi-fs) * 21 / 13); }
+  .mi-root .today-scroll { padding-inline: var(--mi-px-8); }
+  .mi-root .mi-today #jrHost .le, .mi-root .mi-today #jrHost > pre { padding-inline: var(--mi-px-36) var(--mi-px-20); }
+}
+@container today (width < 600px) {
+  .mi-root .mi-today .today-row { min-height: calc(var(--mi-px-22) * 2); }
+}
+@container today-list (width < 350px) {
+  .mi-root .mi-today .today-task:has([data-inline-editor]) .today-end { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-root .mi-today *, .mi-root .mi-today *::before, .mi-root .mi-today *::after { transition: none !important; animation: none !important; }
+}

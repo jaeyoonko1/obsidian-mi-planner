@@ -1,19 +1,7 @@
 .mi-root .mi-cal-icon {display:inline-flex; flex:none}
 .mi-root .ck .mi-cal-icon .i {width:var(--mi-px-10); height:var(--mi-px-10)}
-.mi-root .ir button.tt,
-.mi-root button.msr {border:0; background:none; box-shadow:none; color:inherit; text-align:left; font:inherit; height:var(--mi-h-tag)}
-.mi-root button.msr {
-  width:var(--mi-pct-100); height:var(--mi-row); border-bottom:var(--mi-px-1) solid var(--mi-line); font-size:var(--mi-t-sm);
-  grid-template-columns:max-content minmax(0,1fr) max-content var(--mi-px-72);
-  gap:var(--mi-px-6); padding-inline:clamp(var(--mi-px-6),calc((var(--mi-pct-100) - var(--mi-px-330)) / 2),var(--mi-pad))
-}
-.mi-root .tdy .pane:first-child .ph {height:auto; min-height:var(--mi-px-38); flex-wrap:wrap; padding-block:var(--mi-px-4)}
-.mi-root .tdy .pane:first-child .ph b {white-space:nowrap}
-.mi-root .tdy .pane:first-child .ph .mono {overflow-wrap:anywhere}
-.mi-root .msr .mi-step-label {display:flex; align-items:baseline; gap:var(--mi-px-4); min-width:0}
-.mi-root .msr .mi-step-label .meta {flex:none; white-space:nowrap}
+.mi-root .ir button.tt {border:0; background:none; box-shadow:none; color:inherit; text-align:left; font:inherit; height:var(--mi-h-tag)}
 .mi-root .ir.done button.tt {color:var(--mi-meta-fg); text-decoration:line-through}
-.mi-root .mi-step-heading {border-top:var(--mi-px-1) solid var(--mi-line)}
 .mi-root #tl2 {border-top:var(--mi-px-1) solid var(--mi-line)}
 .mi-root .mi-virtual-space {height:calc(var(--mi-virtual-rows) * var(--mi-row))}
 .mi-root .mi-task-preview {white-space:pre-line; pointer-events:none; overflow-wrap:anywhere}

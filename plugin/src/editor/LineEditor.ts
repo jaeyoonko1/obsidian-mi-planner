@@ -20,7 +20,7 @@ import { foldPlan, restoredFolds, saveFolds } from './fold';
 import { formatText, tools } from './format';
 import type { Style } from '../core/markdown/inline';
 import { pageBlock, pageLink, pageStyle } from './pageFormat';
-import { editorPreferences, mountRibbon } from './ribbon';
+import { editorPreferences, mountRibbon, type JournalRibbon } from './ribbon';
 import { addColumns, childPage, linkStep } from './ribbonInsert';
 import { undoToast } from '../ui/undoToast';
 import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeImageRow,
@@ -64,7 +64,7 @@ export async function flushEditor(host: HTMLElement): Promise<boolean> {
 }
 
 export async function mountEditor(host: HTMLElement, ctx: Context, path: string, owner:Context = ctx,
-  noteToc?: ReturnType<typeof createNoteToc>): Promise<() => void> {
+  noteToc?: ReturnType<typeof createNoteToc>, journalRibbon?: JournalRibbon): Promise<() => void> {
   const initial = await ctx.data.read(path);
   const document = host.ownerDocument;
   const view = document.defaultView!;
@@ -316,7 +316,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     op.hidden = false;
     const pad = 8;
     // Obsidian panes can establish a local containing block even for fixed elements.
-    const bounds = shell.closest('.mi-root')!.getBoundingClientRect();
+    const bounds = (journalRibbon ? host.parentElement! : shell.closest('.mi-root')!).getBoundingClientRect();
     op.style.maxWidth = Math.max(0, bounds.width - pad * 2) + 'px';
     const available = Math.max(rect.top - bounds.top, bounds.bottom - rect.bottom) - pad - 4;
     op.style.maxHeight = op === choices && choices.classList.contains('mi-slash') ?
@@ -328,7 +328,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const width = moving ? op.offsetWidth : box.width;
     const height = moving ? op.offsetHeight : box.height;
     const left = above ? rect.left + (rect.width - width) / 2 : rect.left;
-    const top = above || rect.bottom + height > bounds.bottom - pad ? rect.top - height - 4 : rect.bottom + 4;
+    const preferAbove = above && (!journalRibbon || rect.top - height - 4 >= bounds.top + pad);
+    const top = preferAbove || rect.bottom + height > bounds.bottom - pad ? rect.top - height - 4 : rect.bottom + 4;
     op.style.left = Math.max(bounds.left + pad, Math.min(bounds.right - width - pad, left)) - box.left + 'px';
     op.style.top = Math.max(bounds.top + pad, Math.min(bounds.bottom - height - pad, top)) - box.top + 'px';
     if (moving) {
@@ -1021,6 +1022,16 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   shell.addEventListener('mousedown', event => {
     if (dndFix(event)?.closest('.ftb,.le-link-complete,.le-context')) event.preventDefault();
+    if (!journalRibbon || event.button || event.target !== root || composing || !enabled()) return;
+    let index = model.rows.length - 1;
+    while (index >= 0 && shown[index]?.hidden) index--;
+    const last = root.querySelectorAll<HTMLElement>('.le-l:not([hidden])');
+    if (index < 0 || event.clientY < (last[last.length - 1]?.getBoundingClientRect().bottom ?? 0)) return;
+    const row = model.rows[index];
+    event.preventDefault();
+    if (!editable(row)) return firstLine();
+    root.focus({preventScroll:true});
+    placeSelection(root, model.rows, caret(index, visibleLength(row)));
   }, bind);
   shell.addEventListener('click', event => {
     const target = dndFix(event);
@@ -1461,7 +1472,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     child:async html => { if (await flush()) await childPage(owner,path,html); },
     columns:() => addColumns(shell,owner),
     step:() => linkStep(shell,owner,path,id => insertText(ribbonSelection(),'[['+id+']]'),flush),
-  },abort.signal);
+  },abort.signal,journalRibbon);
   updateStatus(save.state);
   const finder: FindEditor = {
     root, path, flush, text: () => writeDocument(model),

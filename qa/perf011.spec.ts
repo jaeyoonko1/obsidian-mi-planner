@@ -566,7 +566,11 @@ test('Aurora F · today input + 1000 row scroll', async ({},info) => {
     const line=page.locator('.mi-today .le-l .le-t').first();
     await line.click();
     await page.keyboard.press('End');
+    await page.locator('.mi-today [data-a=format]').click();
+    await expect(page.locator('.mi-today .mi-ribbon')).toBeVisible();
     const blur = await blurEvidence(page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.mi-today .mi-ribbon')).toBeHidden();
     expect(blur.sidebar).not.toBeNull();
     expect(blur.ribbon).not.toBeNull();
     expect(blur.sidebar === 'none').toBe(noBlur);

@@ -1,20 +1,5 @@
 import { type App } from 'obsidian';
-import type { Data, Write } from '../contract';
 import { DENSITIES, STARTS, readSettings, type MiSettings } from '../settings';
-import sample from 'mi:sample';
-
-const chart = 'MI/첨부/w03-edge-compare.png';
-
-export async function insertSample(data: Data): Promise<void> {
-  if (!data.resource(chart)) {
-    const bytes = Uint8Array.from(atob(sample.image), char => char.charCodeAt(0));
-    await data.attach(new Blob([bytes], { type: 'image/png' }), 'w03-edge-compare.png');
-  }
-  const pending = await Promise.all(Object.entries(sample.files).map(async ([path, text]): Promise<Write | null> =>
-    await data.read(path) === null ? { path, text, expected: null } : null));
-  const writes = pending.filter((entry): entry is Write => entry !== null);
-  if (writes.length) await data.commit('합성 샘플 추가', writes);
-}
 
 // Only the bundled fresh layout, on the trust transition. Never close arbitrary settings or user windows.
 export function finishTrust(app: App): void {
@@ -24,20 +9,18 @@ export function finishTrust(app: App): void {
       tab.containerEl.ownerDocument !== app.workspace.containerEl.ownerDocument) settings?.close?.();
 }
 
-export function createWelcome(doc: Document, settings: MiSettings, hasContent: boolean,
+export function createWelcome(doc: Document, settings: MiSettings,
   complete: (options: MiSettings, addSample: boolean) => Promise<void>): HTMLElement {
   const form = doc.createElement('form');
   form.className = 'mi-welcome';
-  form.innerHTML = `<label>내 이름 <input name="user" autocomplete="off" maxlength="80" size="12"></label>
+  form.innerHTML = `<label>내 이름 <input name="user" placeholder="이름을 입력하세요" autocomplete="off" maxlength="80" size="16"></label>
     <button type="submit" class="btn pri">시작하기</button>
+    <button type="submit" class="btn" name="demo">예시로 둘러보기</button>
     <button type="button" class="btn ghost" aria-expanded="false">더 보기</button>
     <div class="mi-options" hidden><label>시작 화면 <select name="start"></select></label>
-    <label>밀도 <select name="density"></select></label>
-    <label><input type="checkbox" name="sample"> 합성 샘플 넣기</label></div>
+    <label>밀도 <select name="density"></select></label></div>
     <span role="status"></span>`;
   const field = (name:string) => form.elements.namedItem(name) as HTMLInputElement;
-  field('user').value = settings.name;
-  field('sample').checked = !hasContent;
   for (const [name,labels] of [['start', STARTS], ['density', DENSITIES]] as const) {
     const sel=form.elements.namedItem(name) as HTMLSelectElement;
     for(const [value,text] of Object.entries(labels)) sel.createEl('option',{value,text});
@@ -50,19 +33,26 @@ export function createWelcome(doc: Document, settings: MiSettings, hasContent: b
     more.setAttribute('aria-expanded', String(!extras.hidden));
     more.textContent = extras.hidden ? '더 보기' : '접기';
   };
-  const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!;
+  const submit = form.querySelectorAll<HTMLButtonElement>('[type=submit]');
+  const demo = form.querySelector<HTMLButtonElement>('button[name=demo]')!;
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled=true;
+    if (submit[0].disabled) return;
+    const name = field('user').value.trim();
+    if (!name) {
+      form.querySelector('[role=status]')!.textContent = '이름을 입력하세요.';
+      field('user').focus();
+      return;
+    }
+    submit.forEach(button => button.disabled = true);
     try {
-      const options=readSettings({...settings,name:field('user').value.trim()||'나',start:field('start').value,
+      const options=readSettings({...settings,name,start:field('start').value,
         density:field('density').value,firstRunDone:true});
-      await complete(options,field('sample').checked);
+      await complete(options, event.submitter === demo);
       form.remove();
     } catch(error) {
       form.querySelector('[role=status]')!.textContent=error instanceof Error ? error.message : '설정을 저장하지 못했어요. 다시 시도하세요.';
-      submit.disabled=false;
+      submit.forEach(button => button.disabled = false);
     }
   });
   return form;

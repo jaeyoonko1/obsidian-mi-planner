@@ -324,9 +324,11 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     await press('Alt+Shift+t');
     const expected = [minute, await now()].map(t => '합치기한' + date + ' ' + t);
     await expect.poll(async () => expected.includes((await read()).trimEnd().split('\n').at(-1)!)).toBe(true);
-    await pane.locator('[data-a=raw]').click();
-    await expect.poll(() => pane.locator('.raw').textContent()).toBe(await read());
-    await pane.locator('[data-a=edit]').click();
+    await pane.locator('[data-a=journal-menu]').click();
+    await p.locator('.menu:visible').getByText('원본 보기',{exact:true}).click();
+    await expect.poll(() => pane.locator('#jrHost > pre.raw').textContent()).toBe(await read());
+    await pane.locator('[data-a=journal-menu]').click();
+    await p.locator('.menu:visible').getByText('편집으로 돌아가기',{exact:true}).click();
     await expect(pane.locator('.le')).toContainText('합치기한' + date);
   });
 });

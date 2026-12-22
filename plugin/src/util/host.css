@@ -1,5 +1,6 @@
 .workspace-leaf-content[data-type^="mi-"] > .mi-host-content { padding: 0; overflow: hidden; }
-.mi-host-content > .mi-root { height: var(--mi-pct-100); }
+.mi-host-content > .mi-root { height: var(--mi-pct-100); padding-bottom: var(--mi-status-inset, 0px); }
+.mi-host-content > .mi-root .toast { bottom: calc(var(--mi-toast-offset, var(--mi-px-22)) + var(--mi-status-inset, 0px)); }
 .workspace .mod-root .workspace-tabs:not(.mod-stacked) .workspace-tab-header-container .workspace-tab-header.mi-kanban-tab {
   min-width: var(--mi-px-88);
 }
@@ -10,6 +11,9 @@
 .mi-root #side button.tr.drop-in { background: var(--mi-sel); }
 .mi-root .pal button.pi { width: var(--mi-pct-100); border: 0; background: transparent; text-align: left; }
 .mi-root .pal button.pi.on { background: var(--mi-hover); }
+.mi-palette .mi-root .pal, .mi-palette-exit .mi-root .pal { max-width: min(var(--mi-pct-100), var(--mi-vw-92)); }
+.mi-root .pal .pfoot { flex-wrap: wrap; }
+.mi-root .pal .pi .k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-root.mi-status { flex-direction: row; align-items: center; gap: var(--mi-px-5); }
 
 .mi-root .mi-welcome, .mi-root .mi-welcome .mi-options, .mi-root .mi-welcome label {display:flex;align-items:center;flex-wrap:wrap;gap:var(--mi-px-8)}

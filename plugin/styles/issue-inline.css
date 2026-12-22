@@ -97,7 +97,7 @@
   gap: var(--mi-px-4);
   min-width: 0;
 }
-.mi-root :is(.wk, .mi-today) .ir .mi-inline-meta {
+.mi-root .wk .ir .mi-inline-meta {
   flex-basis: var(--mi-pct-100);
   height: calc(var(--mi-t-sm) * var(--mi-meta-lh));
 }

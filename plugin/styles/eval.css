@@ -38,7 +38,6 @@
   --mi-vw-100: 100vw;
 }
 .mi-root .mi-eval-page { flex:1; min-height:0; overflow:auto; padding:var(--mi-pad); container-type:inline-size; }
-.mi-root .mi-eval-today { flex:none; max-height:25%; overflow:auto; container-type:inline-size; }
 @scope (.mi-root .mi-eval) {
 .sheet:has(.eval-steps) .sheet-b { display: grid; gap: var(--mi-px-10); }
 .sheet:has(.eval-steps) .sheet-b h3, .sheet:has(.eval-steps) .sheet-b p { margin: 0; }

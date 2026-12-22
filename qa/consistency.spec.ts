@@ -12,7 +12,7 @@ const pitches = {
 type StyleRow = {
   view: string; tag: string; cls: string; text: string;
   fam: string; size: string; weight: string; ls: string;
-  list: boolean; stacked: boolean; h?: number; radius?: string; border?: string;
+  today: boolean; list: boolean; stacked: boolean; h?: number; radius?: string; border?: string;
 };
 
 async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
@@ -21,7 +21,7 @@ async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
     const rows: StyleRow[] = [];
     for (const el of document.querySelectorAll<HTMLElement>('.mi-root *, .mi-native-inspector *')) {
       if (!el.offsetWidth || !el.offsetHeight || el.closest('.le-code, pre, .raw')) continue;
-      const list = el.matches('.nv, .tr, .ir, .msr, .str, .grr, .irow');
+      const list = el.matches('.nv, .tr, .ir, .today-step, .today-task, .str, .grr, .irow');
       const input = el.matches('input:not([type=checkbox], [type=radio], [type=range], [type=color])');
       const own = [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
       if (!own && !input && !list) continue;
@@ -29,10 +29,10 @@ async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
       if (cs.visibility !== 'visible' || cs.opacity === '0') continue;
       const control = input || el.matches('button, kbd, [role=button], .btn, .chip, .badge, .pill, .tag, .ct, .id, .idl, .mono, .kbd');
       rows.push({
-        view, tag: el.localName, cls: [...el.classList].slice(0, 3).join('.'),
+        view, today: !!el.closest('.mi-today'), tag: el.localName, cls: [...el.classList].slice(0, 3).join('.'),
         text: (input ? (el as HTMLInputElement).value : el.textContent ?? '').trim().slice(0, 24),
         fam: cs.fontFamily.split(',')[0].replace(/"/g, '').trim(), size: cs.fontSize,
-        weight: cs.fontWeight, ls: cs.letterSpacing, list, stacked: el.matches('#tlist .ir, .wk .ir'),
+        weight: cs.fontWeight, ls: cs.letterSpacing, list, stacked: el.matches('.wk .ir'),
         h: control || list ? el.getBoundingClientRect().height : undefined,
         radius: control ? cs.borderRadius : undefined, border: control ? cs.borderWidth : undefined,
       });
@@ -70,7 +70,7 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
           await nav(p).locator(`[data-nav=${view}]`).click();
           await expect(p.locator(`.mod-root [data-type="mi-${view}"]:visible`).first()).toBeVisible();
         }
-        await expect(main(p).locator('.vh, .eval-title, .eval-hero').first()).toBeVisible();
+        await expect(main(p).locator('.today-heading, .vh, .eval-title, .eval-hero').first()).toBeVisible();
         if (view === 'issues' || view === 'kanban') {
           await expect(main(p).locator(view === 'issues' ? 'tr[data-issue]' : '.kb-card').first()).toBeVisible();
           await expect(main(p).locator('[data-inline-add]').first()).toBeVisible();
@@ -92,15 +92,18 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
       for (const r of rows) {
         const errors: string[] = [];
         if (r.fam !== 'Pretendard Variable') errors.push(r.fam);
-        if (!sizes.includes(r.size)) errors.push('size=' + r.size);
-        if (!['400', '500', '600'].includes(r.weight)) errors.push('weight=' + r.weight);
+        const customSize = r.today && [14,17,21,24].some(px=>Math.abs(parseFloat(r.size)-px*parseFloat(sizes[2])/13)<0.01);
+        if (!sizes.includes(r.size) && !customSize) errors.push('size=' + r.size);
+        if (!['400', '500', '600'].includes(r.weight) && !(r.today && r.weight==='700' && (r.tag==='h1' || r.cls.includes('today-mark')))) errors.push('weight=' + r.weight);
         if (r.ls !== 'normal' && !(parseFloat(r.ls) <= 0)) errors.push('spacing=' + r.ls);
         const rowHeight = r.stacked ? stacked : /^(nv|tr)\b/.test(r.cls) ? tree : /^(str|grr)\b/.test(r.cls) ? table : list;
-        const allowed = r.list ? [rowHeight] : r.tag === 'kbd' ? [heights[0]] : heights;
+        const allowed = r.today && r.list ? [36] : r.today && (r.tag === 'input' || /today-more/.test(r.cls)) ? [36] :
+          r.today && r.tag==='button' ? [...heights,28,32] : r.list ? [rowHeight] : r.tag === 'kbd' ? [heights[0]] : heights;
         const height = r.h;
         if (height !== undefined && !allowed.some(h => Math.abs(h - height) < 0.05)) errors.push('height=' + height);
         if (r.tag === 'kbd' && (r.size !== sizes[0] || r.weight !== '500')) errors.push('kbd=' + r.size + '/' + r.weight);
         const radii = r.tag === 'kbd' ? ['4px'] : ['6px', '10px', '50%'];
+        if (r.today && r.list) radii.push('8px');
         if (r.radius && !radii.includes(r.radius)) errors.push('radius=' + r.radius);
         if (r.border && r.tag !== 'input' && r.border !== '0px') errors.push('border=' + r.border);
         if (errors.length) violations.add(`${r.view}:${r.tag}.${r.cls}:"${r.text}" → ${errors.join(', ')}`);

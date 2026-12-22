@@ -54,6 +54,7 @@
   }
 
   /* Keep the original swatches intact. Small labels also sit on tinted rows. */
+  body.theme-light .mi-root .mi-today { --mi-bg: var(--panel); }
   body.theme-light .mi-root {
     --mi-link-fg: color-mix(in srgb, var(--blue), var(--text) 12%);
     --mi-error-fg: color-mix(in srgb, var(--red), var(--text) 10%);

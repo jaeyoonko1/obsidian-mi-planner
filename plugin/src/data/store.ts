@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { App } from 'obsidian';
 import type { TreeMove, Write } from '../contract';
 import { todayInSeoul } from '../core/dates';
+import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 
@@ -42,6 +43,21 @@ export class Store {
     }
     const file = this.app.vault.getFileByPath(path);
     return file ? this.app.vault.read(file) : null;
+  }
+
+  trashUnchangedAttachment(path: string, expectedHash: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      assertVaultPath(path);
+      if (!path.startsWith('MI/첨부/')) throw new Error('첨부 파일 경로를 확인하세요.');
+      const file = this.app.vault.getFileByPath(path);
+      if (!file) return false;
+      const {mtime, size} = file.stat;
+      const hash = sha256(new Uint8Array(await this.app.vault.readBinary(file)));
+      if (hash !== expectedHash || this.app.vault.getFileByPath(path) !== file ||
+          file.stat.mtime !== mtime || file.stat.size !== size) return false;
+      await this.app.vault.trash(file, false);
+      return true;
+    });
   }
 
   async ensureParent(path: string): Promise<void> {

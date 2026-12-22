@@ -17,6 +17,7 @@ export const MI_ICONS = {
   chev: "chevron-right",
   chevd: "chevron-down",
   star: "star",
+  more: "ellipsis",
   grip: "grip-vertical",
   undo: "undo-2",
   copy: "copy",

@@ -1,5 +1,16 @@
 # 작업 기록
 
+## 2026-12-23 · WP-51·52 · 0.7.1 오늘 화면과 필수 수정
+
+- [계획](superpowers/plans/2026-12-22-today-redesign.md)에 따라 `core/today.ts`, `views/today.ts`·`todayTasks.ts`·`todayJournal.ts`·`todayMenu.ts`, `styles/today.css`로 화면을 새로 만들었다. 일지는 기존 LineEditor를 쓴다. 파일 형식 변경은 없다.
+- 필수 4건: 포커스가 body로 빠진 뒤의 Ctrl+Z·Ctrl+K(`host.ts`, `editor/keys.ts`), 예시는 고를 때만 추가하고 치우는 명령 제공(`setup/wizard.ts`, `setup/sampleFiles.ts`), 찾기 창 폭과 상태 표시줄 가림(`util/statusInset.ts`), 첫 색인 중 멈춘 읽기 재시도(`data/coldIndex.ts`).
+- 실제 앱에서 찾아 고친 것: 저장이 끝나기 전 되돌리기가 사라지던 것(`actions.ts`의 `afterActions`), 파일을 고칠 때마다 오늘 목록의 순서가 바뀌던 것, 테마가 늦게 적용되면 화면 아래에 빈 띠가 남던 것, 완료한 행이 사라질 때 열린 상세 창이 다음 이슈로 바뀌던 것.
+- 1440px 창에서 양쪽 사이드바를 열면 탭 폭이 796px이다. 두 단을 유지하도록 좁은 배치 기준을 740px로 했다.
+- 시험 하네스가 설정 창을 2초만 기다려, 여러 앱을 동시에 띄우면 늦게 열린 설정 창이 활성 창으로 남고 찾기 창이 거기에 붙었다. 대기를 10초로 늘렸다.
+- 검증: 빌드, 단위 437건 통과. 격리 Obsidian 1.13.7에서 새 시험 `today` 6건과 `must-fix` 8건, `update` 2건 통과. 회귀 약 190건(`issue-inline`·`journal011`·`issue-peek`·`aurora`·`consistency`·`hover`·`motion`·`kanban`·`tree011`·`access011`·`editor011` 등)은 재실행을 포함해 아래를 빼고 한 번 이상 통과했다.
+- 남은 실패: `tree011`의 S6, `wp24-ui`의 월간 조합키는 같은 PC의 0.7.0 빌드에서도 같은 자리에서 실패한다. `page-menu`의 제목 접기는 0.6.9부터 실패한다. `theme`의 Graphite 라이트와 `wp24-boards`의 재시작은 0.7.0과 이번 빌드 모두 간헐적으로 실패한다. 설정 창 종료 시의 `illegal access`는 MI를 끈 `wp24-startup`에서도 났다.
+- 미실행: 물리 한글 IME, 회사 PC, 실제 사용 중인 볼트.
+
 ## 2026-12-22 · WP-48 · 0.7.0 통합, 실제 Office 왕복과 표시 보정
 
 - [G](../tools/orchestra/briefs/WP-48-G.md)는 표 스타일, 꺾인 연결선, 화살촉, 그림자, 도형 글자, 차트 서식 표시를 고쳤다. [H](../tools/orchestra/briefs/WP-48-H.md)는 실제 Office 1차 왕복에서 나온 결함(표 색, 슬라이드 패키지 형식, Excel 범위의 표 변환, 붙여넣은 차트 위치, 자리표시자 크기, 숨은 탭의 도구 막대)을 고쳤다.

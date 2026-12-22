@@ -76,9 +76,16 @@ for(const theme of ['dark','light'])for(const density of ['compact','normal','co
           await nav(p).locator('[data-nav='+key+']').click();
           await expect(p.locator('.mod-root [data-type="mi-'+key+'"]:visible').first()).toBeVisible();
           if(key==='today'){
+            const log = main(p).locator('[data-pane=log]:visible');
+            if (await log.isVisible()) await log.click();
+            await expect(main(p).locator('.today-log .mi-ribbon')).toBeHidden();
+            await main(p).locator('[data-a=format]').click();
             await expect(ribbon(p)).toBeVisible();
-            await main(p).locator('#tlist [data-iss="T-0509"]').first().click();
-            await expect(main(p).locator('.mys .msr .dots').first().locator('i')).toHaveCount(6);
+            await p.keyboard.press('Escape');
+            const list = main(p).locator('[data-pane=list]:visible');
+            if (await list.isVisible()) await list.click();
+            await main(p).locator('.today-task[data-iss="T-0509"]').click();
+            await expect(main(p).locator('.today-step .today-ring circle + circle').first()).toHaveAttribute('pathLength','6');
           }
           await record(key);
         }
@@ -291,6 +298,7 @@ test('Aurora promotion · real issue, undo and journal',async({},info)=>{
     const read=()=>readFile(join(root,'MI/일지/2026/2026-12-15.md'),'utf8');
     const original=await read();
     await focusText(p,'정TD 문의');
+    await main(p).locator('[data-a=format]').click();
     await command(p,'promote');
     await expect.poll(read).toMatch(/정TD 문의[^\n]+\[\[T-\d+\]\]/);
     const id=(await read()).split('\n').find(s=>s.includes('정TD 문의'))?.match(/T-\d+/)?.[0];
@@ -433,28 +441,29 @@ for (const [group,ids] of Object.entries(groups)) {
 test('CR-028 · 계획 전체와 미완료, 취소와 날짜 변경', async ({},info)=>{
   await desktop(info,async p=>{
     const day = main(p);
-    const plan = day.locator('#tseg [data-s=plan]');
-    await plan.click();
+    const planned = day.locator('.today-task[data-planned="2026-12-15"]');
     const verify = async (total:number, left:number) => {
-      await expect(day.locator('.mi-today-count')).toContainText('계획 '+total);
-      await expect(plan).toContainText('오늘 계획 '+total);
-      await expect(day.locator('#tlist [data-iss]')).toHaveCount(total);
+      await expect(day.locator('[data-a=scope]')).toHaveAttribute('title', '오늘 계획 '+total+' · 남음 '+left);
+      await expect(day.locator('#jrHost .tchip')).toHaveCount(total);
+      await expect(day.locator('#jrHost .le-l:has(.tchip).m-done')).toHaveCount(total-left);
+      const date = total ? '2026-12-15' : '2027-02-01';
+      await expect(day.locator('.today-task:not(.done)[data-planned="'+date+'"]')).toHaveCount(left);
       await expect(nav(p).locator('[data-nav=today]')).toHaveAccessibleName('오늘 · 미완료 '+left+'건');
       await expect(p.locator('.mi-status')).toContainText('오늘 남음 '+left);
     };
     await verify(5,4);
-    const toggle=day.locator('#tlist [data-iss="T-0509"] [data-a=toggle]');
+    const toggle=day.locator('.today-task[data-iss="T-0509"] [data-a=toggle]');
     await toggle.click();
     await verify(5,3);
-    await toggle.click();
+    await day.locator('.toast button').click();
     await verify(5,4);
     for (let count=3; count>=0; count--){
-      await day.locator('#tlist .ir:not(.done) [data-a=toggle]').first().click();
+      await planned.locator('[data-a=toggle][aria-label="완료"]').first().click();
       await verify(5,count);
     }
     await p.clock.setFixedTime(new Date('2027-02-01T00:00:01+09:00'));
     await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
-    await expect(day.locator('.vh .sub')).toContainText('2월 1일');
+    await expect(day.locator('.today-heading h2')).toContainText('2월 1일');
     await verify(0,0);
   });
 });
