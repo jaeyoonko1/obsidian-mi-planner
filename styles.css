@@ -660,14 +660,7 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 .mi-root .wk > .pane {border-left:var(--mi-px-1) solid var(--mi-line)}
 .mi-root .wk .hint,
 .mi-root #tl2 + .hint {white-space:normal; max-height:none}
-.workspace:has(.mod-right-split.is-sidedock-collapsed) .mi-root :is(.tdy,.wk,.mo,#tl2 + .hint) {margin-bottom:var(--mi-px-40)}
-.mi-root .mo .mog {min-width:0; grid-template-columns:var(--mi-px-52) repeat(var(--mi-month-weeks, 5), minmax(0,1fr))}
-.mi-root .mog > button.c {display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; min-width:0; min-height:var(--mi-px-74); height:auto; text-align:left; color:inherit; font-size:var(--mi-t-sm); background:none; box-shadow:none; border:0; border-right:var(--mi-px-1) solid var(--mi-line); border-bottom:var(--mi-px-1) solid var(--mi-line); border-radius:0; padding:var(--mi-px-5) var(--mi-px-7)}
-.mi-root .mog .c .dn,
-.mi-root .mog .c .it,
-.mi-root .mog .c > .meta {display:block}
-.mi-root .mog .c .it {cursor:default}
-.mi-root .mog .c.drop-in {background:var(--mi-sel)}
+.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root :is(.tdy,.wk,#tl2 + .hint) {margin-bottom:var(--mi-px-40)}
 
 /* Note columns inherit density and palette from their owning MI pane. */
 .mi-root .col-root { container-type: inline-size; }
@@ -1969,23 +1962,6 @@ button.stall-row{width:100%;text-align:left;height:auto;box-shadow:none;backgrou
   color: var(--mi-meta-fg);
 }
 .mi-root [data-week-date][aria-pressed=true] { color: var(--mi-accent); }
-.mi-root .mi-month-issues {
-  position: absolute;
-  z-index: 3;
-  inset-inline: var(--mi-pad);
-  inset-block-end: var(--mi-pad);
-  display: flex;
-  flex-direction: column;
-  max-block-size: calc(var(--mi-pct-100) / 2);
-  background: var(--mi-bg-elev);
-  border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-r-ctl);
-  box-shadow: var(--mi-segment-shadow);
-}
-.mi-root .mi-month-issues .ph { flex: none; }
-.mi-root .mi-month-issues[hidden] { display: none; }
-.mi-root .mi-month-issues .pscroll { min-height: 0; overflow: auto; }
-.mi-root .mi-month-issue-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-4); }
 
 .mi-root .mi-issues {
   min-block-size: 0;
@@ -2415,6 +2391,278 @@ button.stall-row{width:100%;text-align:left;height:auto;box-shadow:none;backgrou
 }
 .mi-root .mi-editor .mi-math-preview:hover { background: var(--mi-sel); }
 .mi-root .mi-editor .mi-math-error { color: color-mix(in srgb, var(--mi-red) 70%, var(--mi-muted)); }
+
+.mi-root .mi-month {
+  --mi-month-side: var(--mi-px-36);
+  --mi-month-line: var(--mi-h-tag);
+  --mi-month-head: var(--mi-px-28);
+  container: mi-month / inline-size;
+}
+.mi-root .mi-month .vh { flex-wrap: wrap; }
+.mi-root .mi-month-nav, .mi-root .mi-month-sum {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.mi-root .mi-month-nav .btn.ghost, .mi-root .mi-month-edit header .btn {
+  width: var(--mi-h-md);
+  padding: 0;
+  justify-content: center;
+}
+.mi-root .mi-month-sum { color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
+.mi-root .mi-month-sum b { color: var(--mi-text); font-weight: var(--mi-w-medium); }
+.mi-root .mi-month-sum span + span::before {
+  content: "·";
+  margin-inline: var(--mi-px-8);
+  color: var(--mi-dim);
+}
+.mi-root .mi-month-sum [data-sum=late], .mi-root .mi-month-sum [data-sum=late] b { color: var(--mi-error-fg); }
+.mi-root .mo {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: var(--mi-px-1) solid var(--mi-line);
+  scroll-padding-top: var(--mi-month-head);
+}
+.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root .mo {
+  margin-bottom: max(0px, calc(var(--mi-px-40) - var(--mi-status-inset, 0px)));
+}
+.mi-root .mog {
+  position: relative;
+  display: grid;
+  height: var(--mi-pct-100);
+  font-variant-numeric: tabular-nums;
+}
+.mi-root .mog.across {
+  grid-template: var(--mi-month-head) repeat(var(--mi-month-weeks), minmax(var(--mi-px-54), 1fr))
+    / var(--mi-month-side) repeat(var(--mi-month-days), minmax(0, 1fr));
+}
+.mi-root .mog.down {
+  grid-template: var(--mi-month-head) repeat(var(--mi-month-days), minmax(var(--mi-px-54), 1fr))
+    / var(--mi-month-side) repeat(var(--mi-month-weeks), minmax(0, 1fr));
+}
+.mi-root .mog .corner { grid-area: 1 / 1; }
+.mi-root .mog.across .c { grid-area: calc(var(--w) + 2) / calc(var(--d) + 2); }
+.mi-root .mog.across .wd { grid-area: 1 / calc(var(--d) + 2); }
+.mi-root .mog.across .hd { grid-area: calc(var(--w) + 2) / 1; }
+.mi-root .mog.down .c { grid-area: calc(var(--d) + 2) / calc(var(--w) + 2); }
+.mi-root .mog.down .hd { grid-area: 1 / calc(var(--w) + 2); }
+.mi-root .mog.down .wd { grid-area: calc(var(--d) + 2) / 1; }
+.mi-root .mog :is(.corner, .hd, .wd) {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--mi-meta-fg);
+  font-size: var(--mi-t-sm);
+  font-weight: var(--mi-w-medium);
+  background: var(--mi-bg);
+  border-bottom: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-root .mog.across :is(.corner, .wd), .mi-root .mog.down :is(.corner, .hd) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  align-items: center;
+  padding-inline: var(--mi-px-9);
+}
+.mi-root .mog.across .hd, .mi-root .mog.down .wd { justify-content: center; padding-top: var(--mi-px-9); }
+.mi-root .mog.across .hd { font-size: var(--mi-t-xs); font-weight: var(--mi-w-regular); }
+.mi-root .mog.across .hd span { display: none; }
+.mi-root .mog .now { color: var(--mi-link-fg); font-weight: var(--mi-w-bold); }
+.mi-root .mog .rng {
+  margin-left: var(--mi-px-6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--mi-meta-fg);
+  font-weight: var(--mi-w-regular);
+}
+.mi-root .mog .c {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--mi-px-6) var(--mi-px-5) var(--mi-px-3);
+  border-left: var(--mi-px-1) solid var(--mi-line);
+  border-bottom: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-root .mog .we { background: color-mix(in srgb, var(--mi-hover) 38%, transparent); }
+.mi-root .mog .c:is(.open, .drop-in) { background: var(--mi-sel); }
+.mi-root .mog .out:not(:focus-within, .open) > :is([data-day-open], .ls) { opacity: .5; }
+.mi-root .mog button { padding: 0; background: none; box-shadow: none; }
+.mi-root .mog [data-day-open], .mi-root .mog .dn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--mi-px-22);
+  vertical-align: top;
+  white-space: nowrap;
+  color: var(--mi-text);
+  font-weight: var(--mi-w-medium);
+}
+.mi-root .mog .dn { padding-inline: var(--mi-px-4); min-width: var(--mi-px-22); }
+.mi-root .mog .we .dn { color: var(--mi-muted); }
+.mi-root .mog .tod .dn {
+  background: var(--mi-accent-strong);
+  color: var(--mi-on-accent);
+  border-radius: var(--mi-pct-50);
+  font-weight: var(--mi-w-bold);
+}
+.mi-root .mog [data-count] {
+  position: absolute;
+  right: var(--mi-px-9);
+  top: var(--mi-px-9);
+  font-size: var(--mi-t-xs);
+  color: var(--mi-meta-fg);
+  pointer-events: none;
+}
+.mi-root .mog .c > :is([data-mini-edit], [data-issues-day]) {
+  position: absolute;
+  top: var(--mi-px-5);
+  right: var(--mi-px-5);
+  display: grid;
+  place-items: center;
+  width: var(--mi-px-24);
+  height: var(--mi-px-24);
+  opacity: 0;
+  color: var(--mi-muted);
+}
+.mi-root .mog .c > [data-mini-edit] { right: var(--mi-px-30); }
+.mi-root .mog .c:is(.open, :focus-within) > :is([data-mini-edit], [data-issues-day]),
+body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is([data-mini-edit], [data-issues-day]) { opacity: 1; }
+.mi-root .mog .c:is(.open, :focus-within) [data-count],
+body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover [data-count] { opacity: 0; }
+.mi-root .mog .ls {
+  position: absolute;
+  inset: var(--mi-px-30) var(--mi-px-5) var(--mi-px-3);
+  line-height: var(--mi-month-line);
+}
+.mi-root .mog .ls > :is(.jl, .it, [data-issues-expand]) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--mi-px-6);
+  width: var(--mi-pct-100);
+  height: var(--mi-month-line);
+  padding-inline: var(--mi-px-5);
+  text-align: left;
+  font-size: var(--mi-t-sm);
+  line-height: var(--mi-month-line);
+}
+.mi-root .mog :is(.jl, .it) > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mi-root .mog .jl { color: var(--mi-muted); }
+.mi-root .mog .jl::before {
+  content: "";
+  flex: none;
+  width: var(--mi-px-4);
+  height: var(--mi-px-4);
+  margin-inline: var(--mi-px-5);
+  border-radius: var(--mi-pct-50);
+  background: currentColor;
+  opacity: .55;
+}
+.mi-root .mog .it { color: var(--mi-text); }
+.mi-root .mog .it.due [data-cal-icon=flag] svg { fill: currentColor; }
+.mi-root .mog .it.due:not(.done) .mi-cal-icon { color: var(--mi-warning-fg); }
+.mi-root .mog .it.due.late, .mi-root .mog .it.due.late .mi-cal-icon { color: var(--mi-error-fg); }
+.mi-root .mog .it.done, .mi-root .mog .it.done .mk { color: var(--mi-meta-fg); }
+.mi-root .mog .it .mk { margin-right: var(--mi-px-3); }
+.mi-root .mog .ls > [data-issues-expand] { color: var(--mi-meta-fg); padding-left: var(--mi-px-24); }
+.mi-root .mog.single .ls > [data-issues-expand] {
+  position: absolute;
+  bottom: calc(var(--mi-pct-100) + var(--mi-px-3));
+  right: var(--mi-px-52);
+  width: auto;
+  padding: 0;
+}
+.mi-root .mog.single .c > [data-count] { right: var(--mi-px-5); }
+@container mi-month (640px < width < 800px) {
+  .mi-root .mog.single .c > :is([data-mini-edit], [data-issues-day]) { width: var(--mi-px-18); right: var(--mi-px-2); }
+  .mi-root .mog.single .c > [data-mini-edit] { right: var(--mi-px-20); }
+  .mi-root .mog.single .ls > [data-issues-expand] { right: var(--mi-px-36); }
+}
+
+@container mi-month (width < 900px) {
+  .mi-root .mi-month-sum { display: none; }
+}
+@container mi-month (max-width: 640px) {
+  .mi-root .mi-month .vh { padding: var(--mi-px-10) var(--mi-px-12); gap: var(--mi-px-8); }
+  .mi-root .mog { --mi-month-side: var(--mi-px-22); }
+  .mi-root .mog .c { padding-inline: var(--mi-px-2); text-align: center; }
+  .mi-root .mog .c > :is([data-count], [data-mini-edit], [data-issues-day]),
+  .mi-root .mog .ls > .jl, .mi-root .mog .mi-month-title, .mi-root .mog .rng { display: none; }
+  .mi-root .mog.across .wd, .mi-root .mog.down .hd { justify-content: center; padding-inline: 0; }
+  .mi-root .mog .ls { display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: var(--mi-px-3); inset-inline: var(--mi-px-2); }
+  .mi-root .mog .ls > :is(.it, [data-issues-expand]) {
+    width: auto;
+    height: var(--mi-px-14);
+    padding: 0;
+    font-size: var(--mi-t-xs);
+  }
+  .mi-root .mog.single .ls > [data-issues-expand] { position: static; }
+}
+
+.mi-root .mi-month-edit {
+  position: absolute;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--mi-px-330) + var(--mi-px-10));
+  max-width: var(--mi-pct-100);
+  max-height: min(calc(var(--mi-px-440) + var(--mi-px-20)), var(--mi-pct-100));
+  background: var(--mi-bg-elev);
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-surface);
+  box-shadow: var(--mi-shadow);
+  overflow: hidden;
+}
+.mi-root .mi-month-edit.editing {
+  width: calc(var(--mi-px-640) + var(--mi-px-40));
+  max-height: min(var(--mi-px-640), var(--mi-pct-100));
+}
+.mi-root .mi-month-edit > header {
+  display: flex;
+  align-items: center;
+  gap: var(--mi-px-6);
+  padding: var(--mi-px-12) var(--mi-px-10) var(--mi-px-6) var(--mi-px-16);
+  color: var(--mi-meta-fg);
+  font-size: var(--mi-t-sm);
+}
+.mi-root .mi-month-edit > header b { font-size: var(--mi-t-lg); color: var(--mi-text); }
+.mi-root .mi-month-body { overflow: auto; padding: 0 var(--mi-px-8) var(--mi-px-6); }
+.mi-root .mi-month-body > h2 {
+  margin: var(--mi-px-8) var(--mi-px-8) var(--mi-px-3);
+  font-size: var(--mi-t-sm);
+  font-weight: var(--mi-w-medium);
+  color: var(--mi-meta-fg);
+}
+.mi-root .mi-month-edit [data-journal-view] {
+  width: var(--mi-pct-100);
+  height: auto;
+  min-height: var(--mi-px-30);
+  padding: var(--mi-px-4) var(--mi-px-8);
+  background: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: var(--mi-px-22);
+}
+.mi-root .mi-month-edit [data-journal-view][data-empty] {
+  justify-content: flex-start;
+  color: var(--mi-meta-fg);
+}
+.mi-root .mi-month-edit :is([data-journal-view], [data-ribbon-mini])[hidden] { display: none; }
+.mi-root .mi-month-edit .le { min-height: var(--mi-px-100); }
+.mi-root .mi-month-edit .mi-month-list .ir {
+  padding: 0 var(--mi-px-8);
+  border: 0;
+}
+.mi-root .mi-month-edit .mi-month-list .mi-inline-meta { display: none; }
+.mi-root .mi-month-edit .mi-month-list:not(:focus-within) .ir.sel::before { background-color: transparent; }
+.mi-root .mi-month-edit .mi-month-list .ir.done :is(.tt, .due) { text-decoration: none; color: var(--mi-meta-fg); }
+.mi-root .mi-month-edit > .mi-inline-add { max-height: var(--mi-pct-50); overflow: auto; }
+.mi-root .mi-month-edit > .mi-inline-add:not(:focus-within):has(> [data-inline-input=title]:placeholder-shown) {
+  & > :is([data-inline-input]:not([data-inline-input=title]), [data-inline-create]) { display: none; }
+  & > [data-inline-input=title] { background: transparent; border-color: transparent; }
+}
 
 /* ---------------------------------------------------------------- layout */
 
@@ -4553,7 +4801,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
     --mi-inset-link: color-mix(in srgb, var(--mi-link-fg) 82%, var(--mi-text));
   }
 
-  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> .mo, > .wk, > [id="tl2"])) {
+  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> .wk, > [id="tl2"])) {
     & .vh, & .seg { flex-wrap: wrap; }
     & .vh h1 { white-space: nowrap; }
     & .hint {
@@ -4582,17 +4830,17 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
   }
 
   .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk > .pane, .wk .day,
-      .mo, [id="tl2"], .mi-eval-page .eval-row, .mi-eval-page .eb-summary, .mi-eval-page .eb-scroll) {
+      [id="tl2"], .mi-eval-page .eval-row, .mi-eval-page .eb-summary, .mi-eval-page .eb-scroll) {
     background: var(--mi-inset-panel);
     border: var(--mi-inset-border);
     border-radius: var(--mi-r-surface);
     box-shadow: var(--shadow-1);
   }
-  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk, .mo, [id="tl2"]) {
+  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk, [id="tl2"]) {
     margin-inline: var(--mi-pad);
   }
-  .mi-root :is(.wk, .mo) { margin-bottom: var(--mi-px-12); }
-  .mi-root :is(.mi-plan .grh, .mi-structure .sth, .mo .hd, .mo .wd) {
+  .mi-root .wk { margin-bottom: var(--mi-px-12); }
+  .mi-root :is(.mi-plan .grh, .mi-structure .sth) {
     background: var(--mi-bg-input);
     color: var(--mi-muted);
     font-size: var(--mi-t-sm);
@@ -4733,20 +4981,6 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
       padding: 0;
     }
   }
-  .mi-root .mo .mog {
-    min-height: var(--mi-pct-100);
-    grid-template-rows: var(--mi-px-34);
-    grid-auto-rows: minmax(var(--mi-px-80), 1fr);
-  }
-  .mi-root .mo .mog .c { font-size: var(--mi-t-sm); }
-  .mi-root .mo .mog .c .dn { font-size: var(--mi-t-sm); font-weight: var(--mi-w-bold); }
-  .mi-root .mo .mog .c.tod {
-    background: var(--nav-on);
-    box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent);
-  }
-  .mi-root .mo .mog .c.out { background: var(--seg-bg); }
-  .mi-root .mo .mog .c.drop-in { background: var(--mi-sel); }
-
   .mi-root .mi-day [data-editor-host] .le, .mi-root .mi-html :is(iframe, textarea) {
     border: var(--mi-inset-border);
     border-radius: var(--mi-r-surface);
@@ -4854,44 +5088,6 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
   background: var(--seg-on,var(--background-modifier-hover)); box-shadow: var(--shadow-s);
   color: var(--text-normal); font-weight: var(--mi-w-bold);
 }
-.mi-root .view:has(> .mo), .mi-root .mo [data-day] { position: relative; }
-.mi-root .mo [data-day-open] {
-  display: block;
-  width: var(--mi-pct-100);
-  height: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--mi-r-ctl);
-  background: transparent;
-  text-align: start;
-}
-.mi-root .mo [data-day-open] .dn { padding-inline-end: var(--mi-px-36); }
-.mi-root .mo [data-mini-edit] {
-  position: absolute;
-  inset-block-start: var(--mi-px-4);
-  inset-inline-end: var(--mi-px-6);
-  height: var(--mi-h-sm);
-  opacity: 0;
-  color: var(--mi-link-fg);
-  background: var(--mi-bg-elev);
-  border: 0;
-  border-radius: var(--mi-r-ctl);
-  padding: 0 var(--mi-px-5);
-}
-.mi-root .mi-month-edit {
-  position: absolute;
-  z-index: 15;
-  width: min(calc(var(--mi-px-640) + var(--mi-px-40)), var(--mi-pct-100));
-  height: min(var(--mi-px-330), var(--mi-pct-100));
-  overflow: auto;
-  background: var(--mi-bg-elev);
-  border: var(--mi-px-1) solid var(--mi-line);
-  border-radius: var(--mi-r-surface);
-  box-shadow: var(--mi-shadow);
-  padding: var(--mi-px-10);
-}
-.mi-root .mi-month-edit header { display: flex; align-items:center; justify-content:space-between; }
-.mi-root .mi-month-edit .le { min-height: var(--mi-px-100); }
 
 .mi-root .mi-structure .mi-board-bar {
   padding-top: var(--mi-px-8);
@@ -5649,16 +5845,6 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-root .day.wkend .dh{color:var(--mi-meta-fg)}
 .mi-root .day .le{padding-top:var(--mi-px-2);padding-bottom:var(--mi-px-8);min-height:var(--mi-px-38)}
 .mi-root .day.drop-in{background:var(--mi-sel)}
-.mi-root .mo{flex:1;min-height:0;overflow:auto;border-top:var(--mi-px-1) solid var(--mi-line)}
-.mi-root .mog{display:grid;grid-template-columns:var(--mi-px-52) repeat(5,minmax(0,1fr));min-width:var(--mi-px-760)}
-.mi-root .mog>div{border-right:var(--mi-px-1) solid var(--mi-line);border-bottom:var(--mi-px-1) solid var(--mi-line);padding:var(--mi-px-5) var(--mi-px-7);min-height:var(--mi-px-74);font-size:var(--mi-t-sm)}
-.mi-root .mog .hd{min-height:0;color:var(--mi-meta-fg);font-size:var(--mi-t-sm);font-weight:var(--mi-w-bold);background:var(--mi-bg);position:sticky;top:0;z-index:1}
-.mi-root .mog .wd{color:var(--mi-muted);font-weight:var(--mi-w-bold);font-size:var(--mi-t-sm);min-height:0}
-.mi-root .mog .c.out{color:var(--mi-meta-fg);background:var(--mi-bg-grp)}.mi-root .mog .c.tod{box-shadow:inset 0 0 0 var(--mi-px-1-5) var(--mi-accent)}
-.mi-root .mog .dn{font-variant-numeric:tabular-nums;color:var(--mi-muted);font-size:var(--mi-t-sm);margin-bottom:var(--mi-px-2)}
-.mi-root .mog .tod .dn{color:var(--mi-link-fg);font-weight:var(--mi-w-bold)}
-.mi-root .mog .it{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mi-text-2);font-size:var(--mi-t-sm);line-height:1.55}
-.mi-root .mog .it.dn2{color:var(--mi-meta-fg);text-decoration:line-through}
 
 /* ---------- 상세(오른쪽) ---------- */
 .mi-root .insp{padding:var(--mi-px-12) var(--mi-px-16) var(--mi-px-28)}
@@ -5846,19 +6032,18 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 
 /* Only the accessory fades. Keep its layout slot and keyboard target. */
 .mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
-             [data-mini-edit], .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
+             .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
   transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
 }
 .mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
-  :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
+  :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
   opacity: 1;
   transition-duration: var(--mi-appear);
 }
 
 /* Suppress transient paint without invalidating body on every drop target change. */
-body:where(:not(.is-grabbing, .mi-dragging, :has(.mi-root :is(
-    .note-table-resize[data-active], .note-excel-resize-guide)))) .mi-root {
+body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
   & :is(button, [role=button], summary, .chip, .rb, .cnt, .mi-hit, .mog .c,
         .eb-stage li[data-id], .mi-board-choices label):not(
           :disabled, [aria-disabled=true], .on, .sel, [aria-pressed=true], [aria-selected=true],
@@ -5887,7 +6072,7 @@ body:where(:not(.is-grabbing, .mi-dragging, :has(.mi-root :is(
     &:active { background-color: var(--mi-press) !important; transition-duration: 0ms; }
   }
   & :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
-    :is(.row-acc, .mi-tree-add, .tw, .grip, [data-mini-edit], .le-f, .sec .ib) {
+    :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
     opacity: 1;
     transition-duration: var(--mi-appear);
   }
