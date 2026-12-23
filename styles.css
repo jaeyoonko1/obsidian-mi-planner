@@ -4098,7 +4098,7 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover [data-
 }
 .pptx-find-hit { width: 100%; display: block; text-align: start; white-space: normal; }
 .markdown-source-view .file-embed:has(> .mi-office-card) > .file-embed-title { display: none; }
-.mi-office-card, .mi-root button.mi-office-card {
+.mi-office-card, .mi-root .mi-editor button.mi-office-card {
   display: inline-flex; flex-direction: column; height: auto; max-width: 100%; align-items: start;
   padding: var(--mi-px-6); gap: var(--mi-px-4); vertical-align: middle; cursor: pointer;
   border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface);
@@ -4106,7 +4106,12 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover [data-
   box-shadow: none; white-space: normal; overflow-wrap: anywhere;
 }
 .mi-office-card:hover { border-color: var(--mi-accent); }
-.mi-office-card canvas { width: min(100%, calc(var(--mi-ctl) * 14)); height: auto; pointer-events: none; }
+.mi-office-card[data-office-error]::after { content: attr(data-office-error); color: var(--mi-muted); }
+/* Keep the scroll position stable when offscreen canvases are released. */
+.mi-office-card:not([data-office-error]):not(:has(canvas))::before {
+  content: ""; width: calc(var(--mi-ctl) * 14); max-width: 100%; aspect-ratio: var(--mi-slide-ratio, 16 / 9);
+}
+.mi-office-card canvas { width: calc(var(--mi-ctl) * 14); max-width: 100%; height: auto; pointer-events: none; }
 .mi-office-no-copy, .mi-office-no-copy * { -webkit-user-drag: none; }
 .mi-office-no-copy :not([contenteditable=true], [contenteditable=true] *) { user-select: none; }
 
