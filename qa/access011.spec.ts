@@ -322,7 +322,7 @@ for (const theme of ['dark','light']) test('WP25-3 Visual QA · ' + theme, async
     await openNote(p);
     await main(p).locator('.le-t').first().click();
     await checkPalette(p,'Control+Space');
-    await palette(p).locator('input').fill('찾기');
+    await palette(p).locator('input').fill('찾기 팔레트');
     await expect(palette(p).locator('.pi.on')).toContainText('찾기 팔레트');
     await tick(p);
     await p.screenshot({path:join(repo,'qa/screens/WP-25','palette-'+theme+'.png'),scale:'css'});

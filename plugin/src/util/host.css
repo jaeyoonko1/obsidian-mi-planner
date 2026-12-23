@@ -14,6 +14,8 @@
 .mi-palette .mi-root .pal, .mi-palette-exit .mi-root .pal { max-width: min(var(--mi-pct-100), var(--mi-vw-92)); }
 .mi-root .pal .pfoot { flex-wrap: wrap; }
 .mi-root .pal .pi .k { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi-root .pal .pi .k:has(mark) { display: block; flex-shrink: 0; max-width: var(--mi-pct-50); }
+.mi-root .pal .pi mark { background-color: var(--mi-hl); color: var(--mi-text); }
 .mi-root.mi-status { flex-direction: row; align-items: center; gap: var(--mi-px-5); }
 
 .mi-root .mi-welcome, .mi-root .mi-welcome .mi-options, .mi-root .mi-welcome label {display:flex;align-items:center;flex-wrap:wrap;gap:var(--mi-px-8)}

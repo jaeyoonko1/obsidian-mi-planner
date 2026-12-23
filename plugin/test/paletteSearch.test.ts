@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { Data } from '../src/contract';
+import { invalidateBodies, loadPaletteBodies, orderedGroups, PalettePage, snippet } from '../src/editor/paletteSearch';
+
+function notes(texts: string[]) {
+  const entries = texts.map((_, i) => ({
+    key: 'N-' + i, group: '노트' as const, path: i + '.md', haystack: '경로 ' + i,
+  }));
+  const reads: string[] = [];
+  const data = {
+    notes: new Map(entries.map(e => [e.key, {id:e.key, path:e.path}])),
+    async read(path: string) { reads.push(path); return texts[parseInt(path)]; },
+  } as unknown as Data;
+  return {data, entries, reads};
+}
+
+test('normal order, exact IDs and full command titles promote their group and row', () => {
+  const groups = ['노트','이슈','Step','명령'] as const;
+  const pages = (query: string) => groups.map(group => new PalettePage([
+    {group, key:'partial', haystack:'t-0509 설정 찾기 팔레트'},
+    {group, key:group==='이슈' ? 'T-0509' : 'other', haystack:'mi: 설정'},
+    {group, key:'palette', haystack:'mi: 찾기 팔레트'},
+  ],query,8));
+  assert.deepEqual(orderedGroups(pages('찾기').reverse()).map(p=>p.group),groups);
+  for (const [query,group,key] of [['t-0509','이슈','T-0509'],['설정','명령','other'],['찾기 팔레트','명령','palette']]) {
+    const first = orderedGroups(pages(query))[0];
+    first.advance();
+    assert.equal(first.group,group);
+    assert.equal(first.rows[0].key,key);
+  }
+});
+
+test('metadata precedes body, terms span fields and lines, formatting and NFD preserve hit offsets', async () => {
+  const {data,entries} = notes([
+    '앞 **한**글\\*AbC 뒤\n다음 줄'.normalize('NFD'), '한글*abc 다음',
+    '---\nkey: 한글*abc 다음\n---\n본문', '한글*abc', '다음',
+  ]);
+  entries[1].haystack += ' 한글*abc 다음';
+  entries[4].haystack += ' 한글*abc';
+  const page = new PalettePage(entries,'경로 한글*ABC 다음',8);
+  page.advance(await loadPaletteBodies(data));
+  assert.deepEqual(page.rows.map(r=>r.key),['N-1','N-0','N-4']);
+  assert.equal(page.rows[0].hit,undefined);
+  assert.equal(snippet(page.rows[1].hit!).normalize('NFC'),'앞 <mark>한글*AbC</mark> 뒤');
+});
+
+test('only visible rows plus lookahead are collected, false candidates yield and resume', async () => {
+  const {data,entries} = notes(['---\ntag: 검색\n---\n없음', ...Array(18).fill('검색 **')]);
+  const bodies = await loadPaletteBodies(data);
+  const page = new PalettePage(entries,'검색',8);
+  assert.equal(page.advance(bodies,0),true);
+  assert.equal(page.rows.length,0);
+  assert.equal(page.advance(bodies),false);
+  assert.equal(page.rows.length,9);
+  page.visible += 8;
+  page.advance(bodies);
+  assert.equal(page.rows.length,17);
+  const symbols = new PalettePage(entries,'**',8);
+  symbols.advance(bodies);
+  assert.equal(symbols.rows.length,0);
+});
+
+test('cached reads are scoped to Data and invalidated by path or all', async () => {
+  const {data,reads} = notes(['하나','둘']);
+  await Promise.all([loadPaletteBodies(data),loadPaletteBodies(data)]);
+  await loadPaletteBodies(data);
+  invalidateBodies(data,'1.md');
+  await loadPaletteBodies(data);
+  assert.deepEqual(reads,['0.md','1.md','1.md']);
+  invalidateBodies(data,'');
+  await loadPaletteBodies(data);
+  assert.equal(reads.length,5);
+});
+
+test('the index bounds concurrent reads and skips failures without dropping other notes', async t => {
+  const {data,entries} = notes(Array(70).fill('합성'));
+  const warn = t.mock.method(console,'warn',()=>{});
+  let outstanding = 0, peak = 0;
+  data.read = async path=>{
+    peak = Math.max(peak,++outstanding);
+    await Promise.resolve();
+    outstanding--;
+    if (path==='1.md') throw Error('unavailable');
+    return '합성';
+  };
+  const page = new PalettePage(entries,'합성',70);
+  page.advance(await loadPaletteBodies(data));
+  assert.equal(peak,32);
+  assert.equal(warn.mock.callCount(),1);
+  assert.equal(page.rows.length,69);
+});
+
+test('table cells match without exposing their JSON keys', async () => {
+  const table = {version:1,id:'grid',columns:['a'],rows:[{id:'row',cells:[{displayText:'표시값'}]}]};
+  const {data,entries} = notes(['~~~mi-excel-table\n'+JSON.stringify(table)+'\n~~~']);
+  const bodies = await loadPaletteBodies(data);
+  for (const query of ['displayText','표시값']) {
+    const page = new PalettePage(entries,query,8);
+    page.advance(bodies);
+    assert.equal(page.rows.length,query==='표시값' ? 1 : 0);
+  }
+});
+
+test('a long AND query can pause between findBody calls in one document', async () => {
+  const {data,entries} = notes(['하나 둘 셋']);
+  const page = new PalettePage(entries,'하나 둘 셋',8);
+  const bodies = await loadPaletteBodies(data);
+  assert.equal(page.advance(bodies,0),true);
+  assert.equal(page.rows.length,0);
+  assert.equal(page.advance(bodies),false);
+  assert.equal(page.rows.length,1);
+});
+
+test('invalidating an in-flight read cannot resurrect old content', async () => {
+  const {data,entries} = notes(['옛글']);
+  let finish!: (value:string)=>void;
+  data.read = () => new Promise(resolve=>{finish=resolve;});
+  const first = loadPaletteBodies(data);
+  invalidateBodies(data,'0.md');
+  data.read = async ()=>'새글';
+  const next = loadPaletteBodies(data);
+  finish('옛글');
+  await first;
+  const bodies = await next;
+  for (const query of ['옛글','새글']) {
+    const page = new PalettePage(entries,query,8);
+    page.advance(bodies);
+    assert.equal(page.rows.length,query==='새글' ? 1 : 0);
+  }
+});
+
+test('snippet crops around the hit and escapes all three parts', () => {
+  const text = '가'.repeat(300)+'<&"찾기">끝'+'나'.repeat(300);
+  const html = snippet({text,start:302,end:306});
+  assert.match(html,/^…가+&lt;&amp;<mark>&quot;찾기&quot;<\/mark>&gt;끝나+…$/);
+  assert.ok(html.length<100);
+});
+
+test('exact note title beats an exact command title and earlier partial matches', () => {
+  const entry = (group: '노트' | '명령', key: string, title: string) => ({group,key,title,haystack:title.toLowerCase()});
+  const notes = new PalettePage([entry('노트','N-1','설정 모음'),entry('노트','N-2','설정')],'설정',8);
+  const commands = new PalettePage([entry('명령','settings','MI: 설정')],'설정',8);
+  notes.advance();
+  assert.deepEqual(orderedGroups([commands,notes]).map(page=>page.group),['노트','명령']);
+  assert.deepEqual(notes.rows.map(row=>row.key),['N-2','N-1']);
+});
+
+test('an issue ID prefix lists issues before notes that mention it', () => {
+  const page = (group: '노트' | '이슈', query: string) => new PalettePage([{group,key:'X',haystack:'t-0509'}],query,8);
+  const groups = (query: string) => orderedGroups([page('노트',query),page('이슈',query)]).map(p=>p.group);
+  assert.deepEqual(groups('T-05'),['이슈','노트']);
+  assert.deepEqual(groups('t-value'),['노트','이슈']);
+});

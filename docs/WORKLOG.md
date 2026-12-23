@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-23 · WP-61 · 0.7.8 Ctrl+K 노트 우선과 본문 찾기
+
+- 본문 색인과 묶음 순서는 `editor/paletteSearch.ts`, 화면은 `views/palette.ts`에 있다. 메모리의 접은 글로 거르고 보일 후보만 `findBody`로 확인한다. 바뀐 경로는 `host.ts`의 구독에서 버린다. [결정 O-53](decisions.md)
+- 검증: 빌드와 단위·Chromium 495건 통과. 격리 Obsidian 1.13.7에서 `palette-search`(라이트·다크), `must-fix`, `issue-navigation`, `motion`, `update`, `aurora`의 CR-029 통과. 노트 5000개에서 첫 색인 1.4~1.9초, 입력에서 결과까지 p95 약 11ms. 화면은 `qa/screens/WP-61`.
+- 남은 것: `aurora` 2건은 Obsidian 콘솔의 `illegal access` 때문에 실패한다. `access011`도 한 번 같은 이유로 실패했고 다시 실행하니 통과했다. 단어 중간에 서식 기호가 하나짜리(`*`, `` ` ``)로 끼면 본문에서 찾지 못한다.
+- 미실행: 물리 한글 IME, 회사 PC.
+
 ## 2026-12-23 · WP-60 · 0.7.7 보호된 PPT를 슬라이드 복사로 옮기기
 
 - `office/source/powerpoint.ts`의 `SaveCopyAs`를 슬라이드 복사·붙여넣기와 `SaveAs`로 바꿨다. 단계에 복사와 붙여넣기를 더했다. [결정 O-52](decisions.md)

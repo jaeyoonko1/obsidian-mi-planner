@@ -1,0 +1,130 @@
+import type { Data } from '../contract';
+import { findBody, type BodyHit } from '../core/markdown/bodyFind';
+import { escapeHtml } from '../core/markdown/sanitize';
+
+export const norm = (text:string) => text.normalize('NFC').toLowerCase();
+const fold = (text:string) => norm(text.replace(/\\|\*\*|~~|==/g,''));
+interface Body { raw?:string; folded?:string; html:boolean }
+type Bodies = Map<string,Body>;
+interface Index {
+  bodies: Bodies;
+  queue: {path:string; id:string; body:Body}[];
+  loading?: Promise<Bodies>;
+}
+const indexes = new WeakMap<Data,Index>();
+
+export function invalidateBodies(data:Data, path:string) {
+  const index = indexes.get(data);
+  if (!index) return;
+  if (path) index.bodies.delete(path);
+  else { index.bodies.clear(); index.queue.length = 0; }
+}
+
+export function loadPaletteBodies(data:Data): Promise<Bodies> {
+  let index = indexes.get(data);
+  if (!index) indexes.set(data,index = {bodies:new Map(),queue:[]});
+  const {bodies,queue} = index;
+  for (const {path,id,page} of data.notes.values()) {
+    if (bodies.has(path)) continue;
+    const body = {html:page==='html'};
+    bodies.set(path,body);
+    queue.push({path,id,body});
+  }
+  if (index.loading) return index.loading;
+  if (!queue.length) return Promise.resolve(bodies);
+  async function fill(state:Index) {
+    let count = 0;
+    while (queue.length) {
+      await Promise.all(queue.splice(0,32).map(async ({path,id,body})=>{
+        if (bodies.get(path)!==body) return;
+        try {
+          const raw = await data.read(path);
+          // Invalidation detaches this slot even when a new read uses the same path.
+          if (bodies.get(path)!==body) return;
+          if (raw===null) throw Error('Missing note');
+          body.raw = raw;
+          body.folded = fold(raw);
+        } catch (error) {
+          if (bodies.get(path)===body) bodies.delete(path);
+          console.warn('MI Planner could not read a note for palette search.',{id,error});
+        }
+      }));
+      if (++count%4===0 && queue.length) await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    state.loading = undefined;
+    return bodies;
+  }
+  return index.loading = fill(index);
+}
+
+const order = ['노트','이슈','Step','명령'] as const;
+interface Candidate { group:typeof order[number]; key:string; title?:string; haystack:string; path?:string }
+
+export function orderedGroups<T extends Candidate>(pages:PalettePage<T>[]) {
+  return pages.sort((a,b)=>Number(b.first)-Number(a.first) || order.indexOf(a.group)-order.indexOf(b.group));
+}
+
+export class PalettePage<T extends Candidate> {
+  readonly rows: (T & {hit?:BodyHit})[] = [];
+  readonly exact?: T;
+  readonly group: Candidate['group'];
+  readonly first: boolean;
+  private terms: {text:string; folded:string}[];
+  private cursor = 0;
+  private verification?: Generator<(T & {hit:BodyHit}) | undefined>;
+
+  visible: number;
+  constructor(private entries:T[], query:string, readonly limit:number) {
+    this.visible = limit;
+    this.group = entries[0].group;
+    const text = norm(query.trim());
+    this.terms = text.split(/\s+/).filter(Boolean).map(text=>({text,folded:fold(text)}));
+    this.exact = text ? entries.find(e=>norm(e.key)===text ||
+      (e.group==='노트' && !!e.title && norm(e.title)===text) ||
+      (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text))) : undefined;
+    // A typed ID prefix asks for that kind before notes that mention it.
+    this.first = !!this.exact || (this.group==='이슈' && /^t-\d/.test(text)) || (this.group==='Step' && /^s-[a-z0-9]/.test(text));
+    if (this.exact) this.rows.push(this.exact);
+  }
+
+  // Return true only when the next frame must continue verifying body candidates.
+  advance(bodies?:Bodies, deadline=Infinity): boolean {
+    while (this.rows.length<=this.visible && this.cursor<this.entries.length) {
+      const item = this.entries[this.cursor++];
+      if (item!==this.exact && this.terms.every(t=>item.haystack.includes(t.text))) this.rows.push(item);
+    }
+    if (!bodies) return false;
+    this.verification ??= this.verify(bodies);
+    while (this.rows.length<=this.visible) {
+      const next = this.verification.next();
+      if (next.done) break;
+      if (next.value) this.rows.push(next.value);
+      if (performance.now()>=deadline && this.rows.length<=this.visible) return true;
+    }
+    return false;
+  }
+
+  private *verify(bodies:Bodies) {
+    for (const item of this.entries) {
+      const body = item.path && bodies.get(item.path);
+      if (!body || !body.folded || !body.raw || item===this.exact) continue;
+      const {raw,folded,html} = body;
+      const missing = this.terms.filter(t=>!item.haystack.includes(t.text));
+      if (!missing.length || !missing.every(t=>t.folded && folded.includes(t.folded))) continue;
+      let hit:BodyHit | undefined;
+      for (const term of missing) {
+        const first = findBody(raw,term.text,false,html)[0];
+        hit ??= first;
+        yield first && term===missing[missing.length-1] ? {...item,hit} : undefined;
+        if (!first) break;
+      }
+    }
+  }
+}
+
+export function snippet({text,start,end}:Pick<BodyHit,'text'|'start'|'end'>) {
+  const left = Math.max(0,start-8), right = Math.min(text.length,end+16);
+  return (left ? '…' : '') + escapeHtml(text.slice(left,start)) +
+    '<mark>'+escapeHtml(text.slice(start,end))+'</mark>' +
+    escapeHtml(text.slice(end,right)) + (right<text.length ? '…' : '');
+}

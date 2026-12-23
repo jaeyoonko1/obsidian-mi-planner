@@ -561,7 +561,7 @@ export class NativeHost {
     if (prior?.issue && data.issues.has(prior.issue)) this.selection = prior;
     this.unsubscribe = data.subscribe(path => {
       if (path === GUIDE || path === SCHEMA) return;
-      if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) invalidatePalette(this.context.data);
+      invalidatePalette(this.context.data, path);
       this.scheduleRefresh(path);
     });
     for (const mount of this.mounts) mount.redraw();

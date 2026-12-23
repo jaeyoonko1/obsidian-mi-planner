@@ -475,7 +475,7 @@ test('CR-029 · 그룹별 확장, 정확한 ID, 빈 결과, 조합과 Esc',async
     const search = p.locator('.pal input');
     const options = p.locator('#mi-palette-list [role=option]');
     const more = options.filter({hasText:'이슈 더 보기'});
-    const hits = options.filter({hasText:/T-05\d\d/});
+    const hits = options.filter({has:p.locator('.tt',{hasText:/^T-05\d\d/})});
     await search.fill('T-05');
     await expect(hits).toHaveCount(6);
     for(let i=0;i<6;i++)await search.press('ArrowDown');
