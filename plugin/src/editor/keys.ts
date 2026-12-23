@@ -244,10 +244,13 @@ function enter(doc: DocumentModel, selection: EditorSelection, folded: ReadonlyS
     return caret(index + 1);
   }
   const target = folded.has(row.id) ? foldEnd(doc.rows, index) : index + 1;
-  const kind = row.kind === 'n' || row.kind === 'b' ? row.kind : 'p';
+  // A plain line after a folded heading would still belong to it, so continue with a sibling heading.
+  const sibling = row.kind.startsWith('h') && target > index + 1;
+  const kind = row.kind === 'n' || row.kind === 'b' || sibling ? row.kind : 'p';
   const next = makeRow({ depth: row.depth, kind, number: row.number + 1, text: sliceInline(row.text, offset) }, row.eol);
   row.text = sliceInline(row.text, 0, offset);
-  if (!row.eol && target === index + 1) row.eol = doc.eol;
+  const last = doc.rows[target - 1];
+  if (!last.eol) { next.eol = ''; last.eol = doc.eol; }
   doc.rows.splice(target, 0, next);
   return caret(target);
 }

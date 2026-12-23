@@ -293,17 +293,16 @@ export function quickAdd(ctx: Context, text: string, defaultMark: '' | 'star' = 
   return serial(ctx.data, async () => {
     const tokens = parseTaskTokens(text, ctx.today);
     const remember = ctx.data.state('quickAddRemember', true);
-    const defaults = remember ? ctx.data.state('quickAddDefaults', { requester: '', product: '' }) : { requester: '', product: '' };
-    const requester = tokens.requester ?? defaults.requester;
-    const product = tokens.product ?? defaults.product;
-    const fields = tokenFields(ctx, { ...tokens, requester, product });
+    const defaults = remember ? ctx.data.state('quickAddDefaults', { product: '' }) : { product: '' };
+    const product = tokens.product ?? '';
+    const fields = tokenFields(ctx, tokens);
     const { issue, writes } = await prepareIssue(ctx, { ...fields, mark: fields.mark || defaultMark, planned: ctx.today });
     const path = journalPath(ctx.today);
     const entry = journalEdit(path, await ctx.data.read(path));
     appendLines(entry.doc, [issueLine(issue, entry.doc.end)]);
     await ctx.data.commit(`${issue.id} 빠른 추가`, [...writes, ...journalWrites([entry])]);
-    if (remember && (requester !== defaults.requester || product !== defaults.product)) {
-      await ctx.data.remember('quickAddDefaults', { requester, product }).catch(() => ctx.notify('빠른 추가 기본값을 저장하지 못했어요. 설정을 확인하세요.'));
+    if (remember && product && product !== defaults.product) {
+      await ctx.data.remember('quickAddDefaults', { product }).catch(() => ctx.notify('빠른 추가 기본값을 저장하지 못했어요. 설정을 확인하세요.'));
     }
     return issue;
   });

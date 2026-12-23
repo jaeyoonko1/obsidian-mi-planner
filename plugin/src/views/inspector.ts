@@ -1,7 +1,7 @@
 import { noteGlyph } from "../util/dom";
 import { dirname, nodePath, notesRoot } from '../core/noteTree';
 import { showIssuePage } from './pageMenu';
-import { bindPanelPopovers } from "./panelPopover";
+import { bindDateInputs, bindPanelPopovers } from "./panelPopover";
 import { newChild } from '../data/folderNotes';
 import { stringifyYaml } from "obsidian";
 import type { Data, Issue, Note, Plan, Render, Selection, Step } from "../contract";
@@ -19,7 +19,7 @@ import { boardScopeLabels, boardsChanged, readNamedBoards, type BoardSelection }
 import { addRow, bindInline, editCell } from "./issueInline";
 import {
   bindIcons, dueLabel, esc, icon, jsonObject, levelIcon, mark, notifyError, readDefinitions,
-  offerUndo, showDialog, statusRing, stepRefs, tool, trashBranch,
+  newChildEdit, offerUndo, showDialog, statusRing, stepRefs, tool, trashBranch,
 } from "./structure";
 
 type StepRef = { plan: Plan; step: Step; group?: Step };
@@ -176,6 +176,9 @@ export const renderInspector: Render = (host, ctx) => {
   let titleDraft: { id: string; text: string } | undefined;
   host.classList.add("mi-native-inspector");
   controller.signal.addEventListener("abort", watchNoteIcons(host, data));
+  bindDateInputs(host, 'input[type=date][data-input]', controller.signal, input => {
+    patch(input.dataset.input!, input.value, false);
+  });
   bindPanelPopovers(stateRoot, host, controller.signal);
   bindInline(host, ctx, {
     defaults: () => issue ? { parent: issue.id, level: childLevel(levels, issue) } :
@@ -667,7 +670,8 @@ export const renderInspector: Render = (host, ctx) => {
         const parent = issue;
         if (parent) run(async () => {
           const child = await ctx.createIssue({ title: "새 이슈", parent: parent.id, level: childLevel(levels, parent) });
-          ctx.open("structure", child.id);
+          newChildEdit.set(data, child);
+          ctx.open("structure", "board:default:" + child.id);
           jump({ issue: child.id });
         }, false);
         break;
@@ -711,6 +715,7 @@ export const renderInspector: Render = (host, ctx) => {
   }, options);
   host.addEventListener("change", event => {
     const input = event.target as HTMLInputElement;
+    if (input.type === "date") return;
     const name = input.dataset.input;
     if (name === "title" && issue) {
       if (!input.value.trim()) {

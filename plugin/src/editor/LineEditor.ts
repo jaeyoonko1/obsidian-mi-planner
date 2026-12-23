@@ -595,7 +595,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const mathCaret = math.replace(selection, '\n');
     if (mathCaret) { changed(mathCaret); return; }
     const row = model.rows[selection.start.index];
-    if (row?.type === 'line' && row.kind.startsWith('h')) folds.delete(row.id);
+    // Splitting inside a folded heading opens it; at its end the new line goes after the fold.
+    if (row?.type === 'line' && row.kind.startsWith('h') &&
+        selection.start.offset && selection.end.offset < visibleLength(row)) folds.delete(row.id);
     changed(runStructural('enter', model, selection, folds));
   }
 
@@ -1000,6 +1002,15 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     placeSelection(root, model.rows, caret(model.rows.length - 1));
   }
 
+  function focusJournalEnd(): void {
+    if (!enabled()) return;
+    const index = model.rows.length - 1;
+    const row = model.rows[index];
+    if (!editable(row) || shown[index]?.hidden || row.text || row.link || row.mark || row.kind !== 'p') return firstLine();
+    root.focus({ preventScroll: true });
+    placeSelection(root, model.rows, caret(index));
+  }
+
   mode?.addEventListener('click', event => {
     const choice = dndFix(event)?.closest<HTMLElement>('[data-editor]')?.dataset.editor;
     if (!choice || busy || composing) return;
@@ -1023,16 +1034,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   shell.addEventListener('mousedown', event => {
     if (dndFix(event)?.closest('.ftb,.le-link-complete,.le-context')) event.preventDefault();
-    if (!journalRibbon || event.button || event.target !== root || composing || !enabled()) return;
+    if (!date || event.button || event.target !== root || composing || !enabled()) return;
     let index = model.rows.length - 1;
     while (index >= 0 && shown[index]?.hidden) index--;
     const last = root.querySelectorAll<HTMLElement>('.le-l:not([hidden])');
     if (index < 0 || event.clientY < (last[last.length - 1]?.getBoundingClientRect().bottom ?? 0)) return;
-    const row = model.rows[index];
     event.preventDefault();
-    if (!editable(row)) return firstLine();
-    root.focus({preventScroll:true});
-    placeSelection(root, model.rows, caret(index, visibleLength(row)));
+    focusJournalEnd();
   }, bind);
   shell.addEventListener('click', event => {
     const target = dndFix(event);
@@ -1543,6 +1551,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   if (date) registerFindEditor(ctx.data,finder,abort.signal);
   else if (owner !== ctx) lineEditors.set(host,finder);
   draw();
+  if (date && host.closest('.mi-month-edit')) focusJournalEnd();
   void save.changedOutside();
   return () => {
     lineEditors.delete(host);

@@ -83,6 +83,7 @@ export class DeckViewer {
 	private counterEl: HTMLElement | null = null;
 	private zoomLabelEl: HTMLElement | null = null;
 	private saveButtonEl: HTMLElement | null = null;
+	private dirtyEl: HTMLElement | null = null;
 	private statusEl: HTMLElement | null = null;
 	private sidePaneEl: HTMLElement | null = null;
 	private sideResizerEl: HTMLElement | null = null;
@@ -179,6 +180,10 @@ export class DeckViewer {
 		this.iconButton(nav, "chevron-right", t("nav.next"), () => this.go(this.index + 1));
 
 		this.statusEl = bar.createSpan({ cls: "pptx-status" });
+		if (this.options.editor) {
+			this.dirtyEl = bar.createSpan();
+			this.dirtyEl.setAttribute("role", "status");
+		}
 
 		const right = bar.createDiv({ cls: "pptx-toolbar-group pptx-toolbar-right" });
 		if (this.options.onPresent) {
@@ -813,6 +818,7 @@ export class DeckViewer {
 
 	setDirty(dirty: boolean): void {
 		this.saveButtonEl?.toggleClass("is-dirty", dirty);
+		this.dirtyEl?.setText(dirty ? "저장하지 않은 변경이 있어요." : "");
 	}
 
 	destroy(): void {

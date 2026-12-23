@@ -61,7 +61,15 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
   function parent(e: MouseEvent) {
     const target = e.target as Element;
     if (target.closest('button,[data-excel-slot]')) return;
-    return target.closest('.le-l')?.querySelector<HTMLButtonElement>('.le-f');
+    const line = target.closest('.le-l');
+    // On the words themselves a double click selects the word, as in any text editor.
+    const text = line?.querySelector('.le-t');
+    if (text) {
+      const range = doc.createRange();
+      range.selectNodeContents(text);
+      if ([...range.getClientRects()].some(r => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)) return;
+    }
+    return line?.querySelector<HTMLButtonElement>('.le-f');
   }
   root.addEventListener('mousedown', e => { if (e.detail >= 2 && parent(e)) e.preventDefault(); },bind);
   root.addEventListener('dblclick', e => {

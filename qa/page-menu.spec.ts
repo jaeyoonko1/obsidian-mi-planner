@@ -252,12 +252,17 @@ test('page editor · heading folds, double click and local image drop', async ({
     await row(p,'메뉴/다.md').click();
     const view = note(p);
     const text = (value:string) => view.locator('.le-t').filter({hasText:value});
-    await view.getByRole('button',{ name:'모두 접기' }).click();
+    await view.getByRole('tab',{ name:'보기' }).click();
+    await view.locator('.rb').filter({ hasText:'모두 접기' }).click();
     await expect(text('마지막 줄')).toHaveCount(0);
     await expect(text('첫 줄')).toHaveCount(0);
-    await view.getByRole('button',{ name:'모두 펼치기' }).click();
+    await view.locator('.rb').filter({ hasText:'모두 접기' }).click();
     await expect(text('마지막 줄')).toBeVisible();
-    await text('개요').dblclick();
+    await text('개요').dblclick({ position:{ x:8,y:8 } });
+    expect(await p.evaluate(() => getSelection()!.toString().trim())).toBe('개요');
+    await expect(text('첫 줄')).toBeVisible();
+    const box = (await text('개요').locator('xpath=ancestor::*[contains(@class,"le-l")]').boundingBox())!;
+    await p.mouse.dblclick(box.x + box.width - 20,box.y + box.height / 2);
     await expect(text('첫 줄')).toHaveCount(0);
     await expect(text('마지막 줄')).toBeVisible();
     await text('마지막 줄').evaluate(el => {

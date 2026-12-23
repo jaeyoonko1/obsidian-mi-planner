@@ -441,6 +441,7 @@ const SWATCHES = [
 
 /** The colour picker, shared with the floating selection toolbar. */
 export function openColorPopup(anchor: HTMLElement, item: RibbonColor): void {
+	const viewer = anchor.closest(".pptx-view")?.querySelector<HTMLElement>(".pptx-viewer");
 	const rect = anchor.getBoundingClientRect();
 	const popup = document.body.createDiv({ cls: "pptx-color-popup" });
 	Object.assign(popup.style, {
@@ -449,9 +450,10 @@ export function openColorPopup(anchor: HTMLElement, item: RibbonColor): void {
 		top: `${rect.bottom + 4}px`,
 	});
 
-	const close = (): void => {
+	const close = (selected = false): void => {
 		document.removeEventListener("mousedown", onOutside, true);
 		popup.remove();
+		if (selected) viewer?.focus({ preventScroll: true });
 	};
 	const onOutside = (event: MouseEvent): void => {
 		if (!popup.contains(event.target as Node)) close();
@@ -465,7 +467,7 @@ export function openColorPopup(anchor: HTMLElement, item: RibbonColor): void {
 		setTooltip(cell, color);
 		cell.addEventListener("click", () => {
 			item.onChange(color);
-			close();
+			close(true);
 		});
 	}
 
@@ -474,7 +476,7 @@ export function openColorPopup(anchor: HTMLElement, item: RibbonColor): void {
 		none.setText(t("common.none"));
 		none.addEventListener("click", () => {
 			item.onChange(null);
-			close();
+			close(true);
 		});
 	}
 
@@ -484,7 +486,7 @@ export function openColorPopup(anchor: HTMLElement, item: RibbonColor): void {
 	custom.createSpan({ text: t("common.custom") });
 	input.addEventListener("change", () => {
 		item.onChange(input.value);
-		close();
+		close(true);
 	});
 
 	window.setTimeout(() => document.addEventListener("mousedown", onOutside, true), 0);

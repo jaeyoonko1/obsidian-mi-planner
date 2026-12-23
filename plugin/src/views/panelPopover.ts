@@ -1,5 +1,34 @@
 import { bindTopLayerMotion } from '../ui/motion';
 
+// Chromium emits change for each keyboard edit of a date segment.
+export function bindDateInputs(host: HTMLElement, selector: string, signal: AbortSignal,
+  commit: (input: HTMLInputElement) => void): void {
+  let typing: HTMLInputElement | undefined;
+  const options = { signal, capture: true };
+  host.addEventListener('keydown', event => {
+    const input = event.target as HTMLInputElement;
+    if (!input.matches(selector) || event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape') {
+      input.value = input.defaultValue;
+      input.blur();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      input.blur();
+    } else typing = input;
+  }, options);
+  host.addEventListener('keyup', () => { typing = undefined; }, options);
+  host.addEventListener('pointerdown', () => { typing = undefined; }, options);
+  function finish(event: Event) {
+    const input = event.target as HTMLInputElement;
+    if (!input.matches(selector) || (event.type === 'change' && input === typing)) return;
+    typing = undefined;
+    if (input.matches(':disabled') || input.validity.badInput || input.value === input.defaultValue) return;
+    commit(input);
+  }
+  host.addEventListener('change', finish, options);
+  host.addEventListener('blur', finish, options);
+}
+
 // Use the browser's top layer so a narrow, scrolling dock cannot clip the choices.
 export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: AbortSignal): void {
   const doc = host.ownerDocument;
@@ -51,7 +80,11 @@ export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: 
     const target = event.target as Element;
     if (!current.pop.contains(target) && !current.button.contains(target)) close();
     // A chip wins over an unfinished manual value on the same row.
-    else if (target.closest("[data-panel-pop] [data-field]")) event.preventDefault();
+    else if (target.closest("[data-panel-pop] [data-field]")) {
+      const input = current.pop.querySelector<HTMLInputElement>('input[type=date]');
+      if (input) input.value = input.defaultValue;
+      event.preventDefault();
+    }
   }, { signal, capture: true });
   doc.addEventListener("focusin", event => {
     if (current && !current.pop.contains(event.target as Node) && event.target !== current.button) close();

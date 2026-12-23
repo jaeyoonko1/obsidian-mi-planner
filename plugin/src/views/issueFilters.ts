@@ -1,4 +1,5 @@
 import type { Context } from '../contract';
+import { bindDateInputs } from './panelPopover';
 import { isDateKey } from '../core/dates';
 import { escapeHtml as esc } from '../core/markdown/sanitize';
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
@@ -226,7 +227,7 @@ export function mountFilters(
   function syncInputs() {
     textInput.value = basic?.text ?? '';
     for (const input of dateInputs) {
-      input.value = basic?.[input.dataset.dateField as DateField]?.[input.dataset.dateBound as typeof dateBounds[number]] ?? '';
+      input.defaultValue = input.value = basic?.[input.dataset.dateField as DateField]?.[input.dataset.dateBound as typeof dateBounds[number]] ?? '';
       input.removeAttribute('aria-invalid');
     }
     expression.value = formatQuery(query);
@@ -583,15 +584,16 @@ export function mountFilters(
       validation(result.ok ? null : result.error);
     } else if (event.target === textInput) setBasicText();
     else if (event.target === valueSearch) paintValues();
-    else if (basic && dateInputs.includes(event.target as HTMLInputElement)) {
-      const date = event.target as HTMLInputElement;
-      const field = date.dataset.dateField as DateField;
-      const bound = date.dataset.dateBound as typeof dateBounds[number];
-      const range = { ...basic[field], [bound]: date.value || undefined };
-      basic[field] = range.from || range.to ? range : undefined;
-      applyBasic();
-    }
   }, { signal });
+  bindDateInputs(datePopover, 'input[data-date-field]', signal, date => {
+    if (!basic) return;
+    date.defaultValue = date.value;
+    const field = date.dataset.dateField as DateField;
+    const bound = date.dataset.dateBound as typeof dateBounds[number];
+    const range = { ...basic[field], [bound]: date.value || undefined };
+    basic[field] = range.from || range.to ? range : undefined;
+    applyBasic();
+  });
   el.addEventListener('change', event => {
     const field = openedFacet;
     const checkbox = event.target as HTMLInputElement;
@@ -656,7 +658,7 @@ export function mountFilters(
         if (field) basic[field] = basic[field]?.filter(value => value !== button.dataset.value);
         else if (range) {
           basic[range] = undefined;
-          for (const input of dateInputs) if (input.dataset.dateField === range) input.value = '';
+          for (const input of dateInputs) if (input.dataset.dateField === range) input.defaultValue = input.value = '';
         } else basic.text = textInput.value = '';
         applyBasic();
         (field ? el.querySelector<HTMLElement>(`[data-filter-facet="${field}"]`) : range ? dateButton : textInput)?.focus();

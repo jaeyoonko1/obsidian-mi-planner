@@ -22,15 +22,20 @@ export interface HistoryEntry {
  * has already accepted.
  */
 export class History {
-	private readonly past: HistoryEntry[] = [];
-	private readonly future: HistoryEntry[] = [];
+	private readonly past: (HistoryEntry & { id: symbol })[] = [];
+	private readonly future: (HistoryEntry & { id: symbol })[] = [];
+	private base = Symbol();
+
+	get position(): symbol {
+		return this.past[this.past.length - 1]?.id ?? this.base;
+	}
 
 	constructor(private readonly limit = 60) {}
 
 	record(entry: HistoryEntry): void {
-		this.past.push(entry);
+		this.past.push({ ...entry, id: Symbol() });
 		this.future.length = 0;
-		if (this.past.length > this.limit) this.past.shift();
+		if (this.past.length > this.limit) this.base = this.past.shift()!.id;
 	}
 
 	get canUndo(): boolean {

@@ -515,7 +515,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       state.structureBoards = structuredClone(savedBoardState);
       return true;
     }),
-    captureUndo: () => store.captureUndo(),
+    captureUndo: createdPath => store.captureUndo(createdPath),
     undo: () => store.undo(),
     redo: () => store.redo(),
     state: <T>(key: string, fallback: T): T => Object.prototype.hasOwnProperty.call(state, key)

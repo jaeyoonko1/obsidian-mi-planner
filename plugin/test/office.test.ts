@@ -63,6 +63,23 @@ test('기본 소스는 첫 저장만 보관하고 동일 크기·시각의 충�
   assert.equal(files.get(file.path),outside);
 });
 
+test('WP-54 · 닫기 저장 취소는 마지막 수동 저장본으로 복구하고 이후 변경을 거절한다', async () => {
+  const {vault,files} = vaultFixture();
+  const deck = await openOffice(vault,file);
+  const manual = writeZip(openZip(basic),new Map([['manual.xml',Uint8Array.of(1)]]));
+  const closing = writeZip(openZip(basic),new Map([['closing.xml',Uint8Array.of(2)]]));
+  await deck.save(manual);
+  const undo = await deck.save(closing);
+  assert.equal(typeof undo,'function');
+  await undo!();
+  assert.deepEqual(files.get(file.path),manual);
+  const other = await openOffice(vault,file);
+  const stale = await other.save(closing);
+  files.set(file.path,basic);
+  await assert.rejects(stale!(),/변경/);
+  assert.deepEqual(files.get(file.path),basic);
+});
+
 test('패키지는 변경한 파트만 저장하고 연속 저장과 삭제를 보존한다', () => {
   const pkg = PptxPackage.open(basic);
   const part = 'ppt/slides/slide1.xml';

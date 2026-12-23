@@ -19,6 +19,20 @@ test('Tab shifts the complete subtree and preserves the selection', () => {
   assert.equal(run(source, 'indent', caret(0, 2)).text, source);
 });
 
+test('Enter at the end of a folded line continues after the fold', () => {
+  const enter = (source: string, index: number) => {
+    const doc = readDocument(source);
+    const folded = new Set([doc.rows[index].id]);
+    const range = runStructural('enter', doc, caret(index, 99), folded);
+    return { row: range.start.index, hidden: foldPlan(doc.rows, folded)[range.start.index].hidden, text: writeDocument(doc) };
+  };
+  assert.deepEqual(enter('- 제목\n  - 하위', 0), { row: 2, hidden: false, text: '- 제목\n  - 하위\n- ' });
+  assert.deepEqual(enter('- 제목\n  - 하위\n- 끝\n', 0), { row: 2, hidden: false, text: '- 제목\n  - 하위\n- \n- 끝\n' });
+  assert.deepEqual(enter('## 제목\n본문\n### 소제목\n내용', 0),
+    { row: 4, hidden: false, text: '## 제목\n본문\n### 소제목\n내용\n## ' });
+  assert.deepEqual(enter('## 제목\n본문\n# 다음\n', 0), { row: 2, hidden: false, text: '## 제목\n본문\n## \n# 다음\n' });
+});
+
 test('Enter splits formatting and retains list depth, while new rows have no task link', () => {
   const split = run('  - [x] **앞뒤** [[T-0002]]\n', 'enter', caret(0, 1));
   assert.equal(split.text, '  - [x] **앞** [[T-0002]]\n  - **뒤**\n');

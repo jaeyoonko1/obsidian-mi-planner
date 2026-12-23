@@ -1,5 +1,16 @@
 # 작업 기록
 
+## 2026-12-23 · WP-53·54 · 0.7.3 내용 소실과 오저장 수정
+
+- 0.7.2 비판 평가에서 재현된 문제를 [계획](superpowers/plans/2026-12-23-data-safety.md)에 따라 고쳤다. [결정 O-48](decisions.md)
+- PPT: 고른 도형에 바로 입력할 때 문단 요소가 지워져 원래 글자가 모두 사라지던 것이 표와 도형 공통 원인이었다(`office/edit/EditController.ts`). 저장 직전에 화면 글자와 XML 글자를 대조한다(`textEdit.ts`). 닫기, 파일 전환, 플러그인 끄기, 앱 종료 때 자동 저장한다(`register.ts`, `view/PptxView.ts`).
+- 이슈와 일지: 날짜 칸 저장 시점(`views/panelPopover.ts`), 일지 빈 곳 클릭과 월간 연필(`editor/LineEditor.ts`), 구조의 새 이슈 취소, 빠른 추가의 숨은 요청자와 제품 제거, Plan 단축키 안내, 주간 일지 여백.
+- 글자 더블클릭이 접기로만 동작하던 것을 단어 선택으로 바꿨다(`editor/pageGestures.ts`). 접기는 화살표와 글자 밖 더블클릭으로 유지한다. 0.6.9부터 실패하던 `page-menu`의 제목 접기 시험은 버튼이 보기 탭으로 옮겨진 것이 원인이라 시험을 고쳤다.
+- 접힌 제목에서 Enter를 누르면 접힘이 풀리던 것을, 묶음 다음에 같은 단계의 제목을 만들도록 바꿨다(`editor/keys.ts`의 `enter`).
+- 검증: 빌드와 단위·Chromium 462건 통과. 격리 Obsidian 1.13.7에서 새 시험 `data-safety` 11건, `ppt-safety` 7건과 회귀(`office`·`month`·`update`·`must-fix`·`today`·`issue-peek`·`product011`·`editor011`·`journal011`·`tree011`·`kanban`·`issues`·`issue-inline`·`toc-slash`·`page-menu`·`plan-isolated`)를 실행했다. 합성 파일로 평가 때의 재현 순서도 다시 밟아 저장된 XML을 확인했고, 별도 창으로 뗀 PPT에서도 확인했다.
+- 간헐 실패: 여러 시험이 Obsidian 자체 오류인 `illegal access`가 기록되면 실패한다. 0.7.2 빌드에서도 같다. `tree011`의 S6 키보드 추가와 `page-menu`의 페이지 만들기 창은 0.7.2에서도 같은 자리에서 실패한다.
+- 미실행: 물리 한글 IME, 실제 보호 문서, 고친 파일을 PowerPoint로 다시 열기, 회사 PC.
+
 ## 2026-12-23 · WP-49 · 0.7.2 월간 일지
 
 - 회귀 수정으로 `plugin/src/editor/keys.ts`에서 비모달 날짜 창의 찾기 단축키를 허용하고 `plugin/styles/month.css`에서 줄 높이와 다른 달 칸의 호버를 바로잡았다. `plugin/test/product-browser.test.ts`에 단축키 검사를 추가했다. 빌드와 단위·Chromium 265건 통과.

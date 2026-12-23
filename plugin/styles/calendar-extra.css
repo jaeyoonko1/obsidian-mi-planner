@@ -8,4 +8,4 @@
 .mi-root .wk > .pane {border-left:var(--mi-px-1) solid var(--mi-line)}
 .mi-root .wk .hint,
 .mi-root #tl2 + .hint {white-space:normal; max-height:none}
-.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root :is(.tdy,.wk,#tl2 + .hint) {margin-bottom:var(--mi-px-40)}
+.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root :is(.wk,#tl2 + .hint) {margin-bottom:max(0px, calc(var(--mi-px-40) - var(--mi-status-inset, 0px)))}

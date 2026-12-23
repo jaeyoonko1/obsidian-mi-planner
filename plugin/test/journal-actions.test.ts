@@ -196,14 +196,16 @@ test('journal saves preserve frontmatter and opaque blocks while syncing title a
   assert.equal(files.get(firstPath), header + opaque);
 });
 
-test('quick add creates a journal and remembers defaults; creating a note uses its own sequence', async () => {
+test('quick add creates a journal without inheriting hidden defaults; creating a note uses its own sequence', async () => {
   const { ctx, files, history } = fixture();
   const first = await quickAdd(ctx, '빠른 추가 @합성인 ~내일 ! 제품:합성P');
   assert.equal(history.length, 1);
   assert.match(files.get(firstPath)!, /^---\nmi_type: journal\nmi_id: jr\/2026-12-15\n---\n- \[!\] 빠른 추가 \[\[T-0001\]\]\n$/);
   const second = await quickAdd(ctx, '다음 할일');
-  assert.equal(second.requester, first.requester);
-  assert.equal(second.fields.f_product, first.fields.f_product);
+  assert.equal(first.requester, '합성인');
+  assert.equal(first.fields.f_product, '합성P');
+  assert.equal(second.requester, '');
+  assert.equal(second.fields.f_product, undefined);
   const note = await ctx.newNote('합성 노트', second.id, 'MI/노트/분류');
   assert.equal(note.id, 'N-0001');
   assert.equal(note.path, 'MI/노트/분류/합성 노트.md');

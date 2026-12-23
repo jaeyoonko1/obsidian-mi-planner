@@ -28,6 +28,8 @@ type BoardEdit = { label: string; apply: (current: Board) => Board; writes: Writ
 const drafts = new WeakMap<Data, Map<string, BoardEdit>>();
 const states = new WeakMap<HTMLElement, ViewState>();
 
+export const newChildEdit = new WeakMap<Data, Issue>();
+
 export const renderStructure: Render = (host, ctx, ref) => {
   const data = ctx.data;
   const listeners = new AbortController();
@@ -449,11 +451,22 @@ export const renderStructure: Render = (host, ctx, ref) => {
     drawRows();
   }
 
-  function edit(id: string): void {
+  function edit(id: string, created?: Issue): void {
     const visible = contiguous.includes(id);
     if (!visible) return;
     reveal(id);
     body.querySelector<HTMLButtonElement>('[data-inline-id="' + CSS.escape(id) + '"][data-inline-field="title"]')?.click();
+    if (!created) return;
+    const input = body.querySelector<HTMLInputElement>('[data-title-input]');
+    const undo = data.captureUndo?.(created.path);
+    if (!input || !undo) return;
+    input.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || input.hasAttribute("data-inline-composing") ||
+          input.value !== created.title || input.readOnly || !active()) return;
+      if ([...data.issues.values()].some(item => item.parent === id) || tree.children.get(id)?.length) return;
+      clearTimeout(detail);
+      history(false, undo.run);
+    });
   }
 
   function setFolded(keys: Set<string>): void {
@@ -686,10 +699,11 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const ids = jsonObject<{ T?: number }>(expected, {});
     const { id, sequence } = nextSequentialId("T", ids.T ?? 0, data.issues.keys());
     const issue: Issue = { title: "새 이슈", level: "issue", status: "todo", mark: "", priority: "normal", planned: "",
-      due: "", requester: "", step: "", fields: {}, ...values, parent: "", order: data.issues.size, id, path: "MI/이슈/" + id + ".md" };
+      due: "", requester: "", step: "", fields: {}, ...values, parent: all ? values.parent ?? "" : "",
+      order: all && values.order !== undefined ? values.order : data.issues.size, id, path: "MI/이슈/" + id + ".md" };
     const now = new Date().toISOString();
     const fields = issueToFrontmatter({ ...issue.fields, mi_type: "issue", mi_id: id, title: issue.title, level: issue.level,
-      aliases: [issue.title], status: issue.status, priority: issue.priority, parent: "", mi_order: issue.order,
+      aliases: [issue.title], status: issue.status, priority: issue.priority, parent: issue.parent ? "[[" + issue.parent + "]]" : "", mi_order: issue.order,
       requester: issue.requester, mark: issue.mark, planned: issue.planned, due: issue.due, step: issue.step,
       ...("assignee" in issue ? { assignee: issue.assignee } : {}),
       ...("labels" in issue ? { labels: issue.labels } : {}), created: now, updated: now });
@@ -734,18 +748,16 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const level = where === "after" && source ? source.level : childLevel(levels, data.issues.get(parent));
     const values: Partial<Issue> = { title: "새 이슈", parent, level, order };
     if (view.mode === "class" && source) Object.assign(values, groupPatch(source, grouping, bucket(source, grouping), fields, levels));
-    const added = all ? await ctx.createIssue(values) : await addMember(values, source, where);
+    const placed = !all || (view.mode === "free" && source && where !== "root");
+    const added = placed ? await addMember(values, source, where) : await ctx.createIssue(values);
     if (!active()) return;
     if (view.query) { view.query = ""; persist(); }
     if (where === "child" && source) setFolded(new Set([...folds].filter(id => id !== source.id)));
-    if (all && view.mode === "free" && source && where !== "root") {
-      redraw();
-      await move([added.id], source.id, where === "child" ? "inside" : "after");
-    }
+    if (all && placed && view.sort) { view.sort = ""; persist(); }
     if (view.mode === "class") setFolded(new Set([...folds].filter(key => key !== bucket(added, grouping))));
     redraw();
     choose(added.id, true);
-    edit(added.id);
+    edit(added.id, added);
   }
 
   function requestDelete(): void {
@@ -823,9 +835,9 @@ export const renderStructure: Render = (host, ctx, ref) => {
     });
   }
 
-  function history(redo = false): void {
+  function history(redo = false, cancel?: () => Promise<void>): void {
     void run(async () => {
-      await (redo ? data.redo() : data.undo());
+      await (cancel ? cancel() : redo ? data.redo() : data.undo());
       if (!active()) return;
       if (!all || view.mode === "free") await reloadBoard();
       if (!active()) return;
@@ -1138,6 +1150,11 @@ export const renderStructure: Render = (host, ctx, ref) => {
     scroller.scrollLeft = view.left;
     drawRows();
     if (direct) reveal(direct);
+    const child = newChildEdit.get(data);
+    if (child && child.id === direct) {
+      newChildEdit.delete(data);
+      requestAnimationFrame(() => { if (active()) edit(direct, child); });
+    }
     if (view.refFocus) scroller.focus({ preventScroll: true });
     if (newRef && createScope) requestName(createScope);
     if (newRef || session.lastBoardId !== boardId || !previous) announce();

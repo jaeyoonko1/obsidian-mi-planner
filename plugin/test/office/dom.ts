@@ -1,4 +1,4 @@
-Element.prototype.instanceOf = function(type) { return this instanceof type; };
+Node.prototype.instanceOf = function(type) { return this instanceof type; };
 const g = globalThis as unknown as Record<string, unknown>;
 g.createEl = (tag: string) => document.createElement(tag);
 g.createSvg = (tag: string) => document.createElementNS("http://www.w3.org/2000/svg", tag);

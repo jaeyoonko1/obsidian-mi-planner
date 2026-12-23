@@ -123,11 +123,18 @@ export async function openOffice(vault: Vault, file: OfficeFileRef) {
     export:opened.policy?.export === true, cache:opened.policy?.cache === true,
   });
   let revision = opened.revision;
+  let saved = policy.cache ? opened.bytes : null;
   return {
-    bytes:opened.bytes, policy, protected:source !== fallback,
+    bytes:opened.bytes, policy, protected:source !== fallback, path:file.path,
     async save(bytes: Uint8Array) {
       if (!policy.edit) throw new Error('읽기 전용 문서입니다.');
-      revision = (await source.save(file,bytes,revision)).revision;
+      const before = saved;
+      const result = await source.save(file,bytes,revision);
+      revision = result.revision;
+      if (!before) return;
+      saved = bytes;
+      // Bind undo to this write, never a later session revision.
+      return async () => { await source.save(file,before,result.revision); };
     },
   };
 }

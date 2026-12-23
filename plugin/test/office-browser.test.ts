@@ -7,10 +7,9 @@ import { writeZip as store } from '../src/import/zip';
 import { openZip } from '../src/office/ooxml/zip';
 
 const local = createRequire(resolve('package.json'));
-test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과 원본 단위 시험', async () => {
-  const { chromium } = local('playwright');
+async function officeBundle() {
   const { build } = local('esbuild');
-  const bundle = await build({
+  return build({
     entryPoints:['test/office/browser.ts'], bundle:true, write:false, platform:'browser',
     format:'iife',globalName:'officeTest',
     plugins:[{name:'browser-host', setup(b) {
@@ -20,7 +19,7 @@ test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과
           'export function setIcon(el,name){el.dataset.icon=name} export function setTooltip(){}',
           'export class Scope { register(){} }',
           'export class Notice { constructor(message){window.lastNotice=message} }',
-          'export class FileView { constructor(leaf){this.leaf=leaf;this.app=leaf.app;this.contentEl=document.body.createDiv()} }',
+          'export class FileView { constructor(leaf){this.leaf=leaf;this.app=leaf.app;this.contentEl=document.body.createDiv();window.officeView=this} }',
           'export class Menu {} export class FuzzySuggestModal {} export class SuggestModal {} export class Setting {} export class Modal {}',
         ].join('\n')
         : path === 'node:fs' ? 'export function readFileSync(){throw Error("Unexpected file read")}'
@@ -28,6 +27,10 @@ test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과
         : 'export function deflateRawSync(bytes){return bytes} export function inflateRawSync(){throw Error("unexpected compression")} export function deflateSync(){throw Error("unexpected PDF")}' }));
     }}],
   });
+}
+test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과 원본 단위 시험', async () => {
+  const { chromium } = local('playwright');
+  const bundle = await officeBundle();
   const browser = await chromium.launch({channel:'chrome',args:['--disable-background-networking','--disable-sync','--no-first-run']});
   try {
     const page = await browser.newPage({offline:true,viewport:{width:1440,height:900}});
@@ -245,6 +248,202 @@ test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과
     assert.equal(result.count,218);
     assert.deepEqual(errors,[]);
     console.log('PPT Chromium cases',result.count);
+  } finally { await browser.close(); }
+});
+
+test('WP-54 · Chromium 편집과 닫기', async t => {
+  const { chromium } = local('playwright');
+  const browser = await chromium.launch({channel:'chrome',args:['--disable-background-networking','--disable-sync','--no-first-run']});
+  try {
+    const page = await browser.newPage({offline:true,viewport:{width:1440,height:900}});
+    page.setDefaultTimeout(3000);
+    await page.route('**/*',route=>route.abort());
+    await page.addScriptTag({content:(await officeBundle()).outputFiles[0].text});
+    await page.addStyleTag({content:['tokens','office'].map(name=>readFileSync('styles/'+name+'.css','utf8')).join('\n')+
+      'body{margin:0}.pptx-view{height:100vh}.pptx-view *{box-sizing:border-box}'});
+    const original = openZip(readFileSync('test/fixtures/office/basic.pptx'));
+    const parts = new Map(original.names().map(name=>[name,original.read(name)!]));
+    const path = 'ppt/slides/slide1.xml';
+    parts.set(path,new TextEncoder().encode(decode(parts.get(path)!).replace('<a:p><a:r><a:rPr lang="ko-KR" altLang="en-US"/><a:t>합성 공정 보고</a:t></a:r></a:p>',
+      '<a:p><a:pPr algn="l"/><a:r><a:rPr b="1"/><a:t>abc</a:t></a:r><a:r><a:rPr i="1"/><a:t>def</a:t></a:r></a:p><a:p><a:r><a:t>ghi</a:t></a:r></a:p>')));
+    const data = Buffer.from(store(parts)).toString('base64');
+    await page.evaluate(parts=>window.officeTest.mount(parts),[...parts].map(([name,bytes])=>[name,[...bytes]]));
+    const slide = page.locator('.pptx-canvas .pptx-slide');
+    const title = slide.locator('[data-editable="1"]').first();
+    const key = (key:string)=>page.keyboard.press(key);
+    const saved = async (n=1) => {
+      const zip = openZip(Buffer.from(await page.evaluate(()=>window.officeTest.saved()),'base64'));
+      assert.deepEqual(zip.read('ppt/slides/slide2.xml'),original.read('ppt/slides/slide2.xml'));
+      return decode(zip.read('ppt/slides/slide'+n+'.xml')!);
+    };
+    const firstBody = async () => (await saved()).match(/<p:txBody>[\s\S]*?<\/p:txBody>/)![0];
+    const lines = async () => Array.from((await firstBody()).matchAll(/<a:p(?:\/>|>[\s\S]*?<\/a:p>)/g),
+      m=>Array.from(m[0].matchAll(/<a:t[^>]*>([^<]*)<\/a:t>/g),t=>t[1]).join(''));
+    const check = (label:string, run:()=>Promise<void>) => t.test(label,async ()=>{
+      await page.evaluate(data=>window.officeTest.restore(data),data);
+      await page.waitForSelector('.pptx-ribbon');
+      await page.locator('.pptx-viewer').focus();
+      await run();
+    });
+    await check('바로 입력은 첫 문단과 첫 서식을 유지한다',async ()=>{
+      await title.click();
+      await page.keyboard.type('XYZ');
+      await key('Control+s');
+      assert.deepEqual(await lines(),['XYZ']);
+      assert.match(await firstBody(),/algn="l".*b="1".*XYZ/);
+    });
+    await check('문장 중간 Enter와 문단 병합은 서로 다른 서식을 유지한다',async ()=>{
+      await title.dblclick();
+      await key('Control+Home'); await key('ArrowRight'); await key('Enter');
+      await page.keyboard.insertText('한');
+      await key('Control+s');
+      assert.deepEqual(await lines(),['a','한bcdef','ghi']);
+      assert.match(await firstBody(),/b="1".*한bc.*i="1".*def/);
+      await title.dblclick();
+      await key('Control+Home'); await key('ArrowRight'); await key('Delete');
+      await key('Control+s');
+      assert.deepEqual(await lines(),['a한bcdef','ghi']);
+    });
+    await check('run 밖의 글자, 바로 아래 글자와 전체 삭제',async ()=>{
+      await title.dblclick();
+      await title.evaluate(box=>{
+        box.querySelector('[data-run]')!.after('사이');
+        box.append('끝');
+      });
+      await key('Control+s');
+      assert.deepEqual(await lines(),['abc사이def','ghi','끝']);
+      await title.dblclick(); await key('Control+a'); await key('Backspace'); await key('Control+s');
+      assert.deepEqual(await lines(),['']);
+    });
+    await check('연속 Enter는 빈 문단을 하나 더 남긴다',async ()=>{
+      await title.dblclick(); await key('Control+Home'); await key('ArrowRight');
+      await key('Enter'); await key('Enter'); await key('Control+s');
+      assert.deepEqual(await lines(),['a','','bcdef','ghi']);
+    });
+    await check('글머리표 문단 중간을 나눠도 본문과 서식이 남는다',async ()=>{
+      const list = slide.locator('[data-editable="1"]').nth(1);
+      await list.locator('[data-run]').first().dblclick();
+      await key('Control+Home'); await key('ArrowRight'); await key('Enter');
+      await page.keyboard.insertText('새'); await key('Control+s');
+      assert.deepEqual(await list.locator('.pptx-runs').allTextContents(),['첫','새째 항목','둘째 항목 Bold','셋째 x2']);
+      assert.equal(await list.locator('.pptx-bullet').count(),4);
+      assert.match(await saved(),/lvl="1"/);
+    });
+    await check('수식 앞에서 문단을 나눠도 수식과 글자가 한 번씩 남는다',async ()=>{
+      await title.dblclick(); await key('Control+Home'); await key('ArrowRight'); await key('ArrowRight');
+      await key('Alt+Equal');
+      await page.locator('.pptx-equation textarea').fill('x^2');
+      await page.locator('.pptx-equation [data-confirm]').click();
+      await title.locator('[data-run]').first().dblclick();
+      await key('Control+Home'); await key('ArrowRight'); await key('Enter'); await key('Control+s');
+      assert.equal((await firstBody()).match(/<a14:m\b/g)?.length,1);
+      assert.deepEqual(await lines(),['a','bcdef','ghi']);
+      assert.equal(await title.locator('.pptx-para').nth(1).locator('msup').count(),1);
+    });
+    await check('표만 선택한 상태에서는 첫 칸을 열지 않는다',async ()=>{
+      await page.locator('.pptx-thumb').nth(3).click();
+      await key('Tab');
+      assert.equal(await page.evaluate(()=>window.officeView.selection.size),1);
+      for (const k of ['F2','Enter','y']) {
+        await key(k);
+        assert.equal(await slide.locator('[contenteditable=true]').count(),0);
+      }
+    });
+    await check('표의 선택 칸과 병합 칸을 편집한다',async ()=>{
+      await page.locator('.pptx-thumb').nth(3).click();
+      const cell = slide.locator('[data-cell-row="0"][data-cell-col="2"]');
+      for (const k of ['F2','Enter']) {
+        await cell.click(); await key(k);
+        assert.equal(await cell.locator('[contenteditable=true]').count(),1);
+        await key('z'); await key('Escape');
+      }
+      await slide.locator('td[rowspan="2"]').click();
+      await page.keyboard.type('merged');
+      await key('Control+s');
+      const xml = await saved(4);
+      for (const value of ['1-1','1-3zz','merged']) assert.ok(xml.includes('<a:t>'+value+'</a:t>'),value);
+    });
+    await check('새 표의 빈 칸을 두 번 눌러 입력한다',async ()=>{
+      await page.locator('.pptx-ribbon-tab').filter({hasText:'삽입'}).click();
+      await page.evaluate(()=>window.officeView.run(ctx=>window.officeTest.insertTable(ctx,3,3)));
+      const cell = slide.locator('[data-cell-row="1"][data-cell-col="1"]');
+      await cell.dblclick();
+      assert.equal(await cell.locator('[contenteditable=true]').count(),1);
+      await page.keyboard.insertText('셀');
+      assert.equal(await cell.textContent(),'셀',await cell.innerHTML());
+      await key('Control+s');
+      assert.match((await saved()).match(/<a:tc\b[^>]*>[\s\S]*?<\/a:tc>/g)![4],/<a:t>셀<\/a:t>/);
+    });
+    await check('입력 중 상태와 닫기 저장',async ()=>{
+      await title.dblclick(); await key('Control+a'); await page.keyboard.insertText('닫기');
+      const status = await page.locator('.pptx-statusbar').innerText();
+      await page.evaluate(()=>window.officeView.onUnloadFile(window.officeView.file));
+      assert.deepEqual(await lines(),['닫기']);
+      assert.match(status,/저장하지/);
+    });
+    await check('저장 중 중복 닫기는 한 번만 쓰고 저장 완료 후 해제한다',async ()=>{
+      await title.dblclick(); await key('Control+a'); await page.keyboard.insertText('한 번');
+      const result = await page.evaluate(async ()=>{
+        const view = window.officeView, loaded = view.loaded;
+        let release, count = 0;
+        const delay = new Promise(resolve=>release=resolve);
+        const save = loaded.save;
+        loaded.save = async bytes=>{ count++; await delay; return save(bytes); };
+        const pending = view.save();
+        const closing = view.onUnloadFile(view.file);
+        view.onunload();
+        const live = loaded.pkg.has('ppt/presentation.xml');
+        release();
+        await Promise.all([pending,closing]);
+        return [count,live,loaded.pkg.has('ppt/presentation.xml')];
+      });
+      assert.deepEqual(result,[1,true,false]);
+      assert.deepEqual(await lines(),['한 번']);
+    });
+    await check('수동 저장 중 닫고 충돌하면 한 번만 거절되고 수정본도 하나다',async ()=>{
+      await title.dblclick(); await key('Control+a'); await page.keyboard.insertText('기존');
+      const result = await page.evaluate(async ()=>{
+        const view = window.officeView;
+        let saves = 0;
+        const copies = [];
+        view.loaded.protected = false;
+        view.loaded.policy = {...view.loaded.policy,export:true};
+        view.app.vault.getAbstractFileByPath = ()=>null;
+        view.app.vault.createBinary = async (name,bytes)=>{ copies.push(window.officeTest.base64(new Uint8Array(bytes))); return {name}; };
+        view.loaded.save = async ()=>{ saves++; throw Error('conflict'); };
+        await Promise.all([view.save(),view.onUnloadFile(view.file)]);
+        return {saves,copies};
+      });
+      assert.equal(result.saves,1);
+      assert.equal(result.copies.length,1);
+      assert.match(decode(openZip(Buffer.from(result.copies[0],'base64')).read(path)!),/기존/);
+    });
+    await check('보호 문서 저장 거절은 사본을 남기지 않고 알린다',async ()=>{
+      await title.dblclick(); await key('Control+a'); await page.keyboard.insertText('보호');
+      const result = await page.evaluate(async ()=>{
+        const view = window.officeView;
+        let copies = 0;
+        view.app.vault.createBinary = async ()=>{ copies++; };
+        view.loaded.save = async ()=>{ throw Error('denied'); };
+        window.lastNotice = '';
+        await view.onUnloadFile(view.file);
+        return {copies,message:window.lastNotice};
+      });
+      assert.equal(result.copies,0);
+      assert.match(result.message,/저장하지 못/);
+    });
+    await check('색 선택 직후 실행 취소하면 수정 전 상태이며 닫아도 쓰지 않는다',async ()=>{
+      await title.click();
+      const color = () => title.locator('[data-run]').first().evaluate(el=>getComputedStyle(el).color);
+      const before = await color();
+      await page.locator('.pptx-ribbon-tab').filter({hasText:'홈'}).click();
+      await page.locator('.pptx-ribbon-color[aria-label="글자색"]:visible').click();
+      await page.locator('.pptx-color-cell[aria-label="#c92a2a"]').click();
+      assert.notEqual(await color(),before);
+      await key('Control+z');
+      assert.equal(await color(),before);
+      assert.equal(await page.evaluate(()=>window.officeView.hasUnsavedChanges),false);
+    });
   } finally { await browser.close(); }
 });
 

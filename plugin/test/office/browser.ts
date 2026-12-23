@@ -25,6 +25,7 @@ import { writeZip } from '../../src/import/zip';
 import { blankPresentation } from '../../src/office/source/create';
 import { Selection } from '../../src/office/edit/Selection';
 import { insertTextBox } from '../../src/office/edit/insertCommands';
+export { insertTable } from '../../src/office/edit/insertCommands';
 import { newSlide, duplicateCurrentSlide } from '../../src/office/edit/slideCommands';
 import { runTests } from './browserSuite';
 
@@ -81,8 +82,11 @@ let editable = true, canCopy = false;
 let savedBytes:Uint8Array;
 let bytes:Uint8Array;
 export async function restore(data:string) {
+  // Closing now saves pending edits. Finish it before installing the next fixture.
+  await view.onUnloadFile(file);
   bytes = Uint8Array.from(atob(data),c=>c.charCodeAt(0));
-  await changePolicy(true,true);
+  editable = canCopy = true;
+  await view.onLoadFile(file);
 }
 export async function changePolicy(edit:boolean, copy:boolean) {
   await view.onUnloadFile(file);

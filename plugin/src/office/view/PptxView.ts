@@ -5,7 +5,7 @@ import { openEquation } from "../ui/equation";
 import { runRegistry } from "../render/renderSlide";
 import { FileView, Scope, Menu, Notice, type TFile, type WorkspaceLeaf } from "obsidian";
 import { loadDeck, createPresentation, exportOffice, imageBytes, type LoadedDeck } from "../source/documents";
-import { ProtectedDocument } from "../source";
+import { createUnique, ProtectedDocument } from "../source";
 import { clearClipboard } from "../edit/commands";
 import { clearCopiedFormat, copyFormatting } from "../edit/formatCommands";
 import { parseSlideRef, resolveSlideRef } from "./slideRef";
@@ -104,7 +104,9 @@ export class PptxView extends FileView {
 	private loaded: LoadedDeck | null = null;
 	private presenter: Presenter | null = null;
 	private generation = 0;
-	private saving = false;
+	private saving: Promise<boolean> | null = null;
+	private closing: Promise<void> | null = null;
+	private savedPosition?: symbol;
 	private idle = 0;
 	private readonly settings = { ...DEFAULT_SETTINGS };
 	private showThumbnails = true;
@@ -113,6 +115,11 @@ export class PptxView extends FileView {
 		super(leaf);
 		// Obsidian handles Mod+S before the DOM keydown reaches the editing box.
 		this.scope = new Scope(this.app.scope);
+		this.scope.register([], "F2", event => {
+			if (event.isComposing || event.keyCode === 229 || this.editController?.isEditing) return;
+			if (event.target !== this.contentEl.querySelector(".pptx-viewer")) return;
+			if (this.shapeEditor?.handleKey(event)) return false;
+		});
 		this.scope.register(["Mod"], "s", (event) => {
 			if (!this.loaded) return;
 			if (!event.isComposing && event.keyCode !== 229) void this.save();
@@ -146,7 +153,8 @@ export class PptxView extends FileView {
 
 	async onLoadFile(file: TFile): Promise<void> {
 		performance.mark("mi-office:open-start");
-		this.teardown();
+		if (this.loaded || this.closing) await this.closeDeck();
+		else this.teardown();
 		const generation = this.generation;
 		this.contentEl.empty();
 		this.contentEl.addClass("pptx-view", "mi-office");
@@ -256,15 +264,12 @@ export class PptxView extends FileView {
 		});
 	}
 
-	async onUnloadFile(_file: TFile): Promise<void> {
-		this.editController?.commit();
-		this.teardown();
-		this.contentEl.empty();
+	onUnloadFile(_file: TFile): Promise<void> {
+		return this.closeDeck();
 	}
 
 	onunload(): void {
-		this.editController?.commit();
-		this.teardown();
+		void this.closeDeck();
 	}
 
 	// --------------------------------------------------------------- build
@@ -276,11 +281,16 @@ export class PptxView extends FileView {
 		this.deckEditor = new DeckEditor(loaded.pkg, {
 			onChanged: (rebuild, parts) => this.afterEdit(rebuild, parts),
 		});
+		this.savedPosition = this.deckEditor.history.position;
 
 		this.editController = new EditController({
 			isEnabled: () => true,
 			editor: this.deckEditor,
-			onCancelled: () => this.viewer?.invalidate(),
+			onInput: () => this.viewer?.setDirty(true),
+			onCancelled: () => {
+				this.viewer?.setDirty(this.hasUnsavedChanges);
+				this.viewer?.invalidate();
+			},
 			onReturnToShape: () => this.viewer?.focus(),
 			onModeChange: (editing) => {
 				this.shapeEditor?.setEditing(editing);
@@ -420,7 +430,7 @@ export class PptxView extends FileView {
 			},
 		});
 		if (slideNumber > 1) this.viewer.go(slideNumber - 1);
-		this.viewer.setDirty(loaded.pkg.isDirty);
+		this.viewer.setDirty(this.hasUnsavedChanges);
 	}
 
 	private buildPanes(): void {
@@ -508,7 +518,7 @@ export class PptxView extends FileView {
 			this.tableSelection.paint(this.activeSlideEl);
 			this.guides?.reload();
 		}
-		this.viewer?.setDirty(true);
+		this.viewer?.setDirty(this.hasUnsavedChanges);
 		this.scheduleUi();
 	}
 
@@ -537,6 +547,13 @@ export class PptxView extends FileView {
 		if (!slideEl) return null;
 		for (const el of Array.from(slideEl.querySelectorAll<HTMLElement>("[data-shape-id]"))) {
 			if (el.dataset.shapeId !== shapeId) continue;
+			if (el.classList.contains("pptx-table")) {
+				const cells = this.tableSelection.cells;
+				if (!cells || this.tableSelection.shapeId !== shapeId) return null;
+				return el.querySelector<HTMLElement>(
+					`[data-cell-row="${cells.r0}"][data-cell-col="${cells.c0}"] [data-editable="1"]`,
+				);
+			}
 			return el.querySelector<HTMLElement>('[data-editable="1"]');
 		}
 		return null;
@@ -772,7 +789,7 @@ export class PptxView extends FileView {
 			clearGuides: () => this.guides?.clearAll(),
 			hasGuides: () => (this.guides?.all.length ?? 0) > 0,
 			save: () => void this.save(),
-			isDirty: () => !!this.loaded?.pkg.isDirty || !!this.editController?.isEditing,
+			isDirty: () => this.hasUnsavedChanges || !!this.editController?.isEditing,
 			undo: () => this.undo(),
 			redo: () => this.redo(),
 			canUndo: () => this.deckEditor?.canUndo ?? false,
@@ -1199,26 +1216,90 @@ export class PptxView extends FileView {
 	// ---------------------------------------------------------------- save
 
 	async save(): Promise<void> {
-		const loaded = this.loaded;
-		if (!loaded?.policy.edit || this.saving) return;
+		if (!this.loaded?.policy.edit || this.closing) return;
 		this.editController?.commit();
-		if (!loaded.pkg.isDirty) { new Notice(t("notice.noChanges")); return; }
-		this.saving = true;
+		if (this.saving) { await this.saving; return; }
+		if (!this.hasUnsavedChanges) { new Notice(t("notice.noChanges")); return; }
+		this.saving = this.writeDeck(this.loaded, false).finally(() => { this.saving = null; });
+		await this.saving;
+	}
+
+	/** FileView, plugin unload and quit may all request the same close. */
+	closeDeck(): Promise<void> {
+		if (!this.closing) {
+			this.closing = this.finishClose().finally(() => { this.closing = null; });
+		}
+		return this.closing;
+	}
+
+	private async finishClose(): Promise<void> {
+		this.editController?.commit();
+		const loaded = this.loaded;
+		// A rejected in-flight write already saved the latest edit as a conflict copy.
+		const canContinue = !this.saving || await this.saving;
+		if (canContinue && loaded && this.hasUnsavedChanges) await this.writeDeck(loaded, true);
+		this.teardown();
+		this.contentEl.empty();
+	}
+
+	private async writeDeck(loaded: LoadedDeck, closing: boolean): Promise<boolean> {
+		const position = this.deckEditor?.history.position;
+		const version = loaded.pkg.version;
+		let bytes: Uint8Array | undefined;
 		try {
-			const version = loaded.pkg.version;
-			await loaded.save(loaded.pkg.toZip());
-			if (loaded !== this.loaded) return;
+			bytes = loaded.pkg.toZip();
+			const undo = await loaded.save(bytes);
+			this.savedPosition = position;
 			if (version === loaded.pkg.version) loaded.pkg.clearDirty();
-			this.viewer?.setDirty(loaded.pkg.isDirty);
+			this.viewer?.setDirty(this.hasUnsavedChanges || !!this.editController?.isEditing);
 			this.scheduleUi();
-			new Notice(t("notice.saved"));
+			if (closing && undo) this.notifySaved(undo);
+			else new Notice(t("notice.saved"));
+			return true;
 		} catch (error) {
+			if (closing || this.closing) {
+				if (!loaded.protected && loaded.policy.export && loaded.policy.edit && bytes) {
+					try {
+						const now = new Date();
+						const pad = (n: number) => String(n).padStart(2, "0");
+						const stamp = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate())
+							+ " " + pad(now.getHours()) + pad(now.getMinutes());
+						const path = loaded.path.replace(/\.pptx$/i, " (수정본 " + stamp + ").pptx");
+						const copy = await createUnique(this.app.vault, path, version === loaded.pkg.version ? bytes : loaded.pkg.toZip());
+						new Notice(copy.name + " 파일로 저장했어요.", 10000);
+						return false;
+					} catch {
+						new Notice("수정본을 저장하지 못했어요. 폴더 권한과 공간을 확인하세요.", 10000);
+						return false;
+					}
+				}
+				new Notice("저장하지 못했어요. 문서 권한과 원본을 확인하세요.", 10000);
+				return false;
+			}
 			const message = !loaded.protected && error instanceof Error && error.message.includes("변경되었어요")
 				? error.message : "권한과 원본 변경 여부를 확인한 뒤 다시 시도하세요.";
 			new Notice(t("notice.saveFailed", { message }), 8000);
-		} finally {
-			if (this.loaded === loaded) this.saving = false;
+			return false;
 		}
+	}
+
+	private notifySaved(undo: () => Promise<void>): void {
+		const message = document.createDocumentFragment();
+		const button = document.createElement("button");
+		button.textContent = "되돌리기";
+		message.append("닫으면서 저장했어요. ", button);
+		const notice = new Notice(message, 10000);
+		button.onclick = async () => {
+			button.disabled = true;
+			try {
+				await undo();
+				new Notice("닫기 전 파일로 되돌렸어요.");
+			} catch {
+				new Notice("되돌리지 못했어요. 원본 변경 여부와 권한을 확인하세요.", 8000);
+			} finally {
+				notice.hide();
+			}
+		};
 	}
 
 	async exportCurrentSlide(): Promise<void> {
@@ -1228,7 +1309,7 @@ export class PptxView extends FileView {
 	}
 
 	get hasUnsavedChanges(): boolean {
-		return this.loaded?.pkg.isDirty ?? false;
+		return !!this.loaded?.pkg.isDirty && this.deckEditor?.history.position !== this.savedPosition;
 	}
 
 	private teardown(): void {
@@ -1236,7 +1317,7 @@ export class PptxView extends FileView {
 		this.previousPaste = undefined;
 		this.pasteOptions?.remove();
 		this.pasteOptions = undefined;
-		this.saving = false;
+		this.savedPosition = undefined;
 		if (this.idle) window.cancelIdleCallback(this.idle);
 		for (const type of ["copy", "cut", "dragstart"]) this.contentEl.removeEventListener(type, this.preventCopy, true);
 		if (this.loaded && !this.loaded.policy.cache) {

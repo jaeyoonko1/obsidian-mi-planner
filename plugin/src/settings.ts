@@ -132,7 +132,7 @@ export class MiSettingTab extends PluginSettingTab {
       .addToggle(toggle => toggle.setValue(current.officeEnabled).onChange(officeEnabled => update({ officeEnabled })));
     new Setting(containerEl).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
       .setValue(current.editorShortcuts).onChange(editorShortcuts => update({ editorShortcuts })));
-    new Setting(containerEl).setName('빠른 추가 마지막 값 기억').addToggle(toggle => toggle
+    new Setting(containerEl).setName('할일 페이지 추가에 마지막 제품 표시').addToggle(toggle => toggle
       .setValue(current.quickAddRemember).onChange(quickAddRemember => update({ quickAddRemember })));
     new Setting(containerEl).setName('수준·필드·위치 규칙').addButton(button => button.setButtonText('구조 열기').onClick(actions.openStructure));
     new Setting(containerEl).setName('색인').addButton(button => button.setButtonText('색인 다시 만들기').onClick(async () => {

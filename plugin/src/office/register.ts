@@ -8,10 +8,30 @@ const presentation = /\.p[op]tx(?:#(?:\d+|id=\d+))?$/i;
 
 export function installOffice(plugin: Plugin, context: Context) {
   const { app } = plugin;
+  const views = new Set<import('./view/PptxView').PptxView>();
+  // Obsidian retries the window close after its quit tasks settle. Keep the
+  // first beforeunload cancellable while a deck is still being written.
+  plugin.registerDomEvent(window, 'beforeunload', event => {
+    for (const view of views) {
+      if (!view.hasUnsavedChanges) continue;
+      event.preventDefault();
+      event.returnValue = '';
+      break;
+    }
+  });
+  plugin.registerEvent(app.workspace.on('quit', tasks => {
+    for (const view of views) tasks.add(() => view.closeDeck());
+  }));
+  plugin.register(() => {
+    for (const view of views) void view.closeDeck();
+  });
   plugin.registerView(type, leaf => {
     // Obsidian's view factory is synchronous. esbuild leaves this initializer lazy in main.js.
     const { PptxView } = require('./view/PptxView') as typeof import('./view/PptxView');
-    return new PptxView(leaf);
+    const view = new PptxView(leaf);
+    views.add(view);
+    view.register(() => { void view.closeDeck().finally(() => views.delete(view)); });
+    return view;
   });
   for (const extension of ['pptx','potx']) {
     try { plugin.registerExtensions([extension],type); }

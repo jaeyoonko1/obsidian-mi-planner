@@ -112,8 +112,8 @@ export const renderPlan: Render = (host, ctx, ref) => {
     + '<div class="gr" id="gr" tabindex="0" role="grid" aria-label="Step 표" aria-colcount="' + columns.length + '">'
     + '<div class="grh" role="row" aria-rowindex="1">' + columns.map(([key, title]) => '<div class="c-' + key + '" role="columnheader">' + title + '</div>').join('')
     + '</div><div id="grb" class="mi-plan-window" role="rowgroup"></div><div class="empty mi-plan-empty" role="status">Plan을 읽고 있어요.</div></div>'
-    + '<div class="hint"><span><kbd>↑↓←→</kbd>셀 이동</span><span><kbd>Enter</kbd>/<kbd>F2</kbd>고치기 · 바로 입력해도 됨</span>'
-    + '<span><kbd>1</kbd>~<kbd>6</kbd>셋업 단계</span><span><kbd>Tab</kbd>다음 칸</span><span><kbd>Esc</kbd>취소</span><span>행을 고르면 오른쪽에 Step 카드</span></div>';
+    + '<div class="hint"><span><kbd>↑↓←→</kbd>셀 이동</span><span data-edit-hint></span>'
+    + '<span><kbd>Tab</kbd>다음 칸</span></div>';
   const find = <T extends HTMLElement>(selector: string) => host.querySelector<T>(selector)!;
   const crumb = find('.crumb');
   const heading = find('.mi-plan-heading');
@@ -337,8 +337,15 @@ export const renderPlan: Render = (host, ctx, ref) => {
     while (body.children.length > end - start) body.lastElementChild!.remove();
   }
 
+  const hint = find('[data-edit-hint]');
   function drawVisible(): void {
     if (signal.aborted) return;
+    const cursor = state.cursor;
+    const entry = cursor && shown[locations.get(cursor.id) ?? -1];
+    const text = editor ? 'Enter 저장 · Esc 취소' : entry?.group ? 'Space 펼치기·접기'
+      : !entry || !cursor || !canWrite() || failed || ['code', 'iss'].includes(columns[cursor.col][0]) ? ''
+      : cursor.col === 5 ? '1~6 셋업 단계 · Enter/F2 고치기' : 'Enter/F2 고치기 · 바로 입력하면 덮어써요';
+    if (hint.textContent !== text) hint.textContent = text;
     const height = rowHeight();
     const usable = Math.max(0, grid.clientHeight - find('.grh').offsetHeight);
     const { start, end } = planWindow(shown.length, grid.scrollTop, usable, height, shown.length > 1000 ? 2 : 7);

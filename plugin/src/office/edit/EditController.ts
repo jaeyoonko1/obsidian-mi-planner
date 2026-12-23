@@ -19,6 +19,7 @@ export interface EditControllerOptions {
 	onListLevel: (delta: number, target: { shapeId: string; paragraph: number }) => void;
 	/** Editing started or ended, so the selection can be drawn differently. */
 	onModeChange?: (editing: boolean) => void;
+	onInput?: () => void;
 	/**
 	 * The user asked to go back to holding the shape — Escape, or Cmd+Enter. The
 	 * canvas takes the keyboard again here; leaving focus on the box that is
@@ -62,13 +63,15 @@ export class EditController {
 		if (!this.options.isEnabled()) return;
 		const target = event.target;
 		if (!isHtmlElement(target)) return;
-		const box = target.closest<HTMLElement>('[data-editable="1"]');
+		const box = target.closest<HTMLElement>('[data-editable="1"]') ??
+			target.closest("td[data-cell-row]")?.querySelector<HTMLElement>('[data-editable="1"]');
 		if (!box) return;
 		event.preventDefault();
 		event.stopPropagation();
 		if (box === this.activeBox) return;
 		this.commit();
-		this.begin(box, event);
+		this.begin(box, box.contains(target) ? event : null);
+		if (!box.contains(target) && box.textContent) this.selectAllText(box, true);
 	};
 
 	/**
@@ -79,7 +82,7 @@ export class EditController {
 		if (!this.options.isEnabled() || box === this.activeBox) return;
 		this.commit();
 		this.begin(box, null);
-		this.selectAllText(box, true);
+		if (box.textContent) this.selectAllText(box, true);
 	}
 
 	/**
@@ -93,8 +96,14 @@ export class EditController {
 		if (!this.options.isEnabled() || box === this.activeBox) return;
 		this.commit();
 		this.begin(box, null);
-		box.textContent = initial;
-		this.selectAllText(box, true);
+		const para = box.querySelector<HTMLElement>(".pptx-para") ?? box.createDiv();
+		const runs = para.querySelector<HTMLElement>(".pptx-runs") ?? para;
+		const span = runs.querySelector<HTMLElement>("[data-run]:not(.pptx-math)") ?? runs.createSpan();
+		box.replaceChildren(para);
+		runs.replaceChildren(span);
+		span.textContent = initial;
+		this.selectAllText(span, true);
+		this.options.onInput?.();
 	}
 
 	private selectAllText(box: HTMLElement, collapseToEnd: boolean): void {
@@ -115,15 +124,25 @@ export class EditController {
 		box.contentEditable = "true";
 		box.spellcheck = false;
 		box.addClass("is-editing");
+		// Chromium copies attributes, but not WeakMap entries, when it splits a run.
+		box.querySelectorAll(".pptx-para").forEach((para, index) => {
+			for (const span of para.querySelectorAll<HTMLElement>("[data-run]")) span.dataset.paraIndex = String(index);
+			if (para.instanceOf(HTMLElement) && para.style.lineHeight === "0") para.style.removeProperty("line-height");
+		});
 
+		if (this.options.onInput) box.addEventListener("input", this.options.onInput);
 		box.addEventListener("keydown", this.onKeyDown);
 		box.addEventListener("focusout", this.onFocusOut);
 		this.options.onModeChange?.(true);
 		box.addEventListener("compositionstart", this.onCompositionStart);
 		box.addEventListener("compositionend", this.onCompositionEnd);
 
+		const empty = !box.textContent && !box.querySelector(".pptx-math");
+		const line = box.querySelector<HTMLElement>(".pptx-runs") ?? box;
+		if (empty) line.appendChild(box.ownerDocument.createElement("br"));
 		box.focus({ preventScroll: true });
-		if (event) this.placeCaret(event);
+		if (empty) box.ownerDocument.getSelection()?.collapse(line, 0);
+		else if (event) this.placeCaret(event);
 		this.caret.start(box);
 	}
 
@@ -135,7 +154,7 @@ export class EditController {
 		const range = rangeFromCaretPosition(
 			doc.caretPositionFromPoint?.(event.clientX, event.clientY),
 		);
-		if (!range) return;
+		if (!range || !this.activeBox?.contains(range.startContainer)) return;
 		const selection = window.getSelection();
 		if (!selection) return;
 		selection.removeAllRanges();
@@ -218,6 +237,7 @@ export class EditController {
 		this.caret.stop();
 		box.contentEditable = "false";
 		box.removeClass("is-editing");
+		if (this.options.onInput) box.removeEventListener("input", this.options.onInput);
 		box.removeEventListener("keydown", this.onKeyDown);
 		box.removeEventListener("focusout", this.onFocusOut);
 		box.removeEventListener("compositionstart", this.onCompositionStart);

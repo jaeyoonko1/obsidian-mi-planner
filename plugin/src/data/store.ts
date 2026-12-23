@@ -366,9 +366,12 @@ export class Store {
     }));
   }
 
-  captureUndo() {
+  captureUndo(createdPath?: string) {
     const entry = this.past[this.past.length - 1];
-    if (entry) return { label: entry.label, run: () => this.replay(this.past, this.future, true, entry) };
+    if (!entry) return;
+    // An abandoned creation must never become a redo command.
+    if (createdPath && !entry.changes.some(change => change.path === createdPath && change.before === null && change.after !== null)) return;
+    return { label: entry.label, run: () => this.replay(this.past, createdPath ? [] : this.future, true, entry) };
   }
 
   undo(): Promise<void> { return this.replay(this.past, this.future, true); }

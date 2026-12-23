@@ -119,8 +119,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
     if (!submitting && ok.disabled && (event.target as Element).closest('[data-close]')) dialog.close();
   });
   function draft(): Partial<Issue> {
-    return issue ?? { id: draftId, title: input.value.trim(), planned: state.planned, fields: props,
-      requester: typeof defaults.requester === 'string' ? defaults.requester : '' };
+    return issue ?? { id: draftId, title: input.value.trim(), planned: state.planned, fields: props };
   }
   function destination() {
     const target = placement(state.mode, path.value, today, draft(), config, type, plan);

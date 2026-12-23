@@ -33,7 +33,7 @@ export interface Data {
  listBoardIds():Promise<string[]>;
  reviewBoardViews():Promise<boolean>;
  tree?: TreeFiles;
- captureUndo?(): { label: string; run(): Promise<void> } | undefined;
+ captureUndo?(createdPath?: string): { label: string; run(): Promise<void> } | undefined;
  issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
  linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
  read(path:string):Promise<string|null>;
