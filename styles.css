@@ -5265,6 +5265,9 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
   overflow: hidden;
 }
 .mi-root dialog.mi-structure-dialog::backdrop { background: var(--mi-scrim); }
+.mi-root .mi-ppt-drop .mb { overflow-wrap: anywhere; }
+.mi-root .mi-ppt-drop .mi-dialog-error { user-select: text; white-space: pre-wrap; cursor: text; }
+.mi-root .mi-ppt-drop .mf { flex-wrap: wrap; gap: var(--mi-px-8); }
 .mi-root .mi-structure-form { display: flex; flex-direction: column; min-height: 0; }
 .mi-root .mi-structure-form .mh { flex: none; }
 .mi-root .mi-structure-form .mf { flex: none; }
