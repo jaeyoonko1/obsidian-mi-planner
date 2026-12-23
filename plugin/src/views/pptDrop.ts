@@ -9,7 +9,7 @@ export function showPptDrop(host:HTMLElement, decks:DroppedPpt[], save:(copy:boo
   const unsupported = protectedFile && process.platform !== 'win32';
   const title = decks.length === 1 ? escapeHtml(decks[0].file.name) : 'PPT 파일 '+decks.length+'개';
   const body = '<strong>'+title+'</strong>' +
-    (protectedFile ? '<p>보호된 파일이에요. PowerPoint로 복사본을 만들면 보호가 풀린 파일이 볼트에 남을 수 있어요. 회사 규정에서 허용할 때만 만드세요.</p>' : '') +
+    (protectedFile ? '<p>보호된 파일이에요. PowerPoint로 복사본을 만들면 보호가 풀린 파일이 볼트에 남을 수 있어요. 회사 규정에서 허용할 때만 만드세요. 슬라이드를 복사하므로 지금 클립보드 내용은 지워져요.</p>' : '') +
     (missing ? '<p>파일 탐색기에서 끌어 놓으세요.</p>' : '') +
     (denied ? '<p>파일을 읽을 권한이 없어요. 원본 위치와 권한을 확인하세요.</p>' : '') +
     (unsupported ? '<p>보호된 파일은 Windows에서만 복사할 수 있어요.</p>' : '') +

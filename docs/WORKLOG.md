@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-23 · WP-60 · 0.7.7 보호된 PPT를 슬라이드 복사로 옮기기
+
+- `office/source/powerpoint.ts`의 `SaveCopyAs`를 슬라이드 복사·붙여넣기와 `SaveAs`로 바꿨다. 단계에 복사와 붙여넣기를 더했다. [결정 O-52](decisions.md)
+- 검증: 빌드와 단위·Chromium 484건 통과. 실제 PowerPoint로 디자인 둘, 단색 배경, 표, 그림, 수식이 있는 합성 문서를 복사해 6장 모두 원본과 픽셀이 같음. 이미 열린 원본도 닫지 않고 복사됨. 끝난 뒤 클립보드가 비고 PowerPoint가 남지 않음. 실제 옵시디언에서 끌어 놓기부터 복사본 저장과 미리보기까지, `ppt-card`와 `update` 회귀 통과.
+- 남은 것: 슬라이드별 그림·그라데이션 배경은 옮기지 않는다.
+- 미실행: 실제 DRM 문서, 회사 PC.
+
 ## 2026-12-23 · WP-59 · 0.7.6 PPT 끌어 놓기에서 링크와 복사본 고르기
 
 - 창은 `views/pptDrop.ts`, 흐름은 `editor/pptDrop.ts`, 파일 링크는 `core/markdown/fileLink.ts`, PowerPoint 실행은 `office/source/powerpoint.ts`에 있다. 경로는 환경 변수로만 넘긴다. [결정 O-51](decisions.md)

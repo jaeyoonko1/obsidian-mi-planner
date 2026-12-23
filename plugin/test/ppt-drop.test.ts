@@ -92,11 +92,11 @@ test('PowerPoint receives paths only via env and cannot replace an existing file
   const run:PowerPointRunner = async (exe,args,options) => {
     calls++;
     assert.equal(exe,'powershell.exe');
-    assert.deepEqual(args.slice(0,3),['-NoProfile','-NonInteractive','-Command']);
-    assert.equal(args.length,4);
-    assert.ok(!args[3].includes(source) && !args[3].includes(target));
-    assert.match(args[3],/\.Open\(\$source,\s*-1,\s*0,\s*0\)/);
-    assert.match(args[3],/\.SaveCopyAs\(\$target,\s*24\)/);
+    assert.deepEqual(args.slice(0,4),['-NoProfile','-NonInteractive','-STA','-Command']);
+    assert.equal(args.length,5);
+    assert.ok(!args[4].includes(source) && !args[4].includes(target));
+    assert.match(args[4],/\.Open\(\$source,\s*-1,\s*0,\s*0\)/);
+    assert.match(args[4],/\.SaveAs\(\$target,\s*24\)/);
     assert.equal(options.env.MI_PPT_SOURCE,source);
     assert.equal(options.env.MI_PPT_TARGET,target);
     assert.equal(options.timeout,180000);
@@ -117,7 +117,7 @@ test('PowerPoint reports each failure once and removes only its own still-protec
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const source = join(dir,'원본.pptx'), target = join(dir,'대상.pptx');
   await writeFile(source,'protected');
-  for (const [stage,label] of [['start','시작'],['open','열기'],['save','저장']] as const) {
+  for (const [stage,label] of [['start','시작'],['open','열기'],['copy','복사'],['paste','붙여넣기'],['save','저장']] as const) {
     let calls = 0;
     await assert.rejects(copyWithPowerPoint(source,target,async () => {
       calls++;

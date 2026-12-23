@@ -129,7 +129,7 @@ test('WP-59 · 취소, 원본 링크, 폴더 전환, 일지와 보호 파일 실
         if (exe !== 'powershell.exe') return exec.apply(this,arguments);
         (window as any).failCopy = ()=>{
           child.execFile = exec;
-          done(null,JSON.stringify({ok:false,stage:'save',code:'0x80004005',message:'합성 저장 거부'}),'');
+          done(null,JSON.stringify({ok:false,stage:'copy',code:'0x80004005',message:'합성 복사 거부'}),'');
         };
       };
     });
@@ -138,7 +138,7 @@ test('WP-59 · 취소, 원본 링크, 폴더 전환, 일지와 보호 파일 실
     await expect(dialog.locator('button:enabled')).toHaveCount(0);
     await page.waitForFunction(()=>!!(window as any).failCopy);
     await page.evaluate(()=>(window as any).failCopy());
-    await expect(dialog.getByRole('alert')).toContainText('저장 (0x80004005) · 합성 저장 거부');
+    await expect(dialog.getByRole('alert')).toContainText('복사 (0x80004005) · 슬라이드 복사가 막혔을 수 있어요. 링크로 넣으세요. 합성 복사 거부');
     await expect(dialog.getByRole('alert')).toHaveCSS('user-select','text');
     await expect(powerPoint).toBeDisabled();
     await expect(link).toBeEnabled();
@@ -197,7 +197,7 @@ test('WP-59 · 실제 PowerPoint로 보호 파일 흉내 복사',async ({},info)
   });
 });
 
-test('WP-59 · 실제 PowerPoint SaveCopyAs 합성 문서',async ({},info)=>{
+test('WP-59 · 실제 PowerPoint 슬라이드 복사 합성 문서',async ({},info)=>{
   test.skip(process.env.MI_OFFICE_LIVE !== '1' || process.platform !== 'win32','Windows Office 명시 실행만 허용');
   test.setTimeout(210_000);
   await mkdir(info.outputDir,{recursive:true});
