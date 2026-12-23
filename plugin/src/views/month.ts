@@ -8,6 +8,7 @@ import { byIssueId, dayName, escapeHTML, eventTarget, icon, icons, inspect, mark
 import { statusRing } from './structure/render';
 import { bindCalendarDrop } from './week';
 import { monthPanel } from './monthPanel';
+import { bindIssueMenu } from './issueMenu';
 
 function gridMarkup(weeks: string[], days: number, month: string, today: string): string {
   const current = isoWeek(today).monday;
@@ -74,6 +75,10 @@ export const renderMonth: Render = (host, ctx, ref) => {
   const weekendButton = view.querySelector<HTMLButtonElement>('[data-a=wkend]')!;
   const summary = view.querySelector<HTMLElement>('.mi-month-sum')!;
   const panel = monthPanel(view, ctx, cells, journals, issues, focusDate, signal);
+  bindIssueMenu(grid, ctx, signal, {
+    current: () => cells.get(selected)?.querySelector(`button.it[data-iss="${CSS.escape(ctx.selection.issue ?? '')}"]`) ?? null,
+    inspect: (_, row) => row.click(),
+  });
 
   function tabs(cell: HTMLElement, active: boolean) {
     for (const button of cell.querySelectorAll('button')) button.tabIndex = active ? 0 : -1;

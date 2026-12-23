@@ -51,7 +51,7 @@ export function toolbar(helpId: string) {
     '</dl><div class="col-stack"></div><div class="col-toast" role="status" hidden></div>';
 }
 
-export function tools(count: number, rows: number, menu = false, undoable = false) {
+export function tools(count: number, rows: number) {
   const commands: [keyof typeof ICONS, string, string, string][] = [
     ['left', '왼쪽에 단 추가', '←', count >= MAX_COLUMNS ? '한 행에 단은 4개까지' : ''],
     ['right', '오른쪽에 단 추가', '→', count >= MAX_COLUMNS ? '한 행에 단은 4개까지' : ''],
@@ -59,15 +59,12 @@ export function tools(count: number, rows: number, menu = false, undoable = fals
     ['remove', count === 1 && rows > 1 ? '이 행 삭제' : '이 단 삭제', 'Delete',
       count === 1 && rows === 1 ? '마지막 단은 삭제할 수 없어요' : ''],
   ];
-  const actions = commands.map(([id, label, key, disabled]) => {
+  return commands.map(([id, label, key, disabled]) => {
     const icon = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="' + ICONS[id] + '"/></svg>';
     const hint = 'Alt+Shift+' + key;
-    return button(id, menu ? label + '<kbd>' + hint + '</kbd>' : icon, 'aria-label="' + label + '" title="' +
+    return button(id, icon, 'aria-label="' + label + '" title="' +
       (disabled || label + ' · ' + hint) + '"' + (disabled ? ' disabled' : ''));
-  });
-  if (menu) actions.splice(3, 0, button('undo', '단·행 변경 되돌리기<kbd>Ctrl+Z</kbd>',
-    undoable ? '' : 'disabled title="되돌릴 변경이 없어요"'));
-  return actions.join('');
+  }).join('');
 }
 
 export function confirmPanel(row: boolean, previous: boolean) {

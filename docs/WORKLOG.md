@@ -1,5 +1,16 @@
 # 작업 기록
 
+## 2026-12-23 · WP-55 · 0.7.4 우클릭 메뉴
+
+- 기존 MI Planner의 우클릭 메뉴(`taskactions.js`, `structure.js` 1287–1335, `lineeditor.js`, `note-menu.js`, `note-format.js` 외)를 모두 비교해 [계획](superpowers/plans/2026-12-23-context-menus.md)에 적은 항목만 넣었다. [결정 O-49](decisions.md)
+- 이슈: `views/todayMenu.ts`를 `views/issueMenu.ts`로 옮기고 할 일, 주간, 월간, 칸반, 이슈 검색, 상세에 붙였다. 날짜 선택지는 `core/dates.ts`의 `dateChoices`다.
+- 구조: `views/structure/menu.ts`에 행, 여러 건, 묶음 머리글 메뉴를 넣었다. `위에 추가`를 위해 추가 위치에 `before`를 더했다.
+- 노트와 일지: 글, 이미지, 단 메뉴를 Obsidian `Menu`로 바꾸고 옛 팝업과 스타일을 지웠다(`editor/LineEditor.ts`, `pageEditorMenu.ts`, `columnEditor.ts`, `columnTools.ts`). 켜기·끄기 항목은 문구 대신 체크로 상태를 보인다.
+- 공통 `ui/menu.ts`: Escape가 메뉴만 닫도록 했다. 전에는 구조의 여러 건 선택까지 풀렸고, 항목을 고른 직후 다시 연 메뉴가 가끔 닫히지 않았다.
+- 검증: 빌드와 단위·Chromium 461건 통과, 3건 건너뜀. 격리 Obsidian 1.13.7에서 `issue-menu`, `structure-menu`, `text-menu`, `web-link`, `update` 14건 통과. 회귀로 `today`, `kanban`, `issues`, `page-menu`, `data-safety`, `tree011`, `month`, `issue-peek`, `issue-inline`, `editor011`, `consistency`, `hover`, `access011`, `wp20`, `wp21`, `wp23`을 실행했다. `today`·`kanban`·`month`·`issue-peek`·`issue-inline`·`data-safety`·`consistency`·`hover`는 글 메뉴를 바꾸기 전 빌드에서 실행했다.
+- 남은 실패: 여러 시험이 Obsidian 자체 오류 `illegal access` 기록으로 실패한다. `page-menu`의 페이지 만들기 창, `tree011`의 S6 키보드 추가, `wp20`의 1000행 입력 속도, `wp21`의 시각 두 건은 0.7.3에서도 같은 자리에서 실패한다. `issues`의 가상 목록 시험과 `wp20`의 찾기 취소 시험은 한 번 실패했고 다시 실행했을 때 통과했다.
+- 미실행: 물리 한글 IME, 회사 PC.
+
 ## 2026-12-23 · WP-53·54 · 0.7.3 내용 소실과 오저장 수정
 
 - 0.7.2 비판 평가에서 재현된 문제를 [계획](superpowers/plans/2026-12-23-data-safety.md)에 따라 고쳤다. [결정 O-48](decisions.md)

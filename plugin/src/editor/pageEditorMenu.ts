@@ -1,11 +1,13 @@
-import { bindTopLayerMotion, hideWithMotion } from '../ui/motion';
+import type { Menu } from 'obsidian';
+import { command, submenu } from '../ui/menu';
+import { bindTopLayerMotion } from '../ui/motion';
 import type { Context } from '../contract';
 import { COLORS, HIGHLIGHTS, SIZES } from '../core/markdown/sanitize';
-import { plainText } from '../core/markdown/inline';
+import { plainText, styledChars, type Style } from '../core/markdown/inline';
 import type { Row } from '../core/markdown/serialize';
 import type { LineKind } from '../core/markdown/lines';
 import { editable, samePoint, type EditorSelection } from './keys';
-import { placeSelection } from './selection';
+import { placeSelection, readSelection } from './selection';
 import { followLink } from './links';
 import { pageBlock, pageLink, pageStyle } from './pageFormat';
 
@@ -40,41 +42,58 @@ export function pageLinkDialog(root: HTMLElement, prepare: (url:string) => () =>
 }
 
 // MI_Planner f04aa8c web/js/note-menu.js:8–67, contextmenu.js:88–98.
-export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: HTMLElement, event: MouseEvent, rows: Row[],
-  selection: EditorSelection, changed: (range: EditorSelection) => void, enabled: () => boolean) {
+export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, event: MouseEvent, journal: boolean,
+  selection: EditorSelection, actions: {
+    rows: () => Row[];
+    enabled: () => boolean;
+    checkpoint: () => void;
+    changed: (range: EditorSelection) => void;
+    format: (op: string | Partial<Style>, range: EditorSelection) => void;
+    paste: () => Promise<void>;
+  }) {
   const doc = root.ownerDocument;
+  const view = doc.defaultView!;
+  const rows = actions.rows();
   const { start, end } = selection;
   const selected = !samePoint(start, end);
   const link = (event.target as Element).closest<HTMLElement>('.wl[data-link]');
   const last = end.index > start.index && !end.offset ? end.index - 1 : end.index;
   const entries = rows.slice(start.index, last + 1);
-  const stale = () => !enabled() || !root.isConnected || entries.some((row,i) => rows[start.index + i] !== row);
-  const group = doc.createElement('div');
-  group.className = 'page-text-actions';
-  menu.prepend(group);
-  function button(parent: Element, label: string, run: () => unknown, disabled = false) {
-    const b = doc.createElement('button');
-    b.type = 'button';
-    b.textContent = label;
-    b.disabled = disabled;
-    b.onclick = () => {
-      hideWithMotion(menu);
-      if (stale()) return;
-      root.focus();
-      placeSelection(root,rows,selection);
-      try { run(); }
-      catch (error) { ctx.notify(error instanceof Error ? error.message : '선택한 글을 다시 확인하세요.'); }
-    };
-    parent.append(b);
-    return b;
+  const snapshots = entries.map(row => editable(row) ? { text: row.text, kind: row.kind, mark: row.mark, link: row.link } : null);
+  const stale = () => !actions.enabled() || !root.isConnected || actions.rows() !== rows || entries.some((row,i) => {
+    if (rows[start.index + i] !== row) return true;
+    const expected = snapshots[i];
+    return editable(row) && expected && (row.text !== expected.text || row.kind !== expected.kind ||
+      row.mark !== expected.mark || row.link !== expected.link);
+  });
+  const bounds = (index: number, length: number) => ({
+    from: index === start.index ? start.offset : 0,
+    to: index === end.index ? end.offset : length,
+  });
+  const editableOnly = entries.length > 0 && entries.every(editable);
+  const styles = editableOnly ? entries.flatMap((row,i) => {
+    const chars = styledChars(row.text);
+    const { from, to } = bounds(start.index + i, chars.length);
+    return (selected ? chars.slice(from, to) : chars).map(char => char.style);
+  }) : [];
+  const isStyle = <K extends keyof Style>(prop: K, value: Style[K]) =>
+    styles.length > 0 && styles.every(style => style[prop] === value);
+  let ran = false;
+  function restoreSelection() {
+    if (!ran && doc.activeElement === root && !stale()) placeSelection(root,rows,selection);
   }
-  function options(label: string) {
-    const details = doc.createElement('details');
-    const summary = doc.createElement('summary');
-    summary.textContent = label;
-    details.append(summary);
-    group.append(details);
-    return details;
+  function action(parent: Menu, label: string | DocumentFragment, run: () => void | Promise<void>, disabled = false,
+    checked?: boolean) {
+    command(parent,label,async () => {
+      ran = true;
+      root.focus({preventScroll:true});
+      try {
+        if (stale()) throw Error('본문이 바뀌었어요. 다시 선택하세요.');
+        placeSelection(root,rows,selection);
+        await run();
+      }
+      catch (error) { ctx.notify(error instanceof Error ? error.message : '선택한 글을 다시 확인하세요.'); }
+    }, { disabled, checked });
   }
   function modify(fn: (row: Extract<Row, {type:'line'}>, from: number, to: number, index: number) => void) {
     if (!entries.every(editable)) throw Error('표와 읽기 전용 블록을 제외하고 선택하세요.');
@@ -84,27 +103,100 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: HTMLElemen
     }
     const next = entries.map((row,i) => {
       const draft = { ...row };
-      fn(draft, i === 0 ? start.offset : 0, i + start.index === end.index ? end.offset : plainText(row.text).length,i);
+      const { from, to } = bounds(start.index + i, plainText(row.text).length);
+      fn(draft,from,to,i);
       return draft;
     });
+    actions.checkpoint();
     next.forEach((draft,i) => Object.assign(entries[i],draft));
-    changed(selection);
+    actions.changed(selection);
   }
-  for (const [label, command] of [['잘라내기','cut'],['복사','copy'],['붙여넣기','paste'],['텍스트로 붙여넣기','pasteAndMatchStyle']]) {
-    button(group, label, () => {
-      if (!doc.execCommand(command)) ctx.notify('클립보드에 접근하지 못했어요. 키보드 단축키로 다시 시도하세요.');
-    }, !selected && (command === 'cut' || command === 'copy'));
+  const style = (value: Partial<Style>) => modify((row,from,to) => {
+    if (!selected || from < to) row.text = pageStyle(row.text,from,to,value);
+  });
+  async function plainPaste() {
+    actions.checkpoint();
+    if (doc.execCommand('pasteAndMatchStyle')) return;
+    let value: string;
+    try { value = await view.navigator.clipboard.readText(); }
+    catch {
+      throw Error('클립보드를 읽지 못했어요. Ctrl+Shift+V로 붙여넣으세요.');
+    }
+    const current = readSelection(root,rows);
+    if (stale() || doc.activeElement !== root || !current || !samePoint(start,current.start) || !samePoint(end,current.end)) {
+      throw Error('붙여넣을 위치가 바뀌었어요. 다시 선택하세요.');
+    }
+    if (!value) return;
+    const data = new view.DataTransfer();
+    data.setData('text/plain',value);
+    root.dispatchEvent(new view.ClipboardEvent('paste',{ bubbles: true, cancelable: true, clipboardData: data }));
   }
-  button(group,'모두 선택', () => {
-    const texts = root.querySelectorAll('.le-l .le-t');
+  for (const [label, op] of [['잘라내기','cut'],['복사','copy']]) action(menu,label,() => {
+    if (op === 'cut') actions.checkpoint();
+    if (!doc.execCommand(op)) throw Error('클립보드에 접근하지 못했어요. 키보드 단축키로 다시 시도하세요.');
+  }, !selected);
+  action(menu,'붙여넣기',() => { actions.checkpoint(); return actions.paste(); });
+  action(menu,'텍스트로 붙여넣기',plainPaste);
+  action(menu,'모두 선택', () => {
+    const texts = root.querySelectorAll(':scope > .le-l > .le-t');
     if (texts.length) doc.getSelection()?.setBaseAndExtent(texts[0],0,texts[texts.length-1],texts[texts.length-1].childNodes.length);
   });
+  menu.addSeparator();
+  const canFormat = entries.some(editable);
+  const format = (parent: Menu, op: string, label: string, state?: { checked: boolean; value: Partial<Style> }) => {
+    action(parent,label,() => { actions.checkpoint(); actions.format(state?.value ?? op,selection); },!canFormat,state?.checked);
+  };
+  for (const [op,label] of [['bold','굵게'],['italic','기울임'],['underline','밑줄'],['strike','취소선']] as const) {
+    const checked = isStyle(op,true);
+    format(menu,op,label,{ checked, value: { [op]: !checked } });
+  }
+  const highlighted = isStyle('highlight',HIGHLIGHTS[0]);
+  format(menu,'highlight','형광펜',{ checked: highlighted, value: { highlight: highlighted ? '' : HIGHLIGHTS[0] } });
+  if (!journal) submenu(menu,'문단 모양',root,block => {
+    const kinds: Array<[LineKind|'check',string]> = [['p','본문'],['h1','제목 1'],['h2','제목 2'],['h3','제목 3'],
+      ['b','글머리 목록'],['n','번호 목록'],['check','체크 목록']];
+    for (const [kind,label] of kinds) {
+      const checked = editableOnly && entries.every(row => kind === 'check' ? row.kind === 'b' && !!row.mark :
+        row.kind === kind && (kind !== 'b' || !row.mark));
+      action(block,label,() => modify((row,_from,_to,i) => pageBlock(row,kind,i+1)),!editableOnly,checked);
+    }
+  });
+  menu.addSeparator();
+  submenu(menu,'글자 크기',root,size => {
+    for (const px of SIZES) action(size,px + 'px', () => style({ size: px === 13 ? 0 : px }),!editableOnly,
+      styles.length > 0 && styles.every(style => (style.size || 13) === px));
+    size.addSeparator();
+    format(size,'larger','글자 키우기');
+    format(size,'smaller','글자 줄이기');
+  });
+  for (const prop of ['color','highlight'] as const) {
+    const palette = prop === 'color' ? COLORS : HIGHLIGHTS;
+    const names = prop === 'color' ? ['검정','진한 빨강','진한 주황','진한 초록','진한 파랑','보라','회색','빨강','주황','초록','파랑'] :
+      ['노랑','연두','하늘','분홍','주황'];
+    submenu(menu,prop === 'color' ? '글자색' : '형광펜 색',root,colors => {
+      action(colors,'없음',() => style({ [prop]: '' }),!editableOnly,isStyle(prop,''));
+      palette.forEach((color,i) => {
+        const title = doc.createDocumentFragment();
+        const swatch = doc.createElement('span');
+        swatch.className = 'mi-menu-swatch';
+        swatch.setAttribute('aria-hidden','true');
+        swatch.style.color = color;
+        title.append(swatch,names[i]);
+        action(colors,title,() => style({ [prop]: color }),!editableOnly,isStyle(prop,color));
+      });
+    });
+  }
+  menu.addSeparator();
+  format(menu,'clear','서식 지우기');
+  if (journal) return restoreSelection;
+  menu.addSeparator();
   if (link) {
     const target = link.dataset.link!;
-    button(group,'링크 열기', () => followLink(ctx,target));
-    button(group,'링크 주소 복사', () => void doc.defaultView!.navigator.clipboard.writeText(target)
+    action(menu,'링크 열기', () => followLink(ctx,target));
+    action(menu,'링크 주소 복사', () => void doc.defaultView!.navigator.clipboard.writeText(target)
       .catch(() => ctx.notify('주소를 복사하지 못했어요. 클립보드 권한을 확인하세요.')));
-    button(group,'링크 해제', () => {
+    action(menu,'링크 해제', () => {
+      if (!link.isConnected) throw Error('링크가 바뀌었어요. 다시 선택하세요.');
       const text = link.closest('.le-t')!;
       const range = doc.createRange();
       range.selectNodeContents(text);
@@ -112,40 +204,25 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: HTMLElemen
       const offset = range.toString().length;
       const row = rows.find(item => item.id === Number(link.closest<HTMLElement>('[data-row]')?.dataset.row));
       if (!editable(row)) throw Error('링크를 다시 선택하세요.');
+      actions.checkpoint();
       row.text = pageLink(row.text, offset, offset + (link.textContent?.length ?? 0), null);
-      changed(selection);
+      actions.changed(selection);
     });
   } else {
-    button(group,'링크 걸기…', () => {
+    action(menu,'링크 걸기…', () => {
       const first = rows[start.index];
       if (!editable(first)) return;
       const original = first.text;
       pageLinkDialog(root,url => {
         if (stale() || first.text !== original) throw Error('본문이 바뀌었어요. 취소하고 다시 선택하세요.');
         const text = pageLink(first.text,start.offset,end.offset,url);
-        return () => { first.text = text; changed(selection); };
+        return () => { actions.checkpoint(); first.text = text; actions.changed(selection); };
       });
     }, !selected || start.index !== end.index);
   }
-  button(group,'표 삽입', () => root.closest('.mi-editor')!.querySelector<HTMLButtonElement>('[data-xl=plain]')!.click());
-  const block = options('문단 모양');
-  const kinds: Array<[LineKind|'check',string]> = [['p','본문'],['h1','제목 1'],['h2','제목 2'],['h3','제목 3'],
-    ['b','글머리 목록'],['n','번호 목록'],['check','체크 목록']];
-  for (const [kind,label] of kinds) button(block,label,() => modify((row,_from,_to,i) => pageBlock(row,kind,i+1)));
-  const size = options('글자 크기');
-  for (const px of SIZES) button(size,px + 'px', () => modify((row,from,to) => {
-    row.text = pageStyle(row.text,from,to,{ size: px === 13 ? 0 : px });
-  }));
-  for (const prop of ['color','highlight'] as const) {
-    const palette = prop === 'color' ? COLORS : HIGHLIGHTS;
-    const names = prop === 'color' ? ['검정','진한 빨강','진한 주황','진한 초록','진한 파랑','보라','회색','빨강','주황','초록','파랑'] :
-      ['노랑','연두','하늘','분홍','주황'];
-    const group = options(prop === 'color' ? '글자색' : '형광펜 색');
-    ['', ...palette].forEach((color,i) => {
-      const b = button(group,i ? names[i-1] : '없음', () => modify((row,from,to) => {
-        row.text = pageStyle(row.text,from,to,{ [prop]:color });
-      }));
-      if (color) b.style.setProperty('--mi-swatch',color);
-    });
-  }
+  action(menu,'표 삽입', () => {
+    actions.checkpoint();
+    root.closest('.mi-editor')!.querySelector<HTMLButtonElement>('[data-xl=plain]')!.click();
+  });
+  return restoreSelection;
 }

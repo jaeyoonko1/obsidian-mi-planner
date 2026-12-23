@@ -8,6 +8,7 @@ import { splitDocument } from '../data/markdown';
 import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
 import { addRow, bindInline, editCell } from './issueInline';
 import { showDialog } from './structure/dialogs';
+import { bindIssueMenu } from './issueMenu';
 import { escapeHTML as esc, eventTarget, icon, icons, markHTML, typing, viewRoot } from './today';
 
 const path = 'MI/.mi/kanban.json';
@@ -206,6 +207,11 @@ export const renderKanban: Render = (host, ctx, ref) => {
   </div>`;
   icons(root);
   const grid = root.querySelector<HTMLElement>('.kb-grid')!;
+  bindIssueMenu(grid, ctx, signal, {
+    selector: '[data-kb-card]',
+    id: card => card.dataset.kbCard!,
+    current: () => grid.querySelector(`[data-kb-card="${CSS.escape(ctx.selection.issue ?? '')}"]`),
+  });
   const measure = grid.querySelector<HTMLElement>('.kb-measure')!;
   const body = grid.querySelector<HTMLElement>('.kb-body')!;
   const heads = grid.querySelector<HTMLElement>('.kb-heads')!;

@@ -1,3 +1,4 @@
+import { Menu } from 'obsidian';
 import { changeIssues, type Change, type Target } from '../actions';
 import type { Render } from '../contract';
 import { isDateKey, todayInSeoul } from '../core/dates';
@@ -6,6 +7,8 @@ import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '.
 import { formatQuery, runQuery, type Query, type Row, type Sort } from '../core/query';
 import { loadRows } from '../data/index';
 import { bindTopLayerMotion } from '../ui/motion';
+import { command, showMenu } from '../ui/menu';
+import { bindIssueMenu } from './issueMenu';
 import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
 import { addRow, bindInline, editCell } from './issueInline';
 import { eventTarget, icons, inspect, viewRoot } from './today';
@@ -514,6 +517,29 @@ export const renderIssues: Render = (host, ctx, ref) => {
     paintSelection();
   }, { signal });
   scroll.addEventListener('scroll', queueRender, { signal, passive: true });
+  bindIssueMenu(scroll, ctx, signal, {
+    selector: 'tr[data-issue]',
+    id: row => row.dataset.issue!,
+    current: () => body.querySelector(`tr[data-issue="${CSS.escape(focusId)}"]`) ??
+      body.querySelector<HTMLInputElement>('[data-issue-pick]:checked')?.closest('tr') ??
+      body.querySelector('tr[data-issue]'),
+    choose: id => { focusId = id; },
+    menu(issue, row, event) {
+      if (selected.size < 2 || !selected.has(issue.id)) return false;
+      const ids = [...selected];
+      const menu = new Menu();
+      command(menu, ids.length + '건 일괄 변경…', () => {
+        if (ids.some(id => !ctx.data.issues.has(id))) return ctx.notify('이슈가 없어졌어요. 목록을 확인하세요.');
+        if (ids.length !== selected.size || ids.some(id => !selected.has(id))) {
+          return ctx.notify('선택이 바뀌었어요. 목록을 확인하세요.');
+        }
+        if (!signal.aborted) void openBulk();
+      }, { disabled: !canSelect() || !!bulk });
+      command(menu, '선택 해제', () => bulkBar.querySelector<HTMLButtonElement>('[data-issues=deselect]')!.click());
+      showMenu(menu, row, event);
+      return true;
+    },
+  });
   scroll.addEventListener('focusin', event => {
     const id = eventTarget(event, 'tr[data-issue]')?.dataset.issue;
     if (id) focusId = id;

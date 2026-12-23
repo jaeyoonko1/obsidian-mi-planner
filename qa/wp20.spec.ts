@@ -181,7 +181,7 @@ test('Excel grid, transfer, history and chart editing', async ({}, info) => {
     await p.locator('.mi-note .mi-ribbon [data-cmd=table]:visible').click();
     await expect(p.locator('.mi-note .note-excel-grid')).toHaveCount(2);
     await p.locator('.mi-note .le-t').last().click({button:'right'});
-    await p.locator('.mi-note .le-context').getByRole('button',{name:'표 삽입',exact:true}).click();
+    await p.locator('.menu:visible').getByText('표 삽입',{exact:true}).click();
     const plain = p.locator('.mi-note .note-table-grid');
     await plain.locator('tbody textarea').first().dblclick();
     await plain.locator('tbody textarea').first().fill('검증');

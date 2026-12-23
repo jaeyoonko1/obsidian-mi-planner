@@ -38,6 +38,14 @@ export function addDays(date: string, days: number): string {
   return fromDayNumber(dayNumber(date) + days);
 }
 
+export function dateChoices(kind: 'planned' | 'due', today: string): Array<[date: string, label: string]> {
+  const choices: Array<[string, string]> = [['', '없음'], [today, '오늘'], [addDays(today, 1), '내일']];
+  if (kind === 'due') choices.push([addDays(today, 3), '3일 후']);
+  const monday = addDays(isoWeek(today).monday, 7);
+  if (!choices.some(([date]) => date === monday)) choices.push([monday, '다음 주 월']);
+  return choices;
+}
+
 /** Negative when the target has passed. */
 export function dDay(target: string, today: string = todayInSeoul()): number | null {
   const difference = dayNumber(target) - dayNumber(today);

@@ -2,7 +2,8 @@ import { hideWithMotion, openWithMotion } from '../ui/motion';
 import { findShortcut } from './findBar';
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { textRange } from './selection';
-import { Scope, type App } from 'obsidian';
+import { Menu, Scope, type App } from 'obsidian';
+import { command, showMenu } from '../ui/menu';
 import { commitJournal } from '../actions';
 import { promoteLine } from './ribbonPromote';
 import type { Context } from '../contract';
@@ -64,7 +65,8 @@ export async function flushEditor(host: HTMLElement): Promise<boolean> {
 }
 
 export async function mountEditor(host: HTMLElement, ctx: Context, path: string, owner:Context = ctx,
-  noteToc?: ReturnType<typeof createNoteToc>, journalRibbon?: JournalRibbon): Promise<() => void> {
+  noteToc?: ReturnType<typeof createNoteToc>, journalRibbon?: JournalRibbon,
+  columnMenu?: (menu: Menu) => void): Promise<() => void> {
   const initial = await ctx.data.read(path);
   const document = host.ownerDocument;
   const view = document.defaultView!;
@@ -120,7 +122,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
   abort.signal.addEventListener('abort',clearSlashHighlight,{once:true});
   const preferences = editorPreferences(owner);
-  const menu = shell.querySelector<HTMLElement>('.le-context')!;
   const mode = host.parentElement?.querySelector('.seg:has([data-editor="raw"])');
   const editButton = mode?.querySelector('[data-editor="edit"]');
   const rawButton = mode?.querySelector('[data-editor="raw"]');
@@ -324,7 +325,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     op.style.left = op.style.top = '0px';
     const box = op.getBoundingClientRect();
     // Measure the layout box, independent of the opening scale.
-    const moving = op === menu || op === toolbar || op === popup || op === choices;
+    const moving = op === toolbar || op === popup || op === choices;
     const width = moving ? op.offsetWidth : box.width;
     const height = moving ? op.offsetHeight : box.height;
     const left = above ? rect.left + (rect.width - width) / 2 : rect.left;
@@ -703,8 +704,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     event.preventDefault();
     event.stopPropagation();
     if (action === 'esc') {
-      if ([popup, toolbar, menu].some(el => !el.hidden && !el.inert)) {
-        [popup, toolbar, menu].forEach(hideWithMotion);
+      if ([popup, toolbar].some(el => !el.hidden && !el.inert)) {
+        [popup, toolbar].forEach(hideWithMotion);
         return;
       }
       if (root.closest('.mi-month-edit')) root.dispatchEvent(new CustomEvent('mi-close-month-editor', { bubbles: true }));
@@ -921,7 +922,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         selectedImage = undefined;
         if (selectedImages.get(owner) === selection) selectedImages.delete(owner);
         control.setAttribute('aria-pressed', 'false');
-        hideWithMotion(menu);
       },
       copy(cut) {
         if (copyingImage || deletingImage || !selection.valid()) return;
@@ -934,7 +934,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       },
       remove() {
         if (deletingImage || !selection.valid()) return;
-        hideWithMotion(menu);
         void editImage(selection, row);
       },
     };
@@ -1025,7 +1024,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     editButton?.setAttribute('aria-pressed', String(!raw));
     rawButton?.setAttribute('aria-pressed', String(raw));
     hideCompletion();
-    [toolbar, popup, menu].forEach(hideWithMotion);
+    [toolbar, popup].forEach(hideWithMotion);
     if (raw) {
       source.textContent = writeDocument(model);
       void flush();
@@ -1033,7 +1032,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }, bind);
 
   shell.addEventListener('mousedown', event => {
-    if (dndFix(event)?.closest('.ftb,.le-link-complete,.le-context')) event.preventDefault();
+    if (dndFix(event)?.closest('.ftb,.le-link-complete')) event.preventDefault();
     if (!date || event.button || event.target !== root || composing || !enabled()) return;
     let index = model.rows.length - 1;
     while (index >= 0 && shown[index]?.hidden) index--;
@@ -1084,7 +1083,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       case 'readonly': ctx.notify('이 블록은 읽기 전용이에요. 원문에서 확인하세요.'); break;
       case 'format':
         if (enabled() && lastSelection) applyFormat(control.dataset.format!, lastSelection);
-        hideWithMotion(menu);
         break;
       case 'complete': if (enabled()) chooseCompletion(Number(control.dataset.option)); break;
       case 'retry': void save.flush(); break;
@@ -1097,15 +1095,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
           escapeHtml(save.outside ?? '파일이 없어요.') + '</pre></section>';
         break;
       }
-      case 'paste-format':
-        formatEnabled = !formatEnabled;
-        void ctx.data.remember('editor-paste-format', formatEnabled).catch(error => notify(error, '설정을 저장하지 못했어요.'));
-        hideWithMotion(menu);
-        break;
-      case 'shortcuts':
-        void ribbon.run('shortcuts');
-        hideWithMotion(menu);
-        break;
       case 'native':
         void flush().then(ok => { if (ok && !closed) ctx.source(path); });
         break;
@@ -1231,42 +1220,52 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     hideWithMotion(popup);
   }, bind);
   root.addEventListener('contextmenu', event => {
-    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    const target = dndFix(event);
+    if (!target || target.closest('[data-excel-slot]') || target.closest('.mi-editor') !== shell) return;
     if (!enabled() || composing || composingRelease) return;
-    const image = dndFix(event)?.closest<HTMLElement>('.le-image');
+    const image = target.closest<HTMLElement>('.le-image');
     if (image) {
       event.preventDefault();
+      event.stopPropagation();
       const selected = selectImage(image);
       if (!selected) return;
-      menu.innerHTML = button('remove-image', '본문에서 이미지 삭제');
-      menu.querySelector('button')!.onclick = selected.remove;
-      position(menu, new view.DOMRect(event.clientX, event.clientY));
+      const menu = new Menu();
+      command(menu,'본문에서 이미지 삭제',selected.remove);
+      columnMenu?.(menu);
+      showMenu(menu,image,event);
       return;
     }
+    const keyboard = target === root && event.button !== 2;
+    if (columnMenu && !keyboard && !target.closest('.le-t')) return;
     const selection = getSelection();
     if (!selection) return;
     event.preventDefault();
+    event.stopPropagation();
     lastSelection = selection;
-    menu.innerHTML = tools.map(([op, label]) => button('format', label, ' data-format="' + op + '"')).join('') +
-      button('paste-format', '붙여넣기 서식 ' + (formatEnabled ? '끄기' : '켜기'),
-        ' role="switch" aria-checked="' + formatEnabled + '"') +
-      button('shortcuts', '편집기 단축키 ' + (shortcuts ? '끄기' : '켜기'),
-        ' role="switch" aria-checked="' + shortcuts + '"');
-    if (!date) pageEditorMenu(ctx, root, menu, event, model.rows, selection, changed, enabled);
-    position(menu, new view.DOMRect(event.clientX, event.clientY));
+    const menu = new Menu();
+    const restoreSelection = pageEditorMenu(ctx, root, menu, event, !!date, selection, {
+      rows: () => model.rows, enabled: () => enabled() && !composing && !composingRelease,
+      checkpoint: () => save.checkpoint(), changed, format: applyFormat, paste: () => ribbonClipboard('paste'),
+    });
+    menu.addSeparator();
+    command(menu,'붙여넣기 서식', () => {
+      formatEnabled = !formatEnabled;
+      void ctx.data.remember('editor-paste-format', formatEnabled).catch(error => notify(error, '설정을 저장하지 못했어요.'));
+    }, { checked: formatEnabled });
+    command(menu,'편집기 단축키', () => void ribbon.run('shortcuts'), { checked: shortcuts });
+    columnMenu?.(menu);
+    hideWithMotion(toolbar);
+    showMenu(menu,rowText(root,model.rows,selection.end.index) ?? root,event,restoreSelection);
   }, bind);
   function leaveImage(event: Event) {
     if (!selectedImage) return;
     const target = dndFix(event);
     if (event.type === 'focusin' && target === root) return;
-    if (menu.contains(target) || target?.closest('.modal-container,.prompt')) return;
+    if (target?.closest('.menu,.modal-container,.prompt')) return;
     selectedImage.clear();
   }
   document.addEventListener('focusin', leaveImage, bind);
-  document.addEventListener('pointerdown', event => {
-    if (!dndFix(event)?.closest('.le-context')) hideWithMotion(menu);
-    leaveImage(event);
-  }, bind);
+  document.addEventListener('pointerdown', leaveImage, bind);
   function ribbonSelection(): EditorSelection {
     if (root.querySelector('[data-excel-slot]:focus-within')) throw Error('본문에 적용할 줄을 선택하세요. 셀 편집에는 표 탭을 사용하세요.');
     let selection = getSelection() ?? lastSelection;

@@ -58,7 +58,7 @@ test('WP-50 웹 뷰어가 켜져 있어도 웹 링크를 탭 추가 없이 외�
       await page.locator('.mod-root [data-type=mi-note]:visible .le-t').first().click();
       await page.keyboard.press('End');
       await link.click({ button: 'right' });
-      await page.getByRole('button', { name: '링크 열기', exact: true }).click({ timeout: 5000 });
+      await page.locator('.menu:visible').getByText('링크 열기', { exact: true }).click({ timeout: 5000 });
       expect(await probe.evaluate(p => p.calls)).toEqual([url, url]);
       expect(await probe.evaluate(p => p.leaves())).toBe(before);
     } finally {

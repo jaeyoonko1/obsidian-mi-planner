@@ -38,6 +38,5 @@ export function editorMarkup(): string {
       return divider + button('format', icon, ' data-format="' + op + '" aria-label="' + label +
         '" title="' + (hint ? label + ' ' + hint : label) + '"');
     }).join('') +
-    '</div><div class="pop le-link-popup" hidden></div><div class="pop le-link-complete" hidden></div>' +
-    '<div class="pop le-context" hidden></div>';
+    '</div><div class="pop le-link-popup" hidden></div><div class="pop le-link-complete" hidden></div>';
 }

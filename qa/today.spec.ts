@@ -102,6 +102,12 @@ test('WP51 목록 · 완료 복구, 미루기, 파일 갱신 중 F2, 연속 입�
       const id = await added.getAttribute('data-iss');
       expect((await read(journal)).split('- [!] '+text+' [['+id+']]')).toHaveLength(2);
     }
+    for (const [mark,value] of [['긴급','urgent'], ['별표','star'], ['별표','']]) {
+      await first.click({button:'right'});
+      await item(p,mark).click();
+      if (value) await expect(first.locator('.today-mark.' + value)).toBeVisible();
+      else await expect(first.locator('.today-mark')).toHaveCount(0);
+    }
     for (const [field,value,expected] of [['담당자','나',/^assignee: ["']?나["']?\s*$/m],['상태','보류',/^status: ["']?hold["']?\s*$/m]] as const) {
       await first.click({button:'right'});
       await item(p,field).hover();

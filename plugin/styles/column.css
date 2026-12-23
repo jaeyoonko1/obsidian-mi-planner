@@ -57,7 +57,6 @@
 .mi-root .col-toast { position: sticky; bottom: var(--mi-pad); width: fit-content; margin: auto; }
 .mi-root .col-raw .le-source-actions { padding: var(--mi-px-8) var(--mi-pad); }
 .mi-root .col-root .le-t { min-width: 0; overflow-wrap: anywhere; }
-.mi-root .col-root .le-context .chip { height: auto; }
 @container (max-width: 440px) {
   .mi-root .col-root[data-mode="fit"] .col-grid { display: block; }
   .mi-root .col-root[data-mode="fit"] .col-divider { display: none; }

@@ -195,10 +195,10 @@ test('조작 · 저장, 너비, 이력, 이동, 삭제, 제한', async ({}, info
     await key('Alt+Shift+Delete');
     await expect(cells).toHaveCount(2);
     await line(1).click({ button: 'right' });
-    const menu = cells.nth(1).locator('.le-context');
-    await expect(menu.locator('[data-column-action]')).toHaveCount(5);
-    await menu.locator('[data-column-action=left]').click();
-    await expect(note.locator('.le-context:visible')).toHaveCount(0);
+    const menu = p.locator('.menu:visible');
+    await expect(menu.locator('.menu-item-title').filter({ hasText: /^(왼쪽에 단 추가|오른쪽에 단 추가|아래에 행 추가|단·행 변경 되돌리기|이 단 삭제)$/ })).toHaveCount(5);
+    await menu.getByText('왼쪽에 단 추가', { exact: true }).click();
+    await expect(menu).toHaveCount(0);
     await expect(cells).toHaveCount(3);
     await key('Alt+Shift+ArrowLeft');
     await expect(cells).toHaveCount(4);
@@ -295,7 +295,7 @@ test('저장 · 독립 접힘, 선택 서식, 단 내부 표 우선, 재시도, 
     await expect.poll(read).toBe(header + part + col + '\n' + part.replace('둘째 줄', '**둘째 줄**'));
     await expect(left.locator('.le-t')).toHaveCount(1);
     await right.locator('.le-t').last().click({button:'right'});
-    await right.locator('.le-context').getByRole('button',{name:'표 삽입',exact:true}).click();
+    await p.locator('.menu:visible').getByText('표 삽입',{exact:true}).click();
     const table = right.locator('.note-table');
     await expect(table).toBeVisible();
     const count = await table.locator('tr').first().locator('td,th').count();

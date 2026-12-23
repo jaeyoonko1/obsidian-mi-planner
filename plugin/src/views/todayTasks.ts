@@ -8,7 +8,8 @@ import { todayBucket, todayGroups, type TodayBucket } from '../core/today';
 import { addRow, bindInline, editCell, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, dayName } from './today';
-import { command, issueMenu, showMenu } from './todayMenu';
+import { command, showMenu } from '../ui/menu';
+import { bindIssueMenu, issueMenu } from './issueMenu';
 import { todayPlan } from './statusbar';
 
 const titles = { late:'지남', today:'오늘', soon:'3일 안에', later:'이후' };
@@ -201,10 +202,10 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   }
   scopeButton.addEventListener('click', () => {
     const menu = new Menu();
-    command(menu, '내 담당', () => { scope.all = !ctx.me; remember(); }, !scope.all);
-    command(menu, '모두', () => { scope.all = true; remember(); }, scope.all);
+    command(menu, '내 담당', () => { scope.all = !ctx.me; remember(); }, { checked: !scope.all });
+    command(menu, '모두', () => { scope.all = true; remember(); }, { checked: scope.all });
     menu.addSeparator();
-    command(menu, '중요·긴급만 보기', () => { scope.marked = !scope.marked; remember(); }, scope.marked);
+    command(menu, '중요·긴급만 보기', () => { scope.marked = !scope.marked; remember(); }, { checked: scope.marked });
     showMenu(menu,scopeButton);
   },{signal});
   function reveal(issue: Issue) {
@@ -264,23 +265,23 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     }
     return {
       patch,
-      toggle() {
+      toggle(current = issue) {
         if (pending.has(id)) return;
         const prior = leaving.get(id);
         leaving.delete(id);
-        if (issue.status === 'done') patch({status:prior?.status ?? 'todo'},'다시 열었어요');
+        if (current.status === 'done') patch({status:prior?.status ?? 'todo'},'다시 열었어요');
         else patch({status:'done'},'완료했어요');
       },
-      tomorrow() {
-        if (issue.status === 'done') return;
+      tomorrow(current = issue) {
+        if (current.status === 'done') return;
         const next = addDays(ctx.today,1);
-        if (issue.planned === next) return ctx.notify('이미 내일로 잡혀 있어요');
-        const message = (issue.planned || issue.due) > next || !issue.planned && !issue.due ? '내일 하기로 했어요' :
-          issue.due && issue.due < next ? '내일로 미뤘어요. 마감일은 그대로예요' : '내일로 미뤘어요';
+        if (current.planned === next) return ctx.notify('이미 내일로 잡혀 있어요');
+        const message = (current.planned || current.due) > next || !current.planned && !current.due ? '내일 하기로 했어요' :
+          current.due && current.due < next ? '내일로 미뤘어요. 마감일은 그대로예요' : '내일로 미뤘어요';
         const order = rows();
         const index = order.indexOf(row);
         const neighbor = order[index+1] ?? order[index-1];
-        if (neighbor && todayBucket(issue,ctx.today) !== 'soon') select(neighbor);
+        if (neighbor && todayBucket(current,ctx.today) !== 'soon') select(neighbor);
         patch({planned:next},message);
       },
       inspect: () => inspect(ctx,issue),
@@ -295,17 +296,12 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   }
 
   function openMenu(row: HTMLElement, issue: Issue, event?: MouseEvent) {
-    select(row);
     issueMenu(ctx,issue,row,actions(row,issue),event);
   }
-  list.addEventListener('contextmenu', event => {
-    const row = eventTarget(event,'[data-iss]');
-    const issue = ctx.data.issues.get(row?.dataset.iss ?? '');
-    if (!row || !issue || eventTarget(event,'[data-inline-editor]')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    openMenu(row,issue,event);
-  },{signal});
+  bindIssueMenu(list, ctx, signal, {
+    current: () => nodes.get(selected) ?? list.querySelector('[data-iss][tabindex="0"]'),
+    menu(issue, row, event) { openMenu(row, issue, event); return true; },
+  });
   list.addEventListener('dblclick',event=>{
     const issue = ctx.data.issues.get(eventTarget(event,'[data-iss]')?.dataset.iss ?? '');
     if (issue && !eventTarget(event,'button, [data-inline-editor]')) inspect(ctx,issue);
@@ -332,12 +328,12 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const row = eventTarget(event,'[data-iss]');
     const issue = ctx.data.issues.get(row?.dataset.iss ?? '');
     if (!row || !issue || eventTarget(event,'[data-inline-editor], [data-inline-field]')) return;
+    if (action === 'menu') return openMenu(row,issue);
     select(row);
     if (event.detail > 1) return;
     const run = actions(row,issue);
     if (action === 'toggle') run.toggle();
     if (action === 'tomorrow') run.tomorrow();
-    if (action === 'menu') openMenu(row,issue);
   },{signal});
   const root = view.closest<HTMLElement>('.mi-root') ?? view;
   root.addEventListener('keydown',event=>{

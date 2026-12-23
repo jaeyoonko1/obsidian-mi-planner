@@ -2,7 +2,7 @@ import { Menu } from 'obsidian';
 import type { Context } from '../contract';
 import { journalPath, newJournal } from '../core/journal/link';
 import { flushEditor, mountEditor } from '../editor/LineEditor';
-import { command, showMenu } from './todayMenu';
+import { command, showMenu } from '../ui/menu';
 
 export function mountTodayJournal(log: HTMLElement, ctx: Context, signal: AbortSignal, report: (error: unknown) => void) {
   const path = journalPath(ctx.today);
@@ -78,7 +78,7 @@ export function mountTodayJournal(log: HTMLElement, ctx: Context, signal: AbortS
   }, {capture:true, signal});
   more.addEventListener('click', () => {
     const menu = new Menu();
-    command(menu, '서식 도구 항상 보기', () => pin(!pinned), pinned);
+    command(menu, '서식 도구 항상 보기', () => pin(!pinned), { checked: pinned });
     command(menu, source.hidden ? '원본 보기' : '편집으로 돌아가기', () => void toggleRaw().catch(report));
     if (ctx.data.journals.has(ctx.today)) {
       command(menu, '노트 탭으로 열기', () => void flush().then(() => ctx.open('day',ctx.today)).catch(report));

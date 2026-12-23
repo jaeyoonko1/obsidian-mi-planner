@@ -11,6 +11,7 @@ import { ancestors, branchIds, buildTree, visibleRows, type Board, type Row } fr
 import { boardPath, excludeFromBoard, issuesForBoard, newBoardId, parseBoard, validateBoardName, type BoardScope } from "../core/structure/boards";
 import { icon } from "../util/dom";
 import { editLevels, notifyError, offerUndo, showDialog } from "./structure/dialogs";
+import { groupMenu, rowMenu, type AddPosition } from "./structure/menu";
 import { copyIssues, jsonObject, readDefinitions, snapshotIssue, stepRefs, trashBranch } from "./structure/records";
 import { bindIcons, boardBarHtml, dueLabel, esc, levelIcon, mark, patchRow, statusRing, structureMarkup, syncBoardHeaders, tool } from "./structure/render";
 import { allIssueColumns, attachMembers, boardColumns, boardState, boardView, columns, moveBoard, widths, type BoardView, type Mode } from "./structureBoards";
@@ -440,7 +441,10 @@ export const renderStructure: Render = (host, ctx, ref) => {
   }
 
   function reveal(id: string): void {
-    const index = entries.findIndex(entry => "issue" in entry && entry.issue.id === id);
+    revealIndex(entries.findIndex(entry => "issue" in entry && entry.issue.id === id));
+  }
+
+  function revealIndex(index: number): void {
     if (index < 0) return;
     const height = parseFloat(host.ownerDocument.defaultView?.getComputedStyle(host).getPropertyValue("--mi-srh") ?? "") || 26;
     const top = index * height;
@@ -474,6 +478,13 @@ export const renderStructure: Render = (host, ctx, ref) => {
     else view.folded[view.mode] = [...keys];
     persist(true);
     redraw();
+  }
+
+  function toggleFold(key: string): void {
+    const next = new Set(folds);
+    if (!next.delete(key)) next.add(key);
+    setFolded(next);
+    scroller.focus();
   }
 
   function focusBranch(): void {
@@ -691,7 +702,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     }
   }
 
-  async function addMember(values: Partial<Issue>, source: Issue | undefined, where: "after" | "child" | "root",
+  async function addMember(values: Partial<Issue>, source: Issue | undefined, where: AddPosition,
     retainConflict = true): Promise<Issue> {
     // Board placement and ID allocation must share one undo entry. New board rows have no journal date.
     const path = "MI/.mi/ids.json";
@@ -714,7 +725,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     await changeBoard({ label: "이슈 추가", writes, apply: current => {
       const next = all ? current : attachMembers(current, [id]);
       if (!source || where === "root") return next;
-      return moveBoard(next, new Map(data.issues).set(id, issue), [id], source.id, where === "child" ? "inside" : "after");
+      return moveBoard(next, new Map(data.issues).set(id, issue), [id], source.id, where === "child" ? "inside" : where);
     } }, false, retainConflict);
     return issue;
   }
@@ -736,16 +747,17 @@ export const renderStructure: Render = (host, ctx, ref) => {
     return added;
   }
 
-  async function add(where: "after" | "child" | "root"): Promise<void> {
+  async function add(where: AddPosition): Promise<void> {
     const source = contiguous.includes(view.cursor) ? data.issues.get(view.cursor) : undefined;
     const native = buildTree(data.issues.values());
-    const parent = where === "child" && source ? source.id : where === "after" ? source?.parent ?? "" : "";
+    const sibling = where === "after" || where === "before";
+    const parent = where === "child" && source ? source.id : sibling ? source?.parent ?? "" : "";
     const siblings = native.children.get(parent) ?? [];
-    const index = where === "after" && source ? siblings.findIndex(issue => issue.id === source.id) + 1 : siblings.length;
+    const index = sibling && source ? siblings.findIndex(issue => issue.id === source.id) + Number(where === "after") : siblings.length;
     const before = siblings[index - 1]?.order;
     const after = siblings[index]?.order;
     const order = before === undefined ? (after ?? 1) - 1 : after === undefined ? before + 1 : before / 2 + after / 2;
-    const level = where === "after" && source ? source.level : childLevel(levels, data.issues.get(parent));
+    const level = sibling && source ? source.level : childLevel(levels, data.issues.get(parent));
     const values: Partial<Issue> = { title: "새 이슈", parent, level, order };
     if (view.mode === "class" && source) Object.assign(values, groupPatch(source, grouping, bucket(source, grouping), fields, levels));
     const placed = !all || (view.mode === "free" && source && where !== "root");
@@ -760,8 +772,41 @@ export const renderStructure: Render = (host, ctx, ref) => {
     edit(added.id, added);
   }
 
-  function requestDelete(): void {
-    const ids = contiguous.filter(id => view.selected.has(id));
+  function visibleSelection(): string[] {
+    return contiguous.filter(id => view.selected.has(id));
+  }
+
+  function copy(ids = visibleSelection()): void {
+    const selected = new Set(ids);
+    if (!selected.size) { ctx.notify("먼저 행을 고르세요."); return; }
+    void run(async () => {
+      const copies = await copyIssues(data, selected, all ? buildTree(data.issues.values()) : tree, async (mapping, writes) => {
+        if (all) return data.commit("이슈 복사", writes);
+        await changeBoard({ label: "이슈 복사", writes, apply: current => {
+          const next = attachMembers(current, [...mapping.values()]);
+          for (const [old, id] of mapping) {
+            const placement = current.placements[old];
+            if (placement) next.placements[id] = { parent: mapping.get(placement.parent) ?? placement.parent, order: placement.order + .1 };
+          }
+          return next;
+        } });
+      });
+      offerUndo(stateRoot, ctx, copies.length + "개를 복사했어요.");
+      ctx.refresh();
+    });
+  }
+
+  function exclude(ids = visibleSelection()): void {
+    if (!ids.length) return ctx.notify("먼저 보이는 행을 고르세요.");
+    void run(async () => {
+      await changeBoard({ label: "보드에서 제외", writes: [], apply: current => excludeFromBoard(current, ids) });
+      view.cursor = "";
+      view.selected.clear();
+      persist();
+    });
+  }
+
+  function requestDelete(ids = visibleSelection()): void {
     if (!ids.length) return ctx.notify("먼저 보이는 행을 고르세요.");
     const affected = branchIds(buildTree(data.issues.values()), ids);
     const count = affected.length;
@@ -781,8 +826,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     }, "휴지통");
   }
 
-  function requestMove(): void {
-    const ids = contiguous.filter(id => view.selected.has(id));
+  function requestMove(ids = visibleSelection()): void {
     if (!ids.length) return ctx.notify("먼저 보이는 행을 고르세요.");
     const dialog = showDialog(host, "이슈 이동", '<input type="search" aria-label="대상 이슈 찾기" data-move-query placeholder="번호 또는 제목">' +
       '<label class="mi-dialog-label">이동할 상위 이슈<select name="target" aria-label="이동할 상위 이슈" size="8" required></select></label>' +
@@ -862,6 +906,74 @@ export const renderStructure: Render = (host, ctx, ref) => {
   }, options);
   bar.addEventListener("compositionend", event => search(event.target as HTMLInputElement), options);
 
+  let composing = false;
+  host.addEventListener("compositionstart", () => { composing = true; }, options);
+  host.addEventListener("compositionend", () => { composing = false; }, options);
+  host.addEventListener("contextmenu", event => {
+    const target = event.target as HTMLElement;
+    if (event.defaultPrevented || composing || busy || !boardReady ||
+        target.closest("dialog, input, textarea, select, [contenteditable], [data-inline-editor]")) return;
+    const group = target.closest<HTMLElement>("[data-group]");
+    if (group && view.mode === "class") {
+      event.preventDefault();
+      event.stopPropagation();
+      const key = group.dataset.group!;
+      const field = grouping;
+      groupMenu(group, event, folds.has(key), create => {
+        if (!active() || busy || !boardReady || view.mode !== "class" || grouping !== field) return;
+        if (!create) return toggleFold(key);
+        if (folds.has(key)) toggleFold(key);
+        revealIndex(entries.findIndex(entry => "footer" in entry && entry.group === key));
+        body.querySelector<HTMLElement>('[data-inline-group="' + CSS.escape(key) + '"] [data-inline-input=title]')?.focus();
+      });
+      return;
+    }
+    let row = target.closest<HTMLElement>("[data-issue]");
+    if (!row && event.button !== 2) {
+      const current = view.selected.has(view.cursor) && contiguous.includes(view.cursor)
+        ? view.cursor : contiguous.find(key => view.selected.has(key));
+      if (!current) return;
+      reveal(current);
+      row = body.querySelector<HTMLElement>('[data-issue="' + CSS.escape(current) + '"]');
+    }
+    if (!row || !body.contains(row)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const id = row.dataset.issue!;
+    clearTimeout(detail);
+    if (!view.selected.has(id)) {
+      view.anchor = id;
+      view.selected = new Set([id]);
+    }
+    // Keep the displayed selection count and the command targets in sync across filters.
+    const visible = visibleSelection();
+    const ids = visible.length === view.selected.size ? visible : [...view.selected];
+    if (!visible.includes(id)) return;
+    if (ids.length === 1) view.cursor = id;
+    updateSelection();
+    const mode = view.mode;
+    const sort = view.sort;
+    rowMenu(row, event, {
+      ids, tree, mode, board: !all, sorted: !!sort, folded: folds.has(id), focused: !!view.focus,
+      undo: data.captureUndo?.(),
+      valid(destination) {
+        if (ids.some(key => !data.issues.has(key)) || destination && !data.issues.has(destination)) {
+          ctx.notify("이슈가 없어졌어요. 목록을 확인하세요.");
+          return false;
+        }
+        if (!active() || busy || !boardReady || view.mode !== mode || view.sort !== sort) return false;
+        return view.selected.size === ids.length && ids.every(key => view.selected.has(key) && tree.nodes.has(key)) &&
+          contiguous.includes(id) && (ids.length > 1 || view.cursor === id) && (!destination || tree.nodes.has(destination));
+      },
+      detail: () => { void ctx.open("inspector", id); },
+      fold: () => toggleFold(id), branch: focusBranch, edit: () => edit(id),
+      add: where => { void run(() => add(where), false); },
+      move: (destination, zone) => { void run(() => move(ids, destination, zone)); },
+      copy: () => copy(ids), requestMove: () => requestMove(ids), history: undo => history(false, undo),
+      exclude: () => exclude(ids), remove: () => requestDelete(ids),
+    });
+  }, options);
+
   host.addEventListener("click", event => {
     const target = event.target as HTMLElement;
     if (target.closest("[data-inline-child]")) {
@@ -915,17 +1027,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
         return;
       }
       case "discard": pending.delete(boardId); redraw(); return;
-      case "exclude": {
-        const ids = [...view.selected].filter(key => contiguous.includes(key));
-        if (!ids.length) return ctx.notify("먼저 보이는 행을 고르세요.");
-        void run(async () => {
-          await changeBoard({ label: "보드에서 제외", writes: [], apply: current => excludeFromBoard(current, ids) });
-          view.cursor = "";
-          view.selected.clear();
-          persist();
-        });
-        return;
-      }
+      case "exclude": exclude(); return;
       case "grip":
         if (id && !view.selected.has(id)) choose(id);
         requestMove();
@@ -957,35 +1059,11 @@ export const renderStructure: Render = (host, ctx, ref) => {
         });
         return;
       }
-      case "copy": {
-        const selected = new Set(contiguous.filter(id => view.selected.has(id)));
-        if (!selected.size) { ctx.notify("먼저 행을 고르세요."); return; }
-        void run(async () => {
-          const copies = await copyIssues(data, selected, all ? buildTree(data.issues.values()) : tree, async (mapping, writes) => {
-            if (all) return data.commit("이슈 복사", writes);
-            await changeBoard({ label: "이슈 복사", writes, apply: current => {
-              const next = attachMembers(current, [...mapping.values()]);
-              for (const [old, id] of mapping) {
-                const placement = current.placements[old];
-                if (placement) next.placements[id] = { parent: mapping.get(placement.parent) ?? placement.parent, order: placement.order + .1 };
-              }
-              return next;
-            } });
-          });
-          offerUndo(stateRoot, ctx, copies.length + "개를 복사했어요.");
-          ctx.refresh();
-        });
-        return;
-      }
+      case "copy": copy(); return;
       case "fold":
       case "group-fold": {
         const key = action === "fold" ? id : group;
-        if (key !== undefined) {
-          const next = new Set(folds);
-          if (!next.delete(key)) next.add(key);
-          setFolded(next);
-          scroller.focus();
-        }
+        if (key !== undefined) toggleFold(key);
         return;
       }
       case "step": {

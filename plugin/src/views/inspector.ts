@@ -17,6 +17,7 @@ import { flushEditor, mountEditor } from "../editor/LineEditor";
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from "../ui/icons";
 import { boardScopeLabels, boardsChanged, readNamedBoards, type BoardSelection } from "./navigator";
 import { addRow, bindInline, editCell } from "./issueInline";
+import { bindIssueMenu } from "./issueMenu";
 import {
   bindIcons, dueLabel, esc, icon, jsonObject, levelIcon, mark, notifyError, readDefinitions,
   newChildEdit, offerUndo, showDialog, statusRing, stepRefs, tool, trashBranch,
@@ -180,6 +181,21 @@ export const renderInspector: Render = (host, ctx) => {
     patch(input.dataset.input!, input.value, false);
   });
   bindPanelPopovers(stateRoot, host, controller.signal);
+  bindIssueMenu(host, ctx, controller.signal, {
+    selector: ".mi-native-inspector, .mi-inspector-inline-row",
+    current: () => host,
+    id: row => row === host ? issue?.id ?? "" : row.querySelector<HTMLElement>('[data-action="issue"]')!.dataset.value!,
+    async beforeWrite() {
+      if (busy) throw new Error("상세를 저장 중이에요. 저장 후 다시 시도하세요.");
+      await finishMemo();
+    },
+    close() {
+      const close = stateRoot.querySelector<HTMLButtonElement>(".mi-peek-close");
+      if (close) close.click();
+      else ctx.action("right");
+      if (issue && !data.issues.has(issue.id)) ctx.select({});
+    },
+  });
   bindInline(host, ctx, {
     defaults: () => issue ? { parent: issue.id, level: childLevel(levels, issue) } :
       { step: step?.step.id, level: childLevel(levels) },
@@ -761,6 +777,15 @@ export const renderInspector: Render = (host, ctx) => {
     if (!latest) return;
     const title = host.querySelector<HTMLInputElement>('[data-input="title"]');
     if (title && !titleDraft && title.value === issue.title) title.value = latest.title;
+    for (const name of ["planned", "due"] as const) {
+      if (latest[name] === issue[name]) continue;
+      const row = host.querySelector('[data-panel-open="' + name + '"]')?.closest(".mi-panel-row");
+      if (row && !row.querySelector(":popover-open")) {
+        const section = row.parentElement!;
+        row.outerHTML = dateRow(name, latest[name], ctx.today);
+        bindIcons(section);
+      }
+    }
     for (const field of ["status", "priority", "mark"] as const) {
       for (const chip of Array.from(host.querySelectorAll<HTMLElement>('[data-field="' + field + '"]'))) {
         const selected = chip.dataset.value === latest[field];

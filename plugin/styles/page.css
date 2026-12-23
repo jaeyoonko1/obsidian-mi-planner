@@ -60,25 +60,4 @@
   padding: var(--mi-px-5) var(--mi-px-8);
   height: var(--mi-h-md);
 }
-.mi-root .mi-editor .le-context:has(.page-text-actions) {
-  height: min(var(--mi-px-400), var(--mi-vh-80));
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.mi-root .page-text-actions {
-  border-bottom: var(--mi-px-1) solid var(--mi-line);
-  padding-bottom: var(--mi-px-5);
-  margin-bottom: var(--mi-px-5);
-}
-.mi-root .page-text-actions summary {
-  color: var(--mi-muted);
-  line-height: var(--mi-ctl);
-  padding-inline: var(--mi-px-6);
-}
-.mi-root .page-text-actions button[style]::after {
-  content: "";
-  background: var(--mi-swatch);
-  width: var(--mi-px-14);
-  height: var(--mi-px-14);
-  border-radius: var(--mi-r-ctl);
-}
+.menu .mi-menu-swatch::before { content: "■\00a0"; }

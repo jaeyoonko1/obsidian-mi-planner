@@ -470,29 +470,32 @@ test('S13 · 선택 서식 띠 12개·줄 전체 키·우클릭과 켬/끔·원�
       await press('Control+Shift+n');
       await expect.poll(read).toContain('\n꾸미기 검사\n');
     }
-    const context = async (label: string) => {
+    const context = async (label: string, on?: boolean) => {
       await line.locator('.le-t').click({ button: 'right' });
-      const toggle = /끄기$|켜기$/.test(label);
-      const action = pane.locator('.le-context').getByRole(toggle ? 'switch' : 'button', { name: label, exact: true });
-      if (toggle) await expect(action).toHaveAttribute('aria-checked', String(label.endsWith('끄기')));
+      const action = p.locator('.menu:visible .menu-item').filter({ has: p.getByText(label, { exact: true }) });
+      await expect(action).toBeVisible();
+      if (on !== undefined) {
+        const checked = action.and(p.locator(':is([aria-checked=true], .is-checked, :has(.menu-item-icon.mod-checked, svg.lucide-check))'));
+        await expect(checked).toHaveCount(Number(on));
+      }
       await action.click();
     };
     await context('굵게');
     await expect.poll(read).toContain('**꾸미기 검사**');
-    await context('편집기 단축키 끄기');
+    await context('편집기 단축키', true);
     await at(p, line);
     await press('Control+.');
     await expect(line).toHaveClass(/k-p/);
-    await context('편집기 단축키 켜기');
+    await context('편집기 단축키', false);
     await at(p, line);
     await press('Control+.');
     await expect.poll(read).toContain('- **꾸미기 검사**');
-    await context('붙여넣기 서식 끄기');
+    await context('붙여넣기 서식', true);
     await at(p, line);
     await press('Enter');
     await paste(editor, 'text/html', '<p><strong>일반 복사</strong></p>');
     await expect.poll(read).toContain('- 일반 복사\n');
-    await context('붙여넣기 서식 켜기');
+    await context('붙여넣기 서식', false);
     await at(p, row(editor, '일반 복사'));
     await press('Enter');
     await paste(editor, 'text/html', '<ul><li><b>굵은 복사</b><ul><li>들여쓰기</li></ul></li><li>같은 깊이</li></ul>');
@@ -648,7 +651,7 @@ for (const [kind, action] of [['단일', 'Backspace'], ['다단', 'Delete'], ['�
       const image = area.locator('img[alt="둘째"]');
       if (action === 'menu') {
         await image.click({ button: 'right' });
-        await pane.getByRole('button', { name: '본문에서 이미지 삭제' }).click();
+        await p.locator('.menu:visible').getByText('본문에서 이미지 삭제', { exact: true }).click();
       } else {
         await image.click();
         await p.keyboard.press(action);
@@ -737,7 +740,7 @@ test('WP25-2 이미지 선택과 일반 삭제, beforeinput, 명령 대상 재�
     await p.keyboard.press('Control+z');
     await expect(select).toBeVisible();
     await image.locator('img').click({ button: 'right' });
-    await expect(pane.locator('.le-context [data-column-action]').first()).toBeVisible();
+    await expect(p.locator('.menu:visible').getByText('왼쪽에 단 추가', { exact: true })).toBeVisible();
     await p.keyboard.press('Escape');
     await select.click();
     expect(await command(false)).toBe(true);

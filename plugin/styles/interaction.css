@@ -114,8 +114,8 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
 @keyframes mi-backdrop-in { from { opacity: 0; } }
 @keyframes mi-backdrop-out { to { opacity: 0; } }
 
-/* Measure editor menus before applying their origin and scale. */
-body .mi-root :is(.le-context, .le-link-popup):not(.mi-motion) { animation: none; }
+/* Measure the link preview before applying its origin and scale. */
+body .mi-root .le-link-popup:not(.mi-motion) { animation: none; }
 body .mi-motion {
   transform-origin: var(--mi-origin, top left);
   animation: mi-surface-in 140ms cubic-bezier(.2,.8,.2,1) backwards !important;

@@ -1,8 +1,8 @@
-import { hideWithMotion, openWithMotion } from '../ui/motion';
 // Adapted from MI_Planner f04aa8c, web/js/note-columns.js:69-664.
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { columnText } from '../core/markdown/columnLayout';
-import { Scope, type App } from 'obsidian';
+import { Menu, Scope, type App } from 'obsidian';
+import { command, showMenu } from '../ui/menu';
 import type { Context } from '../contract';
 import type { EditorData } from './save';
 import { MAX_COLUMNS, MAX_ROWS, rowsOf } from '../core/markdown/columns';
@@ -166,7 +166,10 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       },
       undo: () => history(true), redo: () => history(false),
     };
-    const dispose = await mountEditor(surface, { ...ctx, data }, path, ctx, toc);
+    const dispose = await mountEditor(surface, { ...ctx, data }, path, ctx, toc, undefined, menu => {
+      menu.addSeparator();
+      columnMenu(menu, node);
+    });
     const ribbon = surface.querySelector<HTMLElement>('.mi-ribbon')!;
     ribbon.remove();
     // Only the parent owns the mode switch, raw source and native-editor button.
@@ -441,8 +444,6 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   root.addEventListener('click', event => {
     const el = (event.target as Element).closest<HTMLButtonElement>('[data-column-action]');
     if (!el || el.disabled || composing) return;
-    const menu = el.closest<HTMLElement>('.le-context');
-    if (menu) hideWithMotion(menu);
     const id = el.dataset.columnAction!;
     const owner = cellIndex(el);
     const index = owner < 0 ? active() : owner;
@@ -477,27 +478,26 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     else void run(() => structure(id, index));
   }, bind);
 
+  function columnMenu(menu: Menu, node: HTMLElement) {
+    const blocked = busy || session.conflict;
+    for (const button of node.querySelectorAll<HTMLButtonElement>('.col-head [data-column-action]')) {
+      if (button.dataset.columnAction === 'remove') {
+        command(menu, '단·행 변경 되돌리기', () => void history(true), { disabled: blocked || !session.undoable });
+      }
+      command(menu, button.getAttribute('aria-label')!, () => button.click(), { disabled: blocked || button.disabled });
+    }
+  }
+
   root.addEventListener('contextmenu', event => {
     const target = event.target as Element;
+    if (event.defaultPrevented || composing || raw || target.closest(table)) return;
     const index = cellIndex(target);
-    if (index < 0 || target.closest(table)) return;
-    const menu = cells[index].node.querySelector<HTMLElement>('.le-context')!;
-    if (!event.defaultPrevented) {
-      event.preventDefault();
-      menu.replaceChildren();
-      openWithMotion(menu);
-      menu.style.left = menu.style.top = '0px';
-      const rect = menu.getBoundingClientRect();
-      menu.style.left = (event.clientX - rect.left) + 'px';
-      menu.style.top = (event.clientY - rect.top) + 'px';
-    }
-    const rows = shape();
-    menu.insertAdjacentHTML('beforeend', tools(rows[rowIndexOf(rows, index)].length, rows.length, true, session.undoable));
-    const rect = menu.getBoundingClientRect();
-    const bounds = root.closest('.mi-root')!.getBoundingClientRect();
-    menu.style.maxHeight = bounds.height + 'px';
-    if (rect.bottom > bounds.bottom) menu.style.top = (parseFloat(menu.style.top) - Math.min(rect.bottom - bounds.bottom, rect.top - bounds.top)) + 'px';
-    if (rect.right > bounds.right) menu.style.left = (parseFloat(menu.style.left) - rect.right + bounds.right) + 'px';
+    if (index < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const menu = new Menu();
+    columnMenu(menu, cells[index].node);
+    showMenu(menu, cells[index].node, event);
   }, bind);
 
   // Buttons and separators do not get LineEditor's native scope.

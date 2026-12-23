@@ -178,9 +178,9 @@ for (const key of paletteKeys) {
       await p.keyboard.press(key === 'Control+k' ? 'Control+Backslash' : 'Control+Shift+n');
       await expect(text.locator('b')).toHaveCount(0);
       await text.click({button:'right'});
-      const menu = main(p).locator('.le-context:visible');
-      await expect(menu.locator('[data-format=clear]')).toBeVisible();
-      await menu.locator('[data-editor=shortcuts]').click();
+      const menu = p.locator('.menu:visible');
+      await expect(menu.getByText('서식 지우기',{exact:true})).toBeVisible();
+      await menu.getByText(/^편집기 단축키$/).click();
       await exercise(body);
       const title = main(p).locator('[data-note-title]');
       await title.focus();

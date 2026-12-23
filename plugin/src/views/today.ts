@@ -8,6 +8,8 @@ import { stepRisk } from '../core/plan/risk';
 import { setMiIcon, type MiIcon } from '../ui/icons';
 import { offerUndo } from './structure';
 import { editCell } from './issueInline';
+import { bindIssueMenu } from './issueMenu';
+import { flushEditor } from '../editor/LineEditor';
 
 export const escapeHTML = (text: string): string => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 export const shortDate = (date: string): string => `${+date.slice(5, 7)}/${+date.slice(8)}`;
@@ -84,11 +86,26 @@ export function inspect(ctx: Context, issue: Issue): void {
 
 export function bindIssueList(box: HTMLElement, ctx: Context, draw: () => void, signal: AbortSignal, selectRow?: (id: string) => void): void {
   const reported = (error: unknown) => notifyError(ctx, error);
-  const choose = (id: string) => {
+  const chooseRow = (id: string) => {
     selectRow?.(id);
     box.querySelectorAll<HTMLElement>('[data-iss]').forEach(row => row.classList.toggle('sel', row.dataset.iss === id));
-    ctx.select({ issue: id });
   };
+  bindIssueMenu(box, ctx, signal, {
+    current: () => box.querySelector('[data-iss].sel'),
+    choose: chooseRow,
+    inspect(issue, row) {
+      // The day panel's capture listener saves the journal and closes before opening detail.
+      if (box.closest('[data-day-panel]')) return row.click();
+      const journals = box.closest('.wk')?.querySelectorAll<HTMLElement>('#days .dbody');
+      if (!journals) return inspect(ctx, issue);
+      void Promise.all([...journals].map(flushEditor)).then(saved => {
+        if (signal.aborted) return;
+        if (!saved.every(Boolean)) return ctx.notify('일지를 저장한 뒤 상세를 다시 여세요.');
+        if (!ctx.data.issues.has(issue.id)) return ctx.notify('이슈가 없어졌어요. 목록을 확인하세요.');
+        inspect(ctx, issue);
+      }).catch(reported);
+    },
+  });
   box.addEventListener('click', event => {
     if (eventTarget(event, '[data-inline-field], [data-inline-editor]')) return;
     const row = eventTarget(event, '[data-iss]');
@@ -98,7 +115,10 @@ export function bindIssueList(box: HTMLElement, ctx: Context, draw: () => void, 
     if (button?.dataset.a === 'toggle' && event.detail <= 1) {
       if (button instanceof HTMLButtonElement) button.disabled = true;
       void toggleIssue(ctx, issue, box.closest<HTMLElement>('.view') ?? box).then(draw, reported).finally(() => { if (button instanceof HTMLButtonElement) button.disabled = false; });
-    } else if (!button) choose(issue.id);
+    } else if (!button) {
+      chooseRow(issue.id);
+      ctx.select({ issue: issue.id });
+    }
   }, { signal });
   box.addEventListener('dblclick', event => {
     const issue = ctx.data.issues.get(eventTarget(event, '[data-iss]')?.dataset.iss ?? '');

@@ -209,8 +209,8 @@ test('page editor · safe link, unlink, block format and table insertion', async
   await desktop(info,'dark',async (p,vault) => {
     await row(p,'메뉴/가.md').click();
     const text = note(p).locator('.le-t').first();
-    const menu = note(p).locator('.le-context:visible');
-    const action = (name: string) => menu.getByRole('button',{name,exact:true});
+    const menu = p.locator('.menu:visible');
+    const action = (name: string) => menu.locator('.menu-item:not(.is-disabled,[aria-disabled=true])').getByText(name,{exact:true});
     await expect(text).toHaveText('가 본문');
     await text.evaluate(el => {
       (el.closest('.le') as HTMLElement).focus();
@@ -237,7 +237,13 @@ test('page editor · safe link, unlink, block format and table insertion', async
     await action('링크 해제').click();
     await expect(link).toHaveCount(0);
     await text.click({button:'right'});
-    await menu.getByText('문단 모양',{exact:true}).click();
+    await action('문단 모양').hover();
+    if (!await action('문단 모양').evaluate(el => el.closest('.menu-item')?.querySelector('.menu-item-icon.mod-submenu, .menu-item-submenu-indicator') != null)) {
+      await action('제목 2').waitFor({ state: 'visible', timeout: 800 }).catch(async error => {
+        if (error.name !== 'TimeoutError') throw error;
+        await action('문단 모양').click();
+      });
+    }
     await action('제목 2').click();
     await expect.poll(saved).toContain('## 가 본문');
     await text.click({button:'right'});
