@@ -721,7 +721,6 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 .mi-root .col-toast { position: sticky; bottom: var(--mi-pad); width: fit-content; margin: auto; }
 .mi-root .col-raw .le-source-actions { padding: var(--mi-px-8) var(--mi-pad); }
 .mi-root .col-root .le-t { min-width: 0; overflow-wrap: anywhere; }
-.mi-root .col-root .le-context .chip { height: auto; }
 @container (max-width: 440px) {
   .mi-root .col-root[data-mode="fit"] .col-grid { display: block; }
   .mi-root .col-root[data-mode="fit"] .col-divider { display: none; }
@@ -786,12 +785,12 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
   background: var(--mi-bg-elev); color: var(--mi-link-fg); border: var(--mi-px-1) solid var(--mi-line-2);
 }
 .mi-root .mi-editor .le-image-missing { display: block; padding: var(--mi-px-8); color: var(--mi-meta-fg); }
-.mi-root .mi-editor :is(.le-link-complete,.le-context) button {
+.mi-root .mi-editor .le-link-complete button {
   display: flex; align-items: center; justify-content: space-between; gap: var(--mi-px-8);
   width: var(--mi-pct-100); min-height: var(--mi-h-md); background: transparent; border: 0;
   border-radius: var(--mi-r-ctl); text-align: start;
 }
-.mi-root .mi-editor :is(.le-link-complete,.le-context) button[aria-selected="true"] { background: var(--mi-sel); }
+.mi-root .mi-editor .le-link-complete button[aria-selected="true"] { background: var(--mi-sel); }
 .mi-root .mi-editor .le-link-complete button span { color: var(--mi-meta-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-root .mi-editor .ftb button[data-format="highlight"] .sw { background: var(--mi-hl); }
 .mi-root .mi-editor .ftb { flex-wrap: wrap; }
@@ -4210,28 +4209,7 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover [data-
   padding: var(--mi-px-5) var(--mi-px-8);
   height: var(--mi-h-md);
 }
-.mi-root .mi-editor .le-context:has(.page-text-actions) {
-  height: min(var(--mi-px-400), var(--mi-vh-80));
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.mi-root .page-text-actions {
-  border-bottom: var(--mi-px-1) solid var(--mi-line);
-  padding-bottom: var(--mi-px-5);
-  margin-bottom: var(--mi-px-5);
-}
-.mi-root .page-text-actions summary {
-  color: var(--mi-muted);
-  line-height: var(--mi-ctl);
-  padding-inline: var(--mi-px-6);
-}
-.mi-root .page-text-actions button[style]::after {
-  content: "";
-  background: var(--mi-swatch);
-  width: var(--mi-px-14);
-  height: var(--mi-px-14);
-  border-radius: var(--mi-r-ctl);
-}
+.menu .mi-menu-swatch::before { content: "■\00a0"; }
 
 /* Source list. Keep the virtual row stride identical to --mi-nav. */
 .mi-root #side #lbody .find {
@@ -6088,8 +6066,8 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
 @keyframes mi-backdrop-in { from { opacity: 0; } }
 @keyframes mi-backdrop-out { to { opacity: 0; } }
 
-/* Measure editor menus before applying their origin and scale. */
-body .mi-root :is(.le-context, .le-link-popup):not(.mi-motion) { animation: none; }
+/* Measure the link preview before applying its origin and scale. */
+body .mi-root .le-link-popup:not(.mi-motion) { animation: none; }
 body .mi-motion {
   transform-origin: var(--mi-origin, top left);
   animation: mi-surface-in 140ms cubic-bezier(.2,.8,.2,1) backwards !important;
