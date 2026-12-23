@@ -1,5 +1,14 @@
 # 작업 기록
 
+## 2026-12-23 · WP-57·58 · 0.7.5 PPT 위치 선택과 슬라이드 미리보기
+
+- 트리와 만들기: 페이지 창의 종류에 PPT를 넣고 노트 트리에 `.pptx` 행을 보인다(`core/noteTree.ts`, `data/folderNotes.ts`, `data/store.ts`, `views/pageDialog.ts`, `views/pageMenu.ts`, `views/navigator.ts`, `office/source/`). 기본 탐색기의 폴더 메뉴에도 ‘새 프레젠테이션’이 있다. [결정 O-50](decisions.md)
+- 미리보기: 링크만 있는 줄을 카드로 그린다(`office/register.ts`, `core/markdown/lines.ts`, `editor/links.ts`). pptx 끌어 놓기와 붙여넣기는 `editor/paste.ts`, `editor/pageGestures.ts`에 있다.
+- 편집기 결함: Obsidian 전역 단축키가 Ctrl+D·F·B·I를 먼저 가져가던 것을 보기의 `Scope`로 막았다. 입력 중인 글이 XML에 없는 채로 서식을 적용해 실패하던 것을, 먼저 확정하고 선택을 복원하도록 바꿨다(`office/view/PptxView.ts`의 `run`, `office/edit/textSelection.ts`).
+- 검증: 빌드와 단위·Chromium 475건 통과. 격리 Obsidian 1.13.7에서 `ppt-tree`(라이트·다크), `ppt-card`, `ppt-keys`, `ppt-safety`, `office`, `note-tree`, `page-menu` 통과. 회귀로 `editor011`, `data-safety`, `toc-slash`, `update`도 통과했다. PPT를 옮긴 직후 트리가 초점을 뒤늦게 가져가 Ctrl+S가 PPT에 닿지 않던 것을 고쳤다(`views/navigator.ts`). `page-menu`의 페이지 만들기 창 시험은 닫히는 중인 창까지 잡아 실패하던 것이라 열린 창만 보게 고쳤다. `ppt-tree`는 Obsidian 자체 오류 `illegal access`를 세지 않는다. 화면은 `qa/screens/WP-57`, `qa/screens/WP-58`에서 라이트·다크로 확인했다.
+- 남은 것: 여러 PPT를 한꺼번에 붙여넣다 하나가 실패하면 본문은 그대로지만 먼저 복사된 파일은 `MI/첨부`에 남는다. 트리에 없는 파일이 섞인 폴더는 트리에서 휴지통으로 옮기지 못한다.
+- 미실행: 물리 한글 IME, 실제 보호 문서, 탐색기에서 실제 마우스로 끌어 놓기(합성 이벤트로 시험), 고친 파일을 PowerPoint로 다시 열기, 회사 PC.
+
 ## 2026-12-23 · WP-55 · 0.7.4 우클릭 메뉴
 
 - 기존 MI Planner의 우클릭 메뉴(`taskactions.js`, `structure.js` 1287–1335, `lineeditor.js`, `note-menu.js`, `note-format.js` 외)를 모두 비교해 [계획](superpowers/plans/2026-12-23-context-menus.md)에 적은 항목만 넣었다. [결정 O-49](decisions.md)

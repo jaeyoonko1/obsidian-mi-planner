@@ -13,7 +13,7 @@ const types = '[Content_Types].xml';
 const zip = openZip(basic);
 const template = writeZip(zip,new Map([[types,encode(text(zip.read(types)!).replace('presentation.main','template.main'))]]));
 const note = 'MI/노트/MI 공정업무/설비사 평가/TSV Reveal 설비사 간 검출력 비교.md';
-const body = '[[basic.pptx]]\n\n![[basic.pptx]]\n\n![[basic.pptx#3]]\n\n끝\n';
+const body = '참고 [[basic.pptx]]\n\n![[basic.pptx]]\n\n![[basic.pptx#3]]\n\n끝\n';
 
 function fiftySlides() {
   const changes = new Map<string,Uint8Array>();

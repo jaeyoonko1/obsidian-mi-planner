@@ -3,18 +3,18 @@ import { parseDeck } from '../pptx/parse';
 import { pdfFileName } from '../export/pdf';
 import { deckToPdf } from '../export/deckPdf';
 import { pngFileName, renderSlideToPng } from '../export/png';
-import { createUnique, fileRef, openOffice, ProtectedDocument } from './index';
+import { createUnique, ensureParent, fileRef, openOffice, ProtectedDocument } from './index';
 import { blankPresentation, fromTemplate } from './create';
 
 export async function loadDeck(app: App, file: TFile, measure = false) {
   const start = performance.now();
   const { bytes,...session } = await openOffice(app.vault,fileRef(file));
   if (measure) performance.measure('mi-office:read',{start});
-  return { ...session, ...parseDeck(bytes,file.basename,measure) };
+  return { ...session, get path() { return file.path; }, ...parseDeck(bytes,file.basename,measure) };
 }
 export type LoadedDeck = Awaited<ReturnType<typeof loadDeck>>;
 
-export async function createPresentation(app: App, template?: TFile) {
+export async function createPresentation(app: App, template?: TFile, destination?: {folder:string; title?:string}) {
   let bytes: Uint8Array;
   if (template) {
     const opened = await openOffice(app.vault,fileRef(template));
@@ -23,9 +23,11 @@ export async function createPresentation(app: App, template?: TFile) {
     const check = parseDeck(bytes,template.basename);
     try { void check.deck.slides[0].shapes; } finally { check.pkg.dispose(); }
   } else bytes = blankPresentation();
-  const parent = template?.parent ?? app.fileManager.getNewFileParent('');
-  const path = (parent.isRoot() ? '' : parent.path+'/') + (template?.basename ?? '새 프레젠테이션')+'.pptx';
-  return createUnique(app.vault,path,bytes);
+  const folder = destination?.folder ?? template?.parent?.path ?? app.fileManager.getNewFileParent('').path;
+  const title = destination?.title ?? template?.basename ?? '새 프레젠테이션';
+  const path = (folder && folder !== '/' ? folder+'/' : '') + title+'.pptx';
+  if (destination?.title) await ensureParent(app.vault,path);
+  return createUnique(app.vault,path,bytes,destination?.title !== undefined);
 }
 
 export async function exportOffice(app: App, loaded: LoadedDeck, index?: number) {

@@ -1,6 +1,8 @@
 import type { Row } from '../core/markdown/serialize';
 import type { EditorSelection } from './keys';
 import { placeSelection, readSelection } from './selection';
+import { isPresentation } from '../core/noteTree';
+import { noteFiles } from './paste';
 
 interface Outline {
   rows: Row[];
@@ -10,7 +12,7 @@ interface Outline {
 
 // MI_Planner f04aa8c web/js/note.js:296–313,340–347,432–438,644–659.
 export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline: () => Outline,
-  enabled: () => boolean, redraw: (cursor?: EditorSelection) => void) {
+  enabled: () => boolean, redraw: (cursor?: EditorSelection) => void, office: () => boolean) {
   const doc = root.ownerDocument;
   const view = doc.defaultView!;
   const bind = { signal };
@@ -79,25 +81,33 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
     button.click();
   },bind);
   root.addEventListener('dragover', e => {
-    if (enabled() && [...e.dataTransfer?.items ?? []].some(item => item.type.startsWith('image/'))) e.preventDefault();
+    // Drag data is protected until drop. Explorer can omit the MIME type.
+    if (enabled() && [...e.dataTransfer?.items ?? []].some(item =>
+      item.type.startsWith('image/') || office() && item.kind === 'file')) e.preventDefault();
   },bind);
   root.addEventListener('drop', event => {
     const target = event.target as Element;
     if (!enabled() || target.closest('[data-excel-slot]')) return;
-    const images = [...event.dataTransfer?.files ?? []].filter(file => file.type.startsWith('image/'));
-    if (!images.length) return;
+    const files = event.dataTransfer && noteFiles(event.dataTransfer,office());
+    if (!files?.length) return;
+    const batch = files.some(file => isPresentation(file.name));
     event.preventDefault();
     event.stopPropagation();
     root.focus();
     const { rows } = outline();
     const index = rows.findIndex(row => row.id === Number(target.closest<HTMLElement>('[data-row]')?.dataset.row));
-    if (index >= 0 && target.closest('.le-l')?.querySelector('.le-t')) {
-      const point = { index,offset:target.closest('.le-l')!.querySelector('.le-t')!.textContent?.length ?? 0 };
-      placeSelection(root,rows,{start:point,end:point});
+    const text = target.closest('.le-l')?.querySelector('.le-t');
+    if (index >= 0 && text) {
+      const range = batch && doc.caretRangeFromPoint(event.clientX,event.clientY);
+      if (range && text.contains(range.startContainer)) doc.getSelection()?.collapse(range.startContainer,range.startOffset);
+      else {
+        const point = { index,offset:text.textContent?.length ?? 0 };
+        placeSelection(root,rows,{start:point,end:point});
+      }
     } else if (!readSelection(root,rows)) root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
-    for (const file of images) {
+    for (const group of batch ? [files] : files.map(file => [file])) {
       const transfer = new view.DataTransfer();
-      transfer.items.add(file);
+      for (const file of group) transfer.items.add(file);
       root.dispatchEvent(new view.ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
     }
   },bind);

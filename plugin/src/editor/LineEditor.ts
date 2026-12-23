@@ -8,6 +8,7 @@ import { commitJournal } from '../actions';
 import { promoteLine } from './ribbonPromote';
 import type { Context } from '../contract';
 import { newJournal } from '../core/journal/link';
+import { isPresentation } from '../core/noteTree';
 import { plainText, serializeInline, sliceInline, styledChars, emptyStyle } from '../core/markdown/inline';
 import { parseLine } from '../core/markdown/lines';
 import { escapeHtml } from '../core/markdown/sanitize';
@@ -28,8 +29,8 @@ import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeIm
   writeImageClipboard } from './images';
 import { caret, editable, insertMathBlock, keyAction, removeSelection, routePaletteKey, runStructural, samePoint, visibleLength,
   type EditorSelection } from './keys';
-import { completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
-import { clipboardImage, clipboardMarkdown } from './paste';
+import { completeLink, completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
+import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles } from './paste';
 import { EditorSave, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
 import { atVisualEdge, placeSelection, readSelection, rowText, withFocus } from './selection';
 import { button, completionMarkup, editorMarkup } from './lineEditor/markup';
@@ -183,7 +184,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   function enabled(): boolean { return !busy && !closed && !raw; }
 
-  const math = editorMath(root, () => model, abort.signal, () => enabled() && !composing && !composingRelease);
+  const math = editorMath(root, () => model, abort.signal, () => enabled() && !composing && !composingRelease, ctx);
 
   const excel = excelEditor(shell, root, {
     model: () => model, enabled, history, notify: message => ctx.notify(message),
@@ -209,7 +210,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     () => ({ rows: model.rows, sections: shown, folds }), () => enabled() && !composing, selection => {
       draw(selection);
       void saveFolds(ctx, path, model.rows, folds).catch(error => notify(error, '접힘을 저장하지 못했어요.'));
-    }) : undefined;
+    }, () => ctx.officeEnabled !== false) : undefined;
 
   function jumpToHeading(id: number) {
     if (!enabled() || composing || composingRelease) return;
@@ -274,7 +275,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const text = rowText(root, model.rows, index);
       const row = model.rows[index];
       if (text && editable(row)) {
-        text.innerHTML = (math.inBlock(index) ? escapeHtml(row.text) : richText(row.text)) || '<br>';
+        text.innerHTML = (math.inBlock(index) ? escapeHtml(row.text) : richText(row,ctx)) || '<br>';
         math.changed(index, row.text);
         if (row.kind.startsWith('h')) updateOutline();
         placeSelection(root, model.rows, selection);
@@ -404,10 +405,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         .catch(error => notify(error,'명령을 넣지 못했어요. 본문을 확인하세요.'));
       return;
     }
-    const target = item.target;
-    const chars = styledChars(row.text);
-    row.text = serializeInline([...chars.slice(0, start), ...styledChars('[[' + target + ']]'), ...chars.slice(end)]);
-    changed(caret(rowIndex, start + target.length), true);
+    const completed = completeLink(row.text,start,end,item);
+    row.text = completed.text;
+    changed(caret(rowIndex, completed.offset), true);
   }
 
   function insertText(selection: EditorSelection, text: string): void {
@@ -821,6 +821,42 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const selection = getSelection();
     if (!enabled() || !event.clipboardData) return;
     const embed = event.clipboardData.getData('text/plain');
+    const files = note && ctx.officeEnabled !== false ? noteFiles(event.clipboardData,true) : [];
+    if (files.some(file => isPresentation(file.name))) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (composing || composingRelease || selectedImage || (!selection && model.rows.length)) return;
+      if (selection && excel.paste(event.clipboardData,selection.start.index,formatEnabled)) return;
+      // Copy the entire batch before replacing any text. A later selection must
+      // never be deleted while a large attachment is being written.
+      const before = writeDocument(model);
+      imageSequence = imageSequence.then(async () => {
+        let md: string;
+        try {
+          md = await attachNoteFiles(ctx.data,files);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : '저장 공간과 폴더 권한을 확인하세요.';
+          ctx.notify('PPT 첨부를 복사하지 못했어요. ' + reason);
+          return;
+        }
+        if (composing || composingRelease || writeDocument(model) !== before) {
+          ctx.notify('편집 중에 본문이 바뀌었어요. MI/첨부에서 파일을 다시 연결하세요.');
+          return;
+        }
+        const anchor = selection ? model.rows[selection.start.index] : undefined;
+        if (selection && samePoint(selection.start,selection.end) && !selection.start.offset && editable(anchor)) {
+          // Keep the original list marker, issue and heading on the line after the cards.
+          const cards = md.split('\n').map(text => makeRow({text,depth:anchor.depth},model.eol));
+          model.rows.splice(selection.start.index,0,...cards);
+          changed(caret(selection.start.index + cards.length));
+        } else {
+          if (!selection) model.rows.push(makeRow());
+          insertMarkdown(selection ?? caret(0),md,true);
+        }
+        if (closed) await save.flush();
+      }).catch(error => notify(error,'첨부 링크를 넣지 못했어요. MI/첨부를 확인하세요.'));
+      return;
+    }
     if (!selectedImage && !event.clipboardData.getData('application/x-mi-lines') &&
         (selection ? samePoint(selection.start, selection.end) : !model.rows.length) &&
         embed.startsWith('![[') && parseImage(embed) && !/[\r\n]/.test(embed)) {
@@ -1204,7 +1240,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }, bind);
   shell.addEventListener('pointerover', event => {
     const link = dndFix(event)?.closest<HTMLElement>('[data-link],.tchip');
-    if (!link) return;
+    if (!link || link.hasAttribute('data-office-embed')) return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
       if (!link.isConnected) return;

@@ -97,3 +97,14 @@ test('a stale issue number in a preview aborts before any write', async () => {
   await assert.rejects(createIssuePage(ctx, '분류', '자료/T-0008', { id:'T-0008', title:'분류' }), /번호가 바뀌었어요/);
   assert.equal(commits,0);
 });
+
+test('WP-57 · PPT leaves count in confirmation and cannot protect or replace the last root',()=>{
+  const deck=root+'폴더/하위/발표.pptx';
+  const nodes=noteTree([],{},[deck,root+'자료.pptx']);
+  const family=pageFamily(nodes,root+'폴더');
+  assert.equal(family.count,2);
+  assert.deepEqual(family.presentations,[deck]);
+  assert.match(family.blocked,/하나/);
+  assert.equal(pageFamily(nodes,root+'자료.pptx').blocked,'');
+  assert.equal(pageFamily(nodes,deck).outdent,true);
+});

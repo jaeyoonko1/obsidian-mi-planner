@@ -17,6 +17,9 @@ export interface Selection { note?:string; issue?:string; step?:string; plan?:st
 export type Write = {path:string; text:string; expected:string|null} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string }
 interface TreeFiles {
+ presentations:ReadonlySet<string>;
+ setPresentationGuard(flush:(path:string)=>Promise<void>):void;
+ trashBranch(path:string,files:string[],order:Write):Promise<void>;
  kind(path:string):'file'|'folder'|undefined;
  moving():boolean;
  canReplay(redo:boolean):boolean;
@@ -33,6 +36,7 @@ export interface Data {
  listBoardIds():Promise<string[]>;
  reviewBoardViews():Promise<boolean>;
  tree?: TreeFiles;
+ presentationPaths?():Iterable<string>;
  captureUndo?(createdPath?: string): { label: string; run(): Promise<void> } | undefined;
  issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
  linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
@@ -48,6 +52,12 @@ export interface Data {
  subscribe(fn:(path:string)=>void):()=>void
 }
 export interface Context {
+ readonly officeEnabled?:boolean;
+ office?: {
+   open(path:string):Promise<void>;
+   create(folder:string,title?:string,template?:string):Promise<string>;
+   flush(path:string):Promise<void>;
+ };
  mountOffice?(root:HTMLElement,path:string,signal:AbortSignal):void;
  data:Data; today:string; me:string; selection:Selection;
  open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;

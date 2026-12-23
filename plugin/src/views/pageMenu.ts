@@ -119,6 +119,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
     }
     const family = journal ? undefined : pageFamily(nodes, path);
     const note = family?.node.note;
+    const ppt = family?.node.ppt;
     const toggle = async () => (await liveRow()).querySelector<HTMLElement>('.tw')?.click();
     const opened = row.getAttribute('aria-expanded') === 'true';
     const moves: Item[] = family ? [
@@ -127,19 +128,21 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
       { title: '아래로', glyph: 'move', disabled: !family.next ? '맨 아래예요.' : '',
         run: () => moveEntry(ctx, path, family.next.path, 'a') },
     ] : [];
-    if (family && !family.root) moves.push(
+    if (family && (!family.root || ppt)) moves.push(
       { title: '한 단계 바깥으로', glyph: 'back', disabled: family.outdent ? '' : '상위 트리 안에서만 옮겨요.',
         run: () => moveEntry(ctx, path, family.parent.path, 'a') },
-      { title: '앞 페이지 안으로', glyph: 'sub', disabled: family.prev ? '' : '앞에 페이지가 없어요.',
+      { title: '앞 페이지 안으로', glyph: 'sub', disabled: family.prev?.ppt ? 'PPT에는 하위 페이지를 넣을 수 없어요.' : family.prev ? '' : '앞에 페이지가 없어요.',
         run: () => moveEntry(ctx, path, family.prev.path, 'in') });
     const items: Item[] = [
       { title: '열기', glyph: 'file', hint: 'Enter', run: async () => (await liveRow()).click() },
+    ];
+    if (!ppt) items.push(
       { title: '새 하위 노트', glyph: 'plus', run: () => newChild(ctx, path) },
       { title: '새 하위 페이지', glyph: 'sub', run: () => showNewPage(ctx, path) },
-    ];
+    );
     if (note) items.push({ title: '노트 아이콘 변경', glyph: 'star',
       run: async () => openNoteIconPicker(ctx, note.id, await liveRow()) });
-    if (!journal && !note && !row.dataset.toggle) items.push({ title: '폴더 노트 만들기', glyph: 'folder', run: async () => {
+    if (!ppt && !journal && !note && !row.dataset.toggle) items.push({ title: '폴더 노트 만들기', glyph: 'folder', run: async () => {
       const folder = await ensureFolderNote(ctx, path);
       const body = [...ctx.data.notes.values()].find(n => n.path === folderBody(folder));
       if (body) ctx.open('note', body.id);
@@ -157,12 +160,13 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
       ctx.notify('페이지 경로를 복사했어요.');
     } }, { title: '휴지통으로 이동', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
       run: () => showDialog(root, '휴지통으로 이동', '<p>‘' + esc(family!.node.name) + '’ 페이지' +
-        (family!.count ? '와 하위 ' + family!.count + '개' : '') + '를 휴지통으로 옮겨요.</p>', async () => {
+        (family!.count ? '와 하위 ' + family!.count + '개' : '') + '를 휴지통으로 옮겨요.</p>' +
+        (family!.presentations.length ? '<p>PPT ' + family!.presentations.length + '개가 포함돼요. 복구하려면 휴지통에서 꺼내세요.</p>' : ''), async () => {
         const fresh = pageFamily(await pageNodes(ctx), path);
         if (fresh.blocked) throw Error(fresh.blocked);
         if (fresh.count !== family!.count || fresh.node.note?.id !== note?.id) throw Error('페이지가 바뀌었어요. 트리에서 다시 확인하세요.');
-        await trashEntry(ctx, path);
-        offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
+        if (await trashEntry(ctx, path, family!.presentations)) offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
+        else ctx.notify('휴지통으로 옮겼어요. 복구하려면 휴지통에서 꺼내세요.');
       }, '휴지통으로 이동') });
     doc.querySelector('.mi-page-menu.mi-closing')?.remove();
     const menu = doc.createElement('div');

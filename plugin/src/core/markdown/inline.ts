@@ -1,5 +1,6 @@
 import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from './sanitize';
 import { inlineMath, mathBlocks } from './math';
+import { standalonePresentation } from './lines';
 
 export interface Style {
   bold: boolean; italic: boolean; strike: boolean; underline: boolean;
@@ -245,14 +246,15 @@ function idHtml(text: string): string {
     '<button type="button" class="idl" data-link="' + id + '" title="Ctrl+클릭으로 열기">' + id + '</button>');
 }
 
-export function inlineToHtml(text: string, interactive = true): string {
+export function inlineToHtml(text: string, interactive = true, autoSlides = true): string {
+  const slide = interactive && autoSlides && standalonePresentation(text);
   return runs(styledChars(text)).map(({ text: value, style, atom }) => {
     let html = interactive && !atom ? idHtml(value) : escapeHtml(value);
     if (atom?.kind === 'code') html = '<code>' + html + '</code>';
     if (atom?.kind === 'math') html = '<span class="mi-math-source">' + html + '</span>';
     if (interactive && atom && atom.kind !== 'code' && atom.kind !== 'math') html = '<button type="button" class="' +
       (atom.kind === 'wiki' ? 'wl' : 'wl md-link') + '" data-link="' + escapeHtml(atom.target) +
-      (atom.raw.startsWith('![[') ? '" data-office-embed title="프레젠테이션 열기">' :
+      (atom.raw.startsWith('![[') || atom.target === slide ? '" data-office-embed title="프레젠테이션 열기">' :
         '" title="Ctrl+클릭으로 열기">') + html + '</button>';
     if (style.bold) html = '<b>' + html + '</b>';
     if (style.italic) html = '<i>' + html + '</i>';

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { App } from 'obsidian';
 import type { TreeMove, Write } from '../contract';
 import { todayInSeoul } from '../core/dates';
+import { isPresentation, notesRoot } from '../core/noteTree';
 import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
@@ -20,6 +21,7 @@ function hidden(path: string): boolean {
 
 export class Store {
   private queue = Promise.resolve();
+  flushPresentations?: (path:string) => Promise<void>;
   private readonly past: HistoryEntry[] = [];
   private readonly future: HistoryEntry[] = [];
 
@@ -239,8 +241,38 @@ export class Store {
     await this.recordRecovery(randomUUID(), { label, draft });
   }
 
+  // Trash a mixed subtree in one native operation. Never serialize binary data into history.
+  trashBranch(path:string, files:string[], order:Write):Promise<void> {
+    return this.enqueue(async () => {
+      assertVaultPath(path);
+      const {vault} = this.app;
+      const entry = vault.getAbstractFileByPath(path);
+      if (!entry || !path.startsWith(notesRoot + '/') || !files.some(isPresentation)) {
+        throw new Error('페이지가 이동했어요. 트리를 다시 확인하세요.');
+      }
+      await this.flushPresentations?.(path);
+      await this.commitQueued('페이지 휴지통', [order], undefined, async () => {
+        const expected = new Set(files);
+        async function check(dir:string) {
+          const contents = await vault.adapter.list(dir);
+          for (const file of contents.files) {
+            if (!expected.delete(file)) throw new Error('트리에 없는 파일이 있어요. 탐색기에서 폴더를 확인하세요.');
+          }
+          for (const child of contents.folders) await check(child);
+        }
+        if ('children' in entry) await check(path);
+        else expected.delete(path);
+        if (expected.size || entry.path !== path || !vault.getAbstractFileByPath(path)) {
+          throw new Error('페이지가 바뀌었어요. 트리에서 다시 확인하세요.');
+        }
+        await vault.trash(entry,false);
+        if (vault.getAbstractFileByPath(path)) throw Error('휴지통으로 옮기지 못했어요. 파일과 권한을 확인하세요.');
+      });
+    });
+  }
+
   /** Called by jobs already inside the store queue. */
-  async commitQueued(label: string, writes: Write[], moves?: TreeMove[]): Promise<void> {
+  async commitQueued(label: string, writes: Write[], moves?: TreeMove[], trash?: () => Promise<void>): Promise<void> {
     if (!writes.length && !moves?.length) return;
     const paths = new Set<string>();
     for (const write of writes) {
@@ -271,11 +303,13 @@ export class Store {
         const after = await this.apply(write, before);
         if (before !== after) changes.push({ path: write.path, before, after });
       }
+      await trash?.();
     } catch (error) {
       await this.rollback(changes, error);
       throw error;
     }
-    if (changes.length || moves?.length) {
+    if (trash) this.future.length = 0;
+    else if (changes.length || moves?.length) {
       this.past.push({ label, changes, moves });
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
       this.future.length = 0;
@@ -324,6 +358,7 @@ export class Store {
         if (path.split('/').some(part => !part || part.startsWith('.')) || /[\\:\x00-\x1f]/.test(path)
           || /^MI\/(보관|첨부)\//.test(path)) throw new Error('노트 경로를 확인하세요.');
       }
+      await this.flushPresentations?.(src);
       const file = vault.getAbstractFileByPath(src);
       if (!file || vault.getAbstractFileByPath(dst)) throw new Error('이동할 파일 또는 같은 이름의 항목을 확인하세요. (' + dst + ')');
       const created = create && !reverse ? await vault.createFolder(create) : undefined;

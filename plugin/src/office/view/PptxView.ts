@@ -29,7 +29,8 @@ import {
 	selectedShapes,
 	ungroupSelection,
 } from "../edit/commands";
-import { applyParagraphFormatAt, hyperlinkState, setHyperlink } from "../edit/formatCommands";
+import { restoreTextRange, saveTextRange } from "../edit/textSelection";
+import { applyParagraphFormatAt, applyTextFormat, hyperlinkState, setHyperlink, textState } from "../edit/formatCommands";
 import { insertPicture, insertTable } from "../edit/insertCommands";
 import { TableSelection } from "../edit/tableCommands";
 import {
@@ -124,6 +125,11 @@ export class PptxView extends FileView {
 			if (!this.loaded) return;
 			if (!event.isComposing && event.keyCode !== 229) void this.save();
 			return false;
+		});
+		// Obsidian's own Mod+D/F/B/I hotkeys also run first and swallow the key.
+		for (const key of ["d", "f", "b", "i", "u"]) this.scope.register(["Mod"], key, (event) => {
+			this.onKeyDown(event);
+			if (event.defaultPrevented) return false;
 		});
 		this.selection.onChange(() => {
 			this.tableSelection.retain(this.selection.ids);
@@ -721,12 +727,29 @@ export class PptxView extends FileView {
 			new Notice("문서 권한으로 복사할 수 없어요.");
 			return;
 		}
+		// Typing lives only in the DOM until it is committed, so commit it before a
+		// command reads the document, then put the selection and the caret back.
+		const box = this.editController?.box ?? null;
+		const shapeId = box?.closest<HTMLElement>("[data-shape-id]")?.dataset.shapeId;
+		const range = box && saveTextRange(box);
+		if (box) this.editController?.commit();
+		const cell = box?.closest<HTMLElement>("[data-cell-row]")?.dataset;
+		const editable = () => shapeId === undefined ? null : !cell ? this.editableBoxOf(shapeId)
+			: this.activeSlideEl?.querySelector<HTMLElement>(`[data-shape-id="${CSS.escape(shapeId)}"] [data-cell-row="${cell.cellRow}"][data-cell-col="${cell.cellCol}"] [data-editable="1"]`) ?? null;
+		const committed = range ? editable() : null;
+		if (committed && range) restoreTextRange(committed, range);
 		const ctx = this.context();
 		if (!ctx) return;
 		try {
 			fn(ctx);
 		} catch (error) {
 			new Notice(t("notice.editFailed", { message: (error as Error).message }), 8000);
+		}
+		const resumed = range && shapeId !== undefined && this.selection.ids.size === 1 && this.selection.has(shapeId)
+			? editable() : null;
+		if (resumed && range) {
+			this.editController?.beginAtEnd(resumed);
+			restoreTextRange(resumed, range);
 		}
 		this.scheduleUi();
 	}
@@ -1182,6 +1205,13 @@ export class PptxView extends FileView {
 			void this.save();
 			return;
 		}
+		const style = ({ b: "bold", i: "italic", u: "underline" } as const)[key];
+		if (style && !event.shiftKey && !event.altKey) {
+			event.preventDefault();
+			event.stopPropagation();
+			this.run((ctx) => applyTextFormat(ctx, { [style]: !(textState(ctx)?.[style] ?? false) }, t(`cmd.${style}`)));
+			return;
+		}
 		if (this.editController?.isEditing) return;
 
 		const handlers: Record<string, () => void> = {
@@ -1214,6 +1244,14 @@ export class PptxView extends FileView {
 	}
 
 	// ---------------------------------------------------------------- save
+
+	async flushForMove(): Promise<boolean> {
+		if (this.closing) return false;
+		this.editController?.commit();
+		if (this.saving && !await this.saving) return false;
+		if (this.hasUnsavedChanges) await this.save();
+		return !this.closing && !this.hasUnsavedChanges && !this.editController?.isEditing;
+	}
 
 	async save(): Promise<void> {
 		if (!this.loaded?.policy.edit || this.closing) return;

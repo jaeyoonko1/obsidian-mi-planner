@@ -46,7 +46,16 @@ export function explorerNotes(plugin: Plugin, ctx: Context, settings: () => MiSe
   }
 
   plugin.registerEvent(workspace.on('file-menu', (menu, entry, source) => {
-    if (!source.startsWith('file-explorer') || !inScope(entry.path)) return;
+    if (!source.startsWith('file-explorer')) return;
+    const office = ctx.office;
+    if (entry instanceof TFolder && office && settings().officeEnabled) {
+      menu.addItem(option => option.setTitle('새 프레젠테이션').setIcon('presentation').onClick(() => {
+        if (entry.isRoot() || vault.getFolderByPath(entry.path) === entry) {
+          run(() => office.create(entry.path), 'PPT를 만들지 못했어요. 폴더 권한을 확인하세요.');
+        }
+      }));
+    }
+    if (!inScope(entry.path)) return;
     const folder = entry instanceof TFolder;
     if (!folder && (!(entry instanceof TFile) || entry.extension !== 'md')) return;
     const initial = entry.path;

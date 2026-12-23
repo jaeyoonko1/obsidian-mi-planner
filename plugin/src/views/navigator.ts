@@ -1,5 +1,5 @@
 import type { Data, Kind, Note, Plan, Render } from '../contract';
-import { dirname, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
+import { dirname, isBranch, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
 import { boardPath, parseBoard, type BoardScope } from '../core/structure/boards';
 import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry } from '../data/folderNotes';
@@ -107,7 +107,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   const orderText = await data.read(treePath);
   if (!host.isConnected || updates.get(host) !== enqueue || data !== ctx.data) return;
   let order = orderText ? JSON.parse(orderText) as FolderOrder : {};
-  let nodes = noteTree(data.notes.values(), order);
+  let nodes = noteTree(data.notes.values(), order, data.tree?.presentations);
   const display = new Map<string, Note>();
   function snapshot() {
     display.clear();
@@ -305,7 +305,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     function flatten(parent: Node, depth:number) {
       for (const node of parent.children) {
         visible.push({node,depth});
-        if (node.note?.path !== node.path && open.has(node.path)) flatten(node,depth+1);
+        if (isBranch(node) && open.has(node.path)) flatten(node,depth+1);
       }
     }
     flatten(nodes.get(notesRoot)!,0);
@@ -320,14 +320,14 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       treeRow(0,'folder',titles[workRoot] || 'MI 공정업무','data-root="' + workRoot + '"',false,false,'만들기') }]);
   }
   const renderRow = ({node,depth}:typeof visible[number]) => {
-    const folder = node.note?.path !== node.path;
+    const folder = isBranch(node);
     const page = node.note?.page;
-    const tag = [node.note?.issue, page === 'html' ? 'HTML' : page === 'table' ? '표' : '',
+    const tag = [node.ppt ? 'PPT' : node.note?.issue, page === 'html' ? 'HTML' : page === 'table' ? '표' : '',
       automatic.has(node.path) ? '자동' : ''].filter(Boolean).join(' · ');
-    const row = treeRow(depth, page === 'html' ? 'code' : page === 'table' ? 'table' : node.note ? 'file' : 'folder',
+    const row = treeRow(depth, node.ppt ? 'presentation' : page === 'html' ? 'code' : page === 'table' ? 'table' : node.note ? 'file' : 'folder',
       titles[node.path] || node.name, `data-node="${esc(node.path)}"${folder && node.note ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
       folder, open.has(node.path), esc(tag), node.note?.id);
-    return '<div class="mi-tree-line">' + (node.note && ctx.selection.note === node.note.id ? row.replace('class="tr"', 'class="tr on"') : row) + childTool(node.path) + '</div>';
+    return '<div class="mi-tree-line">' + (node.note && ctx.selection.note === node.note.id ? row.replace('class="tr"', 'class="tr on"') : row) + (node.ppt ? '' : childTool(node.path)) + '</div>';
   };
 
   function paintNotes() {
@@ -360,7 +360,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const index = visible.findIndex(item=>item.node.path===path);
     if (index < 0) return;
     const target = visible[index].node;
-    const folder = target.note?.path !== path;
+    const folder = isBranch(target);
     if ((key === 'ArrowRight' && folder && !open.has(path)) || (key === 'ArrowLeft' && folder && open.has(path))) {
       toggle(path);
       findRow(path)?.focus();
@@ -423,6 +423,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (d.toggle) toggle(d.toggle);
     if (d.node) {
       const node = nodes.get(d.node);
+      if (node?.ppt) {
+        if (ctx.office) void ctx.office.open(node.path);
+        else ctx.notify('설정에서 프레젠테이션 편집기를 켜고 플러그인을 다시 시작하세요.');
+        return;
+      }
       if (node?.note && !(node.note.path !== node.path && (event.target as Element).closest('.tw'))) {
         ctx.open('note', node.note.id);
       }
@@ -468,7 +473,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   }
   function hit(event:DragEvent, row:HTMLElement) {
     const rect = row.getBoundingClientRect();
-    return zone((event.clientY - rect.top) / rect.height);
+    const hit = zone((event.clientY - rect.top) / rect.height);
+    return hit === 'in' && nodes.get(row.dataset.node!)?.ppt ? 'a' : hit;
   }
   function over(event: DragEvent) {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
@@ -492,8 +498,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const root = host.closest<HTMLElement>('.mi-root');
     root?.focus({preventScroll:true});
     void moveEntry(ctx,source.path,target.path,hit(event,row)).then(path => {
-      requestAnimationFrame(() => root?.querySelector<HTMLElement>('[data-node="' + CSS.escape(path) + '"]')?.focus({preventScroll:true}));
-
+      requestAnimationFrame(() => {
+        // The user may already be working elsewhere by the time the move lands.
+        if (root?.contains(host.ownerDocument.activeElement))
+          root.querySelector<HTMLElement>('[data-node="' + CSS.escape(path) + '"]')?.focus({preventScroll:true});
+      });
     }).catch(error => {
       console.error('MI Planner could not move a navigator entry.', error);
       ctx.notify(error instanceof Error ? error.message : '노트를 옮기지 못했어요. 대상 폴더를 확인하세요.');
@@ -529,7 +538,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   }
 
   function rebuild() {
-    nodes = noteTree(data.notes.values(), order);
+    nodes = noteTree(data.notes.values(), order, data.tree?.presentations);
     branches = noteBranchPaths(nodes);
     snapshot();
     automatic = new Set(data.state<string[]>('autoPageFolders', []));

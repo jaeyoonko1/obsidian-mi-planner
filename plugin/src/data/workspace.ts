@@ -9,7 +9,7 @@ import { assertVaultPath, Conflict } from './conflict';
 import { splitDocument, type Yaml } from './document';
 import { Plans } from './plans';
 import { Store } from './store';
-import { readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
+import { isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
 
 const STATE = 'MI/.mi/state.json';
 const INDEX = 'MI/.mi/cache/index.json';
@@ -46,6 +46,23 @@ function snapshotEntry(value: unknown): value is SnapshotEntry {
 export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml): Promise<Data> {
   const issues = new Map<string, Issue>();
   const notes = new Map<string, Note>();
+  const presentations = new Set<string>();
+  // Link completion includes attachments and decks outside the MI note tree.
+  const decks = new Map<string, { file:TFile; title:string; search:string }>();
+  function indexDeck(file:TFile) {
+    if (!isPresentation(file.path)) return;
+    const search = file.path.normalize('NFC').toLowerCase();
+    decks.set(file.path, {file, search, title:titleOf(search)});
+  }
+  const inTree = (path:string) => path.startsWith(notesRoot + '/') && isPresentation(path);
+  function indexPresentations() {
+    presentations.clear();
+    decks.clear();
+    for (const file of app.vault.getFiles?.() ?? []) {
+      indexDeck(file);
+      if (inTree(file.path)) presentations.add(file.path);
+    }
+  }
   const plans = new Map<string, Plan>();
   const plansByProduct = new Map<string, Set<string>>();
   const journals = new Map<string, string>();
@@ -273,6 +290,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   performance.measure('mi-planner:index:state', { start: readState });
   const scan = performance.now();
   let scanned = 0, missing = 0;
+  indexPresentations();
   for (const file of app.vault.getMarkdownFiles()) {
     if (!indexable(file.path)) continue;
     scanned++;
@@ -306,6 +324,12 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('create', file => {
+    if ('stat' in file) indexDeck(file as TFile);
+    if (inTree(file.path) && !('children' in file)) {
+      presentations.add(file.path);
+      notify(file.path);
+      return;
+    }
     if (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv') && !file.path.startsWith('MI/보관/')) {
       notify(file.path);
       return;
@@ -319,7 +343,13 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('delete', file => {
+    if ('children' in file) {
+      for (const path of decks.keys()) if (path.startsWith(file.path + '/')) decks.delete(path);
+    } else decks.delete(file.path);
     if (!file.path.startsWith('MI/') || file.path.startsWith('MI/.mi/') || file.path.startsWith('MI/보관/')) return;
+    if ('children' in file) {
+      for (const path of presentations) if (path.startsWith(file.path + '/')) presentations.delete(path);
+    } else if (presentations.delete(file.path)) { notify(file.path); return; }
     for (const path of pendingMetadata) if (path === file.path || path.startsWith(file.path + '/')) pendingMetadata.delete(path);
     for (const path of metadata.keys()) if (path.startsWith(file.path + '/')) forget(path);
     forget(file.path);
@@ -328,7 +358,18 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
+    const folder = 'children' in file;
+    if (folder) indexPresentations();
+    else {
+      decks.delete(oldPath);
+      indexDeck(file as TFile);
+    }
     if (!oldPath.startsWith('MI/') && !file.path.startsWith('MI/')) return;
+    if (!folder && (inTree(oldPath) || inTree(file.path))) {
+      presentations.delete(oldPath);
+      if (inTree(file.path)) presentations.add(file.path);
+    }
+    if (oldPath.startsWith(notesRoot + '/') && (folder || inTree(oldPath))) notify(oldPath);
     if (oldPath.endsWith('.steps.tsv')) notify(oldPath);
     for (const path of [...pendingMetadata]) {
       if (path !== oldPath && !path.startsWith(oldPath + '/')) continue;
@@ -337,12 +378,15 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       const moved = indexable(movedPath) && app.vault.getFileByPath(movedPath);
       if (moved) indexFromMetadata(moved);
     }
-    if (!store.moving && 'children' in file && oldPath.startsWith('MI/노트/')) {
+    if (!store.moving && (folder || inTree(oldPath)) && oldPath.startsWith(notesRoot + '/')) {
       const destination = file.path;
       void store.enqueue(async () => {
         const before = await store.read(treePath);
         if (!before) return;
-        const next = remap(JSON.parse(before) as FolderOrder, oldPath, destination);
+        const order = JSON.parse(before) as FolderOrder;
+        if (!folder && !(oldPath in order)) return;
+        if (!folder && !inTree(destination)) delete order[oldPath];
+        const next = remap(order, oldPath, destination);
         if (!destination.startsWith('MI/노트/')) for (const path of Object.keys(next)) {
           if (path === destination || path.startsWith(destination + '/')) delete next[path];
         }
@@ -363,7 +407,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
         notify(path);
       }
     }
-    const renamed = app.vault.getFileByPath(file.path);
+    const renamed = indexable(file.path) && app.vault.getFileByPath(file.path);
     const cache = renamed && app.metadataCache.getFileCache(renamed);
     if (renamed && cache) upsert(renamed, cache.frontmatter);
     scheduleSnapshot();
@@ -435,6 +479,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   workspaceYaml.set(issues, yaml);
   return {
     issues, notes, plans, journals,
+    presentationPaths: () => decks.keys(),
     recentFiles(limit, filter) {
       const top: RecentFile[] = [];
       if (!Number.isInteger(limit) || limit <= 0) return top;
@@ -452,10 +497,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       return top;
     },
     linkInfo(path) {
-      const record = indexed.get(path);
+      const record = indexed.get(path) ?? decks.get(path);
       if (!record) return;
       const { file, title, search } = record;
-      const duplicate = record.kind === 'note' && (noteTitles.get(title) ?? 0) > 1;
+      const duplicate = 'kind' in record && record.kind === 'note' && (noteTitles.get(title) ?? 0) > 1;
       return { title, search, recent: recentTime(file), duplicate };
     },
     async listBoardIds() {
@@ -477,6 +522,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       return ['default', ...[...names].sort()];
     },
     tree: {
+      presentations,
+      setPresentationGuard: flush => { store.flushPresentations = flush; },
+      trashBranch: (path, files, order) => store.trashBranch(path, files, order),
       kind: path => app.vault.getFolderByPath(path) ? 'folder' : app.vault.getFileByPath(path) ? 'file' : undefined,
       moving: () => store.moving,
       canReplay: redo => store.canReplayTree(redo),
@@ -585,6 +633,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       if (path === to) return;
       const entry = app.vault.getAbstractFileByPath(path);
       if (!entry || app.vault.getAbstractFileByPath(to)) throw new Error('이동할 파일과 대상 경로를 확인하세요.');
+      await store.flushPresentations?.(path);
       await store.ensureParent(to);
       await app.fileManager.renameFile(entry, to);
     }),

@@ -4,7 +4,9 @@ export const notesRoot = 'MI/노트';
 export const treePath = 'MI/.mi/tree.json';
 export type FolderOrder = Record<string, number>;
 export type Zone = 'in' | 'b' | 'a';
-export interface TreeNode { path: string; name: string; note?: Note; children: TreeNode[]; order: number }
+export interface TreeNode { path: string; name: string; note?: Note; ppt?: true; children: TreeNode[]; order: number }
+export const isPresentation = (path: string) => /\.pptx$/i.test(path);
+export const isBranch = (node: TreeNode) => !node.ppt && node.note?.path !== node.path;
 export const nodeKey = (node: TreeNode) => node.note?.id ?? node.path;
 export function sameNoteDisplay(previous: Note, current?: Note): boolean {
   return !!current && previous.path === current.path && previous.title === current.title &&
@@ -23,9 +25,10 @@ export function assertMove(source: string, target: string) {
 }
 
 export function available(path: string, occupied: (path:string)=>boolean, file = true) {
-  const stem = file ? path.replace(/\.md$/i,'') : path;
+  const extension = file ? path.match(/\.(?:pptx|md)$/i)?.[0] ?? '.md' : '';
+  const stem = extension && path.endsWith(extension) ? path.slice(0,-extension.length) : path;
   let result = path;
-  for (let n = 2; occupied(result); n++) result = stem + ' (' + n + ')' + (file ? '.md' : '');
+  for (let n = 2; occupied(result); n++) result = stem + ' (' + n + ')' + extension;
   return result;
 }
 
@@ -44,7 +47,13 @@ export function remap(order: FolderOrder, from: string, to: string) {
   return next;
 }
 
-export function noteTree(notes: Iterable<Note>, order: FolderOrder): Map<string, TreeNode> {
+function hasPresentationParent(path:string, live:ReadonlySet<string>) {
+  if (!live.size) return false;
+  for (let dir=dirname(path); dir; dir=dirname(dir)) if (live.has(dir)) return true;
+  return false;
+}
+
+export function noteTree(notes: Iterable<Note>, order: FolderOrder, presentations: Iterable<string> = []): Map<string, TreeNode> {
   const root: TreeNode = { path: notesRoot, name: '노트', children: [], order: 0 };
   const nodes = new Map<string, TreeNode>([[notesRoot, root]]);
   function folder(path: string): TreeNode {
@@ -55,7 +64,19 @@ export function noteTree(notes: Iterable<Note>, order: FolderOrder): Map<string,
     nodes.set(path, node);
     return node;
   }
-  for (const path of Object.keys(order)) if (path.startsWith(notesRoot + '/') && path.split('/').every(part => part && part !== '..' && part !== '.')) folder(path);
+  const live = new Set(presentations);
+  for (const path of Object.keys(order)) {
+    if (!path.startsWith(notesRoot + '/') || isPresentation(path)) continue;
+    if (path.split('/').every(part => part && part !== '..' && part !== '.') &&
+        !hasPresentationParent(path, live)) folder(path);
+  }
+  for (const path of live) {
+    if (!path.startsWith(notesRoot + '/') || !isPresentation(path)) continue;
+    const node: TreeNode = {path, name:basename(path).slice(0,-5), ppt:true, children:[],
+      order:order[path] ?? Number.MAX_SAFE_INTEGER};
+    folder(dirname(path)).children.push(node);
+    nodes.set(path,node);
+  }
   for (const note of notes) {
     if (!note.path.startsWith(notesRoot + '/')) continue;
     if (isBody(note.path)) {
@@ -73,7 +94,7 @@ export function noteTree(notes: Iterable<Note>, order: FolderOrder): Map<string,
 }
 
 export function noteBranchPaths(nodes: ReadonlyMap<string, TreeNode>): string[] {
-  return [...nodes.values()].filter(node => node.path !== notesRoot && node.note?.path !== node.path).map(node => node.path);
+  return [...nodes.values()].filter(node => node.path !== notesRoot && isBranch(node)).map(node => node.path);
 }
 
 export const noteIconGroups = [

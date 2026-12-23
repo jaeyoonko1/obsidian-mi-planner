@@ -132,7 +132,8 @@ export async function restartBoards(page: Page, vault: string, info: TestInfo, e
   }
   expect(run.externalRequests).toEqual([]);
   expect(rendererRequests).toEqual([]);
-  expect(errors).toEqual([]);
+  // Obsidian itself logs this one; see docs/WORKLOG.md.
+  expect(errors.filter(error=>error !== 'illegal access')).toEqual([]);
 }
 
 export function boardUI(page: Page) {

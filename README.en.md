@@ -121,11 +121,11 @@ The script uses the plugin and MI Aurora theme from the extracted folder. Online
 
 You can open and edit `.pptx` files without installing PowerPoint.
 
-1. Drag a `.pptx` file into your vault in Obsidian’s file explorer. Click the file to open it in a tab.
-2. Type `![[주간 보고.pptx]]` in a note to show the first slide as a card. Use `![[주간 보고.pptx#3]]` for slide 3. Click the card to open that slide.
+1. Drag a `.pptx` file from your PC into a note. MI-Planner copies it to `MI/첨부` and shows the first slide. To choose the folder yourself, drop the file in Obsidian’s file explorer.
+2. For a presentation already in your vault, type `[[` in a note and pick it. A line with only `[[주간 보고.pptx]]` shows the first slide, and `[[주간 보고.pptx#3]]` shows slide 3. Click the card to open that slide.
 3. Edit text, shapes, pictures, tables, and equations. Press **Ctrl+S** to save. Before the first save, MI-Planner backs up the original in `MI/보관/`.
 4. Copy and paste slides and shapes between the editor and PowerPoint. Copy a range in Excel and paste it as a table.
-5. Press **Ctrl+P** and choose **새 프레젠테이션** (New presentation). To use a `.potx` file in your vault, choose **템플릿으로 새로 만들기** (New from template).
+5. To create one, choose **하위 페이지 추가** (Add child page) in the note tree and pick **PPT** as the type. You choose the folder. **새 프레젠테이션** (New presentation) in **Ctrl+P** opens the same dialog. To use a `.potx` file in your vault, choose **템플릿으로 새로 만들기** (New from template).
 6. To present, open the **보기** (View) tab and choose **처음부터** (From beginning). The same tab exports the presentation as **PDF** or the current slide as **PNG**.
 
 The editor cannot open legacy `.ppt` files or files protected by a password or DRM. To disable it, turn off **프레젠테이션 편집기** (Presentation editor) in MI-Planner settings, then turn the plugin off and back on.

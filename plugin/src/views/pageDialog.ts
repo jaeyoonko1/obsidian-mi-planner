@@ -13,15 +13,19 @@ import { pageFolder, pageName, placement, previewFolders, systemRoot } from './p
 import { showDialog } from './structure';
 
 // MI_Planner f04aa8c web/js/pagedialog.js:16–261 and main.js:396–433.
+function findPageHost(doc = document) {
+  return doc.activeElement?.closest<HTMLElement>('.mi-root:not(.mi-status)') ||
+    [...doc.querySelectorAll<HTMLElement>('.mi-host-content > .mi-root')].find(root => root.getClientRects().length);
+}
+
 export function pageHost(doc = document): HTMLElement {
-  const root = doc.activeElement?.closest<HTMLElement>('.mi-root:not(.mi-status)') ||
-    doc.querySelector<HTMLElement>('[data-type="mi-nav"] .mi-root,.mod-root .mi-root');
+  const root = findPageHost(doc);
   if (!root) throw Error('MI 화면에서 다시 시도하세요.');
   return root;
 }
 
 export async function pageNodes(ctx: Context) {
-  return noteTree(ctx.data.notes.values(), JSON.parse(await ctx.data.read(treePath) ?? '{}'));
+  return noteTree(ctx.data.notes.values(), JSON.parse(await ctx.data.read(treePath) ?? '{}'), ctx.data.tree?.presentations);
 }
 
 export function pageError(ctx: Context, error: unknown) {
@@ -47,20 +51,27 @@ export function showNewPage(ctx: Context, folder = ''): void {
   void openSheet(ctx, { folder }).catch(error => pageError(ctx, error));
 }
 
+export function showPresentationPage(ctx: Context, template?: {path:string; basename:string}): boolean {
+  if (!findPageHost()) return false;
+  void openSheet(ctx, { ppt:true, template }).catch(error => pageError(ctx,error));
+  return true;
+}
+
 export function showIssuePage(ctx: Context, issue?: Issue, relocate = false): void {
   const existing = issue && [...ctx.data.notes.values()].find(note => note.issue === issue.id);
   if (existing && !relocate) { ctx.open('note', existing.id); return; }
   void openSheet(ctx, { issue, existing, task: true }).catch(error => pageError(ctx, error));
 }
 
-interface Options { issue?: Issue; existing?: Note; task?: boolean; folder?: string }
+interface Options { issue?: Issue; existing?: Note; task?: boolean; folder?: string;
+  ppt?: boolean; template?: {path:string; basename:string} }
 
-async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: Options) {
+async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt, template }: Options) {
   const { data, today } = ctx;
   if (folder && !folder.startsWith(notesRoot + '/')) throw Error('노트 트리에서 상위 페이지를 선택하세요.');
   const host = pageHost();
   const create = task && !issue;
-  const initial = existing?.title ?? issue?.title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '_').replace(/[. ]+$/, '') ?? '';
+  const initial = template?.basename ?? existing?.title ?? issue?.title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '_').replace(/[. ]+$/, '') ?? '';
   const [nodes, definitions, ids, steps] = await Promise.all([
     pageNodes(ctx), data.read(DEFINITIONS_PATH), create ? data.read('MI/.mi/ids.json') : null,
     issue?.step ? getStepIndex(data) : [],
@@ -73,14 +84,15 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
   const fields = create ? fieldList(config.fields).filter(f => f.options?.length) : [];
   const props: RecordFields = {};
   const defaults = data.state('quickAddRemember', true) ? data.state<RecordFields>('quickAddDefaults', {}) : {};
-  const state: Record<string, string> = { kind: 'note', mode: folder ? 'folder' : 'auto', planned: today };
+  const state: Record<string, string> = { kind: ppt ? 'ppt' : 'note', mode: folder ? 'folder' : 'auto', planned: today };
   const heading = existing ? '페이지 위치 변경' : create ? '할일 페이지 추가' : issue ? '페이지로 확장' :
     folder ? '하위 페이지 추가' : '새 페이지';
   const apply = existing ? '여기로 이동' : create ? '이슈와 페이지 만들기' : issue ? '페이지 만들기' : '만들기';
   const titleLabel = create ? '이슈 제목' : '페이지 제목';
   const title = '<label class="mi-dialog-label">' + titleLabel + '<input name="title" required aria-label="' + titleLabel +
     '" value="' + esc(initial) + '"' + (existing ? ' readonly' : '') + '></label>';
-  const kinds = group('종류', choice('kind','note','노트',true) + choice('kind','html','HTML') + choice('kind','table','표'));
+  const kinds = group('종류', choice('kind','note','노트',!ppt) + choice('kind','html','HTML') +
+    choice('kind','table','표') + (ctx.office && ctx.officeEnabled !== false && !task ? choice('kind','ppt','PPT',!!ppt) : ''));
   const values = group('하기로 한 날', choice('planned','','없음') + choice('planned',today,'오늘',true) +
     choice('planned',addDays(today,1),'내일')) + fields.map(field => {
       const value = defaults[field.key] ?? (field.key === 'f_product' ? defaults.product : undefined);
@@ -136,7 +148,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
       const target = destination();
       const name = input.value.trim() ? pageName(input.value) : '제목';
       const missing = previewFolders(target.folder, nodes);
-      const next = target.folder + '/' + (existing && existing.path !== nodePath(existing.path) ? name + '/' : '') + name + '.md';
+      const next = target.folder + '/' + (existing && existing.path !== nodePath(existing.path) ? name + '/' : '') + name + (state.kind === 'ppt' ? '.pptx' : '.md');
       preview.innerHTML = '<span class="meta">' + target.by + '</span><strong>' + esc(next) + '</strong>' +
         (missing.length ? '<span>새 폴더 ' + missing.length + '개 · ' + esc(missing.join(' › ')) + '</span>' : '');
       ok.disabled = submitting || !input.value.trim();
@@ -148,6 +160,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
     const items: string[] = [];
     function visit(parent: string) {
       for (const child of nodes.get(parent)?.children ?? []) {
+        if (child.ppt) continue;
         if (existing && child.path === nodePath(existing.path)) continue;
         const depth = child.path.split('/').length - 3;
         items.push('<button type="button" data-folder="' + esc(child.path) + '" aria-pressed="' +
@@ -196,6 +209,8 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
     submitting = true;
     try {
       const title = pageName(input.value);
+      const presentation = !task && state.kind === 'ppt';
+      if (presentation && (!ctx.office || ctx.officeEnabled === false)) throw Error('프레젠테이션 편집기를 켠 뒤 다시 시도하세요.');
       let target = pageFolder(destination().folder);
       const selected = state.mode === 'folder' && selectedPath ? selectedPath :
         !data.tree?.kind(target) && nodes.has(target + '.md') ? target + '.md' : target;
@@ -203,10 +218,11 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
       if (issue && !data.issues.has(issue.id)) throw Error('이슈가 사라졌어요. 구조에서 다시 확인하세요.');
       if (current && !existing) { ctx.open('note',current.id); return; }
       if (existing && current?.path !== existing.path) throw Error('페이지가 이동했어요. 다시 선택하세요.');
-      if (!existing && selected === target + '.md' && selected.endsWith('/' + title + '.md')) {
+      if (!presentation && !existing && selected === target + '.md' && selected.endsWith('/' + title + '.md')) {
         throw Error('상위 노트와 다른 제목을 입력하세요.');
       }
-      if (!existing && data.tree?.kind(target + '/' + title + '.md')) throw Error('같은 이름의 노트가 있어요. 제목을 바꾸세요.');
+      if (presentation && data.tree?.kind(target + '/' + title + '.pptx')) throw Error('같은 이름의 PPT가 있어요. 제목을 바꾸세요.');
+      if (!presentation && !existing && data.tree?.kind(target + '/' + title + '.md')) throw Error('같은 이름의 노트가 있어요. 제목을 바꾸세요.');
       if (selectedPath && state.mode === 'folder' && nodes.has(selectedPath) && !systemRoot(selectedPath) && !data.tree?.kind(selectedPath)) {
         throw Error('상위 항목을 찾을 수 없어요. 폴더 경로를 다시 확인하세요.');
       }
@@ -217,8 +233,10 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
         }
       }
       if (data.tree?.kind(selected) === 'file') target = await ensureFolderNote(ctx, selected);
-      let note: Note;
-      if (existing) {
+      let note: Note | undefined;
+      if (presentation) {
+        await ctx.office!.create(target,title,template?.path);
+      } else if (existing) {
         const source = nodePath(existing.path);
         if (dirname(source) !== target) {
           if (target !== notesRoot && !data.tree?.kind(target)) await ensureFolderNote(ctx, target);
@@ -237,6 +255,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '' }: O
       for (let dir = target; open && dir.startsWith(notesRoot + '/'); dir = dirname(dir)) open.add(dir);
       if (open) await data.remember('navigationOpen', [...open]).catch(error => pageError(ctx, error));
       ctx.refresh();
+      if (!note) return;
       ctx.open('note', note.id);
       if (!existing) ctx.notify((note.issue ? note.issue + ' · ' : '') + '페이지를 만들었어요.');
     } finally { submitting = false; }

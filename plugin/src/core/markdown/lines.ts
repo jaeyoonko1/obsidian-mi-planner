@@ -44,6 +44,13 @@ export function parseLine(raw: string): Line {
   return line;
 }
 
+export function standalonePresentation(raw: string): string | undefined {
+  if (!raw.includes('[[')) return;
+  const line = parseLine(raw);
+  if (line.link || line.kind.startsWith('h')) return;
+  return /^\[\[([^[\]\\|#\x00-\x1f]+\.pptx(?:#(?:\d+|id=\d+))?)\]\]$/i.exec(line.text.trim())?.[1];
+}
+
 export function buildLine(line: Line): string {
   const kind = line.mark && line.kind !== 'n' ? 'b' : line.kind;
   const prefix = kind === 'b' ? '- ' : kind === 'n' ? line.number + '. ' :

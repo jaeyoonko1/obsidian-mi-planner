@@ -11,6 +11,7 @@ export const MI_ICONS = {
   tree: "list-tree",
   box: "box",
   file: "file-text",
+  presentation: "presentation",
   folder: "folder",
   search: "search",
   plus: "plus",

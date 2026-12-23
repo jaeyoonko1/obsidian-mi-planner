@@ -342,6 +342,7 @@ export class NativeHost {
         if (!host.data) throw new Error('MI workspace data is not ready.');
         return host.data;
       },
+      get officeEnabled() { return options.settings().officeEnabled; },
       get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
       open: (kind: Kind, ref?: string): ReturnType<Context['open']> => host.run(host.open(kind, ref)),
       source: (path: string) => void host.run(host.source(path)),
@@ -542,8 +543,14 @@ export class NativeHost {
       const last = data.captureUndo?.();
       if (last?.label === label) undoToast(this.context, label, () => this.track(last.run()));
     };
+    if (this.context.office) data.tree?.setPresentationGuard(this.context.office.flush);
     this.data = { ...data,
-      tree: data.tree && { ...data.tree, apply: (moves, writes) => record(data.tree!.apply(moves,writes), '노트 트리 편집') },
+      tree: data.tree && { ...data.tree,
+        trashBranch: (...args) => {
+          dismissUndo(this.context);
+          return this.track(data.tree!.trashBranch(...args));
+        },
+        apply: (moves, writes) => record(data.tree!.apply(moves,writes), '노트 트리 편집') },
       commit: (label,writes) => record(data.commit(label,writes),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
       undo: () => { dismissUndo(this.context); return this.track(data.undo()); },
       redo: () => { dismissUndo(this.context); return this.track(data.redo()); },

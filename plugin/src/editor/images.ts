@@ -84,7 +84,7 @@ const extensions: Record<string, string> = {
   'image/bmp': 'bmp', 'image/avif': 'avif', 'image/x-icon': 'ico',
 };
 
-export async function attachClipboardImage(data: Data, file: File): Promise<string> {
+export async function attachClipboardImage(data: Pick<Data,'attach'>, file: File): Promise<string> {
   const extension = extensions[file.type];
   if (!extension) throw new Error('지원하는 이미지 형식으로 다시 붙여넣으세요.');
   const base = (file.name || '붙여넣은 이미지').replace(/\.[^.]+$/, '').replace(/^[. ]+|[. ]+$/g, '') || '이미지';

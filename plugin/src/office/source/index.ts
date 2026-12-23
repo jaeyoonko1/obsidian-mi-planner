@@ -44,8 +44,7 @@ async function read(vault: Vault, file: OfficeFileRef) {
   return new Uint8Array(await vault.readBinary(target));
 }
 
-async function backup(vault: Vault, file: OfficeFileRef, data: Uint8Array) {
-  const path = 'MI/보관/'+todayInSeoul()+'/'+randomUUID()+'/'+file.path;
+export async function ensureParent(vault: Vault, path: string) {
   let folder = '';
   for (const part of path.split('/').slice(0,-1)) {
     folder = folder ? folder+'/'+part : part;
@@ -53,10 +52,21 @@ async function backup(vault: Vault, file: OfficeFileRef, data: Uint8Array) {
     try { await vault.createFolder(folder); }
     catch (error) { if (!vault.getAbstractFileByPath(folder)) throw error; }
   }
+}
+
+async function backup(vault: Vault, file: OfficeFileRef, data: Uint8Array) {
+  const path = 'MI/보관/'+todayInSeoul()+'/'+randomUUID()+'/'+file.path;
+  await ensureParent(vault,path);
   await vault.createBinary(path,new Uint8Array(data).buffer);
 }
 
-export async function createUnique(vault: Vault, path: string, bytes: Uint8Array) {
+export async function createUnique(vault: Vault, path: string, bytes: Uint8Array, exact = false) {
+  if (exact) {
+    if (await vault.adapter?.exists(path) || vault.getAbstractFileByPath(path)) {
+      throw new Error('같은 이름의 PPT가 있어요. 제목을 바꾸세요.');
+    }
+    return vault.createBinary(path,new Uint8Array(bytes).buffer);
+  }
   let name = path;
   for (let n=2; vault.getAbstractFileByPath(name); n++) name = path.replace(/(\.[^.]+)$/, ' ('+n+')$1');
   return vault.createBinary(name, new Uint8Array(bytes).buffer);
@@ -109,7 +119,9 @@ function createVaultSource(vault: Vault, initial?: Uint8Array): OfficeSource {
 }
 
 export function fileRef(file: TFile): OfficeFileRef {
-  return { path:file.path, name:file.name, size:file.stat.size, mtime:file.stat.mtime };
+  // Obsidian mutates the same TFile when it or an ancestor moves.
+  return { get path() { return file.path; }, get name() { return file.name; },
+    get size() { return file.stat.size; }, get mtime() { return file.stat.mtime; } };
 }
 
 export async function openOffice(vault: Vault, file: OfficeFileRef) {
@@ -125,16 +137,16 @@ export async function openOffice(vault: Vault, file: OfficeFileRef) {
   let revision = opened.revision;
   let saved = policy.cache ? opened.bytes : null;
   return {
-    bytes:opened.bytes, policy, protected:source !== fallback, path:file.path,
+    bytes:opened.bytes, policy, protected:source !== fallback, get path() { return file.path; },
     async save(bytes: Uint8Array) {
       if (!policy.edit) throw new Error('읽기 전용 문서입니다.');
       const before = saved;
-      const result = await source.save(file,bytes,revision);
+      const result = await source.save({...file},bytes,revision);
       revision = result.revision;
       if (!before) return;
       saved = bytes;
       // Bind undo to this write, never a later session revision.
-      return async () => { await source.save(file,before,result.revision); };
+      return async () => { await source.save({...file},before,result.revision); };
     },
   };
 }

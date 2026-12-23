@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { moveEntry } from '../src/data/folderNotes';
-import { assertMove, available, conversion, folderBody, isBody, noteTree, treePath, zone } from '../src/core/noteTree';
+import { moveEntry, renameEntry, trashEntry } from '../src/data/folderNotes';
+import { noteBranchPaths, assertMove, available, conversion, folderBody, isBody, noteTree, treePath, zone } from '../src/core/noteTree';
 import type { Context } from '../src/contract';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
@@ -47,6 +47,10 @@ function fixture(initial: Record<string, string> = {}) {
     vaultEvents.emit('modify', abstract(path));
   };
   const adapter = {
+    list: async (dir:string) => ({
+      files:[...files.keys()].filter(p => p.slice(0,p.lastIndexOf('/'))===dir),
+      folders:[...folders].filter(p => p.slice(0,p.lastIndexOf('/'))===dir),
+    }),
     exists: async (path: string) => (requireInternal(path), files.has(path) || folders.has(path)),
     read: async (path: string) => (requireInternal(path), read(path)),
     mkdir: async (path: string) => { requireInternal(path); folders.add(path); },
@@ -66,6 +70,16 @@ function fixture(initial: Record<string, string> = {}) {
       getFileByPath: visibleFile,
       getFolderByPath: visibleFolder,
       getAbstractFileByPath: (path: string) => visibleFile(path) ?? visibleFolder(path),
+      getFiles: () => [...files.keys()].filter(path => !hide(path)).map(abstract),
+      trash: async ({path}: {path:string}, system:boolean) => {
+        assert.equal(system,false);
+        for (const key of [...files.keys()]) if (key === path || key.startsWith(path+'/')) {
+          removed.set(key, read(key));
+          files.delete(key);
+          vaultEvents.emit('delete', abstract(key));
+        }
+        folders.delete(path);
+      },
       getMarkdownFiles: () => [...files.keys()].filter(path => !hide(path) && path.endsWith('.md')).map(abstract),
       read: async ({ path }: { path: string }) => (requireVisible(path), read(path)),
       createFolder: async (path: string) => { requireVisible(path); folders.add(path); return {path,children:[]}; },
@@ -594,4 +608,146 @@ test('WP25-6 보관 실패 시 원본과 이력 유지',async t=>{
   await assert.rejects(saveReplacement(data,{id,path:notePath,before,after:before+'추가'}),/백업 실패/);
   assert.equal(setup.files.get(notePath),before);
   assert.equal(data.captureUndo?.(),undefined);
+});
+
+const ppt = prefix+'자료.pptx';
+test('WP-57 · only live presentations are leaves, ordered alongside notes',async t=>{
+  const fx=fixture({...pair,[ppt]:'binary'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const nodes=noteTree(data.notes.values(),{[ppt]:1.5,[prefix+'유령/없음.pptx']:1},
+    [ppt,'다른/외부.pptx',prefix+'양식.potx']);
+  assert.deepEqual(nodes.get('MI/노트')!.children.map(n=>n.name),['A','자료','B']);
+  assert.equal(nodes.get(ppt)?.ppt,true);
+  assert.deepEqual(noteBranchPaths(nodes),[]);
+  assert.equal(nodes.has(prefix+'유령'),false);
+  assert.equal(available('자료.PPTX',path=>path==='자료.PPTX'),'자료 (2).PPTX');
+});
+
+test('WP-57 · reorder, convert parent, rename, collision, undo and trash never read binary text',async t=>{
+  const fx=fixture({...pair,[ppt]:'binary',[prefix+'중복.pptx']:'other'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const read=t.mock.method(fx.app.vault,'read');
+  const order=()=>JSON.parse(fx.files.get(treePath)!);
+  assert.deepEqual([...data.tree!.presentations].sort(),[ppt,prefix+'중복.pptx'].sort());
+  await moveEntry(ctx,ppt,prefix+'B.md','b');
+  assert.equal(order()[ppt],1.5);
+  await assert.rejects(renameEntry(ctx,ppt,'중복'),/같은 이름/);
+  const to=await renameEntry(ctx,ppt,'발표.pptx');
+  assert.equal(to,prefix+'발표.pptx');
+  assert.equal(order()[to],1.5);
+  await data.undo();
+  assert.equal(fx.files.get(ppt),'binary');
+  await data.redo();
+  const nested=await moveEntry(ctx,to,prefix+'A.md','in');
+  assert.equal(nested,prefix+'A/발표.pptx');
+  assert.equal(fx.files.get(nested),'binary');
+  await data.undo();
+  assert.equal(fx.files.get(to),'binary');
+  await data.redo();
+  assert.equal(await trashEntry(ctx,prefix+'A'),false);
+  assert.equal(fx.removed.get(nested),'binary');
+  assert.ok(fx.removed.has(prefix+'A/A.md'));
+  assert.equal(order()[nested],undefined);
+  assert.equal(data.tree!.presentations.has(nested),false);
+  assert.ok(read.mock.calls.every(c=>!c.arguments[0].path.endsWith('.pptx')));
+});
+
+test('WP-57 · dropping a note on a PPT means after, and save failure stops native operations',async t=>{
+  const fx=fixture({...pair,[ppt]:'binary'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await moveEntry(ctx,prefix+'A.md',ppt,'in');
+  const nodes=noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)!),data.tree!.presentations);
+  assert.deepEqual(nodes.get('MI/노트')!.children.map(n=>n.name),['B','자료','A']);
+  data.tree!.setPresentationGuard(async path=>{assert.equal(path,ppt);throw Error('저장 실패');});
+  await assert.rejects(renameEntry(ctx,ppt,'수정'),/저장 실패/);
+  await assert.rejects(trashEntry(ctx,ppt),/저장 실패/);
+  assert.equal(fx.files.get(ppt),'binary');
+  data.tree!.setPresentationGuard(async ()=>{});
+  assert.equal(await trashEntry(ctx,ppt),false);
+  assert.equal(fx.removed.get(ppt),'binary');
+  assert.equal(JSON.parse(fx.files.get(treePath)!)[ppt],undefined);
+});
+
+test('WP-57 · external creation, rename out of the tree, and deletion update paths without indexing text',async t=>{
+  const fx=fixture({...pair,[treePath]:JSON.stringify({[ppt]:5})});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const changes:string[]=[];
+  data.subscribe(path=>changes.push(path));
+  await fx.app.vault.create(ppt,'binary');
+  assert.ok(data.tree!.presentations.has(ppt));
+  const next=prefix+'새 이름.PPTX';
+  await fx.app.fileManager.renameFile(fx.app.vault.getFileByPath(ppt)!,next);
+  await data.remember('navigationOpen',[]);
+  assert.deepEqual([...data.tree!.presentations],[next]);
+  assert.deepEqual(JSON.parse(fx.files.get(treePath)!),{[next]:5});
+  await fx.app.fileManager.renameFile(fx.app.vault.getFileByPath(next)!,'기타/새 이름.PPTX');
+  await data.remember('navigationOpen',[]);
+  assert.deepEqual([...data.tree!.presentations],[]);
+  assert.deepEqual(JSON.parse(fx.files.get(treePath)!),{});
+  assert.ok(changes.includes(next));
+  await fx.app.vault.create(ppt,'binary');
+  await fx.app.vault.trash(fx.app.vault.getFileByPath(ppt)!,false);
+  assert.equal(data.tree!.presentations.size,0);
+  assert.equal(data.notes.size,2);
+});
+
+test('WP-57 · blocked undo and failed trash preserve paths, binary and sibling order',async t=>{
+  const fx=fixture({...pair,[treePath]:JSON.stringify({[ppt]:1.5}),[ppt]:'binary'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const path=await renameEntry(ctx,ppt,'이름');
+  data.tree!.setPresentationGuard(async source=>{assert.equal(source,path);throw Error('저장 실패');});
+  await assert.rejects(data.undo(),/저장 실패/);
+  assert.equal(fx.files.get(path),'binary');
+  assert.deepEqual(JSON.parse(fx.files.get(treePath)!),{[path]:1.5});
+  data.tree!.setPresentationGuard(async ()=>{});
+  await data.undo();
+  assert.equal(fx.files.get(ppt),'binary');
+  fx.app.vault.trash=async ()=>{throw Error('권한 없음');};
+  await assert.rejects(trashEntry(ctx,ppt),/권한 없음/);
+  assert.equal(fx.files.get(ppt),'binary');
+  assert.deepEqual(JSON.parse(fx.files.get(treePath)!),{[ppt]:1.5});
+});
+
+test('WP-57 · confirmed subtree refuses unlisted files and unconfirmed PPT additions',async t=>{
+  const folder=prefix+'그룹', path=folder+'/발표.pptx', extra=folder+'/다른.txt';
+  const fx=fixture({...pair,[path]:'binary',[extra]:'other'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await assert.rejects(trashEntry(ctx,folder),/트리에 없는/);
+  assert.ok(fx.files.has(extra));
+  fx.files.delete(extra);
+  await assert.rejects(trashEntry(ctx,folder,[]),/PPT가 바뀌었어요/);
+  assert.equal(fx.files.get(path),'binary');
+});
+
+test('WP-57 · name collisions keep the original PPT extension when moving',async t=>{
+  const prior=prefix+'A/자료.pptx';
+  const fx=fixture({...pair,[ppt]:'source',[prior]:'prior'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const moved=await moveEntry(ctx,ppt,prefix+'A','in');
+  assert.equal(moved,prefix+'A/자료 (2).pptx');
+  assert.equal(fx.files.get(moved),'source');
+  assert.equal(fx.files.get(prior),'prior');
+  await data.undo();
+  assert.equal(fx.files.get(ppt),'source');
+});
+
+test('WP-57 · failed save also blocks same-folder PPT reordering',async t=>{
+  const fx=fixture({...pair,[ppt]:'binary'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){},office:{flush:async()=>{throw Error('저장 실패');}}} as unknown as Context;
+  await assert.rejects(moveEntry(ctx,ppt,prefix+'B.md','b'),/저장 실패/);
+  assert.equal(fx.files.get(treePath),'{}');
 });

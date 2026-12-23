@@ -4,7 +4,11 @@ import test, { type TestContext } from 'node:test';
 import type { App, Plugin } from 'obsidian';
 import type { Context } from '../src/contract';
 import { createWorkspaceData } from '../src/data/workspace';
-import { followLink, linkCandidates, openExternalLink, previewLink } from '../src/editor/links';
+import { completeLink, followLink, linkCandidates, openExternalLink, previewLink } from '../src/editor/links';
+import { inlineToHtml, serializeInline, styledChars } from '../src/core/markdown/inline';
+import { standalonePresentation } from '../src/core/markdown/lines';
+import { readDocument, writeDocument } from '../src/core/markdown/serialize';
+import { attachNoteFiles, noteFiles } from '../src/editor/paste';
 
 const note = (title: string, id: number, mtime = 1, aliases?: string | string[]) => ({
   path: 'MI/노트/' + title + '.md', stat: { mtime },
@@ -12,13 +16,14 @@ const note = (title: string, id: number, mtime = 1, aliases?: string | string[])
 });
 
 async function fixture(t: TestContext, files: { path: string; stat: { mtime: number }; frontmatter: object }[],
-                       recent: string[] = []) {
+                       recent: string[] = [], presentations: string[] = []) {
   const workspace = Object.assign(new EventEmitter(), { getLastOpenFiles: () => recent });
   const app = {
     workspace,
     vault: Object.assign(new EventEmitter(), {
       adapter: { exists: async () => false },
       getMarkdownFiles: () => files,
+      getFiles: () => presentations.map(path => ({ path, stat: { mtime: 5 } })),
       getFileByPath: (path: string) => files.find(file => file.path === path),
     }),
     metadataCache: Object.assign(new EventEmitter(), { getFileCache: (file: object) => file }),
@@ -30,6 +35,70 @@ async function fixture(t: TestContext, files: { path: string; stat: { mtime: num
   return { ctx, workspace, opened, vault: app.vault as unknown as EventEmitter,
     targets: (query: string) => linkCandidates(ctx, query).map(item => item.target) };
 }
+
+test('Standalone slides use the embed UI without changing wiki source or list syntax', () => {
+  const lines = ['[[발표.pptx]]', '  - [[자료/발표.PPTX#3]]  ', '1. [x] [[발표.pptx#id=257]]', '- [ ] [[발표.pptx]]'];
+  const source = lines.join('\r\n') + '\r\n끝';
+  const doc = readDocument(source);
+  for (const [i, line] of lines.entries()) {
+    const row = doc.rows[i];
+    assert.ok(row.type === 'line');
+    assert.equal(standalonePresentation(line), row.text.trim().slice(2,-2));
+    assert.match(inlineToHtml(row.text), /data-office-embed/);
+    assert.doesNotMatch(inlineToHtml(row.text,true,false), /data-office-embed/);
+    row.text = serializeInline(styledChars(row.text));
+  }
+  const end = doc.rows.at(-1)!;
+  assert.ok(end.type === 'line');
+  end.text += '!';
+  assert.equal(writeDocument(doc), source + '!');
+  for (const line of ['[[발표.pptx|발표]]','[[발표.pptx|발표.pptx]]','참고 [[발표.pptx]]','[[발표.pptx]] 설명',
+    '[[발표.pptx]][[다른.pptx]]','[[발표.potx]]','[[발표.pptx#abc]]','## [[발표.pptx]]','- [ ] [[발표.pptx]] [[T-1234]]']) {
+    assert.equal(standalonePresentation(line), undefined);
+    assert.doesNotMatch(inlineToHtml(line), /data-office-embed/);
+  }
+});
+
+test('Vault PPT candidates share the cap, preserve paths and consume only one embed prefix', async t => {
+  const files = ['A/발표.pptx','B/발표.pptx','MI/첨부/소개.PPTX','미리.potx', 'bad[1].pptx'];
+  const { ctx, targets, vault } = await fixture(t, [note('발표',1,10)], [], files);
+  assert.deepEqual(targets('발표'), ['발표', ...files.slice(0,2)]);
+  const [ppt] = linkCandidates(ctx, '소개');
+  assert.match(ppt.label, /PPT/);
+  assert.equal(ppt.target, files[2]);
+  for (const prefix of ['[[','![[']) {
+    const text = '앞 ' + prefix + '소개 뒤';
+    assert.deepEqual(completeLink(text, text.indexOf('[['), text.indexOf(' 뒤'), ppt),
+      { text:'앞 ![[MI/첨부/소개.PPTX]] 뒤', offset:2 + ppt.target.length });
+  }
+  assert.equal(completeLink('[[발',0,3,linkCandidates(ctx,'발')[0]).text,'[[발표]]');
+  assert.deepEqual(targets('미리'), []);
+  assert.deepEqual(targets('bad'), []);
+  vault.emit('rename',{path:'C/이동.pptx',stat:{mtime:2}}, files[0]);
+  vault.emit('delete',{path:files[1]});
+  assert.deepEqual(targets('발표'), ['발표']);
+  assert.deepEqual(targets('이동'), ['C/이동.pptx']);
+  for (let i=0;i<9;i++) vault.emit('create',{path:'예시'+i+'.pptx',stat:{mtime:i}});
+  assert.equal(targets('예시').length,8);
+  Object.assign(ctx,{officeEnabled:false});
+  assert.deepEqual(targets('pptx'), []);
+});
+
+test('File batches keep original PPT bytes and order and reject partial insertion', async () => {
+  const files = [new File(['one'],'가.PPTX'), new File(['two'],'나.pptx'),new File(['x'],'다.potx')];
+  const transfer = { files } as unknown as DataTransfer;
+  assert.deepEqual(noteFiles(transfer,false), []);
+  const batch = noteFiles(transfer,true);
+  assert.deepEqual(batch,files.slice(0,2));
+  const copied: string[] = [];
+  const data = { async attach(file: Blob,name:string) { copied.push(await file.text()); return 'MI/첨부/'+name; } };
+  assert.equal(await attachNoteFiles(data,batch), '![[MI/첨부/가.PPTX]]\n![[MI/첨부/나.pptx]]');
+  assert.deepEqual(copied,['one','two']);
+  await assert.rejects(attachNoteFiles({async attach(_,name) {
+    if (name === '나.pptx') throw Error('쓰기 실패');
+    return name;
+  }}, batch), /쓰기 실패/);
+});
 
 test('Recent files rank opens and edits together and filter before limiting', async t => {
   const a = note('Demo A', 1), b = note('Demo B', 2, 12);

@@ -42,17 +42,17 @@ test('Git 새 버전을 조용히 표시하고 메뉴에서 업데이트한 뒤 
       await publish(['remote', 'add', 'origin', join(root, 'remote.git')]);
       const path = join(source, 'manifest.json');
       const manifest = JSON.parse(await readFile(path, 'utf8'));
-      expect(manifest.version).toBe('0.7.4');
-      await commit('0.7.4');
+      expect(manifest.version).toBe('0.7.5');
+      await commit('0.7.5');
       await git(['clone', '-b', 'dist', '--separate-git-dir', join(root, 'clone.git'), 'remote.git', plugin]);
       await writeFile(join(config, 'community-plugins.json'), '["mi-planner"]');
       await writeFile(join(plugin, 'data.json'), '{"firstRunDone":true,"updateCheck":false}');
-      await writeFile(path, JSON.stringify({ ...manifest, version: '0.7.5' }, null, 2) + '\n');
-      await commit('0.7.5');
+      await writeFile(path, JSON.stringify({ ...manifest, version: '0.7.6' }, null, 2) + '\n');
+      await commit('0.7.6');
     }, async page => {
       await checkNow(page);
-      const button = page.getByRole('button', { name: 'MI-Planner 0.7.5 업데이트' });
-      await expect(button).toHaveText('0.7.5 업데이트');
+      const button = page.getByRole('button', { name: 'MI-Planner 0.7.6 업데이트' });
+      await expect(button).toHaveText('0.7.6 업데이트');
       for (const theme of ['light', 'dark']) {
         await page.evaluate(mode => {
           document.body.classList.toggle('theme-light', mode === 'light');
@@ -65,9 +65,9 @@ test('Git 새 버전을 조용히 표시하고 메뉴에서 업데이트한 뒤 
       await button.click();
       await expect(page.getByText('이 버전 건너뛰기', { exact: true })).toBeVisible();
       await page.getByText('지금 업데이트', { exact: true }).click();
-      await expect(page.locator('.notice').filter({ hasText: 'MI-Planner 0.7.5로 업데이트했습니다.' }))
+      await expect(page.locator('.notice').filter({ hasText: 'MI-Planner 0.7.6로 업데이트했습니다.' }))
         .toHaveCount(1, { timeout: 35_000 });
-      await expect.poll(() => page.evaluate(() => window.app!.plugins.plugins['mi-planner']?.manifest.version)).toBe('0.7.5');
+      await expect.poll(() => page.evaluate(() => window.app!.plugins.plugins['mi-planner']?.manifest.version)).toBe('0.7.6');
       await expect(page.locator('.mi-update')).toBeHidden();
     });
   } finally {

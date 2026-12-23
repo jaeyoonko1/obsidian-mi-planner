@@ -4,6 +4,7 @@ import { makeRow, rowSource, type DocumentModel } from '../../core/markdown/seri
 import { caret, editable, type EditorSelection } from '../keys';
 import { placeSelection, rowText } from '../selection';
 import { richText } from './rows';
+import type { Context } from '../../contract';
 
 interface Preview {
   range: MathRange;
@@ -16,7 +17,7 @@ interface Preview {
 // The editable source stays in the DOM. Only the temporary sibling button
 // contains MathJax nodes, which never enter the selection or save model.
 export function editorMath(root: HTMLElement, model: () => DocumentModel, signal: AbortSignal,
-  enabled: () => boolean) {
+  enabled: () => boolean, ctx: Context) {
   let previews: Preview[] = [];
   let blocks: MathRange[] = [];
   let literal = new Set<number>();
@@ -114,7 +115,7 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
       if (covered.has(i)) continue;
       const text = rowText(root, rows, i);
       const row = rows[i];
-      if (text && editable(row)) text.innerHTML = richText(row.text) || '<br>';
+      if (text && editable(row)) text.innerHTML = richText(row,ctx) || '<br>';
     }
     literal = covered;
     for (const source of root.querySelectorAll<HTMLElement>('.le-t .mi-math-source')) {

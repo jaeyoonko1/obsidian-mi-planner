@@ -22,8 +22,9 @@ function marker(row: EditableRow): string {
   return '';
 }
 
-export function richText(text: string): string {
-  const html = inlineToHtml(text).replace(/<button /g, '<button contenteditable="false" ');
+export function richText(row: EditableRow, ctx: Context): string {
+  const autoSlides = ctx.officeEnabled !== false && !row.link && !row.kind.startsWith('h');
+  const html = inlineToHtml(row.text, true, autoSlides).replace(/<button /g, '<button contenteditable="false" ');
   // Chromium needs an editable caret position after a trailing non-editable link.
   return /<\/button>(?:<\/(?:b|i|u|s|mark|span)>)*$/.test(html) ? html + '<br>' : html;
 }
@@ -42,7 +43,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
       '" title="연결된 이슈 · 상세 열기" aria-label="' + row.link + ' 상세"') : '';
     return '<div class="le-l k-' + row.kind + ' m-' + marks[row.mark] + '"' + attrs + '>' + foldButton +
       '<span class="le-m" contenteditable="false">' + marker(row) + '</span><div class="le-t">' +
-      (richText(row.text) || '<br>') + '</div>' + chip +
+      (richText(row,ctx) || '<br>') + '</div>' + chip +
       (fold.closed ? '<span class="fcnt" contenteditable="false">+' + fold.count + '</span>' : '') + '</div>';
   }).join('');
 }

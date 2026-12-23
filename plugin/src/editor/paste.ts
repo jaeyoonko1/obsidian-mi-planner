@@ -3,6 +3,9 @@ import { emptyStyle, escapePlain, serializeInline, styledChars, type Style, type
 import { buildLine, parseLine } from '../core/markdown/lines';
 import { mathBlocks } from '../core/markdown/math';
 import { COLORS, HIGHLIGHTS, SIZES, palette, safeHref } from '../core/markdown/sanitize';
+import type { Data } from '../contract';
+import { isPresentation } from '../core/noteTree';
+import { attachClipboardImage } from './images';
 
 const blocked = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'NOSCRIPT',
   'TEMPLATE', 'META', 'LINK', 'HEAD', 'TITLE', 'VIDEO', 'AUDIO', 'IMG']);
@@ -135,6 +138,26 @@ export function clipboardMarkdown(doc: Document, data: DataTransfer, formatting:
     return (row.kind !== 'p' || row.depth ? buildLine({ ...row, text: escapePlain(row.text) }) :
       escapePlain(src)) + eol;
   }).join('');
+}
+
+export function noteFiles(data: DataTransfer, office: boolean): File[] {
+  const files = Array.from(data.files ?? []);
+  if (!files.length) {
+    for (const item of Array.from(data.items ?? [])) {
+      const file = item.kind === 'file' && item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  return files.filter(file => file.type.startsWith('image/') || office && isPresentation(file.name));
+}
+
+export async function attachNoteFiles(data: Pick<Data,'attach'>, files: File[]): Promise<string> {
+  const lines: string[] = [];
+  for (const file of files) {
+    lines.push(isPresentation(file.name) ? '![[' + await data.attach(file,file.name) + ']]' :
+      await attachClipboardImage(data,file));
+  }
+  return lines.join('\n');
 }
 
 export function clipboardImage(data: DataTransfer): File | null {

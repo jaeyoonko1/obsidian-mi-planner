@@ -2,9 +2,46 @@ import { editorInfoField, editorLivePreviewField, FuzzySuggestModal, MarkdownRen
   type Plugin, type TFile } from 'obsidian';
 import { Decoration, ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { Context } from '../contract';
+import { standalonePresentation } from '../core/markdown/lines';
+import { ProtectedDocument } from './source';
 
 const type = 'mi-office-pptx';
 const presentation = /\.p[op]tx(?:#(?:\d+|id=\d+))?$/i;
+const slideLink = /!?\[\[([^[\]|\r\n]+?\.pptx(?:#(?:\d+|id=\d+))?)(?:\|[^\]\r\n]*)?\]\]/gi;
+
+// Reading view can combine soft line breaks in one paragraph, and an alias
+// can be identical to the file name. Prefer the original Markdown when available.
+function readingSlides(el: HTMLElement, ctx: import('obsidian').MarkdownPostProcessorContext) {
+  const links = [...el.querySelectorAll<HTMLElement>('a.internal-link[data-href]')].filter(link =>
+    /\.pptx(?:#(?:\d+|id=\d+))?$/i.test(link.dataset.href!) && !link.closest('.cm-editor,pre,code'));
+  if (!links.length) return [];
+  const section = ctx.getSectionInfo(el);
+  if (section) {
+    const lines = section.text.split(/\r\n?|\n/);
+    const source = lines.length > section.lineEnd ? lines.slice(section.lineStart,section.lineEnd+1) : lines;
+    const matches = source.flatMap(line => [...line.matchAll(slideLink)]
+      .filter(m => !m[0].startsWith('!')).map(m => ({target:m[1], card:standalonePresentation(line) === m[1]})));
+    if (matches.length === links.length && matches.every((m,i) => m.target === links[i].dataset.href))
+      return links.filter((_,i) => matches[i].card);
+  }
+  return links.filter(link => {
+    const target = link.dataset.href!;
+    const label = link.textContent?.trim();
+    if (!label || ![target,target.split('/').pop(),target.split('#')[0],target.split('#')[0].split('/').pop()].includes(label) ||
+        link.closest('h1,h2,h3,h4,h5,h6,table,strong,em,del,mark')) return false;
+    for (const side of ['previousSibling','nextSibling'] as const) {
+      for (let node = link[side]; node; node = node[side]) {
+        if (node.nodeName === 'BR' || node.nodeName === 'UL' || node.nodeName === 'OL') break;
+        if (node.nodeType === 1 && (node as Element).matches('.list-bullet,.list-collapse-indicator,input[type=checkbox]')) continue;
+        if (node.nodeType !== 3) return false;
+        const parts = (node.textContent ?? '').split('\n');
+        if (parts[side === 'previousSibling' ? parts.length - 1 : 0].trim()) return false;
+        if (parts.length > 1) break;
+      }
+    }
+    return true;
+  });
+}
 
 export function installOffice(plugin: Plugin, context: Context) {
   const { app } = plugin;
@@ -38,17 +75,50 @@ export function installOffice(plugin: Plugin, context: Context) {
     catch { new Notice('.'+extension+' 파일은 다른 플러그인이 열고 있어요. 기본 연결 설정을 확인하세요.'); }
   }
 
-  async function create(template?: TFile) {
+  async function create(folder:string, title?:string, templatePath?:string) {
+    const template = templatePath ? app.vault.getFileByPath(templatePath) : null;
+    if (templatePath && !template) throw Error('템플릿이 이동했어요. 다시 선택하세요.');
     try {
       const { createPresentation } = await import('./source/documents');
-      const file = await createPresentation(app,template);
+      const file = await createPresentation(app,template ?? undefined,{folder,title});
       await open(file.path,'',file);
-    } catch {
-      new Notice(template ? '템플릿을 복사할 수 없어요. 문서 보호와 권한을 확인하세요.' :
+      return file.path;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('같은 이름')) throw error;
+      console.error('MI Planner could not create a presentation.',error);
+      throw Error(template ? '템플릿을 복사할 수 없어요. 문서 보호와 권한을 확인하세요.' :
         '프레젠테이션을 만들지 못했어요. 폴더 권한을 확인하세요.');
     }
   }
-  plugin.addCommand({id:'office-new',name:'새 프레젠테이션',callback:()=>void create()});
+  context.office = {
+    create,
+    async open(path) {
+      const file = app.vault.getFileByPath(path);
+      if (!file) { context.notify('파일이 이동했어요. 트리에서 다시 선택하세요.'); return; }
+      await open(path,'',file);
+    },
+    async flush(path) {
+      for (const view of views) {
+        const file = view.file?.path;
+        if (file && (file === path || file.startsWith(path+'/')) && !await view.flushForMove()) {
+          throw Error('PPT를 저장하지 못했어요. 원본과 권한을 확인한 뒤 다시 시도하세요.');
+        }
+      }
+    },
+  };
+  async function prompt(template?:TFile) {
+    if (context.officeEnabled === false) { context.notify('프레젠테이션 편집기를 켠 뒤 다시 시도하세요.'); return; }
+    try {
+      const { showPresentationPage } = await import('../views/pageDialog');
+      if (showPresentationPage(context,template)) return;
+      const folder = app.workspace.getActiveFile()?.parent ?? app.fileManager.getNewFileParent('');
+      const path = await create(folder.path,undefined,template?.path);
+      context.notify(path+'에 만들었어요.');
+    } catch (error) {
+      context.notify(error instanceof Error ? error.message : 'PPT를 만들지 못했어요. 위치를 확인하세요.');
+    }
+  }
+  plugin.addCommand({id:'office-new',name:'새 프레젠테이션',callback:()=>void prompt()});
   plugin.addCommand({id:'office-template',name:'템플릿으로 새로 만들기',callback:async () => {
     const { listFiles } = await import('./source/documents');
     const templates = listFiles(app).filter(file=>file.extension.toLowerCase()==='potx');
@@ -56,7 +126,7 @@ export function installOffice(plugin: Plugin, context: Context) {
     new class extends FuzzySuggestModal<TFile> {
       getItems() { return templates; }
       getItemText(file:TFile) { return file.path; }
-      onChooseItem(file:TFile) { void create(file); }
+      onChooseItem(file:TFile) { void prompt(file); }
     }(app).open();
   }});
 
@@ -64,16 +134,49 @@ export function installOffice(plugin: Plugin, context: Context) {
     const [path,ref] = target.split('#');
     const file = created ?? app.metadataCache.getFirstLinkpathDest(path,source);
     if (!file) { new Notice('프레젠테이션을 찾지 못했어요. 링크를 확인하세요.'); return; }
-    const leaf = app.workspace.getLeaf('tab');
+    const existing = app.workspace.getLeavesOfType(type).find(leaf => leaf.getViewState().state?.file === file.path);
+    const leaf = existing ?? app.workspace.getLeaf('tab');
     try {
-      await leaf.setViewState({type,active:true,state:{file:file.path}});
+      if (!existing) await leaf.setViewState({type,active:true,state:{file:file.path}});
       await app.workspace.revealLeaf(leaf);
+      if (existing) app.workspace.setActiveLeaf(leaf,{focus:true});
       if (ref && leaf.view.getViewType() === type) (leaf.view as import('./view/PptxView').PptxView).goToSlide(ref);
     } catch { new Notice('탭을 열 수 없어요. 문서 연결을 확인하세요.'); }
   }
 
   const active = new Map<HTMLElement,number>();
   let seq = 0;
+  function unavailable(button:HTMLElement, reason:string) {
+    const name = button.dataset.link!.split('#')[0].split('/').pop()!;
+    // Generated text keeps the contenteditable caret offsets equal to the wiki label.
+    button.dataset.officeError = button.textContent?.includes(name) ? reason : name + ' · ' + reason;
+    button.title = name + ' · ' + reason + ' · 프레젠테이션 열기';
+    button.setAttribute('aria-label',button.title);
+  }
+  async function render(button:HTMLElement,id:number) {
+    const current = () => active.get(button) === id && button.isConnected;
+    if (!current()) return;
+    const [path,ref] = button.dataset.link!.split('#');
+    try {
+      const file = app.metadataCache.getFirstLinkpathDest(path,button.dataset.officeSource ?? '');
+      if (!file) { unavailable(button,'파일이 없어요. 링크를 확인하세요.'); return; }
+      const {preview} = await import('./view/preview');
+      if (!current()) return;
+      const canvas = await preview(app,file,ref);
+      if (!current()) return;
+      delete button.dataset.officeError;
+      button.removeAttribute('aria-label');
+      button.title = '프레젠테이션 열기';
+      button.style.setProperty('--mi-slide-ratio',canvas.width + '/' + canvas.height);
+      button.prepend(canvas);
+    } catch (error) {
+      if (!current()) return;
+      const reason = error instanceof ProtectedDocument ? '보호되었거나 읽을 수 없는 문서예요. 권한을 확인하세요.' :
+        error instanceof Error && error.message.startsWith('ZIP ') ? '파일이 손상되었거나 지원하지 않는 형식이에요. 원본을 확인하세요.' :
+        '슬라이드를 읽을 수 없어요. 파일과 슬라이드 번호를 확인하세요.';
+      unavailable(button,reason);
+    }
+  }
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
       const button = entry.target as HTMLElement;
@@ -85,14 +188,7 @@ export function installOffice(plugin: Plugin, context: Context) {
       if (active.has(button)) continue;
       const id = ++seq;
       active.set(button,id);
-      const [path,ref] = button.dataset.link!.split('#');
-      const file = app.metadataCache.getFirstLinkpathDest(path,button.dataset.officeSource ?? '');
-      if (!file) { button.title = '파일을 찾지 못했어요. 링크를 확인하세요.'; continue; }
-      void import('./view/preview').then(({preview})=>preview(app,file,ref)).then(canvas=>{
-        if (active.get(button) === id && button.isConnected) button.prepend(canvas);
-      }).catch(()=>{
-        if (active.get(button) === id) button.title = '미리 보기를 열 수 없어요. 문서 보호와 슬라이드 번호를 확인하세요.';
-      });
+      window.requestIdleCallback(() => void render(button,id),{timeout:400});
     }
   });
   function observe(button: HTMLElement, source: string) {
@@ -147,6 +243,15 @@ export function installOffice(plugin: Plugin, context: Context) {
     return button;
   }
   plugin.registerMarkdownPostProcessor((el,ctx)=>{
+    if (context.officeEnabled !== false) {
+      for (const link of readingSlides(el,ctx)) {
+        const button = card(el.ownerDocument,link.dataset.href!,ctx.sourcePath);
+        link.replaceWith(button);
+        const child = new MarkdownRenderChild(button);
+        ctx.addChild(child);
+        child.register(()=>release(button));
+      }
+    }
     const embeds = [...el.querySelectorAll<HTMLElement>('.internal-embed[src]')];
     if (el.matches('.internal-embed[src]')) embeds.unshift(el);
     for (const span of embeds) {
@@ -174,9 +279,11 @@ export function installOffice(plugin: Plugin, context: Context) {
     const ranges = [];
     for (const {from,to} of view.visibleRanges) {
       const text = state.sliceDoc(from,to);
-      for (const m of text.matchAll(/!\[\[([^[\]|\r\n]+?\.pptx(?:#(?:\d+|id=\d+))?)(?:\|[^\]\r\n]*)?\]\]/gi)) {
+      for (const m of text.matchAll(slideLink)) {
         const start = from + m.index!;
         const end = start + m[0].length;
+        if (!m[0].startsWith('!') && (context.officeEnabled === false ||
+            standalonePresentation(state.doc.lineAt(start).text) !== m[1])) continue;
         if (state.selection.ranges.some(sel=>sel.from <= end && sel.to >= start)) continue;
         ranges.push(Decoration.replace({widget:new SlideWidget(m[1],source)}).range(start,end));
       }

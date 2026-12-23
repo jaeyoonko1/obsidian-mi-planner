@@ -7,7 +7,7 @@ import "./office/slideshow.test";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { registerOfficeSource, resolveOfficeSource, vaultSource, openOffice, ProtectedDocument } from '../src/office/source';
+import { createUnique, fileRef, registerOfficeSource, resolveOfficeSource, vaultSource, openOffice, ProtectedDocument } from '../src/office/source';
 import { openZip, writeZip } from '../src/office/ooxml/zip';
 import { blankPresentation, fromTemplate } from '../src/office/source/create';
 import { PptxPackage } from '../src/office/pptx/package';
@@ -158,4 +158,30 @@ test('원본 보관은 날짜와 작업 ID 아래에서 같은 이름의 하위 
   const opened = await openOffice(vault,nested);
   await opened.save(basic);
   assert.ok([...files.keys()].some(path=>/^MI\/보관\/\d{4}-\d{2}-\d{2}\/[^/]+\/노트\/연습\.pptx$/.test(path)));
+});
+
+test('WP-57 · a live Office file follows rename and exact creation rejects duplicate names',async()=>{
+  const {vault,files}=vaultFixture();
+  const live={...file,stat:file};
+  vault.readBinary=async target=>files.get(target.path)!.slice().buffer;
+  vault.modifyBinary=async (target,bytes)=>{files.set(target.path,new Uint8Array(bytes));};
+  const session=await openOffice(vault,fileRef(live));
+  files.delete(live.path);
+  live.path='옮김/발표.pptx';
+  live.name='발표.pptx';
+  files.set(live.path,basic);
+  const next=blankPresentation();
+  await session.save(next);
+  assert.deepEqual(files.get(live.path),next);
+  assert.ok(!files.has(file.path));
+  await assert.rejects(createUnique(vault,live.path,basic,true),/같은 이름/);
+  assert.ok(!files.has('옮김/발표 (2).pptx'));
+});
+
+test('WP-57 · exact PPT creation rejects an on-disk collision before the vault event arrives',async()=>{
+  const {vault,files}=vaultFixture();
+  const path='미등록.pptx';
+  vault.adapter={exists:async name=>name===path};
+  await assert.rejects(createUnique(vault,path,basic,true),/같은 이름/);
+  assert.ok(!files.has(path));
 });

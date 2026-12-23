@@ -8,7 +8,7 @@ const root = 'MI/노트/';
 const nav = (p: Page) => p.locator('[data-type=mi-nav]:visible');
 const row = (p: Page, path: string) => nav(p).locator('[data-node="' + root + path + '"]');
 const note = (p: Page) => p.locator('.mod-root .mi-note:visible');
-const dialog = (p: Page) => p.locator('dialog.mi-page-dialog:visible');
+const dialog = (p: Page) => p.locator('dialog.mi-page-dialog[open]:visible');
 const command = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
 const button = (p: Page, name: string) => dialog(p).getByRole('button', { name, exact: true });
 const right = async (p: Page, path: string) => {

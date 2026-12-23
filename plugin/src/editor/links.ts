@@ -1,8 +1,16 @@
 import type { Context, Note } from '../contract';
 import { matchQuality } from '../core/tocSlash';
 import { safeHref } from '../core/markdown/sanitize';
+import { serializeInline, styledChars } from '../core/markdown/inline';
 
-export interface LinkCandidate { target: string; label: string }
+export interface LinkCandidate { target: string; label: string; presentation?: boolean }
+
+export function completeLink(text: string, start: number, end: number, item: LinkCandidate) {
+  const chars = styledChars(text);
+  if (item.presentation && chars[start-1]?.ch === '!' && !chars[start-1].atom) start--;
+  const link = styledChars((item.presentation ? '!' : '') + '[[' + item.target + ']]');
+  return { text: serializeInline([...chars.slice(0,start), ...link, ...chars.slice(end)]), offset: start + link.length };
+}
 
 function notes(ctx: Context): Note[] { return [...ctx.data.notes.values()]; }
 
@@ -24,7 +32,7 @@ export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
     return a.rank - b.rank || b.recent - a.recent ||
       ('quality' in a ? b.quality - a.quality || collator.compare(a.target, b.target) : 0);
   }
-  function consider(path: string, target: string, label: string, rank: number): void {
+  function consider(path: string, target: string, label: string, rank: number, presentation = false): void {
     const info = ctx.data.linkInfo(path);
     if (!info || (results.length === limit && compare({ rank, recent: info.recent }, results[limit - 1]) > 0)) return;
     let quality = 0;
@@ -35,7 +43,7 @@ export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
     if (info.duplicate) target = path.replace(/\.md$/i, '');
     if (/[\[\]\\|\r\n]/.test(target)) return;
     // Keep only the visible choices, even when an empty query matches the whole vault.
-    const match = { target, label, rank, recent: info.recent, quality };
+    const match = { target, label, rank, recent: info.recent, quality, presentation };
     let index = results.length;
     while (index > 0 && compare(match, results[index - 1]) < 0) index--;
     if (index === limit) return;
@@ -45,7 +53,12 @@ export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
   for (const issue of ctx.data.issues.values()) consider(issue.path, issue.id, issue.title, 2);
   for (const note of ctx.data.notes.values()) consider(note.path, note.title, note.title, 0);
   for (const [date, path] of ctx.data.journals) consider(path, path.replace(/\.md$/i, ''), date, 1);
-  return results.map(({ target, label }) => ({ target, label }));
+  if (ctx.officeEnabled !== false) {
+    for (const path of ctx.data.presentationPaths?.() ?? []) {
+      if (!path.includes('#')) consider(path,path,'PPT',0,true);
+    }
+  }
+  return results.map(({ target, label, presentation }) => presentation ? { target, label, presentation } : { target, label });
 }
 
 function journalDate(ctx: Context, target: string): string | undefined {
