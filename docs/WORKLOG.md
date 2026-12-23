@@ -11,6 +11,13 @@
 - 남은 실패: 여러 시험이 Obsidian 자체 오류 `illegal access` 기록으로 실패한다. `page-menu`의 페이지 만들기 창, `tree011`의 S6 키보드 추가, `wp20`의 1000행 입력 속도, `wp21`의 시각 두 건은 0.7.3에서도 같은 자리에서 실패한다. `issues`의 가상 목록 시험과 `wp20`의 찾기 취소 시험은 한 번 실패했고 다시 실행했을 때 통과했다.
 - 미실행: 물리 한글 IME, 회사 PC.
 
+## 2026-12-23 · WP-56 · README 설치와 PowerPoint 안내
+
+- 한·영 README 설치 순서를 바꾸고 PowerPoint 사용법을 추가했다. 설치 스크립트와 편집기 코드를 대조했다. `qa/readme-screens.spec.ts`에 라이트 분할 화면 캡처를 추가했다.
+- 검증: README 앵커·로컬 링크·기존 그림·명령, 합성 덱 4장 ZIP·XML 확인. `npm test` 459 통과, 3 건너뜀.
+- 0.7.4 위에서 다시 확인: 설치 시험 `install-test` 15건 통과, 격리 Obsidian 1.13.7에서 `README PowerPoint · light` 캡처 통과(`design/screens/12-PPT-라이트.png`). 처음 실패는 작업 샌드박스의 GPU 제한이었다.
+- 미실행: 새 PC에서 사람이 README만 보고 설치하기, 회사 PC.
+
 ## 2026-12-23 · WP-53·54 · 0.7.3 내용 소실과 오저장 수정
 
 - 0.7.2 비판 평가에서 재현된 문제를 [계획](superpowers/plans/2026-12-23-data-safety.md)에 따라 고쳤다. [결정 O-48](decisions.md)

@@ -1,10 +1,134 @@
 # MI-Planner for Obsidian
 
-Obsidian 볼트에서 이슈를 검색하고 칸반으로 관리하며, 일지·노트·제품 Plan에 연결합니다.
+Obsidian 볼트에서 이슈·일지·노트·제품 Plan을 관리하고 PowerPoint 파일도 탭에서 열고 고칩니다.
 
 ![상태별 이슈 카드와 빠른 필터를 보여 주는 다크 모드 칸반](design/screens/08-칸반-다크.png)
 
-**한국어** · [English](README.en.md) · [설치](#설치) · [스크린샷](#스크린샷) · [FAQ](#faq)
+**한국어** · [English](README.en.md) · [설치](#설치) · [PowerPoint](#powerpoint-열고-고치기) · [스크린샷](#스크린샷) · [FAQ](#faq)
+
+## 설치
+
+Windows에서 [Obsidian](https://obsidian.md) 1.7.2 이상으로 볼트를 한 번 연 뒤 Obsidian을 닫으세요.
+
+### 방법 1. ZIP으로 설치 (Git 없이, 추천)
+
+1. [최신 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)의 **Assets**에서 `MI-Planner-<버전>.zip`을 받으세요.
+2. ZIP을 마우스 오른쪽 버튼으로 누르고 **모두 압축 풀기**를 선택하세요. 볼트 밖에 풀어 주세요.
+3. 압축을 푼 폴더에서 `install.cmd`를 더블클릭하세요. 파란 창이 뜨면 출처를 확인한 뒤 **추가 정보 → 실행**을 누르세요. 볼트 번호를 입력하고 **Enter**를 누르세요.
+4. 같은 볼트를 다시 여세요. **설정 → 커뮤니티 플러그인**에서 커뮤니티 플러그인을 켜고 **MI-Planner**를 켜세요.
+
+회사 네트워크에서도 브라우저로 ZIP을 받으면 추가 다운로드 없이 설치할 수 있습니다.
+
+### 방법 2. Git 한 줄로 설치
+
+[Git for Windows](https://git-scm.com/download/win)로 설치하면 Obsidian 안에서 새 버전 알림을 받고 업데이트할 수 있습니다.
+
+이미 ZIP으로 설치한 볼트는 플러그인 폴더가 있어 `git clone`이 실패합니다. 계속 ZIP으로 업데이트하세요.
+
+파일 탐색기에서 볼트 폴더를 여세요. 주소창에 `cmd`를 입력하고 **Enter**를 누르세요. 아래 한 줄을 실행한 뒤 방법 1의 4단계처럼 켜세요.
+
+```cmd
+git clone -b dist https://github.com/jaeyoonko1/obsidian-mi-planner .obsidian/plugins/mi-planner
+```
+
+### 업데이트
+
+- **ZIP** · Obsidian을 닫고 새 ZIP으로 방법 1을 반복하세요. 설정은 유지됩니다.
+- **Git** · 상태 표시줄 알림을 누르고 **지금 업데이트**를 선택하세요. 직접 하려면 `.obsidian/plugins/mi-planner/update.cmd`를 더블클릭하거나 볼트 폴더에서 아래 명령을 실행하세요.
+
+```cmd
+git -C .obsidian/plugins/mi-planner fetch --no-tags origin +refs/heads/dist:refs/remotes/origin/dist && git -C .obsidian/plugins/mi-planner merge --ff-only origin/dist
+```
+
+수동 업데이트 후 **설정 → 커뮤니티 플러그인**에서 **MI-Planner**를 껐다가 다시 켜세요. MI Aurora와 MI Graphite가 함께 설치되며 선택한 테마는 유지됩니다.
+
+<details>
+<summary>그림으로 자세히 보기</summary>
+
+**시작하기 전에** · [Obsidian](https://obsidian.md)을 Windows PC에 먼저 설치하세요(1.7.2 이상). 볼트는 Obsidian에서 노트를 모아 두는 폴더로, 한국어 화면에서는 **보관함**이라고도 합니다. 처음이라면 새 보관함을 만들고 이름과 저장할 곳을 정하세요. 한 번 열었으면 Obsidian을 닫으세요.
+
+**1. [GitHub 다운로드 페이지](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)의 Assets에서 `MI-Planner-<버전>.zip`을 누르세요.** 아래 그림은 이전 릴리스라 빨간 테두리가 다른 파일에 표시되어 있습니다.
+
+![이전 릴리스의 GitHub Assets 목록](docs/assets/install/release-page.png)
+
+**2. 압축을 풀고 `install.cmd`를 더블클릭하세요.** ZIP이 안 보이면 브라우저에서 **Ctrl+J**를 누르고 ZIP 옆의 **폴더에 표시**를 누르세요. **모두 압축 풀기**를 선택한 뒤 푼 폴더에서 `install.cmd`를 실행하면 아래처럼 검은 창이 열립니다.
+
+![설치 파일을 열면 보이는 My Notes와 School 볼트 목록](docs/assets/install/console-pick.png)
+
+**3. 번호를 입력하세요.** 위 화면에서 **My Notes**에 설치하려면 `1`을 입력하고 **Enter**를 누르세요. 아래처럼 **설치 완료**가 나오면 아무 키나 눌러 닫으세요.
+
+![1을 선택한 뒤 설치 완료와 창 닫기 안내가 나온 모습](docs/assets/install/console-done.png)
+
+**4. Obsidian에서 켜세요.** 같은 볼트를 다시 여세요. 작성자를 신뢰하는지 묻는다면 직접 만든 볼트이고 설치한 플러그인을 신뢰할 때만 **작성자를 신뢰하고 플러그인 사용하기**를 누르세요.
+
+왼쪽 아래 톱니바퀴(**설정**) → **커뮤니티 플러그인**을 여세요. **제한 모드 종료**가 보이면 누르세요. 설치된 플러그인 목록이 이미 보이면 바로 다음 그림으로 넘어가세요.
+
+![커뮤니티 플러그인 설정에서 제한 모드 종료 버튼을 강조한 화면](docs/assets/install/obsidian-restricted-ko.png)
+
+**설치된 플러그인**에서 **MI-Planner**를 찾으세요. 빨간 테두리 안의 스위치가 그림처럼 오른쪽에 있으면 이미 켜져 있습니다.
+
+![설치된 플러그인 목록에서 MI-Planner 스위치가 켜진 모습](docs/assets/install/obsidian-enable-ko.png)
+
+</details>
+
+<details>
+<summary>자주 생기는 문제</summary>
+
+- **“배포 버전이 일치하지 않습니다. ZIP을 다시 푸세요.”가 떠요.** `Start.cmd`가 있는 예전 설치 폴더의 `Update.cmd` 대신 방법 1의 최신 ZIP에 든 `install.cmd`를 실행하세요. 지금 쓰는 볼트를 고르세요.
+- **회사 네트워크에서 403 또는 `authenticationrequired`가 떠요.** 브라우저로 [최신 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)에서 `MI-Planner-<버전>.zip`을 받아 압축을 풀고 `install.cmd`를 더블클릭하세요. 푼 폴더에서 설치하면 추가 다운로드가 없습니다.
+- **목록이 안 나와요.** Obsidian에서 원하는 볼트를 한 번 열고 앱을 닫으세요. 볼트 안에서 실행하면 그곳에 바로 설치됩니다. 목록에서 고르려면 볼트 밖에 압축을 풀고 실행하세요.
+- **번호를 잘못 입력했어요.** Enter를 누르기 전이면 Backspace로 지우세요. 목록에 없는 번호를 입력했다면 창을 닫고 다시 실행하세요. 다른 볼트에 설치됐다면 그 볼트에서 MI-Planner를 끄고 원하는 볼트에 다시 설치하세요.
+- **Obsidian이 켜져 있었어요.** 모든 Obsidian 창을 닫으세요. 설치가 끝났다면 같은 볼트를 다시 열고, 오류가 났다면 설치 파일을 다시 실행하세요.
+- **회사 PC에서 막혀요.** 보안 설정을 바꾸지 말고 회사 IT 담당자에게 설치가 허용되는지 확인하세요.
+
+</details>
+
+<details>
+<summary>다른 설치 방법 (PowerShell · 수동)</summary>
+
+Obsidian을 닫고 아래 방법 중 하나를 고르세요. 명령을 쓸 때는 `.obsidian`이 있는 볼트 폴더에서 실행하세요. 설치 후에는 위의 4번 안내에 따라 MI-Planner를 켜세요.
+
+**PowerShell**
+
+회사 네트워크에서는 아래 명령이 차단될 수 있습니다. 이때는 위의 ZIP 설치 방법을 사용하세요.
+
+```powershell
+irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex
+```
+
+**명령 프롬프트(cmd)**
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex"
+```
+
+**수동 설치** · [같은 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 받으세요. 볼트 안에 `.obsidian/plugins/mi-planner/` 폴더를 만들고 세 파일을 그 안에 바로 넣으세요.
+
+</details>
+
+<details>
+<summary>스크립트가 하는 일</summary>
+
+위의 PowerShell과 명령 프롬프트 명령은 인터넷에서 받은 [install.ps1](install.ps1)을 실행합니다. [install.cmd](install.cmd)는 같은 폴더에 `install.ps1`이 있으면 그 파일을 사용합니다. 출처를 확인한 파일만 실행하세요.
+
+스크립트는 압축을 푼 폴더의 플러그인과 MI Aurora 테마 파일을 사용합니다. 온라인 설치 시에는 GitHub 최신 릴리스에서 받습니다. 두 방법 모두 설치 전에 `checksums.txt`의 SHA-256 체크섬과 대조합니다. 이 검사는 설치 스크립트 자체의 출처까지 보증하지는 않습니다. 업데이트 시 이전 플러그인과 테마는 `.obsidian/plugins/.mi-planner-backup-*`에 보관하고 플러그인 설정은 유지합니다.
+
+</details>
+
+## PowerPoint 열고 고치기
+
+![왼쪽 MI 노트의 첫 슬라이드 카드와 오른쪽 탭에서 편집 중인 주간 보고](design/screens/12-PPT-라이트.png)
+
+PowerPoint를 설치하지 않아도 `.pptx` 파일을 열고 고칠 수 있습니다.
+
+1. Obsidian 파일 탐색기에 `.pptx` 파일을 끌어다 놓아 볼트에 넣으세요. 파일을 누르면 탭에서 열립니다.
+2. 노트에 `![[주간 보고.pptx]]`를 적으면 첫 슬라이드가 카드로 보입니다. `![[주간 보고.pptx#3]]`로 적으면 3번 슬라이드가 보입니다. 카드를 누르면 해당 슬라이드가 열립니다.
+3. 글자·도형·그림·표·수식을 고치고 **Ctrl+S**로 저장하세요. 처음 저장하기 전에 원본을 `MI/보관/`에 남깁니다.
+4. PowerPoint와 편집기 사이에서 슬라이드와 도형을 복사해 붙여넣으세요. Excel에서 복사한 범위는 표로 붙여넣을 수 있습니다.
+5. **Ctrl+P**를 누르고 **새 프레젠테이션**을 고르세요. 볼트의 `.potx` 파일을 쓰려면 **템플릿으로 새로 만들기**를 고르세요.
+6. 발표하려면 **보기** 탭에서 **처음부터**를 누르세요. 같은 탭에서 프레젠테이션은 **PDF**로, 현재 슬라이드는 **PNG**로 내보낼 수 있습니다.
+
+옛 형식인 `.ppt` 파일과 암호·DRM으로 보호된 파일은 아직 열 수 없습니다. 편집기를 끄려면 MI-Planner 설정에서 **프레젠테이션 편집기**를 끈 뒤 플러그인을 껐다가 다시 켜세요.
 
 ## 기능
 
@@ -15,7 +139,7 @@ Obsidian 볼트에서 이슈를 검색하고 칸반으로 관리하며, 일지·
 - **구조** — 이슈 계층, 분류 기준, 자유 배치로 같은 이슈를 여러 보드에서 봅니다.
 - **제품 Plan·Step** — Excel 데이터를 미리 보고 가져오고, 표에서 Step을 편집하며 연결 이슈를 확인합니다.
 - **노트 편집기** — 하위 노트, 이미지, 서식, 링크를 관리합니다. 한글 IME 조합 중에도 `[[` 링크 추천과 **Ctrl+F** 찾기 결과가 갱신됩니다.
-- **PowerPoint 편집** — 노트의 pptx 링크나 삽입 카드를 눌러 탭에서 열고 고칩니다. 서식·그림·표·수식·템플릿을 지원하고, PowerPoint·Excel과 슬라이드·도형·표·차트를 복사해 주고받습니다.
+- **[PowerPoint 편집](#powerpoint-열고-고치기)** — 노트에서 프레젠테이션을 열고 슬라이드를 고친 뒤 PDF나 PNG로 내보냅니다.
 - **찾기 팔레트** — **Ctrl+K** 또는 **Ctrl+Space**로 이슈, 노트, Step을 찾습니다.
 - **화면 설정** — 밀도로 글자와 컨트롤 크기를 바꾸고 줄 간격은 촘촘·보통·넓게 중 고릅니다. 통일된 글꼴과 macOS 스타일의 호버 효과 및 전환 모션을 사용합니다.
 - **새 버전 알림** — Git 설치는 상태 표시줄에서 새 버전을 알리고, 플러그인 설정의 **업데이트** 버튼으로 적용합니다.
@@ -65,115 +189,6 @@ Obsidian 볼트에서 이슈를 검색하고 칸반으로 관리하며, 일지·
 - 카드 손잡이나 키에 초점을 둔 뒤 **Space**로 이동을 시작하고, 방향키로 위치를 고른 뒤 **Enter**로 확정하거나 **Esc**로 취소합니다. 열 안에서 순서를 바꾸려면 **수동 순서**를 선택하세요.
 - WIP 경고는 빠른 필터를 적용하기 전의 열 전체 건수를 기준으로 표시됩니다. 제한을 넘겨도 카드를 추가할 수 있습니다.
 - 저장 필터는 `MI/.mi/issue-filters.json`, 칸반 설정과 순서는 `MI/.mi/kanban.json`에 있습니다. 복구할 때는 `MI/보관/<날짜>/`의 원본과 현재 파일을 비교하세요.
-
-</details>
-
-## 설치
-
-Windows에서 Git으로 설치합니다. Git이 없으면 [Git for Windows](https://git-scm.com/download/win)를 설치하거나 아래 **Git이 없을 때**를 펼치세요.
-
-1. [Obsidian](https://obsidian.md)에서 볼트(노트를 담는 폴더)를 만들거나 기존 볼트를 연 뒤 Obsidian을 닫으세요.
-2. 파일 탐색기에서 **볼트 폴더**를 열고 주소창에 `cmd`를 입력한 뒤 **Enter**를 누르세요. 그 폴더에서 명령 프롬프트가 열립니다.
-3. 아래 한 줄을 붙여넣고 **Enter**를 누르세요.
-
-   ```cmd
-   git clone -b dist https://github.com/jaeyoonko1/obsidian-mi-planner .obsidian/plugins/mi-planner
-   ```
-
-4. 같은 볼트를 다시 열고 **설정 → 커뮤니티 플러그인 → 커뮤니티 플러그인 켜기**(또는 **제한 모드 종료**)를 누른 뒤 **MI-Planner**를 켜세요.
-
-### 업데이트
-
-Git으로 설치하면 새 버전이 상태 표시줄에 작게 표시되며, 클릭해 **지금 업데이트**를 선택하면 플러그인이 업데이트되고 다시 켜집니다.
-
-수동으로 업데이트하려면 2번처럼 볼트 폴더에서 명령 프롬프트를 열고 아래 한 줄을 실행하세요. 또는 볼트 안의 `.obsidian/plugins/mi-planner/update.cmd`를 더블클릭하세요.
-
-```cmd
-git -C .obsidian/plugins/mi-planner fetch --no-tags origin +refs/heads/dist:refs/remotes/origin/dist && git -C .obsidian/plugins/mi-planner merge --ff-only origin/dist
-```
-
-수동 업데이트 후 **설정 → 커뮤니티 플러그인**에서 **MI-Planner**를 껐다가 다시 켜세요. MI Aurora와 MI Graphite가 함께 설치되며 선택한 테마는 유지됩니다.
-
-<details>
-<summary>Git이 없을 때 · ZIP, PowerShell, 수동 설치</summary>
-
-Obsidian에서 볼트를 한 번 열고 앱을 닫으세요. 이미 ZIP으로 설치했다면 업데이트할 때도 ZIP을 사용하세요.
-
-### 1. [브라우저로 ZIP 받기](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest) → 압축 풀기
-
-**Assets**에서 `MI-Planner-<버전>.zip`을 받으세요. 다운로드한 ZIP을 마우스 오른쪽 버튼으로 클릭하고 **모두 압축 풀기**를 선택하세요.
-
-### 2. 압축을 푼 폴더에서 install.cmd 더블클릭하기
-
-`MI-Planner-<버전>` 폴더를 열고 **install.cmd**를 더블클릭하세요. 파란색 **Windows의 PC 보호** 창이 뜨면 **추가 정보 → 실행**을 누르세요.
-
-### 3. 노트를 담을 볼트 고르기
-
-검은 창에 목록이 나오면 원하는 볼트 앞의 **번호**를 입력하고 **Enter**를 누르세요. **설치 완료**가 보이면 아무 키나 눌러 창을 닫으세요.
-
-### 4. MI-Planner 켜기
-
-Obsidian에서 같은 볼트를 다시 열고 **설정 → 커뮤니티 플러그인 → 커뮤니티 플러그인 켜기**(또는 **제한 모드 종료**)를 누르세요. **MI-Planner** 옆 스위치가 꺼져 있으면 켜세요.
-
-**업데이트할 때도** Obsidian을 닫고 위 네 단계를 그대로 따라 하세요.
-
-### 그림으로 자세히 보기
-
-**시작하기 전에** · [Obsidian](https://obsidian.md)을 Windows PC에 먼저 설치하세요(1.7.2 이상). 볼트는 Obsidian에서 노트를 모아 두는 폴더로, 한국어 화면에서는 **보관함**이라고도 합니다. 처음이라면 새 보관함을 만들고 이름과 저장할 곳을 정하세요. 한 번 열었으면 Obsidian을 닫으세요.
-
-**1. [GitHub 다운로드 페이지](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)의 Assets에서 `MI-Planner-<버전>.zip`을 누르세요.** 아래 그림은 이전 릴리스라 빨간 테두리가 다른 파일에 표시되어 있습니다.
-
-![이전 릴리스의 GitHub Assets 목록](docs/assets/install/release-page.png)
-
-**2. 압축을 풀고 `install.cmd`를 더블클릭하세요.** ZIP이 안 보이면 브라우저에서 **Ctrl+J**를 누르고 ZIP 옆의 **폴더에 표시**를 누르세요. **모두 압축 풀기**를 선택한 뒤 푼 폴더에서 `install.cmd`를 실행하면 아래처럼 검은 창이 열립니다.
-
-![설치 파일을 열면 보이는 My Notes와 School 볼트 목록](docs/assets/install/console-pick.png)
-
-**3. 번호를 입력하세요.** 위 화면에서 **My Notes**에 설치하려면 `1`을 입력하고 **Enter**를 누르세요. 아래처럼 **설치 완료**가 나오면 아무 키나 눌러 닫으세요.
-
-![1을 선택한 뒤 설치 완료와 창 닫기 안내가 나온 모습](docs/assets/install/console-done.png)
-
-**4. Obsidian에서 켜세요.** 같은 볼트를 다시 여세요. 작성자를 신뢰하는지 묻는다면 직접 만든 볼트이고 설치한 플러그인을 신뢰할 때만 **작성자를 신뢰하고 플러그인 사용하기**를 누르세요.
-
-왼쪽 아래 톱니바퀴(**설정**) → **커뮤니티 플러그인**을 여세요. **제한 모드 종료**가 보이면 누르세요. 설치된 플러그인 목록이 이미 보이면 바로 다음 그림으로 넘어가세요.
-
-![커뮤니티 플러그인 설정에서 제한 모드 종료 버튼을 강조한 화면](docs/assets/install/obsidian-restricted-ko.png)
-
-**설치된 플러그인**에서 **MI-Planner**를 찾으세요. 빨간 테두리 안의 스위치가 그림처럼 오른쪽에 있으면 이미 켜져 있습니다.
-
-![설치된 플러그인 목록에서 MI-Planner 스위치가 켜진 모습](docs/assets/install/obsidian-enable-ko.png)
-
-**자주 생기는 문제**
-
-- **회사 네트워크에서 403 또는 `authenticationrequired`가 떠요.** 브라우저로 [최신 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)에서 `MI-Planner-<버전>.zip`을 받아 압축을 풀고 `install.cmd`를 더블클릭하세요. 푼 폴더에서 설치하면 추가 다운로드가 없습니다.
-- **목록이 안 나와요.** Obsidian에서 원하는 볼트를 한 번 열고 앱을 닫으세요. 볼트 안에서 실행하면 그곳에 바로 설치됩니다. 목록에서 고르려면 볼트 밖에 압축을 풀고 실행하세요.
-- **번호를 잘못 입력했어요.** Enter를 누르기 전이면 Backspace로 지우세요. 목록에 없는 번호를 입력했다면 창을 닫고 다시 실행하세요. 다른 볼트에 설치됐다면 그 볼트에서 MI-Planner를 끄고 원하는 볼트에 다시 설치하세요.
-- **Obsidian이 켜져 있었어요.** 모든 Obsidian 창을 닫으세요. 설치가 끝났다면 같은 볼트를 다시 열고, 오류가 났다면 설치 파일을 다시 실행하세요.
-- **회사 PC에서 막혀요.** 보안 설정을 바꾸지 말고 회사 IT 담당자에게 설치가 허용되는지 확인하세요.
-
-### 다른 설치 방법 (PowerShell · 수동)
-
-Obsidian을 닫고 아래 방법 중 하나를 고르세요. 명령을 쓸 때는 `.obsidian`이 있는 볼트 폴더에서 실행하세요. 설치 후에는 위의 4번 안내에 따라 MI-Planner를 켜세요.
-
-**PowerShell**
-
-회사 네트워크에서는 아래 명령이 차단될 수 있습니다. 이때는 위의 ZIP 설치 방법을 사용하세요.
-
-```powershell
-irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex
-```
-
-**명령 프롬프트(cmd)**
-
-```cmd
-powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest/download/install.ps1 | iex"
-```
-
-**수동 설치** · [같은 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)에서 `main.js`, `manifest.json`, `styles.css`를 받으세요. 볼트 안에 `.obsidian/plugins/mi-planner/` 폴더를 만들고 세 파일을 그 안에 바로 넣으세요.
-
-**스크립트가 하는 일** · 두 명령은 인터넷에서 받은 [install.ps1](install.ps1)을 실행합니다. [install.cmd](install.cmd)는 같은 폴더에 `install.ps1`이 있으면 그 파일을 사용합니다. 출처를 확인한 파일만 실행하세요.
-
-스크립트는 압축을 푼 폴더의 플러그인과 MI Aurora 테마 파일을 사용합니다. 온라인 설치 시에는 GitHub 최신 릴리스에서 받습니다. 두 방법 모두 설치 전에 `checksums.txt`의 SHA-256 체크섬과 대조합니다. 이 검사는 설치 스크립트 자체의 출처까지 보증하지는 않습니다. 업데이트 시 이전 플러그인과 테마는 `.obsidian/plugins/.mi-planner-backup-*`에 보관하고 플러그인 설정은 유지합니다.
 
 </details>
 
