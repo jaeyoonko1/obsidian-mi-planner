@@ -35,7 +35,7 @@ export function notifyError(ctx: Context, error: unknown): void {
 }
 
 export function showDialog(host: HTMLElement, title: string, body: string,
-  submit: (form: HTMLFormElement) => Promise<void>, apply = "적용"): HTMLDialogElement {
+  submit: (form: HTMLFormElement, submitter: HTMLElement | null) => Promise<void>, apply = "적용"): HTMLDialogElement {
   const dialog = host.ownerDocument.createElement("dialog");
   dialog.className = "mod mi-structure-dialog";
   dialog.setAttribute("aria-label", title);
@@ -47,20 +47,24 @@ export function showDialog(host: HTMLElement, title: string, body: string,
   const form = dialog.querySelector("form")!;
   const button = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
   const message = form.querySelector<HTMLElement>(".mi-dialog-error")!;
+  let pending = false;
   dialog.addEventListener("click", event => {
-    if ((event.target as HTMLElement).closest("[data-close]") && !button.disabled) dialog.close();
+    if ((event.target as HTMLElement).closest("[data-close]") && !pending) dialog.close();
   });
-  dialog.addEventListener("cancel", event => { if (button.disabled) event.preventDefault(); });
+  dialog.addEventListener("cancel", event => { if (pending) event.preventDefault(); });
   bindTopLayerMotion(dialog);
   form.addEventListener("submit", event => {
     event.preventDefault();
-    if (button.disabled) return;
+    if (pending || (event.submitter ?? button).matches(':disabled')) return;
+    pending = true;
+    const wasDisabled = button.disabled;
     button.disabled = true;
     message.hidden = true;
-    void submit(form).then(() => dialog.close(), (error: unknown) => {
+    void submit(form,event.submitter).then(() => dialog.close(), (error: unknown) => {
       message.hidden = false;
       message.textContent = error instanceof Error ? error.message : "저장하지 못했어요. 다시 시도하세요.";
-      button.disabled = false;
+      pending = false;
+      button.disabled = wasDisabled;
     });
   });
   host.append(dialog);

@@ -12,9 +12,8 @@ interface Outline {
 
 // MI_Planner f04aa8c web/js/note.js:296–313,340–347,432–438,644–659.
 export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline: () => Outline,
-  enabled: () => boolean, redraw: (cursor?: EditorSelection) => void, office: () => boolean) {
+  enabled: () => boolean, redraw: (cursor?: EditorSelection) => void) {
   const doc = root.ownerDocument;
-  const view = doc.defaultView!;
   const bind = { signal };
   const fold = doc.createElement('button');
   fold.type = 'button';
@@ -80,10 +79,18 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
     e.preventDefault();
     button.click();
   },bind);
+  return update;
+}
+
+export function bindFileDrop(root:HTMLElement, signal:AbortSignal, rowsOf:()=>Row[], enabled:()=>boolean,
+  office:()=>boolean, note:boolean) {
+  const doc = root.ownerDocument;
+  const view = doc.defaultView!;
+  const bind = {signal};
   root.addEventListener('dragover', e => {
     // Drag data is protected until drop. Explorer can omit the MIME type.
     if (enabled() && [...e.dataTransfer?.items ?? []].some(item =>
-      item.type.startsWith('image/') || office() && item.kind === 'file')) e.preventDefault();
+      item.type.startsWith('image/') ? note : office() && item.kind === 'file')) e.preventDefault();
   },bind);
   root.addEventListener('drop', event => {
     const target = event.target as Element;
@@ -91,10 +98,11 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
     const files = event.dataTransfer && noteFiles(event.dataTransfer,office());
     if (!files?.length) return;
     const batch = files.some(file => isPresentation(file.name));
+    if (!note && !batch) return;
     event.preventDefault();
     event.stopPropagation();
     root.focus();
-    const { rows } = outline();
+    const rows = rowsOf();
     const index = rows.findIndex(row => row.id === Number(target.closest<HTMLElement>('[data-row]')?.dataset.row));
     const text = target.closest('.le-l')?.querySelector('.le-t');
     if (index >= 0 && text) {
@@ -104,12 +112,11 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
         const point = { index,offset:text.textContent?.length ?? 0 };
         placeSelection(root,rows,{start:point,end:point});
       }
-    } else if (!readSelection(root,rows)) root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
+    } else if (!batch && !readSelection(root,rows)) root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
     for (const group of batch ? [files] : files.map(file => [file])) {
       const transfer = new view.DataTransfer();
       for (const file of group) transfer.items.add(file);
       root.dispatchEvent(new view.ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
     }
   },bind);
-  return update;
 }

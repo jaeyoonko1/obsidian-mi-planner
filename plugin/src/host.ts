@@ -1,4 +1,4 @@
-import { shell } from 'electron';
+import { shell, webUtils } from 'electron';
 import { openExternalLink } from './editor/links';
 import { flushEditor, selectedImageAction } from './editor/LineEditor';
 import { bodyShortcut, canRouteBodyKey, emptyWorkspace, routePaletteKey, trackComposition, workspaceBlocked } from './editor/keys';
@@ -343,6 +343,7 @@ export class NativeHost {
         return host.data;
       },
       get officeEnabled() { return options.settings().officeEnabled; },
+      filePath: file => webUtils?.getPathForFile?.(file) || (file as File & {path?:string}).path || '',
       get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
       open: (kind: Kind, ref?: string): ReturnType<Context['open']> => host.run(host.open(kind, ref)),
       source: (path: string) => void host.run(host.source(path)),

@@ -46,13 +46,14 @@ export interface Data {
  commit(label:string,writes:Write[]):Promise<void>;
  undo():Promise<void>; redo():Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
- attach(file:Blob,name:string):Promise<string>; resource(path:string):string;
+ attach(file:Blob,name:string,ppt?:{folder:string; powerPointSource?:string}):Promise<string>; resource(path:string):string;
  trashUnchangedAttachment(path:string, expectedHash:string):Promise<boolean>;
  move(path:string,to:string):Promise<void>;
  subscribe(fn:(path:string)=>void):()=>void
 }
 export interface Context {
  readonly officeEnabled?:boolean;
+ filePath?(file:File):string;
  office?: {
    open(path:string):Promise<void>;
    create(folder:string,title?:string,template?:string):Promise<string>;

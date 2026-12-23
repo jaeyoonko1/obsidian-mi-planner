@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { coldIndex, readPool, startupRead } from './coldIndex';
-import type { App, Plugin, TFile } from 'obsidian';
+import type { App, FileSystemAdapter, Plugin, TFile } from 'obsidian';
+import { copyWithPowerPoint } from '../office/source/powerpoint';
+import { isZip } from '../office/source/signature';
 import type { Data, Issue, Note, Plan, RecentFile, RecordFields } from '../contract';
 import { sha256 } from '../core/hash';
 import { isDateKey } from '../core/dates';
@@ -477,6 +479,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
 
   // NativeHost wraps Data with a spread but retains the original issue map.
   workspaceYaml.set(issues, yaml);
+  const pendingCopies = new Set<string>();
   return {
     issues, notes, plans, journals,
     presentationPaths: () => decks.keys(),
@@ -605,22 +608,45 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
         Object.defineProperty(state, entry, { value: saved, enumerable: true, writable: true, configurable: true });
       }
     }),
-    attach: (file, name) => store.enqueue(async () => {
+    async attach(file, name, ppt) {
       const sanitized = name.replace(/[<>:"/\\|?*#[\]^\u0000-\u001f]/g, '_').replace(/^[. ]+|[. ]+$/g, '');
       const original = sanitized || 'attachment';
-      const pathname = await app.fileManager.getAvailablePathForAttachment(original, 'MI/첨부/attachment.md');
-      const candidate = pathname.startsWith('MI/첨부/') ? pathname : `MI/첨부/${original}`;
-      const extension = candidate.lastIndexOf('.');
-      const suffixAt = extension > candidate.lastIndexOf('/') ? extension : candidate.length;
-      let path = candidate;
-      for (let collision = 1; app.vault.getAbstractFileByPath(path); collision++) {
-        path = `${candidate.slice(0, suffixAt)} ${collision}${candidate.slice(suffixAt)}`;
+      const folder = ppt?.folder ?? 'MI/첨부';
+      const candidate = folder + '/' + original;
+      assertVaultPath(candidate);
+      if (ppt && (!isPresentation(original) || folder !== 'MI/첨부' && !folder.startsWith(notesRoot+'/'))) {
+        throw Error('PPT를 넣을 노트와 파일 이름을 확인하세요.');
       }
-      assertVaultPath(path);
-      await store.ensureParent(path);
-      await app.vault.createBinary(path, await file.arrayBuffer());
-      return path;
-    }),
+      const binary = ppt?.powerPointSource ? undefined : await file.arrayBuffer();
+      if (ppt && binary && !isZip(new Uint8Array(binary))) throw Error('파일이 바뀌었어요. 다시 끌어 놓으세요.');
+      const adapter = app.vault.adapter as FileSystemAdapter;
+      const path = await store.enqueue(async () => {
+        const pathname = ppt ? candidate : await app.fileManager.getAvailablePathForAttachment(original, 'MI/첨부/attachment.md');
+        const base = ppt || pathname.startsWith('MI/첨부/') ? pathname : candidate;
+        const extension = base.lastIndexOf('.');
+        const suffixAt = extension > base.lastIndexOf('/') ? extension : base.length;
+        let next = base;
+        assertVaultPath(next);
+        for (let collision = 1; app.vault.getAbstractFileByPath(next) || pendingCopies.has(next.toLowerCase()) ||
+            ppt && await adapter.exists(next); collision++) {
+          next = base.slice(0, suffixAt) + ' ' + collision + base.slice(suffixAt);
+        }
+        await store.ensureParent(next);
+        if (binary) await app.vault.createBinary(next, binary);
+        else pendingCopies.add(next.toLowerCase());
+        return next;
+      });
+      if (!ppt?.powerPointSource) return path;
+      // Do not block the vault write queue while PowerPoint is waiting on company policy.
+      try {
+        await copyWithPowerPoint(ppt.powerPointSource,adapter.getFullPath(path));
+        for (let i = 0; i < 100; i++) {
+          if (app.vault.getFileByPath(path)) return path;
+          await new Promise(resolve => setTimeout(resolve,100));
+        }
+        throw Error('저장 (VAULT) · 볼트에 아직 파일이 보이지 않아요. 폴더를 확인하세요.');
+      } finally { pendingCopies.delete(path.toLowerCase()); }
+    },
     resource(path) {
       assertVaultPath(path);
       const file = app.vault.getFileByPath(path);

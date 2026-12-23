@@ -265,6 +265,24 @@ test('Attachments stay inside the vault attachment directory and keep both colli
   await assert.rejects(data.read('MI/../external.md'), /경로/);
 });
 
+test('PPT copies preserve bytes and number around both indexed and unindexed collisions', async t => {
+  const setup = fixture();
+  const data = await setup.setup();
+  t.after(setup.close);
+  const folder = 'MI/노트/합성';
+  const adapter = setup.app.vault.adapter;
+  const exists = adapter.exists.bind(adapter);
+  adapter.exists = async path => path.startsWith(folder+'/') ? path === folder+'/발표 1.pptx' : exists(path);
+  setup.files.set(folder+'/발표.pptx','original');
+  const deck = new Blob([Uint8Array.of(80,75,3,4,0,255)]);
+  const copy = () => data.attach(deck,'발표.pptx',{folder});
+  assert.deepEqual(await Promise.all([copy(),copy()]),[folder+'/발표 2.pptx',folder+'/발표 3.pptx']);
+  assert.equal(setup.files.get(folder+'/발표.pptx'),'original');
+  assert.equal(setup.files.get(folder+'/발표 2.pptx'),'504b030400ff');
+  await assert.rejects(data.attach(new Blob(['protected']),'발표.pptx',{folder}),/바뀌었어요/);
+  await assert.rejects(data.attach(deck,'발표.pptx',{folder:folder+'/..'}),/경로/);
+});
+
 test('A Plan declaring steps_file edits Step TSV without changing Plan Markdown', async t => {
   const path = 'MI/제품/합성/Plan.md';
   const sidecar = 'MI/제품/합성/Plan.steps.tsv';

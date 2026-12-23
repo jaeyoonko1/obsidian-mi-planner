@@ -1,5 +1,13 @@
 # 작업 기록
 
+## 2026-12-23 · WP-59 · 0.7.6 PPT 끌어 놓기에서 링크와 복사본 고르기
+
+- 창은 `views/pptDrop.ts`, 흐름은 `editor/pptDrop.ts`, 파일 링크는 `core/markdown/fileLink.ts`, PowerPoint 실행은 `office/source/powerpoint.ts`에 있다. 경로는 환경 변수로만 넘긴다. [결정 O-51](decisions.md)
+- 노트가 폴더 노트로 바뀌며 편집기가 다시 만들어져도 같은 탭과 단에 이어서 넣는다.
+- 검증: 빌드와 단위·Chromium 484건 통과. 격리 Obsidian 1.13.7에서 `ppt-drop`(브라우저 드래그 신호로 원본 경로 확인, 취소·링크·복사본·일지·실패 안내)과 회귀(`update`·`ppt-tree`·`ppt-card`·`office`·`page-menu`·`journal011`·`web-link`·`editor011`) 통과. `MI_OFFICE_LIVE=1`로 실제 PowerPoint 복사와, Obsidian에는 암호문으로 보이고 PowerPoint에는 정상으로 열리는 상황을 흉내 낸 전체 과정 통과. 라이트·다크 화면은 `qa/screens/WP-59`.
+- 남은 것: 여러 파일 중 하나가 실패하면 먼저 만든 복사본은 남는다. 복사가 실패해도 노트는 폴더 노트로 바뀐 채다. Obsidian 기본 편집기의 끌어 놓기는 바꾸지 않았다.
+- 미실행: 실제 DRM 문서, 탐색기에서 사람이 끌어 놓기, 물리 한글 IME, 회사 PC.
+
 ## 2026-12-23 · WP-57·58 · 0.7.5 PPT 위치 선택과 슬라이드 미리보기
 
 - 트리와 만들기: 페이지 창의 종류에 PPT를 넣고 노트 트리에 `.pptx` 행을 보인다(`core/noteTree.ts`, `data/folderNotes.ts`, `data/store.ts`, `views/pageDialog.ts`, `views/pageMenu.ts`, `views/navigator.ts`, `office/source/`). 기본 탐색기의 폴더 메뉴에도 ‘새 프레젠테이션’이 있다. [결정 O-50](decisions.md)

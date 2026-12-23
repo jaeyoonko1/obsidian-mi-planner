@@ -2,6 +2,7 @@ import type { FileSystemAdapter, TFile, Vault } from 'obsidian';
 import { readFileSync } from 'node:fs';
 import { todayInSeoul } from '../../core/dates';
 import { createHash, randomUUID } from 'node:crypto';
+import { isZip } from './signature';
 
 export interface OfficePolicy { edit: boolean; copy: boolean; export: boolean; cache: boolean }
 export interface OfficeOpenResult { bytes: Uint8Array; policy: OfficePolicy; revision: string }
@@ -30,7 +31,6 @@ export function resolveOfficeSource(file: OfficeFileRef, head: Uint8Array, fallb
   throw new ProtectedDocument();
 }
 
-const isZip = (b: Uint8Array) => b[0] === 80 && b[1] === 75 && b[2] === 3 && b[3] === 4;
 const revisionOf = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const writes = new Map<string,Promise<void>>();
 

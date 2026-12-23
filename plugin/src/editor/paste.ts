@@ -5,6 +5,8 @@ import { mathBlocks } from '../core/markdown/math';
 import { COLORS, HIGHLIGHTS, SIZES, palette, safeHref } from '../core/markdown/sanitize';
 import type { Data } from '../contract';
 import { isPresentation } from '../core/noteTree';
+import { presentationUrl } from '../core/markdown/fileLink';
+import { isZip } from '../office/source/signature';
 import { attachClipboardImage } from './images';
 
 const blocked = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH', 'NOSCRIPT',
@@ -148,14 +150,43 @@ export function noteFiles(data: DataTransfer, office: boolean): File[] {
       if (file) files.push(file);
     }
   }
-  return files.filter(file => file.type.startsWith('image/') || office && isPresentation(file.name));
+  return files.filter(file => isPresentation(file.name) ? office : file.type.startsWith('image/'));
 }
 
-export async function attachNoteFiles(data: Pick<Data,'attach'>, files: File[]): Promise<string> {
+export interface DroppedPpt { file:File; path:string; url:string; protected:boolean; denied:boolean }
+
+export async function inspectPpt(files:File[], filePath?:(file:File)=>string):Promise<DroppedPpt[]> {
+  return Promise.all(files.filter(file => isPresentation(file.name)).map(async file => {
+    const path = filePath?.(file) ?? '';
+    const url = presentationUrl(path);
+    const header = await file.slice(0,4).arrayBuffer().catch((error:unknown) => {
+      // A policy can deny a browser read while still allowing an original-location link.
+      if (!(error instanceof DOMException) || !['NotReadableError','SecurityError','NotAllowedError'].includes(error.name)) throw error;
+      return null;
+    });
+    return {file,path,url,protected:header !== null && !isZip(new Uint8Array(header)),denied:header === null};
+  }));
+}
+
+export async function attachNoteFiles(data: Pick<Data,'attach'>, files: File[],
+  choice:{decks:DroppedPpt[]; folder?:string}): Promise<string> {
   const lines: string[] = [];
+  if (choice.folder && choice.decks.some(deck=>deck.denied)) throw Error('파일을 읽을 권한이 없어요. 링크로 넣으세요.');
+  const decks = new Map(choice.decks.map(deck=>[deck.file,deck]));
   for (const file of files) {
-    lines.push(isPresentation(file.name) ? '![[' + await data.attach(file,file.name) + ']]' :
-      await attachClipboardImage(data,file));
+    if (!isPresentation(file.name)) {
+      lines.push(await attachClipboardImage(data,file));
+      continue;
+    }
+    const deck = decks.get(file);
+    if (!deck || (!choice.folder || deck.protected) && !deck.url) throw Error('파일 탐색기에서 끌어 놓으세요.');
+    if (!choice.folder) {
+      const label = file.name.slice(0,-5).replace(/[\[\]\r\n]/g,'_') || '발표';
+      lines.push('['+label+']('+deck.url+')');
+    } else {
+      const options = {folder:choice.folder, powerPointSource:deck.protected ? deck.path : undefined};
+      lines.push('![[' + await data.attach(file,file.name,options) + ']]');
+    }
   }
   return lines.join('\n');
 }

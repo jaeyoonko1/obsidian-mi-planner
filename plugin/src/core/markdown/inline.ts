@@ -1,6 +1,7 @@
 import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from './sanitize';
 import { inlineMath, mathBlocks } from './math';
 import { standalonePresentation } from './lines';
+import { presentationPath } from './fileLink';
 
 export interface Style {
   bold: boolean; italic: boolean; strike: boolean; underline: boolean;
@@ -73,7 +74,7 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
       const wiki = ch === '[' ? wikiToken.exec(rest) : null;
       const link = ch === '[' && !wiki ? linkToken.exec(rest) : null;
       const code = ch === '\x60' ? atomCode.exec(rest) : null;
-      if (wiki || (link && safeHref(link[2])) || code) {
+      if (wiki || (link && (safeHref(link[2]) || presentationPath(link[2]))) || code) {
         const atom: Atom = wiki ? { kind: 'wiki', raw: wiki[0], target: wiki[1], label: wiki[2] || wiki[1] } :
           code ? { kind: 'code', raw: code[0], target: '', label: code[1] } :
           { kind: 'link', raw: link![0], target: link![2], label: link![1] };

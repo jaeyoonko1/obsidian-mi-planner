@@ -206,7 +206,7 @@ export function installOffice(plugin: Plugin, context: Context) {
   context.mountOffice = (root,source,signal) => {
     root.addEventListener('click',event=>{
       const link = (event.target as Element).closest<HTMLElement>('[data-link]')?.dataset.link;
-      if (!link || !presentation.test(link)) return;
+      if (!link || /^file:/i.test(link) || !presentation.test(link)) return;
       event.preventDefault();
       event.stopPropagation();
       void open(link,source);

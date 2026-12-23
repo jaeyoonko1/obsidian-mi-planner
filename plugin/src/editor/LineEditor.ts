@@ -15,7 +15,7 @@ import { escapeHtml } from '../core/markdown/sanitize';
 import { makeRow, physicalIndex, readDocument, rowSource, writeDocument, type EditableRow, type RawRow } from '../core/markdown/serialize';
 import { excelEditor } from './excelEditor';
 import { pageEditorMenu, pageLinkDialog } from './pageEditorMenu';
-import { bindPageGestures } from './pageGestures';
+import { bindFileDrop, bindPageGestures } from './pageGestures';
 import { createNoteToc } from './noteToc';
 import { headingsOf, rememberCommand, slashMatches, slashQuery, tocSource, type SlashCommand, type SlashId } from '../core/tocSlash';
 import { foldPlan, restoredFolds, saveFolds } from './fold';
@@ -30,7 +30,8 @@ import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeIm
 import { caret, editable, insertMathBlock, keyAction, removeSelection, routePaletteKey, runStructural, samePoint, visibleLength,
   type EditorSelection } from './keys';
 import { completeLink, completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
-import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles } from './paste';
+import { clipboardImage, clipboardMarkdown, noteFiles } from './paste';
+import { offerPpt, registerPptTarget } from './pptDrop';
 import { EditorSave, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
 import { atVisualEdge, placeSelection, readSelection, rowText, withFocus } from './selection';
 import { button, completionMarkup, editorMarkup } from './lineEditor/markup';
@@ -210,7 +211,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     () => ({ rows: model.rows, sections: shown, folds }), () => enabled() && !composing, selection => {
       draw(selection);
       void saveFolds(ctx, path, model.rows, folds).catch(error => notify(error, '접힘을 저장하지 못했어요.'));
-    }, () => ctx.officeEnabled !== false) : undefined;
+    }) : undefined;
+  bindFileDrop(root,abort.signal,()=>model.rows,()=>enabled() && !composing && !composingRelease,
+    ()=>ctx.officeEnabled !== false,note);
 
   function jumpToHeading(id: number) {
     if (!enabled() || composing || composingRelease) return;
@@ -816,45 +819,38 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!composing) void save.flush();
   }, { ...bind, capture: false });
 
+  registerPptTarget(root,{
+    path,
+    current:()=>root.isConnected && enabled() && !composing && !composingRelease && !selectedImage ?
+      writeDocument(model) : undefined,
+    insert(selection,md) {
+      root.focus({preventScroll:true});
+      const anchor = selection ? model.rows[selection.start.index] : undefined;
+      if (selection && samePoint(selection.start,selection.end) && !selection.start.offset && editable(anchor)) {
+        // Keep the original list marker, issue and heading on the line after the cards.
+        const cards = md.split('\n').map(text => makeRow({text,depth:anchor.depth},model.eol));
+        model.rows.splice(selection.start.index,0,...cards);
+        changed(caret(selection.start.index + cards.length));
+      } else {
+        if (!selection) model.rows.push(makeRow());
+        insertMarkdown(selection ?? caret(0),md,true);
+      }
+    },
+  },abort.signal);
+
   root.addEventListener('paste', event => {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
     const selection = getSelection();
     if (!enabled() || !event.clipboardData) return;
     const embed = event.clipboardData.getData('text/plain');
-    const files = note && ctx.officeEnabled !== false ? noteFiles(event.clipboardData,true) : [];
+    const files = noteFiles(event.clipboardData,true);
     if (files.some(file => isPresentation(file.name))) {
+      if (ctx.officeEnabled === false) return;
       event.preventDefault();
       event.stopPropagation();
       if (composing || composingRelease || selectedImage || (!selection && model.rows.length)) return;
-      if (selection && excel.paste(event.clipboardData,selection.start.index,formatEnabled)) return;
-      // Copy the entire batch before replacing any text. A later selection must
-      // never be deleted while a large attachment is being written.
-      const before = writeDocument(model);
-      imageSequence = imageSequence.then(async () => {
-        let md: string;
-        try {
-          md = await attachNoteFiles(ctx.data,files);
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : '저장 공간과 폴더 권한을 확인하세요.';
-          ctx.notify('PPT 첨부를 복사하지 못했어요. ' + reason);
-          return;
-        }
-        if (composing || composingRelease || writeDocument(model) !== before) {
-          ctx.notify('편집 중에 본문이 바뀌었어요. MI/첨부에서 파일을 다시 연결하세요.');
-          return;
-        }
-        const anchor = selection ? model.rows[selection.start.index] : undefined;
-        if (selection && samePoint(selection.start,selection.end) && !selection.start.offset && editable(anchor)) {
-          // Keep the original list marker, issue and heading on the line after the cards.
-          const cards = md.split('\n').map(text => makeRow({text,depth:anchor.depth},model.eol));
-          model.rows.splice(selection.start.index,0,...cards);
-          changed(caret(selection.start.index + cards.length));
-        } else {
-          if (!selection) model.rows.push(makeRow());
-          insertMarkdown(selection ?? caret(0),md,true);
-        }
-        if (closed) await save.flush();
-      }).catch(error => notify(error,'첨부 링크를 넣지 못했어요. MI/첨부를 확인하세요.'));
+      // Folder conversion flushes every open column, including this one. Never enqueue it on imageSequence.
+      void offerPpt(root,owner,selection,files).catch(error => notify(error,'파일을 읽지 못했어요. 파일 위치를 확인하세요.'));
       return;
     }
     if (!selectedImage && !event.clipboardData.getData('application/x-mi-lines') &&

@@ -8,7 +8,7 @@ import { completeLink, followLink, linkCandidates, openExternalLink, previewLink
 import { inlineToHtml, serializeInline, styledChars } from '../src/core/markdown/inline';
 import { standalonePresentation } from '../src/core/markdown/lines';
 import { readDocument, writeDocument } from '../src/core/markdown/serialize';
-import { attachNoteFiles, noteFiles } from '../src/editor/paste';
+import { attachNoteFiles, inspectPpt, noteFiles } from '../src/editor/paste';
 
 const note = (title: string, id: number, mtime = 1, aliases?: string | string[]) => ({
   path: 'MI/노트/' + title + '.md', stat: { mtime },
@@ -85,19 +85,20 @@ test('Vault PPT candidates share the cap, preserve paths and consume only one em
 });
 
 test('File batches keep original PPT bytes and order and reject partial insertion', async () => {
-  const files = [new File(['one'],'가.PPTX'), new File(['two'],'나.pptx'),new File(['x'],'다.potx')];
+  const files = [new File(['PK\x03\x04one'],'가.PPTX'), new File(['PK\x03\x04two'],'나.pptx'),new File(['x'],'다.potx')];
   const transfer = { files } as unknown as DataTransfer;
   assert.deepEqual(noteFiles(transfer,false), []);
   const batch = noteFiles(transfer,true);
   assert.deepEqual(batch,files.slice(0,2));
   const copied: string[] = [];
   const data = { async attach(file: Blob,name:string) { copied.push(await file.text()); return 'MI/첨부/'+name; } };
-  assert.equal(await attachNoteFiles(data,batch), '![[MI/첨부/가.PPTX]]\n![[MI/첨부/나.pptx]]');
-  assert.deepEqual(copied,['one','two']);
+  const choice = {decks:await inspectPpt(batch),folder:'MI/첨부'};
+  assert.equal(await attachNoteFiles(data,batch,choice), '![[MI/첨부/가.PPTX]]\n![[MI/첨부/나.pptx]]');
+  assert.deepEqual(copied,['PK\x03\x04one','PK\x03\x04two']);
   await assert.rejects(attachNoteFiles({async attach(_,name) {
     if (name === '나.pptx') throw Error('쓰기 실패');
     return name;
-  }}, batch), /쓰기 실패/);
+  }}, batch,choice), /쓰기 실패/);
 });
 
 test('Recent files rank opens and edits together and filter before limiting', async t => {
@@ -194,14 +195,14 @@ test('Web links request the external action without opening a note', async t => 
 
 test('Only safe URLs reach the shell and launch errors propagate', async () => {
   const sent: string[] = [];
-  const shell = { async openExternal(url: string) { sent.push(url); } };
+  const shell = { async openExternal(url: string) { sent.push(url); }, openPath:assert.fail };
   const safe = ['https://example.com/a?b=1', 'mailto:test@example.com'];
   for (const url of safe) await openExternalLink(url, shell);
   for (const url of ['javascript:alert(1)', 'file:///test', 'data:text/plain,test', 'https://example.com/\n']) {
     await assert.rejects(openExternalLink(url, shell));
   }
   assert.deepEqual(sent, safe);
-  await assert.rejects(openExternalLink(safe[0], { async openExternal() { throw new Error('failed'); } }), /failed/);
+  await assert.rejects(openExternalLink(safe[0], { ...shell, async openExternal() { throw new Error('failed'); } }), /failed/);
 });
 
 test('An alias selects the right note even when another title differs only in case', async t => {

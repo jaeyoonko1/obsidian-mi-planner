@@ -1,6 +1,7 @@
 import type { Context, Note } from '../contract';
 import { matchQuality } from '../core/tocSlash';
 import { safeHref } from '../core/markdown/sanitize';
+import { presentationPath } from '../core/markdown/fileLink';
 import { serializeInline, styledChars } from '../core/markdown/inline';
 
 export interface LinkCandidate { target: string; label: string; presentation?: boolean }
@@ -72,6 +73,12 @@ export function completionQuery(text: string, offset: number): { start: number; 
 }
 
 export async function openExternalLink(target: string, shell: typeof import('electron').shell): Promise<void> {
+  const path = presentationPath(target);
+  if (path) {
+    const reason = await shell.openPath(path);
+    if (reason) throw Error('파일을 열지 못했어요. 위치와 기본 앱을 확인하세요. ' + reason);
+    return;
+  }
   const url = safeHref(target);
   if (!url) throw new Error('지원하지 않는 링크예요. 주소를 확인하세요.');
   await shell.openExternal(url);
@@ -84,7 +91,7 @@ export function followLink(ctx: Context, target: string): void {
   } else if (/^S-[0-9A-Z]{4,}$/.test(target)) {
     ctx.select({ step: target });
     ctx.open('inspector', target);
-  } else if (safeHref(target)) {
+  } else if (safeHref(target) || (ctx.officeEnabled !== false && presentationPath(target))) {
     ctx.action('open-link', target);
   } else {
     const date = journalDate(ctx, target);
@@ -102,6 +109,8 @@ export function previewLink(ctx: Context, target: string): { title: string; deta
   if (date) return { title: date, detail: '일지 · ' + ctx.data.journals.get(date) };
   const note = findNote(ctx, target);
   if (note) return { title: note.title, detail: '노트 · ' + note.path };
+  const path = presentationPath(target);
+  if (path) return {title:path, detail:'기본 앱에서 열기'};
   if (safeHref(target) || /^S-/.test(target)) return { title: target, detail: '' };
   return { title: target, detail: '링크 대상을 찾지 못했어요.' };
 }

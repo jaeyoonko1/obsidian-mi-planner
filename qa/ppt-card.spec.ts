@@ -29,7 +29,7 @@ async function transfer(line:Locator, kind:'paste'|'drop', names:string[]) {
     root.focus();
     document.getSelection()!.collapse(el,el.childNodes.length);
     const data = new DataTransfer();
-    names.forEach((name,i) => data.items.add(new File([Uint8Array.of(0,255,i,7)],name)));
+    names.forEach((name,i) => data.items.add(new File([Uint8Array.of(80,75,3,4,0,255,i,7)],name)));
     const rect = el.getBoundingClientRect();
     const init = {bubbles:true,cancelable:true};
     if (kind === 'paste') root.dispatchEvent(new ClipboardEvent('paste',{...init,clipboardData:data}));
@@ -84,7 +84,10 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
     const editor = pane.locator('.le').first();
     const row = (text:string) => editor.locator('.le-t').filter({hasText:text});
     const card = (target:string) => editor.locator('.mi-office-card[data-link="' + target + '"]');
-    const read = () => readFile(join(dir,note),'utf8');
+    const folder = note.slice(0,-3);
+    let current = note;
+    const read = () => readFile(join(dir,current),'utf8');
+    const dialog = page.getByRole('dialog',{name:'PPT 넣기'});
     await expect(editor.locator('[data-link="발표.pptx"]:not([data-office-embed])')).toHaveCount(2);
     await expect(card('발표.pptx').locator('canvas')).toBeVisible();
     await expect(card('발표.pptx#4')).toBeAttached();
@@ -133,10 +136,15 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
     for (const [kind,position] of [['paste','복사 위치'],['drop','놓을 위치']] as const) {
       const names = [kind+'1.pptx',kind+'2.pptx'];
       await transfer(row(position),kind,names);
-      await expect.poll(read).toContain(position+'\n'+names.map(name=>'![[MI/첨부/'+name+']]').join('\n'));
+      await expect(dialog).toContainText('2개');
+      await expect(dialog.getByRole('button',{name:'링크만 넣기'})).toBeDisabled();
+      await dialog.getByRole('button',{name:'복사본 만들기'}).click();
+      await expect(dialog).toBeHidden();
+      current = folder+'/'+note.split('/').pop();
+      await expect.poll(read).toContain(position+'\n'+names.map(name=>'![['+folder+'/'+name+']]').join('\n'));
       for (const [i,name] of names.entries()) {
-        expect(await readFile(join(dir,'MI/첨부',name))).toEqual(Buffer.from([0,255,i,7]));
-        await expect(card('MI/첨부/'+name)).toBeAttached();
+        expect(await readFile(join(dir,folder,name))).toEqual(Buffer.from([80,75,3,4,0,255,i,7]));
+        await expect(card(folder+'/'+name)).toBeAttached();
       }
     }
     const before = await read();
@@ -152,8 +160,10 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
       };
     });
     await transfer(row('복사 위치'),'paste',['앞.pptx','실패.pptx']);
-    await expect(page.locator('.notice').filter({hasText:'합성 쓰기 실패'})).toBeVisible();
-    await expect(card('MI/첨부/앞.pptx')).toHaveCount(0);
+    await dialog.getByRole('button',{name:'복사본 만들기'}).click();
+    await expect(dialog.getByRole('alert')).toContainText('합성 쓰기 실패');
+    await dialog.getByRole('button',{name:'취소'}).click();
+    await expect(card(folder+'/앞.pptx')).toHaveCount(0);
     await close();
     expect(await read()).toBe(before);
     expect(before).toContain(links);
