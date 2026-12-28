@@ -1,0 +1,151 @@
+.mi-root > #host > .mi-page-out {
+  z-index: 1;
+  overflow: hidden;
+  background-color: var(--mi-bg);
+}
+.mi-root > #side:has(> #lbody) {
+  --mi-fade: 120ms;
+  --mi-appear: 120ms;
+  --mi-nav-icon: calc(var(--jr-u) * 16);
+  --mi-nav-pad: calc(var(--jr-u) * 9);
+  --mi-nav-radius: calc(var(--jr-u) * 7);
+  padding: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--mi-line);
+  font-size: calc(var(--jr-u) * 14);
+  letter-spacing: -.006em;
+}
+.mi-root #side #lbody {
+  position: relative;
+  padding: calc(var(--jr-u) * 10);
+  overflow-anchor: none;
+}
+.mi-root #side #lbody button.find,
+.mi-root #side #lbody button:is(.nv, .tr),
+.mi-root #side .nv.sfoot {
+  display: flex;
+  align-items: center;
+  gap: var(--mi-nav-pad);
+  width: 100%;
+  height: var(--mi-nav);
+  padding: 0 var(--mi-nav-pad);
+  border-radius: var(--mi-nav-radius);
+  background: transparent;
+  color: var(--mi-text);
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+}
+.mi-root #side #lbody button.find {
+  height: calc(var(--jr-u) * 32);
+  gap: calc(var(--jr-u) * 8);
+  margin: 0 0 calc(var(--jr-u) * 13);
+  border-radius: calc(var(--jr-u) * 8);
+  background: var(--mi-active);
+  color: var(--mi-muted);
+}
+.mi-root #side #lbody .find:hover { background-color: var(--mi-press) !important; }
+.mi-root #side .find kbd {
+  margin-left: auto;
+  padding: 0;
+  height: auto;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: calc(var(--jr-u) * 12);
+  white-space: nowrap;
+}
+.mi-root #side #lbody button.nv { margin-bottom: var(--jr-u); }
+.mi-root #side :is(.mi-products, .mi-journals, .mi-work-root) .tr {
+  margin-bottom: var(--jr-u);
+}
+.mi-root #side .nv.sfoot {
+  flex: none;
+  width: auto;
+  margin: 0 calc(var(--jr-u) * 10) calc(var(--jr-u) * 10);
+  border: none;
+}
+.mi-root #side :is(.nv, .tr):not(.drop-a, .drop-b, .drop-in)::before {
+  inset: 0;
+  border-radius: inherit;
+}
+.mi-root #side #lbody :is(.nv, .tr).on {
+  font-weight: 600;
+  box-shadow: none;
+}
+.mi-root #side #lbody :is(.nv, .tr).on:not(.drop-a, .drop-b, .drop-in)::before {
+  background-color: var(--mi-press);
+}
+.mi-root #side #lbody button.tr.drop-in { background: var(--mi-sel); }
+.mi-root #side :is(.nv, .tr) > :is([data-nav-icon], [data-host-icon], [data-note-icon]) {
+  flex: none;
+  color: var(--mi-accent);
+}
+.mi-root #side :is(.nv, .tr, .find) svg {
+  display: block;
+  width: var(--mi-nav-icon);
+  height: var(--mi-nav-icon);
+  color: inherit;
+  stroke-width: 1.75;
+}
+.mi-root #side .find { --mi-nav-icon: calc(var(--jr-u) * 15); }
+.mi-root #side .lb {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mi-root #side :is(.nv .ct, .tr .rt) {
+  flex: none;
+  white-space: nowrap;
+  font-size: calc(var(--jr-u) * 13);
+  font-weight: 400;
+  color: var(--mi-muted);
+  font-variant-numeric: tabular-nums;
+}
+.mi-root #side .nv .ct .warn {
+  color: var(--mi-red);
+  margin-right: calc(var(--jr-u) * 4);
+}
+.mi-root #side .sec {
+  padding: calc(var(--jr-u) * 18) var(--mi-nav-pad) calc(var(--jr-u) * 5);
+  font-size: calc(var(--jr-u) * 12);
+  font-weight: 600;
+  color: var(--mi-muted);
+  letter-spacing: inherit;
+  white-space: nowrap;
+}
+.mi-root #side .sec .ib, .mi-root #side .mi-tree-add {
+  width: calc(var(--jr-u) * 20);
+  height: calc(var(--jr-u) * 18);
+}
+.mi-root #side .ib svg, .mi-root #side .tr :is(.tw, .rt) svg {
+  width: calc(var(--jr-u) * 13);
+  height: calc(var(--jr-u) * 13);
+}
+.mi-root #side .sec:not(:hover, :focus-within) .ib { opacity: 0 !important; }
+.mi-root #side #lbody button.tr {
+  padding-left: calc(var(--mi-nav-pad) + var(--jr-u) * 14 * var(--mi-depth));
+}
+.mi-root #side #lbody .mi-tree-line .tr { padding-right: calc(var(--jr-u) * 24); }
+.mi-root #side .tr .tw {
+  position: absolute;
+  transform: translateX(-100%);
+  width: var(--mi-nav-icon);
+  height: 100%;
+}
+.mi-root #side .tr .tw:empty { display: none; }
+.mi-root #side .mi-pie {
+  flex: none;
+  width: var(--mi-nav-icon);
+  height: var(--mi-nav-icon);
+  border: calc(var(--jr-u) * 1.5) solid var(--mi-tone);
+  border-radius: 50%;
+  padding: calc(var(--jr-u) * 2);
+  background: conic-gradient(var(--mi-tone) var(--mi-progress), transparent 0) content-box;
+}
+
+/* The dock keeps its own pixel width, so larger type on wide windows needs a wider floor. */
+@media (min-width: 2400px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 340px; } }
+@media (min-width: 3300px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 440px; } }

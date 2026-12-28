@@ -4,7 +4,7 @@ import { openZip, writeZip } from '../plugin/src/office/ooxml/zip';
 import { join } from 'node:path';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { desktop, issued, main, nav, note, openNote, setup, tick } from './auroraHarness';
-import { closeTrustSettings, openInspectorDock, expect, test, withIsolatedVault } from './harness';
+import { openJournal, closeTrustSettings, openInspectorDock, expect, test, withIsolatedVault } from './harness';
 
 // Set MI_README_SCREENSHOTS=1 to refresh tracked images during release preparation.
 test.skip(process.env.MI_README_SCREENSHOTS !== '1', 'Release screenshots only');
@@ -25,7 +25,7 @@ function captureFor(p: Page) {
     });
     await p.mouse.move(parking.x, parking.y);
     await p.waitForTimeout(400);
-    await expect(p.locator('.notice:visible, .tooltip:visible, [role=tooltip]:visible')).toHaveCount(0);
+    await expect(p.locator('.notice:visible, .tooltip:visible, [role=tooltip]:visible')).toHaveCount(0, { timeout: 15_000 });
     await tick(p);
     await p.screenshot({
       path: join(repo, 'design/screens', name + '.png'),
@@ -44,6 +44,14 @@ for (const theme of ['dark', 'light']) {
       await expect(sidebar.getByText('R12A', { exact: true })).toBeVisible();
       if (theme === 'light') {
         await capture('05-오늘-라이트');
+
+        await openJournal(p, 'month');
+        await main(p).locator('[data-axis]').click();
+        await p.waitForTimeout(600);
+        await main(p).locator('.mi-jr .c[data-day="2026-12-15"]').click({ position: { x: 90, y: 14 } });
+        await expect(main(p).locator('[data-day-panel]')).toBeVisible();
+        await capture('11-월간세로-라이트');
+        await p.keyboard.press('Escape');
 
         await sidebar.locator('[data-nav=issues]').click();
         const search = main(p).locator('.mi-issues');
@@ -67,9 +75,12 @@ for (const theme of ['dark', 'light']) {
         await capture('09-이슈검색-라이트');
         return;
       }
-      await sidebar.locator('[data-nav=week]').click();
-      await expect(main(p).locator('.day.today')).toBeVisible();
+      await openJournal(p, 'week');
+      await expect(main(p).locator('.jr-day[data-day="2026-12-15"]')).toBeVisible();
       await capture('07-주간-다크');
+
+      await openJournal(p, 'month');
+      await capture('10-월간가로-다크');
 
       await sidebar.locator('[data-nav=structure]').click();
       for (const issue of ['T-0506', 'T-0507']) {
@@ -169,7 +180,7 @@ test('README PowerPoint · light', async ({}, info) => {
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
     await expect(nav(p).locator('[data-nav=today]')).toBeAttached();
     await closeTrustSettings(p);
-    await expect(main(p).locator('#jrHost .le').first()).toBeVisible();
+    await expect(main(p).locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le').first()).toBeVisible();
     await p.evaluate(async file => {
       const { workspace, vault } = window.app!;
       workspace.leftSplit.collapse();

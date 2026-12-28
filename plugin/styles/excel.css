@@ -142,6 +142,11 @@
 .mi-root .mi-editor .note-excel-grid[data-excel-large] :is(colgroup,tr) {
   display: grid; grid-template-columns: var(--mi-excel-tracks); contain: layout style;
 }
+/* Keep offscreen cells out of synchronous layout when focus moves on Enter. */
+.mi-root .mi-editor .note-excel-grid[data-excel-large] tr {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--mi-row);
+}
 .mi-root .mi-editor .note-excel-grid[data-excel-large] col { display: block; }
 .mi-root .mi-editor .note-excel-grid[data-excel-large] td {
   display: block; height: auto; min-height: var(--mi-row); overflow-wrap: anywhere;

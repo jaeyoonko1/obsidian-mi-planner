@@ -1,7 +1,7 @@
 import {cp,mkdir,readFile,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {repo} from '../tools/vault-fixtures.mjs'
-import {test,expect,copyBuiltPlugin,withIsolatedVault,closeTrustSettings} from './harness'
+import { onRendererError, test,expect,copyBuiltPlugin,withIsolatedVault,closeTrustSettings } from './harness'
 const out=join(repo,'qa/screens/021/settings')
 test('MI_Planner 가져오기 안내와 미리보기 명령',async({},info)=>{
  let root=''
@@ -16,7 +16,7 @@ test('MI_Planner 가져오기 안내와 미리보기 명령',async({},info)=>{
  await writeFile(join(config,'plugins/mi-planner/data.json'),JSON.stringify({firstRunDone:true,density:'compact',name:'나'}))
  },async p=>{
 
- p.on('pageerror',e=>console.error(e.message))
+ onRendererError(p, e=>console.error(e.message))
  await p.setViewportSize({width:1440,height:900})
  await p.waitForFunction(()=>window.app.metadataCache.initialized && window.app.metadataCache.isCacheClean())
  await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click({timeout:8000})

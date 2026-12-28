@@ -16,6 +16,15 @@ export function newLine(fields: Partial<Line> = {}): Line {
   return { depth: 0, kind: 'p', mark: '', text: '', link: '', number: 1, ...fields };
 }
 
+export function adoptTaskLink(line: Line): boolean {
+  if (!line.mark || line.link || !line.text.includes('[[T-')) return false;
+  const link = /(?:^|[ \t]+)\[\[(T-\d{4,})\]\][ \t]*$/.exec(line.text);
+  if (!link) return false;
+  line.link = link[1];
+  line.text = line.text.slice(0, link.index);
+  return true;
+}
+
 export function parseLine(raw: string): Line {
   const indent = /^[ \t]*/.exec(raw)![0];
   let text = raw.slice(indent.length);
@@ -33,14 +42,10 @@ export function parseLine(raw: string): Line {
     if (mark) {
       line.mark = mark[1].toLowerCase() as Mark;
       text = text.slice(mark[0].length);
-      const link = /(?:^|[ \t]+)\[\[(T-\d{4,})\]\][ \t]*$/.exec(text);
-      if (link) {
-        line.link = link[1];
-        text = text.slice(0, link.index);
-      }
     }
   }
   line.text = text;
+  adoptTaskLink(line);
   return line;
 }
 

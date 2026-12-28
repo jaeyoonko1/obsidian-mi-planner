@@ -7,7 +7,7 @@ for (const theme of ['dark', 'light']) test(`우클릭 메뉴 캡처 · ${theme}
   await desktop(info, async p => {
     const shot = async (name: string) => { await p.waitForTimeout(300); await p.screenshot({ path: `${out}/${name}-${theme}.png` }); };
     const close = async () => { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(200); };
-    await main(p).locator('#jrHost .le-t').first().click({ button: 'right' });
+    await main(p).locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le-t').first().click({ button: 'right' });
     await shot('journal');
     await close();
     await nav(p).locator('[data-nav=tasks]').click();

@@ -15,6 +15,11 @@
   justify-content: center; width: var(--mi-ctl); height: var(--mi-h-md); padding: 0;
   color: var(--mi-text-2); background: transparent; border: none;
 }
+.mi-root[data-density="compact"] .mi-note .col-head { --mi-column-control: var(--mi-px-26); }
+.mi-root[data-density="cozy"] .mi-note .col-head { --mi-column-control: var(--mi-px-30); }
+.mi-root .mi-note .col-head button {
+  width: var(--mi-column-control, var(--mi-px-28)); height: var(--mi-column-control, var(--mi-px-28));
+}
 .mi-root .col-head svg {
   width: var(--mi-px-16); height: var(--mi-px-16); stroke: currentColor; stroke-width: var(--mi-px-1-4);
   fill: none; stroke-linejoin: round; stroke-linecap: round;

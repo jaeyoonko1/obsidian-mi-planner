@@ -5,7 +5,7 @@ import { dirname, join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import type { Context } from '../plugin/src/contract';
 
 const notes = 'MI/노트/';
@@ -48,7 +48,7 @@ async function desktop(info: TestInfo, exercise: (p: Page, vault: string) => Pro
   }, async p => {
     const errors: string[] = [];
     let phase = 'before trust';
-    p.on('pageerror', (e: Error) => errors.push(e.stack || e.message || String(e)));
+    onRendererError(p, (e: Error) => errors.push(e.stack || e.message || String(e)));
     p.setDefaultTimeout(5000);
     const session = await p.context().newCDPSession(p);
     session.on('Runtime.exceptionThrown', ({exceptionDetails: e}) =>
@@ -134,7 +134,7 @@ test('WP25-1 본문 저장과 구조 변경 분리', async ({}, info: TestInfo) 
     await openNote(p, '모음/기록.md', '모음/기록 본문');
     for (const path of [notes + '모음/기록.md', journal]) {
       if (path === journal) await nav(p).locator('[data-date="' + day + '"]').click();
-      const area = path === journal ? p.locator('.mod-root [data-type=mi-day]:visible .le') : editor(p);
+      const area = path === journal ? p.locator('.mod-root .mi-jr[data-view=day]:visible .jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le') : editor(p);
       await area.locator('.le-t').first().click();
       await p.keyboard.press('End');
       await middle();
@@ -776,6 +776,11 @@ test('WP25-4 전체 접기 복원', async ({}, info) => {
     const toggle = (name: string) => nav(p).getByRole('button', { name, exact: true });
     await node(p, '모음/기록.md').click();
     await openNote(p, '모음/기록.md', '모음/기록 본문');
+    await toggle('전체 접기').hover();
+    await expect(toggle('전체 접기')).toHaveCSS('opacity', '1');
+    await p.mouse.move(0, 0);
+    await toggle('전체 접기').focus();
+    await expect(toggle('전체 접기')).toBeFocused();
     await expect(toggle('전체 접기')).toHaveCSS('opacity', '1');
     await toggle('전체 접기').press('Enter');
     await expect(toggle('전체 펼치기')).toBeFocused();

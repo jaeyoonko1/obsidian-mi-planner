@@ -1,4 +1,5 @@
-import { Notice, type App, type TFile } from 'obsidian';
+import { miNotice } from '../../ui/notice';
+import { type App, type TFile } from 'obsidian';
 import { parseDeck } from '../pptx/parse';
 import { pdfFileName } from '../export/pdf';
 import { deckToPdf } from '../export/deckPdf';
@@ -32,7 +33,7 @@ export async function createPresentation(app: App, template?: TFile, destination
 
 export async function exportOffice(app: App, loaded: LoadedDeck, index?: number) {
   if (!loaded.policy.export) {
-    new Notice('문서 권한으로 내보내기를 사용할 수 없어요.');
+    miNotice('문서 권한으로 내보내기를 사용할 수 없어요.');
     return;
   }
   const { deck,pkg } = loaded;
@@ -49,9 +50,9 @@ export async function exportOffice(app: App, loaded: LoadedDeck, index?: number)
     }
     const path = await app.fileManager.getAvailablePathForAttachment(name,'');
     const file = await createUnique(app.vault,path,bytes);
-    new Notice(file.path+' 파일로 내보냈어요.');
+    miNotice(file.path+' 파일로 내보냈어요.');
   } catch {
-    new Notice('내보내지 못했어요. 그림과 저장 권한을 확인하세요.');
+    miNotice('내보내지 못했어요. 그림과 저장 권한을 확인하세요.');
   }
 }
 

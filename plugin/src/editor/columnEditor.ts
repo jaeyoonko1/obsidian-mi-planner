@@ -219,8 +219,8 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         const head = cell.node.querySelector<HTMLElement>('.col-head')!;
         head.setAttribute('aria-label', name + ' 도구');
         head.innerHTML = '<b>' + name + ' · <span class="col-size"></span></b>' + tools(indexes.length, rows.length);
-        cell.surface.querySelector('.le')!.setAttribute('aria-label', cells.length === 1 ? 'MI 편집기' :
-          '본문 ' + (row + 1) + '행 ' + (pos + 1) + '단');
+        cell.surface.querySelector('.le-name')!.textContent = cells.length === 1 ? 'MI 편집기' :
+          '본문 ' + (row + 1) + '행 ' + (pos + 1) + '단';
         if (pos) {
           const label = (rows.length > 1 ? (row + 1) + '행 ' : '') + pos + '단과 ' + (pos + 1) + '단 너비 조절';
           grid.append(divider(grid, label, pos - 1, () => session.frame.layout.rows[row],

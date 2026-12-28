@@ -9,7 +9,7 @@ import { sha256 } from './core/hash';
 import { nextSequentialId } from './core/ids';
 import { appendLines, issueLine, joinDocument, journalDate, journalPath, linkedText, newJournal, splitDocument, taskLines, unlinkText, type Document } from './core/journal/link';
 import { parentTask, parseTaskTokens, type TaskTokens } from './core/journal/promote';
-import { addIssueLink, changedIssueFields, rewriteLinks, takeLinks } from './core/journal/sync';
+import { addIssueLink, changedIssueFields, rewriteLinks, syncLinkedLine, takeLinks } from './core/journal/sync';
 import { DEFAULT_LEVELS, DEFINITIONS_PATH, levelList, type Definitions } from './core/structure/definitions';
 
 const IDS = 'MI/.mi/ids.json';
@@ -168,13 +168,13 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
   const planChanged = next.planned !== prev.planned;
   if (planChanged || next.title !== prev.title || next.status !== prev.status || next.mark !== prev.mark) {
     const entries = await journals(data, prev.planned, next.planned);
-    for (const entry of entries.values()) rewriteLinks(entry.doc, next);
+    for (const entry of entries.values()) rewriteLinks(entry.doc, next, prev.title);
     if (planChanged) {
       const dest = next.planned ? entries.get(journalPath(next.planned)) : undefined;
       const moved = [];
       const movedChildren = new Set<string>();
       for (const entry of entries.values()) {
-        if (entry === dest) continue;
+        if (entry.date !== prev.planned) continue;
         const blocks = takeLinks(entry.doc, next, !dest);
         moved.push(...blocks);
         if (!dest) continue;
@@ -289,18 +289,15 @@ function tokenFields(ctx: Context, tokens: TaskTokens): Partial<Issue> {
   };
 }
 
-export function quickAdd(ctx: Context, text: string, defaultMark: '' | 'star' = ''): Promise<Issue> {
+export function quickAdd(ctx: Context, text: string, defaultMark: '' | 'star' = '', planned = ctx.today, due = ''): Promise<Issue> {
   return serial(ctx.data, async () => {
     const tokens = parseTaskTokens(text, ctx.today);
     const remember = ctx.data.state('quickAddRemember', true);
     const defaults = remember ? ctx.data.state('quickAddDefaults', { product: '' }) : { product: '' };
     const product = tokens.product ?? '';
     const fields = tokenFields(ctx, tokens);
-    const { issue, writes } = await prepareIssue(ctx, { ...fields, mark: fields.mark || defaultMark, planned: ctx.today });
-    const path = journalPath(ctx.today);
-    const entry = journalEdit(path, await ctx.data.read(path));
-    appendLines(entry.doc, [issueLine(issue, entry.doc.end)]);
-    await ctx.data.commit(`${issue.id} 빠른 추가`, [...writes, ...journalWrites([entry])]);
+    const { issue, writes } = await issueWithJournal(ctx, { ...fields, mark: fields.mark || defaultMark, planned, due: tokens.due ?? due });
+    await ctx.data.commit(`${issue.id} 빠른 추가`, writes);
     if (remember && product && product !== defaults.product) {
       await ctx.data.remember('quickAddDefaults', { product }).catch(() => ctx.notify('빠른 추가 기본값을 저장하지 못했어요. 설정을 확인하세요.'));
     }
@@ -323,7 +320,7 @@ export async function promote(ctx: Context, path: string, index: number): Promis
       mark: fields.mark || (row.mark === '[*]' ? 'star' : ''),
     });
     entry.doc.lines[index].text = linkedText(row, issue);
-    await ctx.data.commit(`${issue.id} 할일로 올리기`, [...writes, ...journalWrites([entry])]);
+    await ctx.data.commit(`${issue.id} 할 일로 만들기`, [...writes, ...journalWrites([entry])]);
   });
 }
 
@@ -333,6 +330,8 @@ export async function commitJournal(ctx: Context, path: string, before: string |
     if (before === after) return;
     const { data } = ctx;
     const date = journalDate(path);
+    // An uncreated day's editor renders a virtual header. Flushing it must not fork history.
+    if (before === null && after === newJournal(date)) return;
     const current = await data.read(path);
     if (current !== before) {
       // Let the Store adjudicate the same conflict used for all editor writes.
@@ -353,7 +352,7 @@ export async function commitJournal(ctx: Context, path: string, before: string |
     }
     const prior = new Map([...taskLines(splitDocument(before ?? '').lines).values()].filter(row => row.id).reverse().map(row => [row.id, row]));
     const seen = new Set<string>();
-    const changed = new Map<string, { prev: Issue; next: Issue; fields: Partial<Issue>; newLink: boolean }>();
+    const changed = new Map<string, { prev: Issue; next: Issue; fields: Partial<Issue> }>();
     for (const [index, row] of taskLines(doc.lines)) {
       if (!row.id) continue;
       const issue = data.issues.get(row.id);
@@ -366,25 +365,25 @@ export async function commitJournal(ctx: Context, path: string, before: string |
       const original = prior.get(row.id);
       const fields = original ? changedIssueFields(issue, original, row) : { planned: date };
       const next = patch(issue, fields);
-      if (!original || !row.title) doc.lines[index].text = linkedText(row, next);
-      if (Object.keys(issueFields(issue, next, fields)).length > 1) changed.set(issue.id, { prev: issue, next, fields, newLink: !original });
+      if (!row.title && (!original || original.title === issue.title)) doc.lines[index].text = linkedText(row, next);
+      else if (!original) syncLinkedLine(doc.lines[index], row, next, issue.title);
+      if (Object.keys(issueFields(issue, next, fields)).length > 1) changed.set(issue.id, { prev: issue, next, fields });
     }
     for (const id of prior.keys()) {
       const issue = data.issues.get(id);
       if (!seen.has(id) && issue?.planned === date) {
         const fields = { planned: '' };
-        changed.set(id, { prev: issue, next: patch(issue, fields), fields, newLink: false });
+        changed.set(id, { prev: issue, next: patch(issue, fields), fields });
       }
     }
     const writes = [textWrite(path, before, joinDocument(doc))];
     if (changed.size) {
       const entries = await journals(data);
       entries.delete(path);
-      for (const { prev, next, fields, newLink } of changed.values()) {
+      for (const { prev, next, fields } of changed.values()) {
         writes.push(await issueWrite(data, prev, next, fields));
         for (const entry of entries.values()) {
-          if (newLink && entry.date === prev.planned) rewriteLinks(entry.doc, next, true);
-          else if (fields.title || fields.status !== undefined || fields.mark !== undefined) rewriteLinks(entry.doc, next);
+          if (fields.title || fields.status !== undefined || fields.mark !== undefined) rewriteLinks(entry.doc, next, prev.title);
         }
       }
       writes.push(...journalWrites(entries.values()));
@@ -465,7 +464,7 @@ export function actions(ctx: Context): Pick<Context, 'levels' | 'createIssue' | 
       const bytes = await ctx.data.read(issue.path);
       if (bytes === null) return;
       const entries = await journals(ctx.data, issue.planned);
-      for (const entry of entries.values()) rewriteLinks(entry.doc, issue, true);
+      for (const entry of entries.values()) rewriteLinks(entry.doc, issue, issue.title, true);
       await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(entries.values())]);
     }),
     newNote: (title, issue = '', folder = '', page) => createIssuePage(ctx, title, folder, issue, page),

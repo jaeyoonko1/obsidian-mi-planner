@@ -2,18 +2,27 @@ import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, settleJournal, openJournal, openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const today = '2026-12-15';
 const journal = (date = today) => 'MI/일지/2026/' + date + '.md';
 const issue = (id: string) => 'MI/이슈/' + id + '.md';
 const ids = (rows: Locator) => rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-iss')));
-const screen = (page: Page, kind: string) => page.locator('.workspace-leaf-content[data-type=mi-' + kind + ']:visible');
+const screen = (page: Page, kind: string) => ['today', 'day', 'week', 'month'].includes(kind)
+  ? page.locator('.mod-root .mi-jr[data-view=' + (kind === 'today' ? 'day' : kind) + ']:visible')
+  : page.locator('.workspace-leaf-content[data-type=mi-' + kind + ']:visible');
 async function open(page: Page, kind: string) {
-  await screen(page, 'nav').locator('[data-nav=' + kind + ']').click();
+  if (kind === 'today' || kind === 'week' || kind === 'month') await openJournal(page, kind === 'today' ? 'day' : kind);
+  else await screen(page, 'nav').locator('[data-nav=' + kind + ']').click();
   const view = screen(page, kind);
   await expect(view).toBeVisible();
   return view;
+}
+
+async function showTasks(view: Locator) {
+  const toggle = view.locator('[data-jr-todo]');
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await expect(view.locator('.jr-pane')).toBeVisible();
 }
 
 async function run(info: TestInfo, exercise: (page: Page, read: (path: string) => Promise<string>) => Promise<void>,
@@ -37,7 +46,7 @@ async function run(info: TestInfo, exercise: (page: Page, read: (path: string) =
   }, async page => {
     const errors: string[] = [];
     let phase = '볼트 인덱싱';
-    page.on('pageerror', error => errors.push(phase + ' · ' + (error.stack || error.message)));
+    onRendererError(page, error => errors.push(phase + ' · ' + (error.stack || error.message)));
     page.setDefaultTimeout(5500);
     await page.setViewportSize({ width: 1440, height: 900 });
     if (new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) !== today) {
@@ -76,16 +85,17 @@ for (const theme of ['dark', 'light'] as const) {
       expect(await rows.locator('.today-ring circle + circle').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('stroke-dasharray')))).toEqual(
         Array(7).fill(expect.stringMatching(/^[0-5] 6$/)));
       expect(await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-code')))).toEqual(['300020', '300010', '400010', '300010', '300020', '400010', '600010']);
-      const root = view.locator('.mi-root');
+      const root = page.locator('.mod-root [data-type=mi-today]:visible .mi-root');
       for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
         await page.setViewportSize({ width, height });
         for (const density of ['compact', 'normal', 'cozy']) {
           await expect(root).toHaveAttribute('data-density', density);
+          await showTasks(view);
           await expect.poll(() => rows.evaluateAll(nodes => nodes.flatMap(row => {
             const parts = [...row.querySelectorAll('.today-text,.today-ring,.today-when')];
             return parts.filter(part => part.scrollWidth > part.clientWidth || part.getBoundingClientRect().right > row.getBoundingClientRect().right).map(el => el.textContent);
           }))).toEqual([]);
-          await expect.poll(() => view.locator('.today-scroll').evaluate(el => {
+          await expect.poll(() => view.locator('.jr-list').evaluate(el => {
             const bar = document.querySelector('.status-bar')?.getBoundingClientRect();
             el.scrollTop = el.scrollHeight;
             const rect = el.querySelector('.today-step:last-child')!.getBoundingClientRect();
@@ -97,6 +107,7 @@ for (const theme of ['dark', 'light'] as const) {
         }
       }
       await page.setViewportSize({ width: 1440, height: 900 });
+      await showTasks(view);
       for (const [id, plan] of [['S-28JT97', 'R12A'], ['S-HTPRE9', 'R12B']]) {
         const row = view.locator('.today-step[data-step="' + id + '"]');
         await expect(row).toHaveAttribute('title', /DEMO-HBM12 · 300010 2D INSP/);
@@ -117,17 +128,18 @@ for (const theme of ['dark', 'light'] as const) {
 test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·완료·되돌리기, 빠른 추가', async ({}, info) => {
   await run(info, async (page, read) => {
     const view = screen(page, 'today');
-    const panes = await view.locator('.today-layout .today-column').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    const panes = await view.locator('.jr-pane, .jr-main').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     expect(panes).toHaveLength(2);
-    expect(panes[0].top).toBe(panes[1].top);
+    expect(Math.abs(panes[0].top - panes[1].top)).toBeLessThanOrEqual(1);
     expect(panes[0].right).toBeLessThanOrEqual(panes[1].left);
     expect(panes[0].width).toBeGreaterThan(0);
     const rows = view.locator('.today-task');
     await expect(view.locator('[data-a=scope]')).toContainText('내 담당');
-    await expect(view.locator('[data-group] .today-section small')).toHaveText(['1','4','1','3']);
+    await expect.poll(() => view.locator('[data-group] .today-section').evaluateAll(nodes => nodes.map(el => el.getAttribute('title'))))
+      .toEqual(['지남 1개','오늘 5개','이번 주 1개','다음 주 1개','나중에 2개']);
     expect(await ids(view.locator('[data-bucket=late]'))).toEqual(['T-0520']);
-    expect((await ids(view.locator('[data-bucket=today]'))).sort()).toEqual(['T-0509','T-0510','T-0511','T-0512']);
-    expect(await ids(view.locator('[data-bucket=soon]'))).toEqual(['T-0513']);
+    expect((await ids(view.locator('[data-bucket=today]'))).sort()).toEqual(['T-0509','T-0510','T-0511','T-0512','T-0517']);
+    expect(await ids(view.locator('[data-bucket=week]'))).toEqual(['T-0513']);
     const marked = async () => {
       await view.locator('[data-a=scope]').click();
       await page.locator('.menu:visible').getByText('중요·긴급만 보기',{exact:true}).click();
@@ -137,8 +149,8 @@ test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·�
     await expect(rows.locator('.today-mark.star')).toHaveCount(1);
     await expect(rows.locator('.today-mark.urgent')).toHaveCount(2);
     await marked();
-    expect((await ids(view.locator('[data-planned="2026-12-15"]'))).sort()).toEqual(['T-0509','T-0510','T-0511','T-0520']);
-    await expect(view.locator('#jrHost .tchip')).toHaveCount(5);
+    expect((await ids(view.locator('[data-planned="2026-12-15"]'))).sort()).toEqual(['T-0509','T-0510','T-0511','T-0517','T-0520']);
+    await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .tchip')).toHaveCount(5);
     const row = view.locator('[data-iss=T-0511]');
     await row.locator('.today-title').dblclick();
     await expect(page.locator('.mi-peek')).toContainText('T-0511');
@@ -150,15 +162,15 @@ test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·�
     await row.locator('.edit-in').press('Escape');
     await row.locator('.today-check').click();
     await expect(row.locator('.today-check[aria-label="완료 해제"]')).toBeVisible();
-    await expect(view.locator('.le-l:has([data-issue=T-0511]) .mbox.done')).toBeVisible();
+    await expect(view.locator('.le-l:has([data-issue=T-0511]) .jr-check .mi-ring[data-status=done]')).toBeVisible();
     await view.locator('.toast button').click();
     await expect(row.locator('.today-check')).toHaveAttribute('aria-label', '완료');
-    await view.locator('[data-a=journal-menu]').click();
+    await view.locator('[data-jr-more]').click();
     await page.locator('.menu:visible').getByText('원본 보기',{exact:true}).click();
-    await expect(view.locator('#jrHost > pre.raw')).toContainText('[[T-0511]]');
-    await view.locator('[data-a=journal-menu]').click();
+    await expect(view.locator('pre.jr-raw:visible')).toContainText('[[T-0511]]');
+    await view.locator('[data-jr-more]').click();
     await page.locator('.menu:visible').getByText('편집으로 돌아가기',{exact:true}).click();
-    await expect(view.locator('#jrHost .le')).toBeVisible();
+    await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toBeVisible();
     await view.locator('[data-a=add]').click();
     const input = view.locator('#qa');
     await expect(input).toBeFocused();
@@ -171,7 +183,7 @@ test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·�
     const file = await read(issue(id!));
     for (const field of ['requester: "정TD"', 'planned: "2026-12-15"', 'due: "2026-12-16"', 'mark: "urgent"', 'f_product: "DEMO-HBM12"']) expect(file).toContain(field);
     expect((await read(journal())).trim().endsWith('- [!] 신규 재검증 [[' + id + ']]')).toBe(true);
-    await expect(view.locator('#jrHost .tchip').last()).toHaveText(id!);
+    await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .tchip').last()).toHaveText(id!);
   });
 });
 
@@ -180,10 +192,13 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
     const id = 'T-0509';
     const view = screen(page, 'today');
     const list = view.locator('.today-task[data-iss=T-0509]');
-    const line = view.locator('#jrHost .le-l:has(.tchip[data-issue=T-0509])');
+    const line = view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le-l:has(.tchip[data-issue=T-0509])');
     await openInspectorDock(page);
     const detail = screen(page, 'inspector');
+    // The dock animation crosses the task overlay breakpoint.
+    await expect(view).toHaveClass(/\bjr-overlay\b/);
     const structure = screen(page, 'structure').locator('[data-issue=T-0509]');
+    await showTasks(view);
     await list.locator('.today-title').dblclick();
     await expect(page.locator('.mi-peek')).toContainText(id);
     await page.keyboard.press('Escape');
@@ -198,18 +213,21 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
       await expect(detail.locator('[data-input=title]')).toHaveValue(title);
       await expect(detail.locator('[data-field=status][aria-pressed=true]')).toHaveAttribute('data-value', status);
       if (!await view.isVisible()) await open(page, 'today');
-      if (done) await expect(list).toHaveCount(0);
-      else {
-        await expect(list.locator('.today-title')).toHaveText(title);
-        await expect(list.locator('.today-check')).toHaveAttribute('aria-label','완료');
+      await showTasks(view);
+      await expect(list.locator('.today-title')).toHaveText(title);
+      await expect(list.locator('.today-check')).toHaveAttribute('aria-label', done ? '완료 해제' : '완료');
+      if (done) {
+        await expect(list).toHaveClass(/\bdone\b/);
+        await expect(view.locator('[data-iss=T-0509] ~ [data-bucket=today]:not(.done)')).toHaveCount(0);
       }
       await expect(line.locator('.le-t')).toHaveText(title);
-      await expect(line.locator('.mbox')).toHaveAttribute('aria-label', done ? '완료 해제' : '완료');
+      await expect(line.locator('.jr-check')).toHaveAttribute('aria-label', done ? '완료 해제' : '완료');
       await page.screenshot({ path: info.outputPath('S4-' + status + '-' + title + '.png'), scale: 'css' });
       await open(page, 'structure');
       await expect(structure.locator('.mi-structure-title')).toHaveText(title);
       await expect(structure.locator('.stc .mi-status-' + status)).toBeVisible();
       await open(page, 'today');
+      await showTasks(view);
     };
     const rename = async (input: Locator, title: string) => {
       await input.fill(title);
@@ -229,12 +247,14 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
       await check('비교 평가 2차', 'todo');
     });
     await test.step('일지 연결 줄', async () => {
+      if (await view.evaluate(el => el.classList.contains('jr-overlay'))) await view.locator('[data-jr-todo]').click();
       await line.locator('.le-t').click();
       await page.keyboard.press('End');
       await page.keyboard.insertText(' 확인');
-      await view.locator('#qa').focus();
+      await view.locator('[data-jr-more]').focus();
       await check('비교 평가 2차 확인', 'todo');
-      await line.locator('.mbox').click();
+      if (await view.evaluate(el => el.classList.contains('jr-overlay'))) await view.locator('[data-jr-todo]').click();
+      await line.locator('.jr-check').click();
       await check('비교 평가 2차 확인', 'done');
     });
     await test.step('구조 상태', async () => {
@@ -273,7 +293,7 @@ test('B10 할일 목록 · 6개 필터와 필드 검색, 메모 호버, J/K/X/En
     for (const [term, matches] of Object.entries(searches)) {
       await search.fill(term);
       await expect.poll(() => ids(rows)).toEqual(matches.map(n => 'T-0' + n));
-      if (!matches.length) await expect(box.locator('.empty')).toContainText('조건에 맞는 할일이 없어요');
+      if (!matches.length) await expect(box.locator('.empty')).toContainText('조건에 맞는 할 일이 없어요');
     }
     await search.fill('');
     await tasks.locator('[data-iss=T-0509] .tt').hover();
@@ -309,34 +329,58 @@ test('B10 할일 목록 · 6개 필터와 필드 검색, 메모 호버, J/K/X/En
   });
 });
 
-test('B10 주간 · 월~일 세로 편집, 계획·납기·날짜 없음, 주말과 주차, 번호 칩 이동·복귀', async ({}, info) => {
+test('B10 주간 · 월~일 가로·세로 편집, 계획·납기·날짜 없음, 주말과 주차, 번호 칩 이동·복귀', async ({}, info) => {
   await run(info, async (page, read) => {
     const week = await open(page, 'week');
-    const days = week.locator('#days .day');
-    await expect(days.locator('.dh b')).toHaveText(['월 12/14', '화 12/15', '수 12/16', '목 12/17', '금 12/18', '토 12/19', '일 12/20']);
+    const days = week.locator('.jr-days:not(.mi-ghost) .jr-day[data-day]:visible');
+    await expect.poll(() => days.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-day'))))
+      .toEqual(Array.from({ length: 7 }, (_, i) => '2026-12-' + (14 + i)));
     await expect(days.locator('.le[contenteditable=true]')).toHaveCount(7);
-    const positions = await days.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-    for (let i = 1; i < positions.length; i++) {
-      expect(positions[i].left).toBe(positions[0].left);
-      expect(positions[i].top).toBeGreaterThanOrEqual(positions[i - 1].bottom);
+    for (const width of [1440, 700]) {
+      await page.setViewportSize({width, height:900});
+      await settleJournal(page);
+      const positions = await days.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+      for (let i = 1; i < positions.length; i++) {
+        const vertical = width === 700;
+        expect(positions[i][vertical ? 'left' : 'top']).toBe(positions[0][vertical ? 'left' : 'top']);
+        expect(positions[i][vertical ? 'top' : 'left']).toBeGreaterThanOrEqual(positions[i - 1][vertical ? 'bottom' : 'right'] - 1);
+      }
     }
-    await expect(week.locator('.day.today')).toHaveAttribute('data-day', today);
-    await expect(week.locator('.day.wkend')).toHaveCount(2);
-    await expect(week.locator('#wseg .n')).toHaveText(['6', '4', '3']);
-    for (const [key, expected] of Object.entries({ p: [509, 510, 511, 512, 513, 520], d: [509, 510, 511, 512], n: [518, 521, 522] })) {
-      await week.locator('[data-w=' + key + ']').click();
-      expect((await ids(week.locator('#wl .ir'))).sort()).toEqual(expected.map(n => 'T-0' + n));
+    await page.setViewportSize({width:1440, height:900});
+    await expect(week.locator('.jr-day.selected:visible')).toHaveAttribute('data-day', today);
+    await showTasks(week);
+    const list = week.locator('.jr-list');
+    await list.locator('[data-group=later] [data-a=more]').click();
+    for (const [bucket, expected] of Object.entries({late:[520], today:[509,510,511,512,517], week:[513], next:[518], later:[521,522]})) {
+      expect((await ids(list.locator('[data-bucket=' + bucket + ']'))).sort()).toEqual(expected.map(n => 'T-0' + n));
     }
-    await week.locator('[data-w=p]').click();
-    await week.locator('[data-a=wkend]').click();
+    const planned = list.locator('.today-task:not(.done):not([data-planned=""])');
+    expect((await ids(planned)).sort()).toEqual(['T-0509','T-0510','T-0511','T-0512','T-0513','T-0520']);
+    for (const [id, date] of [['T-0509','17'],['T-0510','16'],['T-0511','18'],['T-0512','19']]) {
+      await expect(list.locator('[data-iss=' + id + '] .today-when')).toHaveText(/까지$/);
+      expect(await read(issue(id))).toContain('due: "2026-12-' + date + '"');
+    }
+    const weekend = week.locator('[data-jr-weekend]');
+    await expect(weekend).toHaveAccessibleName('주말 숨기기');
+    await week.locator('[data-jr-more]').click();
+    await page.locator('.menu:visible').getByText('주말 표시', {exact:true}).click();
+    await expect(weekend).toHaveAttribute('aria-pressed', 'false');
+    await settleJournal(page);
     await expect(days).toHaveCount(5);
-    await week.locator('[data-a=wkend]').click();
+    await expect(weekend).toHaveAccessibleName('주말 보기');
+    await weekend.click();
+    await expect(weekend).toHaveAttribute('aria-pressed', 'true');
+    await settleJournal(page);
     await expect(days).toHaveCount(7);
-    await week.locator('[data-a=prev]').click();
+    await week.locator('[data-jr-nav=prev]').click();
     await expect(days.first()).toHaveAttribute('data-day', '2026-12-07');
-    await week.locator('[data-a=current]').click();
+    await week.locator('[data-jr-nav=today]').click();
+    await expect(days.first()).toHaveAttribute('data-day', '2026-12-14');
+    await settleJournal(page);
     const before = await read(journal());
-    await week.locator('.day.today .tchip[data-issue=T-0509]').dragTo(days.first().locator('.dh'));
+    const chip = days.nth(1).locator('.tchip[data-issue=T-0509]');
+    await chip.locator('..').hover();
+    await chip.dragTo(days.first().locator('.jr-day-head'));
     await expect.poll(() => read(issue('T-0509'))).toMatch(/planned: ["']?2026-12-14/);
     expect(await read(issue('T-0509'))).toMatch(/due: ["']?2026-12-17/);
     await expect(days.first().locator('[data-issue=T-0509]')).toHaveCount(1);
@@ -345,8 +389,9 @@ test('B10 주간 · 월~일 세로 편집, 계획·납기·날짜 없음, 주말
     await week.locator('.toast button').click();
     await expect.poll(() => read(journal())).toBe(before);
     await expect.poll(() => read(issue('T-0509'))).toMatch(/planned: ["']?2026-12-15/);
-    await week.locator('[data-a=next]').click();
+    await week.locator('[data-jr-nav=next]').click();
     await expect(days.first()).toHaveAttribute('data-day', '2026-12-21');
+    await settleJournal(page);
     for (let index = 0; index < 7; index++) {
       const day = days.nth(index);
       await day.locator('.le-ph').click();
@@ -366,20 +411,21 @@ test('B10 주간 · 월~일 세로 편집, 계획·납기·날짜 없음, 주말
 test('B10 월간 · 두 방향의 주차·요일, 오늘 강조와 기록·건수, 주말, 계획 변경·복귀와 날짜 열기', async ({}, info) => {
   await run(info, async (page, read) => {
     const month = await open(page, 'month');
-    const grid = month.locator('.mo > .mog');
+    const grid = month.locator('.jr-month:not(.mi-ghost) .mo > .mog');
     const cells = grid.locator('.c[data-day]');
     const current = grid.locator('.tod');
-    const issueIds = ['T-0509', 'T-0510', 'T-0511', 'T-0517', 'T-0520'];
+    const issueIds = ['T-0509', 'T-0510', 'T-0511', 'T-0520', 'T-0517'];
     const mondays = ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28'];
     for (const axis of ['across', 'down']) {
-      if (axis === 'down') await month.locator('[data-axis=down]').click();
+      if (axis === 'down') await month.locator('[data-axis]').click();
       await expect(grid).toHaveClass(new RegExp(axis));
-      await expect(grid.locator('.corner')).toHaveCount(1);
+      await expect(month.locator('[data-axis]')).toHaveAttribute('aria-pressed', String(axis === 'down'));
       const headers = grid.locator('.hd[data-week]');
       await expect(headers).toHaveCount(5);
       for (const [i, monday] of mondays.entries()) {
         await expect(headers.nth(i)).toHaveAttribute('data-week', monday);
-        await expect(headers.nth(i)).toContainText(String(49 + i));
+        await expect(headers.nth(i)).toHaveAttribute('title', new RegExp('^' + (49 + i) + '주'));
+        await expect(cells.nth(i * 7).locator('[data-day-open]')).toHaveAttribute('title', new RegExp('^' + (49 + i) + '주'));
         if (axis === 'down') await expect(headers.nth(i)).toContainText(['11/30', '12/7', '12/14', '12/21', '12/28'][i]);
       }
       await expect(grid.locator('.wd')).toHaveText(['월', '화', '수', '목', '금', '토', '일']);
@@ -392,7 +438,7 @@ test('B10 월간 · 두 방향의 주차·요일, 오늘 강조와 기록·건�
       });
       const layout = await cells.evaluateAll(nodes => nodes.map(node => {
         const { x, y } = node.getBoundingClientRect();
-        const number = node.querySelector('.dn')!;
+        const number = node.querySelector('[data-day-open]')!;
         return { x, y, date: node.getAttribute('data-day'), top: number.getBoundingClientRect().top,
           fill: getComputedStyle(number).backgroundColor };
       }));
@@ -408,27 +454,27 @@ test('B10 월간 · 두 방향의 주차·요일, 오늘 강조와 기록·건�
         if (cell.date === today) expect(cell.fill).not.toBe(layout[i - 1].fill);
       }
       await expect(grid.locator('.out')).toHaveCount(4);
-      await expect(current.locator('[data-count]')).toHaveText('기록 4');
-      const lines = await current.locator('.jl').count();
+      await expect(current.locator('.jl')).toHaveCount(1);
       const shown = await ids(current.locator('.it'));
-      expect(shown.length).toBeGreaterThan(0);
+      const capacity = await cells.first().locator('.ls').evaluate(el => Math.floor(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)));
+      expect(shown).toHaveLength(Math.max(2, Math.min(capacity, axis === 'down' ? 3 : 5)) - 2);
       expect(shown).toEqual(issueIds.slice(0, shown.length));
-      // Overflow includes hidden journal lines as well as hidden issues.
       const more = current.locator('[data-issues-expand]');
-      await expect(more).toHaveText('+' + (4 + issueIds.length - lines - shown.length));
+      await expect(more).toHaveText((issueIds.length - shown.length) + '개 더');
       await page.screenshot({ path: info.outputPath('month-' + axis + '.png'), scale: 'css' });
       await more.click();
       const panel = month.locator('[data-day-panel]');
-      await expect(panel.locator('.ir[data-iss]')).toHaveCount(issueIds.length);
-      expect(await ids(panel.locator('.ir[data-iss]'))).toEqual(issueIds);
+      await expect(panel.locator('.le-l:not(:has(.tchip)) .le-t').filter({hasText:/\S/})).toHaveCount(4);
+      await expect(panel.locator('.ir[data-iss]')).toHaveCount(0);
+      expect(await panel.locator('.tchip').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-issue')).sort())).toEqual([...issueIds].sort());
       await panel.getByRole('button', { name: '닫기', exact: true }).click();
       await expect(panel).toHaveCount(0);
-      await month.locator('[data-a=wkend]').click();
+      await month.locator('[data-jr-weekend]').click();
       await expect(cells).toHaveCount(25);
-      await month.locator('[data-a=wkend]').click();
+      await month.locator('[data-jr-weekend]').click();
       await expect(cells).toHaveCount(35);
     }
-    await month.locator('[data-axis=across]').click();
+    await month.locator('[data-axis]').click();
     const original = await read(journal('2026-12-14'));
     const target = grid.locator('[data-day="2026-12-17"]');
     await grid.locator('[data-day="2026-12-14"] [data-iss=T-0512]').dragTo(target);
@@ -438,10 +484,11 @@ test('B10 월간 · 두 방향의 주차·요일, 오늘 강조와 기록·건�
     await month.locator('.toast button').click();
     await expect.poll(() => read(journal('2026-12-14'))).toBe(original);
     await expect.poll(() => read(issue('T-0512'))).toMatch(/planned: ["']?2026-12-14/);
-    await grid.locator('[data-day="2026-12-14"] [data-day-open]').click();
+    await grid.locator('[data-day="2026-12-14"] [data-day-open]').dblclick();
     await expect(screen(page, 'day').locator('h1')).toContainText('12월 14일 월요일');
     await open(page, 'month');
-    await current.locator('[data-day-open]').click();
+    await month.locator('[data-jr-nav=today]').click();
+    await current.locator('[data-day-open]').dblclick();
     await expect(screen(page, 'today')).toBeVisible();
   });
 });

@@ -1,9 +1,10 @@
+import { miNotice } from '../../ui/notice';
 import { readClipboard, sameBytes, type PasteData } from "../clipboard/system";
 import { paste, pictureOf, type PasteMode } from "../clipboard/paste";
 import { SLIDES_FORMAT } from "../clipboard";
 import { openEquation } from "../ui/equation";
 import { runRegistry } from "../render/renderSlide";
-import { FileView, Scope, Menu, Notice, type TFile, type WorkspaceLeaf } from "obsidian";
+import { FileView, Scope, Menu, type TFile, type WorkspaceLeaf } from "obsidian";
 import { loadDeck, createPresentation, exportOffice, imageBytes, type LoadedDeck } from "../source/documents";
 import { createUnique, ProtectedDocument } from "../source";
 import { clearClipboard } from "../edit/commands";
@@ -237,7 +238,7 @@ export class PptxView extends FileView {
 		if (!this.loaded) return;
 		const number = resolveSlideRef(this.loaded.deck, parseSlideRef(ref));
 		if (number === null || (number && number > this.loaded.deck.slides.length)) {
-			new Notice("슬라이드가 없어요. 링크를 확인하세요.");
+			miNotice("슬라이드가 없어요. 링크를 확인하세요.");
 		} else if (number) this.viewer?.go(number - 1);
 	}
 
@@ -249,7 +250,7 @@ export class PptxView extends FileView {
 
 	private preventCopy = (event: Event) => {
 		if (!this.loaded?.policy.copy || (event.type === "cut" && !this.loaded.policy.edit)) {
-			new Notice("문서 권한으로 복사하거나 잘라낼 수 없어요.");
+			miNotice("문서 권한으로 복사하거나 잘라낼 수 없어요.");
 			event.preventDefault();
 			event.stopImmediatePropagation();
 		}
@@ -674,9 +675,9 @@ export class PptxView extends FileView {
 		void Promise.resolve()
 			.then(() => navigator.clipboard.writeText(link))
 			.then(
-				() => new Notice(t("notice.linkCopied", { link })),
+				() => miNotice(t("notice.linkCopied", { link })),
 				(error: unknown) =>
-					new Notice(t("notice.copyFailed", { message: (error as Error)?.message ?? String(error) })),
+					miNotice(t("notice.copyFailed", { message: (error as Error)?.message ?? String(error) })),
 			);
 	}
 
@@ -700,7 +701,7 @@ export class PptxView extends FileView {
 				this.viewer?.focus();
 			},
 		});
-		if (!this.presenter) new Notice(t("notice.allHidden"));
+		if (!this.presenter) miNotice(t("notice.allHidden"));
 	}
 
 	presentFromStart(): void {
@@ -718,13 +719,13 @@ export class PptxView extends FileView {
 		if (!loaded || !viewer || !editor) return null;
 		const slide = loaded.deck.slides[viewer.currentSlideNumber - 1];
 		if (!slide) return null;
-		return { editor, notify: message => new Notice(message), policy: loaded.policy, pkg: loaded.pkg, deck: loaded.deck, slide, selection: this.selection };
+		return { editor, notify: message => miNotice(message), policy: loaded.policy, pkg: loaded.pkg, deck: loaded.deck, slide, selection: this.selection };
 	}
 
 	private run(fn: (ctx: CommandContext) => unknown): void {
 		if (!this.loaded?.policy.edit) return;
 		if (!this.loaded.policy.copy && (fn === copySelection || fn === cutSelection || fn === duplicateSelection || fn === copyFormatting)) {
-			new Notice("문서 권한으로 복사할 수 없어요.");
+			miNotice("문서 권한으로 복사할 수 없어요.");
 			return;
 		}
 		// Typing lives only in the DOM until it is committed, so commit it before a
@@ -743,7 +744,7 @@ export class PptxView extends FileView {
 		try {
 			fn(ctx);
 		} catch (error) {
-			new Notice(t("notice.editFailed", { message: (error as Error).message }), 8000);
+			miNotice(t("notice.editFailed", { message: (error as Error).message }), 8000);
 		}
 		const resumed = range && shapeId !== undefined && this.selection.ids.size === 1 && this.selection.has(shapeId)
 			? editable() : null;
@@ -763,7 +764,7 @@ export class PptxView extends FileView {
 		try {
 			target = fn(ctx);
 		} catch (error) {
-			new Notice(t("notice.editFailed", { message: (error as Error).message }), 8000);
+			miNotice(t("notice.editFailed", { message: (error as Error).message }), 8000);
 			return;
 		}
 		if (target >= 0) this.viewer?.go(target);
@@ -876,7 +877,7 @@ export class PptxView extends FileView {
 						}),
 					);
 				} catch (error) {
-					new Notice(t("notice.imageFailed", { message: (error as Error).message }), 8000);
+					miNotice(t("notice.imageFailed", { message: (error as Error).message }), 8000);
 				}
 			})();
 		}).open();
@@ -932,7 +933,7 @@ export class PptxView extends FileView {
 		if (!ctx) return;
 		const layouts = listLayouts(ctx);
 		if (layouts.length === 0) {
-			new Notice(t("notice.noLayouts"));
+			miNotice(t("notice.noLayouts"));
 			return;
 		}
 		new LayoutPickerModal(this.app, layouts, (layout) => {
@@ -1025,7 +1026,7 @@ export class PptxView extends FileView {
 		if (!this.loaded?.policy.edit) {
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			new Notice("읽기 전용 문서에는 붙여넣을 수 없어요.");
+			miNotice("읽기 전용 문서에는 붙여넣을 수 없어요.");
 			return;
 		}
 		if ((event.target as Element).closest("input,textarea")) return;
@@ -1064,7 +1065,7 @@ export class PptxView extends FileView {
 			this.showPasteOptions(data, ctx.slide.index - 1, offset, before);
 			this.scheduleUi();
 		} catch {
-			new Notice("붙여넣지 못했어요. 원본에서 다시 복사하세요.");
+			miNotice("붙여넣지 못했어요. 원본에서 다시 복사하세요.");
 		}
 		return true;
 	}
@@ -1094,7 +1095,7 @@ export class PptxView extends FileView {
 						const shapes = pages.flatMap(slide => slide.shapes.slice(slide.templateShapes));
 						data.text = shapes.map(shape => shape.source && [...shape.source.querySelectorAll("t")]
 							.map(t => t.textContent).join("")).filter(Boolean).join("\n");
-						if (!data.text) { new Notice("복사한 내용에 텍스트가 없어요."); return; }
+						if (!data.text) { miNotice("복사한 내용에 텍스트가 없어요."); return; }
 					}
 					if (mode === "picture" && (!data.image || pages.length > 1)) {
 						data.image = await pictureOf(ctx, pages);
@@ -1107,7 +1108,7 @@ export class PptxView extends FileView {
 					if (!target || !paste(target, data, mode, offset, index => this.viewer?.go(index))) ctx.editor.redo();
 				} catch {
 					if (undone && ctx.editor.canRedo) ctx.editor.redo();
-					new Notice("붙여넣기 방식을 바꾸지 못했어요. 원본을 확인하세요.");
+					miNotice("붙여넣기 방식을 바꾸지 못했어요. 원본을 확인하세요.");
 				}
 				wrap.remove();
 				this.viewer?.focus();
@@ -1131,7 +1132,7 @@ export class PptxView extends FileView {
 				}),
 			);
 		} catch (error) {
-			new Notice(t("notice.imageFailed", { message: (error as Error).message }), 8000);
+			miNotice(t("notice.imageFailed", { message: (error as Error).message }), 8000);
 		}
 	}
 
@@ -1169,7 +1170,7 @@ export class PptxView extends FileView {
 		if (key === "v" && !this.loaded?.policy.edit) {
 			event.preventDefault();
 			event.stopPropagation();
-			new Notice("읽기 전용 문서에는 붙여넣을 수 없어요.");
+			miNotice("읽기 전용 문서에는 붙여넣을 수 없어요.");
 			return;
 		}
 		if ((event.target as Element).closest("input,textarea")) return;
@@ -1186,7 +1187,7 @@ export class PptxView extends FileView {
 			try {
 				copySelection({ pkg, policy, slide, selection: new Selection() });
 			} catch {
-				new Notice("슬라이드를 복사할 수 없어요. 연결된 파일을 확인하세요.");
+				miNotice("슬라이드를 복사할 수 없어요. 연결된 파일을 확인하세요.");
 			}
 			return;
 		}
@@ -1196,7 +1197,7 @@ export class PptxView extends FileView {
 		if (key === "s" && event.shiftKey && !this.loaded?.policy.export) {
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			new Notice("문서 권한으로 다른 이름으로 저장할 수 없어요.");
+			miNotice("문서 권한으로 다른 이름으로 저장할 수 없어요.");
 			return;
 		}
 		if (key === "s" && !event.defaultPrevented && !event.altKey && !event.shiftKey) {
@@ -1257,7 +1258,7 @@ export class PptxView extends FileView {
 		if (!this.loaded?.policy.edit || this.closing) return;
 		this.editController?.commit();
 		if (this.saving) { await this.saving; return; }
-		if (!this.hasUnsavedChanges) { new Notice(t("notice.noChanges")); return; }
+		if (!this.hasUnsavedChanges) { miNotice(t("notice.noChanges")); return; }
 		this.saving = this.writeDeck(this.loaded, false).finally(() => { this.saving = null; });
 		await this.saving;
 	}
@@ -1292,7 +1293,7 @@ export class PptxView extends FileView {
 			this.viewer?.setDirty(this.hasUnsavedChanges || !!this.editController?.isEditing);
 			this.scheduleUi();
 			if (closing && undo) this.notifySaved(undo);
-			else new Notice(t("notice.saved"));
+			else miNotice(t("notice.saved"));
 			return true;
 		} catch (error) {
 			if (closing || this.closing) {
@@ -1304,19 +1305,19 @@ export class PptxView extends FileView {
 							+ " " + pad(now.getHours()) + pad(now.getMinutes());
 						const path = loaded.path.replace(/\.pptx$/i, " (수정본 " + stamp + ").pptx");
 						const copy = await createUnique(this.app.vault, path, version === loaded.pkg.version ? bytes : loaded.pkg.toZip());
-						new Notice(copy.name + " 파일로 저장했어요.", 10000);
+						miNotice(copy.name + " 파일로 저장했어요.", 10000);
 						return false;
 					} catch {
-						new Notice("수정본을 저장하지 못했어요. 폴더 권한과 공간을 확인하세요.", 10000);
+						miNotice("수정본을 저장하지 못했어요. 폴더 권한과 공간을 확인하세요.", 10000);
 						return false;
 					}
 				}
-				new Notice("저장하지 못했어요. 문서 권한과 원본을 확인하세요.", 10000);
+				miNotice("저장하지 못했어요. 문서 권한과 원본을 확인하세요.", 10000);
 				return false;
 			}
 			const message = !loaded.protected && error instanceof Error && error.message.includes("변경되었어요")
 				? error.message : "권한과 원본 변경 여부를 확인한 뒤 다시 시도하세요.";
-			new Notice(t("notice.saveFailed", { message }), 8000);
+			miNotice(t("notice.saveFailed", { message }), 8000);
 			return false;
 		}
 	}
@@ -1326,14 +1327,14 @@ export class PptxView extends FileView {
 		const button = document.createElement("button");
 		button.textContent = "되돌리기";
 		message.append("닫으면서 저장했어요. ", button);
-		const notice = new Notice(message, 10000);
+		const notice = miNotice(message, 10000);
 		button.onclick = async () => {
 			button.disabled = true;
 			try {
 				await undo();
-				new Notice("닫기 전 파일로 되돌렸어요.");
+				miNotice("닫기 전 파일로 되돌렸어요.");
 			} catch {
-				new Notice("되돌리지 못했어요. 원본 변경 여부와 권한을 확인하세요.", 8000);
+				miNotice("되돌리지 못했어요. 원본 변경 여부와 권한을 확인하세요.", 8000);
 			} finally {
 				notice.hide();
 			}

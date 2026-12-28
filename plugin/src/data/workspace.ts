@@ -11,7 +11,7 @@ import { assertVaultPath, Conflict } from './conflict';
 import { splitDocument, type Yaml } from './document';
 import { Plans } from './plans';
 import { Store } from './store';
-import { isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
+import { inNoteTree, isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
 
 const STATE = 'MI/.mi/state.json';
 const INDEX = 'MI/.mi/cache/index.json';
@@ -45,10 +45,10 @@ function snapshotEntry(value: unknown): value is SnapshotEntry {
   return object(value) && Number.isFinite(value.mtime) && Number.isFinite(value.size) && object(value.fields);
 }
 
-export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml): Promise<Data> {
+export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, historyNotice?: (message: string) => void): Promise<Data> {
   const issues = new Map<string, Issue>();
   const notes = new Map<string, Note>();
-  const presentations = new Set<string>();
+  const files = new Set<string>(), folders = new Set<string>();
   // Link completion includes attachments and decks outside the MI note tree.
   const decks = new Map<string, { file:TFile; title:string; search:string }>();
   function indexDeck(file:TFile) {
@@ -56,14 +56,15 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     const search = file.path.normalize('NFC').toLowerCase();
     decks.set(file.path, {file, search, title:titleOf(search)});
   }
-  const inTree = (path:string) => path.startsWith(notesRoot + '/') && isPresentation(path);
-  function indexPresentations() {
-    presentations.clear();
+  function indexTree() {
+    files.clear();
+    folders.clear();
     decks.clear();
     for (const file of app.vault.getFiles?.() ?? []) {
       indexDeck(file);
-      if (inTree(file.path)) presentations.add(file.path);
+      if (inNoteTree(file.path)) files.add(file.path);
     }
+    for (const folder of app.vault.getAllFolders?.() ?? []) if (inNoteTree(folder.path)) folders.add(folder.path);
   }
   const plans = new Map<string, Plan>();
   const plansByProduct = new Map<string, Set<string>>();
@@ -109,7 +110,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     } else if (text === null) forget(path);
     if (indexable(path) && !disposed) scheduleSnapshot();
     notify(path);
-  }, yaml);
+  }, yaml, historyNotice);
   const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
   const main = app.workspace?.containerEl?.ownerDocument.defaultView ?? undefined;
 
@@ -292,7 +293,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   performance.measure('mi-planner:index:state', { start: readState });
   const scan = performance.now();
   let scanned = 0, missing = 0;
-  indexPresentations();
+  indexTree();
   for (const file of app.vault.getMarkdownFiles()) {
     if (!indexable(file.path)) continue;
     scanned++;
@@ -327,10 +328,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   }));
   plugin.registerEvent(app.vault.on('create', file => {
     if ('stat' in file) indexDeck(file as TFile);
-    if (inTree(file.path) && !('children' in file)) {
-      presentations.add(file.path);
-      notify(file.path);
-      return;
+    const inTree = inNoteTree(file.path);
+    if (inTree) {
+      ('children' in file ? folders : files).add(file.path);
+      if ('children' in file || !indexable(file.path)) return notify(file.path);
     }
     if (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv') && !file.path.startsWith('MI/보관/')) {
       notify(file.path);
@@ -340,7 +341,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     const created = app.vault.getFileByPath(file.path);
     if (!created) return;
     indexFromMetadata(created);
-    if (pendingMetadata.has(file.path)) return;
+    if (!inTree && pendingMetadata.has(file.path)) return;
     scheduleSnapshot();
     notify(file.path);
   }));
@@ -350,8 +351,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     } else decks.delete(file.path);
     if (!file.path.startsWith('MI/') || file.path.startsWith('MI/.mi/') || file.path.startsWith('MI/보관/')) return;
     if ('children' in file) {
-      for (const path of presentations) if (path.startsWith(file.path + '/')) presentations.delete(path);
-    } else if (presentations.delete(file.path)) { notify(file.path); return; }
+      for (const set of [files, folders]) for (const path of set) {
+        if (path === file.path || path.startsWith(file.path + '/')) set.delete(path);
+      }
+    } else if (files.delete(file.path) && !indexable(file.path)) { notify(file.path); return; }
     for (const path of pendingMetadata) if (path === file.path || path.startsWith(file.path + '/')) pendingMetadata.delete(path);
     for (const path of metadata.keys()) if (path.startsWith(file.path + '/')) forget(path);
     forget(file.path);
@@ -361,17 +364,15 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
   }));
   plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
     const folder = 'children' in file;
-    if (folder) indexPresentations();
+    if (folder) indexTree();
     else {
       decks.delete(oldPath);
       indexDeck(file as TFile);
+      files.delete(oldPath);
+      if (inNoteTree(file.path)) files.add(file.path);
     }
     if (!oldPath.startsWith('MI/') && !file.path.startsWith('MI/')) return;
-    if (!folder && (inTree(oldPath) || inTree(file.path))) {
-      presentations.delete(oldPath);
-      if (inTree(file.path)) presentations.add(file.path);
-    }
-    if (oldPath.startsWith(notesRoot + '/') && (folder || inTree(oldPath))) notify(oldPath);
+    if (oldPath === notesRoot || inNoteTree(oldPath)) notify(oldPath);
     if (oldPath.endsWith('.steps.tsv')) notify(oldPath);
     for (const path of [...pendingMetadata]) {
       if (path !== oldPath && !path.startsWith(oldPath + '/')) continue;
@@ -380,16 +381,15 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       const moved = indexable(movedPath) && app.vault.getFileByPath(movedPath);
       if (moved) indexFromMetadata(moved);
     }
-    if (!store.moving && (folder || inTree(oldPath)) && oldPath.startsWith(notesRoot + '/')) {
+    if (!store.moving && inNoteTree(oldPath)) {
       const destination = file.path;
       void store.enqueue(async () => {
         const before = await store.read(treePath);
         if (!before) return;
         const order = JSON.parse(before) as FolderOrder;
-        if (!folder && !(oldPath in order)) return;
-        if (!folder && !inTree(destination)) delete order[oldPath];
+        if (!(oldPath in order) && !(folder && Object.keys(order).some(path=>path.startsWith(oldPath+'/')))) return;
         const next = remap(order, oldPath, destination);
-        if (!destination.startsWith('MI/노트/')) for (const path of Object.keys(next)) {
+        if (!inNoteTree(destination)) for (const path of Object.keys(next)) {
           if (path === destination || path.startsWith(destination + '/')) delete next[path];
         }
         await store.updateInternal(treePath, current => {
@@ -416,7 +416,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('modify', file => {
-    if (file.path === 'MI/평가/evaluations.json' || (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv'))) notify(file.path);
+    if (file.path === 'MI/평가/evaluations.json' || (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv')) ||
+        (files.has(file.path) && /\.html?$/i.test(file.path))) notify(file.path);
   }));
   plugin.register(() => {
     disposed = true;
@@ -525,7 +526,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       return ['default', ...[...names].sort()];
     },
     tree: {
-      presentations,
+      files, folders,
       setPresentationGuard: flush => { store.flushPresentations = flush; },
       trashBranch: (path, files, order) => store.trashBranch(path, files, order),
       kind: path => app.vault.getFolderByPath(path) ? 'folder' : app.vault.getFileByPath(path) ? 'file' : undefined,
@@ -567,8 +568,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml):
       return true;
     }),
     captureUndo: createdPath => store.captureUndo(createdPath),
-    undo: () => store.undo(),
-    redo: () => store.redo(),
+    undo: path => store.undo(path),
+    redo: path => store.redo(path),
     state: <T>(key: string, fallback: T): T => Object.prototype.hasOwnProperty.call(state, key)
       ? structuredClone(state[key]) as T : fallback,
     remember: (key, value, guard) => store.enqueueState(async () => {

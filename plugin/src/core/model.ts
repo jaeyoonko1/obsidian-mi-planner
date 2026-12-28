@@ -1,6 +1,6 @@
 import { isDateKey } from './dates';
 
-export const ISSUE_STATUS_LABELS = { todo: '할일', doing: '진행', hold: '보류', done: '완료' } as const;
+export const ISSUE_STATUS_LABELS = { todo: '할 일', doing: '진행', hold: '보류', done: '완료' } as const;
 export const ISSUE_PRIORITY_LABELS = { high: '높음', normal: '보통', low: '낮음' } as const;
 export const ISSUE_MARK_LABELS = { '': '없음', star: '중요', urgent: '긴급' } as const;
 export const STAGE_LABELS = {

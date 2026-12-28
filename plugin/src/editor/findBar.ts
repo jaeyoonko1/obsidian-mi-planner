@@ -1,4 +1,6 @@
 import { closeWithMotion, openWithMotion } from '../ui/motion';
+import { clearFlash, flash } from '../ui/flash';
+import { M, play } from '../ui/spring';
 import { Scope, type Plugin } from 'obsidian';
 import type { Context } from '../contract';
 import { sha256 } from '../core/hash';
@@ -6,7 +8,7 @@ import { replaceBody, type BodyHit } from '../core/markdown/bodyFind';
 import { esc, icon, drawIcons, noteGlyph } from '../util/dom';
 import { drawNoteIcons, watchNoteIcons } from '../ui/icons';
 import { groupPage } from '../views/palette';
-import { isFindKey } from './keys';
+import { isFindKey, searchKey } from './keys';
 import { BodySearch, editorsFor, openingSource, saveReplacement, stale,
   type FindEditor, type HitGroup, type Replacement } from './findDocuments';
 
@@ -63,7 +65,10 @@ export class FindController {
         const inBar = bar?.root.contains(target);
         const key = event.key;
         if (composing || release || event.isComposing || event.keyCode===229) return;
-        if (isFindKey(event)) {
+        if (inBar && searchKey(event)) {
+          event.preventDefault(); event.stopImmediatePropagation();
+          if (!event.repeat) this.ctx.action('palette');
+        } else if (isFindKey(event)) {
           if (!editor && !inBar) {
             if (doc.activeElement?.closest('input,textarea,select,[contenteditable=true],.mi-root,.modal-container') ||
                 doc.querySelector('.modal-container:not([style*="display: none"])')) return;
@@ -142,18 +147,25 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   root.setAttribute('aria-label','본문 찾기와 바꾸기');
   const button = (op:string,label:string,content=label) =>
     '<button type="button" data-find="'+op+'" aria-label="'+label+'" title="'+label+'">'+content+'</button>';
-  root.innerHTML = '<div class="find-head">'+icon('search')+'<strong>찾기와 바꾸기</strong><div class="find-scope">'+
-    button('local','현재 노트')+button('global','전체 노트')+'</div>'+button('close','닫기',icon('x'))+'</div>'+
-    '<div class="find-row"><input type="text" aria-label="찾기" placeholder="찾을 내용" spellcheck="false">'+
-    '<output>0/0</output>'+button('case','대소문자 구분','Aa')+button('prev','이전 결과',icon('chevd'))+
-    button('next','다음 결과',icon('chevd'))+'</div>'+
+  root.innerHTML = '<div class="find-head" role="search">'+icon('search')+
+    '<input type="text" aria-label="찾기" placeholder="이 화면에서 찾기" spellcheck="false"><output></output>'+
+    button('prev','이전 결과',icon('chevd'))+button('next','다음 결과',icon('chevd'))+
+    button('options','바꾸기와 찾기 옵션',icon('more'))+button('close','닫기',icon('x'))+'</div>'+
+    '<div class="find-options" hidden><div class="find-row"><div class="find-scope">'+
+    button('local','현재 노트')+button('global','전체 노트')+'</div>'+button('case','대소문자 구분','Aa')+'</div>'+
     '<div class="find-row"><input type="text" aria-label="바꿀 내용" placeholder="바꿀 내용" spellcheck="false">'+
     button('one','하나 바꾸기')+button('all','모두 바꾸기')+'</div>'+
-    '<div class="find-status" role="status"></div><div class="find-results"></div>';
+    '<div class="find-status" role="status"></div><div class="find-results"></div></div>';
   drawIcons(root);
-  doc.querySelector('.mi-find.mi-closing')?.remove();
-  openWithMotion(root);
   doc.body.append(root);
+  const anchor = () => editor?.root.closest<HTMLElement>('.jr-main, .view, .mi-host-content');
+  function place() {
+    const box = anchor()?.getBoundingClientRect();
+    root.style.setProperty('--mi-find-top',Math.max(0,box?.top ?? 0)+'px');
+    root.style.setProperty('--mi-find-right',Math.max(0,win.innerWidth-(box?.right ?? win.innerWidth))+'px');
+    root.style.setProperty('--mi-find-width',(box?.width ?? win.innerWidth)+'px');
+  }
+  const resize = new win.ResizeObserver(place);
   const isOpen = () => root.isConnected && !root.inert;
   const [query,replacement] = root.querySelectorAll('input');
   const counter = root.querySelector('output')!;
@@ -161,6 +173,13 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   const list = root.querySelector<HTMLElement>('.find-results')!;
   const stopIcons = watchNoteIcons(list, data);
   const control = (op:string)=>root.querySelector<HTMLButtonElement>('[data-find="'+op+'"]')!;
+  const options = root.querySelector<HTMLElement>('.find-options')!;
+  function expand(open:boolean) {
+    control('options').setAttribute('aria-expanded',String(open));
+    if (open===!options.hidden) return;
+    options.hidden = !open;
+    if (open) play(options,[{transform:'translateY(calc(var(--jr-u) * -8))',opacity:0},{transform:'none',opacity:1}],M.fade);
+  }
   let all = !editor, sensitive = false, last = '', current = 0, failed = 0;
   let busy = false, loading = false, jumping = false, generation = 0, navigation = 0;
   let groups:HitGroup[] = [], results:Result[] = [], pending:Change[] | undefined;
@@ -179,6 +198,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   };
   function paint(reveal=false) {
     clear();
+    if (reveal) clearFlash(doc);
     if (!editor || !isOpen()) return;
     const active = results[current];
     if (reveal && active?.group.path===editor.path) editor.reveal(active.hit);
@@ -186,7 +206,12 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     for (const result of results) {
       if (result.group.path!==editor.path) continue;
       const range = editor.range(result.hit,result===active);
-      if (range) { normal.add(range); if (result===active) selected.add(range); }
+      if (!range) continue;
+      normal.add(range);
+      if (result===active) {
+        selected.add(range);
+        if (reveal) flash(range);
+      }
     }
     selected.priority=1;
     win.CSS.highlights.set('mi-match',normal);
@@ -202,14 +227,21 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     });
   });
   function watch() {
+    resize.disconnect();
+    const container = anchor();
+    if (container) resize.observe(container);
+    place();
     observer.disconnect();
     if (editor) observer.observe(editor.root,{subtree:true,childList:true,characterData:true});
   }
   watch();
+  openWithMotion(root);
   function close(back=true) {
     generation++; navigation++;
     search.cancel(); unsubscribe(); stopIcons(); observer.disconnect();
     win.clearTimeout(timer); win.cancelAnimationFrame(frame);
+    resize.disconnect();
+    clearFlash(doc);
     clear(); dispose(); closeWithMotion(root);
     if (!back) return;
     if (restore) {
@@ -248,8 +280,10 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     control('one').disabled = locked || !hit || !!hit.reason || hit.text.slice(hit.start,hit.end)===replacement.value;
     control('all').disabled = locked || !!failed || !eligible || !results.some(r=>!r.hit.reason && r.hit.text.slice(r.hit.start,r.hit.end)!==replacement.value);
     control('close').disabled = busy;
+    control('options').disabled = busy || !!pending;
+    if (notice || failed || pending) expand(true);
     query.readOnly = replacement.readOnly = busy;
-    counter.textContent = (hit ? current+1 : 0)+'/'+results.length;
+    counter.textContent = query.value ? (hit ? current+1 : 0)+'/'+results.length : '';
     const info = !query.value ? '검색어를 입력하세요.' : !hit ? '일치하는 결과가 없어요.' :
       (all ? '노트 '+groups.length+'개 · ' : '')+'바꾸기 가능 '+eligible+'건'+(hit.reason ? ' · '+hit.reason+'은 찾기만 가능해요.' : '');
     status.textContent = busy ? '변경 내용을 저장하고 있어요.' : loading ? '본문을 찾고 있어요.' :
@@ -291,7 +325,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     win.clearTimeout(timer);
     last = query.value;
     groups=[]; results=[]; current=failed=0; loading=!!last;
-    clear(); render();
+    clearFlash(doc); clear(); render();
     if (!last) return;
     timer = win.setTimeout(()=>{
       void search.run(last,sensitive,all ? undefined : editor).then(scan=>{
@@ -401,6 +435,8 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   function focus(global:boolean) {
     if (busy) return;
     all=global || !editor;
+    expand(all || !options.hidden);
+    query.placeholder = all ? '전체 노트에서 찾기' : '이 화면에서 찾기';
     limits.clear(); groupLimit=20; notice='';
     refresh(); query.focus(); query.select();
   }
@@ -431,6 +467,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
       }
       switch (find) {
         case 'close': close(); break;
+        case 'options': expand(options.hidden); query.focus({preventScroll:true}); break;
         case 'prev': move(-1); break;
         case 'next': move(1); break;
         case 'local': focus(false); break;

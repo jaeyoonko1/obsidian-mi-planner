@@ -1,9 +1,9 @@
+import { miNotice } from '../../ui/notice';
 import { listFiles } from "../source/documents";
 import {
 	App,
 	FuzzySuggestModal,
 	Modal,
-	Notice,
 	Setting,
 	SuggestModal,
 	type TFile,
@@ -229,7 +229,7 @@ export class FindReplaceModal extends Modal {
 			for (const type of ["copy", "cut", "dragstart"]) this.resultsEl.addEventListener(type, event => {
 				event.preventDefault();
 				event.stopImmediatePropagation();
-				new Notice("문서 권한으로 복사할 수 없어요.");
+				miNotice("문서 권한으로 복사할 수 없어요.");
 			}, true);
 		}
 
@@ -278,10 +278,10 @@ export class FindReplaceModal extends Modal {
 		const found = this.host.search(this.query, this.matchCase).length;
 		const replaced = this.host.replaceAll(this.query, this.replacement, this.matchCase);
 		this.close();
-		new Notice(replaced === 0 ? t("find.none") : t("find.replaced", { n: replaced }));
+		miNotice(replaced === 0 ? t("find.none") : t("find.replaced", { n: replaced }));
 		// A hit that straddles a line break or a field is reported but not
 		// rewritten, and saying so beats leaving the count unexplained.
-		if (found > replaced) new Notice(t("find.skipped", { n: found - replaced }));
+		if (found > replaced) miNotice(t("find.skipped", { n: found - replaced }));
 	}
 
 	onClose(): void {

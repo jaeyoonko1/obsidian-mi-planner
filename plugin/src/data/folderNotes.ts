@@ -1,7 +1,7 @@
 import type { Context, Data, TreeMove, Write } from '../contract';
 import { sha256 } from '../core/hash';
 import {
-  assertMove, available, basename, conversion, dirname, folderBody, isBody, isPresentation, join, nodePath,
+  assertMove, available, basename, conversion, dirname, extension, folderBody, isBody, isPresentation, join, nodePath,
   notesRoot, noteTree, remap, treePath, type FolderOrder, type Zone,
 } from '../core/noteTree';
 
@@ -32,7 +32,7 @@ const files = (data:Data) => {
 async function snapshot(data: Data) {
   const text = await data.read(treePath);
   const order: FolderOrder = text ? JSON.parse(text) : {};
-  return { order, nodes: noteTree(data.notes.values(), order, data.tree?.presentations),
+  return { order, nodes: noteTree(data.notes.values(), order, data.tree),
     write: (next:FolderOrder):Write => ({path:treePath, text:JSON.stringify(next,null,2)+'\n', expected:text === null ? null : sha256(text)}) };
 }
 
@@ -79,9 +79,12 @@ function addMove(data:Data, moves:TreeMove[], source:string, dest:string) {
   if (source === dest) return;
   const tree = files(data);
   moves.push({from:source, to:dest});
-  if (tree.kind(source) === 'folder' && basename(source) !== basename(dest) && tree.kind(folderBody(source)) === 'file') {
-    if (tree.kind(join(source, basename(dest) + '.md'))) throw new Error('폴더 안에 같은 이름의 노트가 있어요.');
-    moves.push({from:join(dest, basename(source)+'.md'), to:folderBody(dest)});
+  if (tree.kind(source) === 'folder' && basename(source) !== basename(dest)) {
+    const body = [...tree.files].find(path => dirname(path) === source && isBody(path));
+    if (!body) return;
+    const name = basename(dest) + extension(body);
+    if (tree.kind(join(source, name))) throw new Error('폴더 안에 같은 이름의 노트가 있어요.');
+    moves.push({from:join(dest, basename(body)), to:join(dest, name)});
   }
 }
 
@@ -109,7 +112,7 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   const moves:TreeMove[] = [];
   const file = tree.kind(source) === 'file';
   if (!tree.kind(source) || !tree.kind(target)) throw new Error('옮길 항목과 대상 경로를 확인하세요.');
-  if (zone === 'in' && nodes.get(target)?.ppt) zone = 'a';
+  if (zone === 'in' && tree.kind(target) === 'file' && managed(target) && !nodes.get(target)?.note) zone = 'a';
   const convertTarget = zone === 'in' && tree.kind(target) === 'file';
   const parent = zone !== 'in' ? dirname(target) : convertTarget ? convert(data,target,moves,order) : target;
   assertMove(source, parent);
@@ -122,11 +125,11 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   const next = remap(order, source, path);
   const src = nodes.get(source);
   // A reorder has no native rename step to run the store's save guard.
-  if (path === source && src?.ppt) await ctx.office?.flush(source);
-  const markdown = file && !isPresentation(source);
+  if (path === source && file && isPresentation(source)) await ctx.office?.flush(source);
+  const markdown = file && !!src?.note;
   const children = siblings.map(n => ({path:n.path, markdown:n.note?.path === n.path, order:n.order}));
   children.splice(offset, 0, {path, markdown, order:src?.order ?? -1});
-  const value = offset >= 0 && (!markdown || src?.note)
+  const value = offset >= 0
     ? between(children[offset-1]?.order, children[offset+1]?.order) : undefined;
   await tree.apply(moves, async () => {
     const writes:Write[] = [];
@@ -138,7 +141,7 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
       else next[path] = value;
     } else if (managed(path)) for (const [index, child] of children.entries()) {
       if (!child.markdown) next[child.path] = index;
-      else if (child.order !== index && (child.path !== path || src?.note)) {
+      else if (child.order !== index) {
         writes.push(await noteOrder(data,child.path,index));
       }
     }
@@ -158,12 +161,13 @@ export async function ensureFolderNote(ctx:Context, path:string):Promise<string>
   let folder = path;
   if (tree.kind(path) === 'file') {
     await saveOpenNotes(data,path);
-    const {order,write} = await snapshot(data);
+    const {order,write,nodes} = await snapshot(data);
+    if (managed(path) && !nodes.get(path)?.note) throw Error('일반 파일에는 하위 페이지를 넣을 수 없어요. 폴더를 선택하세요.');
     const moves: TreeMove[] = [];
     folder = convert(data,path,moves,order);
     await tree.apply(moves,async () => managed(path) ? [write(order)] : []);
     if (folder !== path.slice(0,-3)) ctx.notify('같은 이름이 있어 번호를 붙였어요. ' + basename(folder));
-  } else if (!tree.kind(folderBody(folder))) {
+  } else if (!tree.kind(folderBody(folder)) && ![...tree.files].some(file=>dirname(file)===folder && isBody(file))) {
     if (managed(folder)) await ctx.newNote(basename(folder), undefined, folder);
     else await tree.plain(folderBody(folder));
   }
@@ -182,19 +186,20 @@ export async function newChild(ctx:Context, path:string):Promise<void> {
 export async function renameEntry(ctx:Context,path:string,title:string):Promise<string> {
   const data = ctx.data, tree = files(data);
   if (tree.kind(path) === 'file' && isBody(path)) path = dirname(path);
-  const ppt = tree.kind(path) === 'file' && isPresentation(path);
-  title = title.trim();
-  if (ppt && isPresentation(title)) title = title.slice(0,-5);
-  if (!title || /^[.]|[. ]$|[\\/:*?"<>|\x00-\x1f]/.test(title)) throw new Error('사용할 수 있는 이름을 입력하세요.');
   const folder = tree.kind(path) === 'folder';
-  const dest = join(dirname(path), title + (folder ? '' : ppt ? path.slice(-5) : '.md'));
+  const suffix = folder ? '' : extension(path);
+  title = title.trim();
+  if (suffix && title.toLowerCase().endsWith(suffix.toLowerCase())) title = title.slice(0,-suffix.length);
+  if (!title || /^[.]|[. ]$|[\\/:*?"<>|\x00-\x1f]/.test(title)) throw new Error('사용할 수 있는 이름을 입력하세요.');
+  const dest = join(dirname(path), title + suffix);
   if (path === dest) return path;
   if (tree.kind(dest)) throw new Error('같은 이름이 있어요. 다른 이름을 입력하세요.');
   await saveOpenNotes(data,path);
   const {order,write} = await snapshot(data);
   const moves:TreeMove[] = [];
   addMove(data,moves,path,dest);
-  await tree.apply(moves,async () => folder || ppt ? [write(remap(order,path,dest))] : []);
+  const ranked = Object.keys(order).some(key => key === path || key.startsWith(path+'/'));
+  await tree.apply(moves,async () => ranked ? [write(remap(order,path,dest))] : []);
   await refresh(ctx,path,dest);
   return dest;
 }
@@ -205,17 +210,18 @@ export async function trashEntry(ctx:Context,path:string,confirmed?:readonly str
   await saveOpenNotes(data,path);
   const {order,write,nodes} = await snapshot(data);
   const inside = (p:string) => p === path || p.startsWith(path+'/');
-  for (const key of Object.keys(order)) if (inside(key)) delete order[key];
-  const presentations = [...tree.presentations].filter(inside);
+  const ranked = Object.keys(order).filter(inside);
+  for (const key of ranked) delete order[key];
+  const other = [...nodes.values()].flatMap(node => node.file && inside(node.file) ? [node.file] : []);
   if (confirmed) {
     const expected = new Set(confirmed);
-    if (presentations.length !== expected.size || presentations.some(file => !expected.has(file))) {
-      throw Error('PPT가 바뀌었어요. 트리에서 다시 확인하세요.');
+    if (other.length !== expected.size || other.some(file => !expected.has(file))) {
+      throw Error('파일이 바뀌었어요. 트리에서 다시 확인하세요.');
     }
   }
   const notes = [...data.notes.values()].filter(note => inside(note.path));
-  if (presentations.length) {
-    await tree.trashBranch(path,[...presentations,...notes.map(note=>note.path)],write(order));
+  if (other.length || !notes.length) {
+    await tree.trashBranch(path,[...other,...notes.map(note=>note.path)],ranked.length ? write(order) : undefined);
     await refresh(ctx,path,'');
     return false;
   }

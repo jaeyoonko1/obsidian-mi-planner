@@ -17,9 +17,10 @@ export interface Selection { note?:string; issue?:string; step?:string; plan?:st
 export type Write = {path:string; text:string; expected:string|null} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string }
 interface TreeFiles {
- presentations:ReadonlySet<string>;
+ files:ReadonlySet<string>;
+ folders:ReadonlySet<string>;
  setPresentationGuard(flush:(path:string)=>Promise<void>):void;
- trashBranch(path:string,files:string[],order:Write):Promise<void>;
+ trashBranch(path:string,files:string[],order?:Write):Promise<void>;
  kind(path:string):'file'|'folder'|undefined;
  moving():boolean;
  canReplay(redo:boolean):boolean;
@@ -44,7 +45,7 @@ export interface Data {
  steps(planId:string):Promise<Step[]>;
  writeSteps(planId:string,rows:Step[]):Promise<void>;
  commit(label:string,writes:Write[]):Promise<void>;
- undo():Promise<void>; redo():Promise<void>;
+ undo(path?:string):Promise<void>; redo(path?:string):Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
  attach(file:Blob,name:string,ppt?:{folder:string; powerPointSource?:string}):Promise<string>; resource(path:string):string;
  trashUnchangedAttachment(path:string, expectedHash:string):Promise<boolean>;
@@ -62,6 +63,7 @@ export interface Context {
  mountOffice?(root:HTMLElement,path:string,signal:AbortSignal):void;
  data:Data; today:string; me:string; selection:Selection;
  open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;
+ openFile(path:string,external?:boolean):void;
  refresh():void; notify(message:string):void; action(name:string,ref?:string):void;
  levels():Level[];
  createIssue(fields:Partial<Issue>):Promise<Issue>;

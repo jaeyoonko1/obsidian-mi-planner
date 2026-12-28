@@ -3,13 +3,16 @@ import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promise
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, openJournal, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const date = '2026-12-15';
 const journal = 'MI/일지/2026/' + date + '.md';
 const previous = 'MI/일지/2026/2026-12-14.md';
 const note = 'MI/노트/MI 공정업무/설비사 평가/TSV Reveal 설비사 간 검출력 비교.md';
-const view = (p: Page, kind: string) => p.locator('.mod-root [data-type="mi-' + kind + '"]:visible');
+const view = (p: Page, kind: string) => ['today', 'day', 'week', 'month'].includes(kind)
+  ? p.locator('.mod-root .mi-jr[data-view=' + (kind === 'today' ? 'day' : kind) + ']:visible')
+  : p.locator('.mod-root .workspace-leaf-content[data-type="mi-' + kind + '"]:visible');
+const currentDay = (p: Page) => view(p, 'today').locator('.jr-days:not(.mi-ghost) .jr-day.selected:visible');
 const nav = (p: Page) => p.locator('[data-type=mi-nav]:visible');
 const row = (editor: Locator, text: string) => editor.locator('.le-l').filter({ hasText: text });
 const shot = (p: Page, info: TestInfo, name: string) =>
@@ -32,7 +35,7 @@ async function desktop(info: TestInfo, run: (p: Page, root: string) => Promise<v
   }, async p => {
     const errors: string[] = [];
     let phase = 'trust';
-    p.on('pageerror', e => {
+    onRendererError(p, e => {
       console.error('Renderer error', phase, e.stack || e.message);
       errors.push(e.message);
     });
@@ -54,7 +57,7 @@ async function desktop(info: TestInfo, run: (p: Page, root: string) => Promise<v
     try {
       await expect(p.locator('body')).toHaveClass(new RegExp('theme-' + theme));
       await nav(p).locator('[data-nav=today]').click();
-      await expect(view(p, 'today').locator('.le')).toContainText('T-0517');
+      await expect(currentDay(p).locator('.le')).toContainText('T-0517');
       await run(p, root);
       expect(errors).toEqual([]);
     } catch (error) {
@@ -70,7 +73,7 @@ async function at(p: Page, line: Locator, key = 'End') {
 }
 
 async function openNote(p: Page) {
-  await view(p, 'today').locator('.le-t [data-link]').filter({ hasText: 'TSV Reveal' }).click({ modifiers: ['Control'] });
+  await currentDay(p).locator('.le-t [data-link]').filter({ hasText: 'TSV Reveal' }).click({ modifiers: ['Control'] });
   const editor = view(p, 'note');
   await expect(editor.locator('[data-note-title]')).toHaveValue('TSV Reveal 설비사 간 검출력 비교');
   await expect(editor.locator('.le').first()).toContainText('배경');
@@ -78,36 +81,47 @@ async function openNote(p: Page) {
 }
 
 async function raw(pane: Locator, file: string) {
-  await pane.locator('[data-editor=raw]').click();
-  const source = pane.locator('.raw');
+  const journal = await pane.evaluate(el => el.classList.contains('mi-jr'));
+  const toggle = async (edit: boolean) => {
+    if (!journal) return pane.locator(edit ? '[data-editor=edit]' : '[data-editor=raw]').click();
+    await pane.locator('[data-jr-more]').click();
+    await pane.page().locator('.menu:visible').getByText(edit ? '편집으로 돌아가기' : '원본 보기', {exact:true}).click();
+  };
+  await toggle(false);
+  const source = pane.locator(journal ? 'pre.jr-raw' : '.raw');
   await expect(source).toBeVisible();
   expect(await source.evaluate(el => (el as HTMLElement).isContentEditable)).toBe(false);
   await expect.poll(() => readFile(file, 'utf8')).toBe(await source.textContent());
-  await pane.locator('[data-editor=edit]').click();
-  await expect(pane.locator('.le')).toBeVisible();
+  await toggle(true);
+  await expect(pane.locator(journal ? '.jr-days:not(.mi-ghost) .jr-day.selected:visible .le' : '.le')).toBeVisible();
 }
 
 for (const theme of ['dark', 'light']) {
-  test('A4 A5 · 오늘·주간·날짜·노트 저장 표시와 T-0517 흰 체크 · ' + theme, async ({}, info) => {
+  test('A4 A5 · 오늘·주간·날짜·노트 저장 표시와 T-0517 테마별 체크 대비 · ' + theme, async ({}, info) => {
     await desktop(info, async (p, root) => {
       for (const kind of ['today', 'week', 'day', 'note']) {
-        if (kind === 'week') await nav(p).locator('[data-nav=week]').click();
+        if (kind === 'week') await openJournal(p, 'week');
         if (kind === 'day') await nav(p).locator('[data-date="2026-12-14"]').click();
         if (kind === 'note') {
-          await nav(p).locator('[data-nav=today]').click();
+          await view(p, 'day').locator('[data-jr-nav=today]').click();
+          await expect(currentDay(p)).toHaveAttribute('data-day', date);
           await openNote(p);
         }
         const pane = view(p, kind);
-        await expect(pane.locator('.le-status')).toHaveCount(kind === 'week' ? 7 : 1);
+        await expect(pane.locator(kind === 'note' ? '.le-status' : kind === 'week' ? '.jr-days:not(.mi-ghost) .jr-editor:visible .le-status' : '.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le-status')).toHaveCount(kind === 'week' ? 7 : 1);
         await expect(pane.locator('.le-status:visible')).toHaveCount(0);
         await expect(pane.locator('.mi-editor').filter({ hasText: '저장됨' })).toHaveCount(0);
         await expect(p.locator('.status-bar .mi-status')).toContainText('저장됨');
         if (kind === 'today' || kind === 'week') {
-          const check = row(pane, 'T-0517').getByRole('button', { name: '완료 해제' });
+          const check = pane.locator('.jr-list .today-task[data-iss=T-0517]').getByRole('button', { name: '완료 해제' });
           await check.scrollIntoViewIfNeeded();
-          await expect(check.locator('svg path')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
+          const stroke = await pane.evaluate(el => getComputedStyle(el).backgroundColor);
+          await expect(check.locator('svg path')).toHaveCSS('stroke', stroke);
+          const fill = await check.locator('.mi-ring').evaluate(el => getComputedStyle(el).backgroundColor);
+          expect(fill).not.toBe(stroke);
           const bytes = await check.screenshot({ scale: 'css' });
-          const white = await p.evaluate(async data => {
+          const pixelsOnStroke = await p.evaluate(async ({data,stroke}) => {
+            const rgb = stroke.match(/\d+/g)!.slice(0,3).map(Number);
             const image = new Image();
             image.src = 'data:image/png;base64,' + data;
             await image.decode();
@@ -117,12 +131,12 @@ for (const theme of ['dark', 'light']) {
             const pixels = ctx.getImageData(3, 3, image.width - 6, image.height - 6).data;
             let count = 0;
             for (let i = 0; i < pixels.length; i += 4) {
-              if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) > 230) count++;
+              if (rgb.every((channel, j) => Math.abs(pixels[i+j] - channel) < 25)) count++;
             }
             return count;
-          }, bytes.toString('base64'));
-          expect(white).toBeGreaterThanOrEqual(3);
-          console.log(theme, kind, 'T-0517 white pixels:', white);
+          }, {data:bytes.toString('base64'),stroke});
+          expect(pixelsOnStroke).toBeGreaterThanOrEqual(3);
+          console.log(theme, kind, 'T-0517 check pixels:', pixelsOnStroke);
         }
         await shot(p, info, kind + '-' + theme);
         if (kind === 'day') await raw(pane, join(root, previous));
@@ -135,12 +149,13 @@ for (const theme of ['dark', 'light']) {
 async function openAllNotesFind(p: Page) {
   await p.keyboard.press('Control+f');
   const bar=findBar(p), all=bar.getByText('전체 노트',{exact:true});
+  await showOptions(bar);
   if (await all.getAttribute('aria-pressed')!=='true') await all.click();
   await bar.getByLabel('찾기',{exact:true}).focus();
 }
 test('A4 · 지연 저장 1초 경계와 실패 후 초안 재시도', async ({}, info) => {
   await desktop(info, async (p, root) => {
-    const pane = view(p, 'today');
+    const pane = currentDay(p);
     const status = pane.locator('.le-status');
     const before = await readFile(join(root, journal), 'utf8');
     // Delay and reject only the first journal write in this disposable vault.
@@ -188,7 +203,7 @@ test('A4 · 지연 저장 1초 경계와 실패 후 초안 재시도', async ({}
 
 test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async ({}, info) => {
   await desktop(info, async (p, root) => {
-    const pane = view(p, 'today');
+    const pane = currentDay(p);
     const editor = pane.locator('.le');
     const lines = editor.locator('.le-l');
     const last = lines.last();
@@ -218,7 +233,8 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     for (const number of [1, 2, 3, 0]) await check('Control+Alt+' + number, '#'.repeat(number) + (number ? ' ' : '') + '키 검사');
     await check('Tab', '  키 검사');
     await press('Tab');
-    await expect(last).toHaveCSS('padding-left', '22px');
+    const em = await last.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    expect(await last.evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))).toBeCloseTo(1.7 * em, 1);
     await check('Shift+Tab', '키 검사');
     await check('Control+.', '- 키 검사');
     await press('Enter');
@@ -227,16 +243,16 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     await press('Enter');
     await type('손자 검사');
     await check('Tab', '    - 손자 검사');
+    const indents: string[] = [];
     for (const [i, name] of ['키 검사', '하위 검사', '손자 검사'].entries()) {
       const entry = row(editor, name);
-      await expect(entry.locator('.le-m')).toHaveCSS('width', '20px');
-      await expect(entry.locator('.bul.b' + i)).toBeVisible();
-      const guide = await entry.evaluate(el => {
-        const css = getComputedStyle(el, '::before');
-        return [css.width, css.backgroundImage];
-      });
-      expect(guide[0]).toBe(i * 22 + 'px');
-      expect(guide[1]).toContain('repeating-linear-gradient');
+      expect((await entry.locator('.le-m').boundingBox())!.width).toBeCloseTo(1.13 * em, 1);
+      const bullet = entry.locator('.bul.b' + i);
+      await expect(bullet).toBeVisible();
+      if (i === 1) await expect(bullet).toHaveCSS('box-shadow', /inset/);
+      expect(await entry.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
+      indents.push(await entry.evaluate(el => getComputedStyle(el).paddingLeft));
+      expect(parseFloat(indents[i])).toBeCloseTo(i * 1.7 * em, 1);
     }
     const parent = row(editor, '키 검사');
     await parent.hover();
@@ -250,9 +266,11 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     };
     await expect.poll(folds).toHaveLength(1);
     expect(await read()).toBe(bytes);
-    await nav(p).locator('[data-nav=week]').click();
+    await openJournal(p, 'week');
     await expect(row(view(p, 'week'), '키 검사').locator('.fcnt')).toHaveText('+2');
-    await nav(p).locator('[data-nav=today]').click();
+    // The journal navigation entry restores the current mode. Switch within this tab.
+    await view(p, 'week').locator('[data-jr-view=day]').click();
+    await expect(parent.locator('.fcnt')).toHaveText('+2');
     await parent.locator('.le-f').click();
     await expect.poll(folds).toHaveLength(0);
     expect(await read()).toBe(bytes);
@@ -273,9 +291,9 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     await expect.poll(read).toContain('- 키 검사\n  - 첫하셋위 검사\n    - 손둘자 검사');
     await at(p, last);
     await press('Enter');
-    await expect(last).toHaveCSS('padding-left', '44px');
+    await expect(last).toHaveCSS('padding-left', indents[2]);
     await press('Enter');
-    await expect(last).toHaveCSS('padding-left', '22px');
+    await expect(last).toHaveCSS('padding-left', indents[1]);
     await press('Enter');
     await expect(last.locator('.b0')).toBeVisible();
     await press('Enter');
@@ -324,10 +342,10 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     await press('Alt+Shift+t');
     const expected = [minute, await now()].map(t => '합치기한' + date + ' ' + t);
     await expect.poll(async () => expected.includes((await read()).trimEnd().split('\n').at(-1)!)).toBe(true);
-    await pane.locator('[data-a=journal-menu]').click();
+    await view(p, 'today').locator('[data-jr-more]').click();
     await p.locator('.menu:visible').getByText('원본 보기',{exact:true}).click();
-    await expect.poll(() => pane.locator('#jrHost > pre.raw').textContent()).toBe(await read());
-    await pane.locator('[data-a=journal-menu]').click();
+    await expect.poll(() => view(p, 'today').locator('pre.jr-raw:visible').textContent()).toBe(await read());
+    await view(p, 'today').locator('[data-jr-more]').click();
     await p.locator('.menu:visible').getByText('편집으로 돌아가기',{exact:true}).click();
     await expect(pane.locator('.le')).toContainText('합치기한' + date);
   });
@@ -335,7 +353,7 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
 
 test('S3 · 토큰·중복 방지·상위 연결·표시 해제·계획 이동과 되돌리기', async ({}, info) => {
   await desktop(info, async (p, root) => {
-    const editor = view(p, 'today').locator('.le');
+    const editor = currentDay(p).locator('.le');
     const file = join(root, journal);
     const read = () => readFile(file, 'utf8');
     const issues = join(root, 'MI/이슈');
@@ -398,19 +416,29 @@ test('S3 · 토큰·중복 방지·상위 연결·표시 해제·계획 이동�
     const before = await read();
     const block = linked + '\n  - 하위 승격';
     expect(before).toContain(block);
-    await nav(p).locator('[data-nav=week]').click();
+    await openJournal(p, 'week');
     const week = view(p, 'week');
-    const target = week.locator('[data-day="2026-12-16"]');
-    await week.locator('.tchip[data-issue="' + id + '"]').dragTo(target, { targetPosition: { x: 64, y: 16 } });
+    const days = week.locator('.jr-days:not(.mi-ghost)');
+    const target = days.locator('.jr-day[data-day="2026-12-16"]');
+    const chip = days.locator('.jr-day[data-day="' + date + '"] .tchip[data-issue="' + id + '"]');
+    await expect.poll(issue).toMatch(/planned: ["']?2026-12-15/);
+    await chip.locator('..').hover();
+    await expect(chip).toHaveCSS('opacity', '1');
+    await chip.dragTo(target.locator('.jr-day-head'), {steps: 12});
     const next = join(root, 'MI/일지/2026/2026-12-16.md');
-    await expect.poll(() => readFile(next, 'utf8').catch(() => '')).toContain(block);
+    const destination = async () => readFile(next, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    await expect.poll(destination).toContain(block);
+    expect((await destination()).split('[[' + id + ']]')).toHaveLength(2);
     expect(await read()).not.toContain(block);
     expect(await issue()).toMatch(/planned: ["']?2026-12-16/);
     expect(await issue()).toMatch(/due: ["']?2026-12-16/);
     await week.locator('.toast button').filter({ hasText: '되돌리기' }).click();
     await expect.poll(read).toBe(before);
     await expect.poll(issue).toMatch(/planned: ["']?2026-12-15/);
-    expect(await readFile(next, 'utf8').catch(() => '')).not.toContain(block);
+    expect(await destination()).not.toContain(block);
     expect(await files()).toHaveLength(initial.length + 2);
   });
 });
@@ -625,7 +653,7 @@ for (const [kind, action] of [['단일', 'Backspace'], ['다단', 'Delete'], ['�
     const target = kind === '일지' ? journal : note;
     const embed = '![둘째](MI/첨부/w03-edge-compare.png){width=240}';
     await desktop(info, async (p, root) => {
-      const pane = kind === '일지' ? view(p, 'today') : await openNote(p);
+      const pane = kind === '일지' ? currentDay(p) : await openNote(p);
       const area = pane.locator('.le').last();
       const file = join(root, target);
       const read = () => readFile(file, 'utf8');
@@ -792,7 +820,7 @@ for (const kind of ['노트', '일지']) {
   const target = kind === '일지' ? journal : note;
   test('WP25-7 이미지 잘라내기·붙여넣기·복사와 이력 · ' + kind, async ({}, info) => {
     await desktop(info, async (p, root) => {
-      const pane = kind === '일지' ? view(p, 'today') : await openNote(p);
+      const pane = kind === '일지' ? currentDay(p) : await openNote(p);
       const area = pane.locator('.le').last();
       const read = () => readFile(join(root, target), 'utf8');
       const before = await read();
@@ -838,7 +866,7 @@ for (const kind of ['노트', '일지']) {
 
   test('WP25-7 이미지 이동·취소와 이력 · ' + kind, async ({}, info) => {
     await desktop(info, async (p, root) => {
-      const pane = kind === '일지' ? view(p, 'today') : await openNote(p);
+      const pane = kind === '일지' ? currentDay(p) : await openNote(p);
       const area = pane.locator('.le').last();
       const hashes = await attachmentHashes(root);
       const read = () => readFile(join(root, target), 'utf8');
@@ -872,7 +900,7 @@ test('WP25-7 노트에서 일지의 할일 앞으로 복사 · 직전 입력과 
     await p.keyboard.press('Control+c');
     await expect.poll(() => p.evaluate(() => navigator.clipboard.readText())).toBe(transferEmbed);
     await nav(p).locator('[data-nav=today]').click();
-    const area = view(p, 'today').locator('.le');
+    const area = currentDay(p).locator('.le');
     await at(p, row(area, '확인할 일'));
     await p.keyboard.type('abc');
     await p.keyboard.press('Home');
@@ -948,7 +976,12 @@ async function openFindNote(p:Page) {
   await expect(pane.locator('.le').first()).toContainText('배경');
   return pane;
 }
-const findBar = (p: Page) => p.locator('.mi-find');
+const findBar = (p: Page) => p.locator('.mi-find:not(.mi-ghost)');
+async function showOptions(bar: Locator) {
+  const button = bar.locator('[data-find=options]');
+  if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
+  await expect(bar.locator('.find-options')).toBeVisible();
+}
 const secondNote = 'MI/노트/비교/TSV Reveal 설비사 간 검출력 비교.md';
 async function findFixture(vault: string) {
   const a = join(vault, note);
@@ -1009,6 +1042,7 @@ test('WP25-6 현재 본문 찾기', async ({},info) => {
     await expect(row(pane,'직전 입력')).toContainText('가나다');
     await p.keyboard.press('Control+f');
     await input.fill('보호어');
+    await showOptions(bar);
     await expect(bar.getByText('하나 바꾸기')).toBeDisabled();
     await input.fill('가나');
     await bar.getByLabel('바꿀 내용').fill('다라');
@@ -1070,19 +1104,20 @@ test('WP25-6 전체 바꾸기 확인',async ({},info)=>{
 test('WP25-6 일지와 월간 편집기 · 첫 Esc와 한글 찾기',async({},info)=>{
   await desktop(info,async p=>{
     for (const kind of ['today','week','day','month']) {
-      if (kind==='week') await nav(p).locator('[data-nav=week]').click();
+      if (kind==='week') await openJournal(p, 'week');
       if (kind==='day') await nav(p).locator('[data-date="2026-12-14"]').click();
       if (kind==='month') {
-        await nav(p).locator('[data-nav=month]').click();
-        await view(p,'month').locator('[data-day="'+date+'"] [data-mini-edit]').click();
+        await openJournal(p, 'month');
+        await view(p,'month').locator('.mog [data-day="'+date+'"] [data-mini-edit]').click();
       }
       const editor=kind==='week'?view(p,kind).locator('[data-day="'+date+'"]'):
-        kind==='month'?p.locator('.mi-month-edit'):view(p,kind);
+        kind==='month'?p.locator('.mi-month-edit[data-day-panel]'):currentDay(p);
       await editor.locator('.le-t').first().click();
       await p.keyboard.press('Control+f');
       const bar=findBar(p);
       await bar.getByLabel('찾기',{exact:true}).fill(kind==='day'?'T-0512':'T-0517');
       await expect(bar.locator('output')).toHaveText(/^1\//);
+      await showOptions(bar);
       await expect(bar.getByText('하나 바꾸기')).toBeDisabled();
       await p.keyboard.press('Escape');
       await expect(bar).toHaveCount(0);
@@ -1105,6 +1140,7 @@ for(const css of ['Aurora','Graphite']) for(const theme of ['dark','light']) {
       await bar.getByLabel('찾기',{exact:true}).fill('한글시료');
       await expect(bar.locator('output')).toHaveText('1/2');
       await capture('local');
+      await showOptions(bar);
       await bar.getByText('전체 노트',{exact:true}).click();
       await expect(bar.locator('output')).toHaveText('1/3');
       await bar.getByLabel('바꿀 내용').fill('합성결과');
@@ -1140,6 +1176,7 @@ test('WP25-6 HTML 원본과 더 보기 · 연속 입력, 대소문자, 닫힌 �
     const source=view(p,'note').getByLabel('HTML 원본');
     const selected=()=>source.evaluate((t:HTMLTextAreaElement)=>t.value.slice(t.selectionStart,t.selectionEnd));
     await expect.poll(selected).toBe('원본시료');
+    await showOptions(bar);
     await expect(bar.getByText('하나 바꾸기')).toBeDisabled();
     await query.press('Escape');
     await source.fill('<p>긴 합성 문장을 추가했습니다.</p>\n<p>수정시료</p>');
@@ -1233,6 +1270,7 @@ test('WP25-6 표와 긴 문서 · 역방향 선택과 스크롤 복귀',async({}
     await p.keyboard.press('Control+f');
     await query.fill('보호셀');
     await expect(bar.locator('output')).toHaveText('1/1');
+    await showOptions(bar);
     await expect(bar.getByText('하나 바꾸기')).toBeDisabled();
     await expect(pane.locator('[data-find-cell]')).toHaveCount(1);
     await query.press('Escape');
@@ -1262,6 +1300,7 @@ test('WP25-6 현재 범위에 머무는 동안 닫힌 노트 변경과 재열기
     await expect.poll(()=>readFile(join(root,secondNote),'utf8')).toContain('닫힌수정');
     await query.fill('닫힌수정');
     await expect(bar.locator('output')).toHaveText('0/0');
+    await showOptions(bar);
     await bar.getByText('전체 노트',{exact:true}).click();
     await expect(bar.locator('output')).toHaveText('1/1');
     await bar.getByLabel('바꿀 내용').fill('저장결과');
@@ -1376,7 +1415,7 @@ test('WP25-8 · 열지 않고 수정한 노트와 일지 링크 이동', async (
     await link.hover();
     await expect(view(p, 'note').locator('.le-link-popup')).toContainText(previous);
     await link.click({ modifiers: ['Control'] });
-    await expect(view(p, 'day').locator('.le').first()).toBeVisible();
+    await expect(currentDay(p).locator('.le')).toBeVisible();
   }, 'dark', linkFixture);
 });
 

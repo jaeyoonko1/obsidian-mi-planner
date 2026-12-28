@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-28 · WP-62 · 0.8.0 일지 한 화면
+
+- 일지는 `views/journal.ts`(막대, 보기 전환), `journalDays.ts`(일·주), `month.ts`, `todayTasks.ts`가 맡는다. 움직임은 `ui/spring.ts`, `ui/pageMotion.ts`, `views/journalMotion.ts`에 있다. [설계](superpowers/specs/2026-12-27-journal-apple.md) · [계획](superpowers/plans/2026-12-27-journal-apple.md) · [결정 O-54](decisions.md)
+- 재평가에서 나온 기록 손실 세 건을 고쳤다. 되돌리기 범위, 연결된 줄의 글, 지난 날의 연결이다.
+- 화면 시험 실패를 분류한 근거는 [WP-62 Task L](review/WP-62-task-L.md)에 있다.
+- 검증: 타입 검사와 단위·Chromium 562건 통과(3건 건너뜀). 격리 Obsidian 1.13.7에서 전체 화면 시험을 두 묶음으로 돌리고 실패를 고친 뒤 해당 시험만 다시 통과시켰다. 최종 빌드에서는 일지, 노트 트리, 데이터 안전, 업데이트 71건 중 70건 통과, 1건은 파일 이름을 바꾸는 순간의 시험 경합으로 4회 재실행 모두 통과. 이미지 클립보드 시험은 이 PC에서 0.7.8도 실패해 확인하지 못했다. 물리 한글 IME, Windows 배율 150%, 회사 PC는 미실행.
+
 ## 2026-12-23 · WP-61 · 0.7.8 Ctrl+K 노트 우선과 본문 찾기
 
 - 본문 색인과 묶음 순서는 `editor/paletteSearch.ts`, 화면은 `views/palette.ts`에 있다. 메모리의 접은 글로 거르고 보일 후보만 `findBody`로 확인한다. 바뀐 경로는 `host.ts`의 구독에서 버린다. [결정 O-53](decisions.md)

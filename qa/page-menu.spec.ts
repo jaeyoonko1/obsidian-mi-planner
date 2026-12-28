@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const root = 'MI/노트/';
 const nav = (p: Page) => p.locator('[data-type=mi-nav]:visible');
@@ -39,7 +39,7 @@ async function desktop(info: TestInfo, theme: string, exercise: (page: Page, vau
     p.setDefaultTimeout(5000);
     await p.setViewportSize({width:1440,height:900});
     const errors: string[] = [];
-    p.on('pageerror', e => errors.push(e.stack || e.message));
+    onRendererError(p, e => errors.push(e.stack || e.message));
     await p.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());
     await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
     await expect(nav(p).locator('[data-action=newpage]')).toBeVisible();
@@ -183,7 +183,7 @@ test('page task · Alt+N, existing issue expansion, no duplicate on reopen', asy
   await desktop(info,'dark',async (p,vault) => {
     await nav(p).locator('[data-nav=today]').focus();
     await p.keyboard.press('Alt+n');
-    await expect(dialog(p)).toHaveAttribute('aria-label','할일 페이지 추가');
+    await expect(dialog(p)).toHaveAttribute('aria-label','할 일 페이지 추가');
     await button(p,'취소').click();
     await nav(p).locator('[data-nav=issues]').click();
     await p.locator('[data-issue-detail=T-0509]').click();

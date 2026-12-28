@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { moveEntry, renameEntry, trashEntry } from '../src/data/folderNotes';
+import { moveEntry, newChild, renameEntry, trashEntry } from '../src/data/folderNotes';
 import { noteBranchPaths, assertMove, available, conversion, folderBody, isBody, noteTree, treePath, zone } from '../src/core/noteTree';
 import type { Context } from '../src/contract';
 import { EventEmitter } from 'node:events';
@@ -71,6 +71,7 @@ function fixture(initial: Record<string, string> = {}) {
       getFolderByPath: visibleFolder,
       getAbstractFileByPath: (path: string) => visibleFile(path) ?? visibleFolder(path),
       getFiles: () => [...files.keys()].filter(path => !hide(path)).map(abstract),
+      getAllFolders: () => [...folders].filter(path => !hide(path)).map(visibleFolder),
       trash: async ({path}: {path:string}, system:boolean) => {
         assert.equal(system,false);
         for (const key of [...files.keys()]) if (key === path || key.startsWith(path+'/')) {
@@ -142,12 +143,59 @@ function fixture(initial: Record<string, string> = {}) {
     register: (fn: () => void) => cleanups.push(fn),
   } as unknown as Plugin;
   return {
-    app, plugin, files, folders, removed, change,
+    app, plugin, files, folders, removed, change, vaultEvents,
     setup: () => createWorkspaceData(app, plugin, yaml),
     close: () => cleanups.forEach(fn => fn()),
     intercept: (fn: (path: string) => void) => { beforeProcess = fn; },
   };
 }
+
+test('journal history follows the editor and can recreate a trashed day in either redo order', async t => {
+  const f = fixture();
+  t.after(f.close);
+  const messages: string[] = [];
+  const data = await createWorkspaceData(f.app, f.plugin, yaml, message => messages.push(message));
+  const a = journalPath.replace('15.md','27.md'), b = journalPath.replace('15.md','22.md');
+  const text = document({mi_type:'journal',mi_id:'jr/2026-12-27'},'하나\n둘');
+  await data.commit('일지 편집',[{path:a,expected:null,text}]);
+  await data.commit('일지 편집',[{path:b,expected:null,text:'나'}]);
+  await data.undo(b);
+  await data.undo(b);
+  assert.equal(await data.read(a),text);
+  assert.equal(messages.pop(),'여기서 되돌릴 변경이 없어요.');
+  await data.undo(a);
+  assert.equal(await data.read(a),null);
+  await data.redo(b);
+  assert.equal(await data.read(b),'나');
+  await data.redo(b);
+  assert.equal(messages.pop(),'여기서 다시 실행할 변경이 없어요.');
+  await data.redo(a);
+  assert.equal(await data.read(a),text);
+  await data.undo();
+  assert.equal(messages.pop(),'12월 27일 일지를 되돌렸어요.');
+});
+
+test('scoped replay skips independent edits but never crosses a shared path even after an ABA change',async t=>{
+  const f = fixture();
+  t.after(f.close);
+  const data = await f.setup();
+  await data.commit('연결',[{path:journalPath,expected:null,text:'A'},{path:issuePath,expected:null,text:'B'}]);
+  await data.commit('다른 문서',[{path:notePath,expected:null,text:'C'}]);
+  await data.undo(journalPath);
+  assert.equal(await data.read(notePath),'C');
+  assert.equal(await data.read(issuePath),null);
+  await data.redo(journalPath);
+  await data.commit('수정',[{path:issuePath,expected:'B',text:'D'}]);
+  await data.commit('원래 값',[{path:issuePath,expected:'D',text:'B'}]);
+  await data.undo(journalPath);
+  assert.equal(await data.read(journalPath),'A');
+  await data.undo();
+  assert.equal(await data.read(issuePath),'D');
+  await data.undo();
+  f.files.set(journalPath,'외부');
+  await assert.rejects(data.undo(journalPath),Conflict);
+  assert.equal(await data.read(issuePath),'B');
+});
 
 test('Index handles create, metadata change, rename and trash while excluding backups and hidden files', async t => {
   const setup = fixture({
@@ -452,7 +500,7 @@ test('WP25-4 접기 대상은 모델 전체의 일반 폴더와 폴더 노트뿐
   const tree = await import('../src/core/noteTree');
   const nodes = noteTree(['A.md', '상위/하위/하위.md', '상위/하위/B.md'].map((path, order) => ({
     id: 'N-' + order, title: path, path: 'MI/노트/' + path, order, issue: '', step: '',
-  })), { 'MI/노트/빈 폴더': 4 });
+  })), { 'MI/노트/빈 폴더': 4 }, {files:[],folders:['MI/노트/빈 폴더']});
   assert.equal(typeof tree.noteBranchPaths, 'function');
   const paths = tree.noteBranchPaths(nodes);
   assert.deepEqual(paths.sort(), ['MI/노트/상위', 'MI/노트/상위/하위', 'MI/노트/빈 폴더'].sort());
@@ -629,14 +677,117 @@ test('WP25-6 보관 실패 시 원본과 이력 유지',async t=>{
 });
 
 const ppt = prefix+'자료.pptx';
+test('Task G · live folders and files share the tree without changing source bytes or creating order',async t=>{
+  const folder=prefix+'그룹', body=folder+'/그룹.MD', nested=folder+'/하위/', empty=nested+'빈 폴더';
+  const md=nested+'결과.md', html=nested+'결과.HTML', pdf=nested+'결과.PDF';
+  const initial={ [body]:'\ufeff본문\r\n', [md]:'일반\r\n', [html]:'<p>'+'x'.repeat(800000)+'</p>', [pdf]:'\x00\xff',
+    [prefix+'그림.png']:'image', [prefix+'표.xlsx']:'sheet', [prefix+'README']:'raw',
+    [prefix+'숨김/.파일']:'', [prefix+'보관/제외.pdf']:'', [prefix+'하위/휴지통/제외.md']:'', [prefix+'.숨김/제외']:'',
+    [prefix+'노트.md']:text('N-0001',1) };
+  const fx=fixture(initial);
+  fx.folders.add(empty);
+  t.after(fx.close);
+  const data=await fx.setup();
+  const nodes=noteTree(data.notes.values(),{[prefix+'사라짐.html']:3},data.tree);
+  assert.equal(nodes.get(folder)?.file,body);
+  assert.ok(!nodes.has(body));
+  assert.ok(noteBranchPaths(nodes).includes(empty));
+  assert.deepEqual([md,html,pdf].map(p=>nodes.get(p)?.name),['결과','결과','결과']);
+  assert.deepEqual([md,html,pdf,prefix+'그림.png',prefix+'표.xlsx',prefix+'README'].map(p=>nodes.get(p)?.file),[md,html,pdf,prefix+'그림.png',prefix+'표.xlsx',prefix+'README']);
+  assert.ok(![...nodes.keys()].some(p=>/제외|사라짐|\.파일|휴지통|보관/.test(p)));
+  assert.equal(nodes.get(prefix+'노트.md')?.note?.id,'N-0001');
+  assert.equal(nodes.get('MI/노트')!.children.filter(n=>n.name==='노트').length,1);
+  assert.equal(data.notes.size,1);
+  assert.equal(await data.read(html),initial[html]);
+  for(const [path,bytes] of Object.entries(initial)) assert.equal(fx.files.get(path),bytes);
+  assert.ok(!fx.files.has(treePath));
+});
+
+test('Task G · create, modify, rename and delete are live even without Markdown metadata',async t=>{
+  const fx=fixture();
+  t.after(fx.close);
+  const data=await fx.setup(), changed:string[]=[];
+  data.subscribe(p=>changed.push(p));
+  const nodes=()=>noteTree(data.notes.values(),{},data.tree);
+  const dir=prefix+'새 폴더', file=dir+'/일반.md', to=dir+'/문서.HTM';
+  fx.folders.add(dir);
+  fx.vaultEvents.emit('create',{path:dir,children:[]});
+  assert.ok(nodes().has(dir));
+  fx.app.metadataCache.getFileCache=()=>null;
+  const created=await fx.app.vault.create(file,'일반');
+  assert.ok(nodes().has(file));
+  assert.ok(changed.includes(file));
+  await fx.app.fileManager.renameFile(created,to);
+  assert.ok(!nodes().has(file));
+  assert.equal(nodes().get(to)?.file,to);
+  changed.length=0;
+  fx.change(to);
+  assert.ok(changed.includes(to));
+  await fx.app.vault.trash(fx.app.vault.getFileByPath(to)!,false);
+  assert.ok(!nodes().has(to));
+  fx.folders.delete(dir);
+  fx.vaultEvents.emit('delete',{path:dir,children:[]});
+  assert.ok(!nodes().has(dir));
+  assert.ok(changed.includes(dir));
+  await data.remember('navigationOpen',[]);
+  assert.ok(!fx.files.has(treePath));
+});
+
+test('Task G · external folder rename and removal replace all descendants without touching saved order',async t=>{
+  const before=prefix+'이전', after=prefix+'이후', child='/하위/원본.htm', empty='/빈 폴더';
+  const fx=fixture({[before+child]:'원본',[treePath]:'{}'});
+  fx.folders.add(before);
+  fx.folders.add(before+empty);
+  t.after(fx.close);
+  const data=await fx.setup();
+  const write=t.mock.method(fx.app.vault.adapter,'process');
+  for(const suffix of ['',empty,'/하위']) {
+    fx.folders.delete(before+suffix);
+    fx.folders.add(after+suffix);
+  }
+  fx.files.delete(before+child);
+  fx.files.set(after+child,'원본');
+  fx.vaultEvents.emit('rename',{path:after,children:[]},before);
+  const nodes=noteTree(data.notes.values(),{},data.tree);
+  assert.ok(!nodes.has(before));
+  assert.ok(nodes.has(after+empty));
+  assert.equal(nodes.get(after+child)?.file,after+child);
+  fx.vaultEvents.emit('delete',{path:after,children:[]});
+  assert.ok(!noteTree(data.notes.values(),{},data.tree).has(after));
+  await data.remember('navigationOpen',[]);
+  assert.ok(!write.mock.calls.some(call=>call.arguments[0]===treePath));
+});
+
+test('Task G · plain files keep bytes and extensions through rename, reorder, undo and native trash',async t=>{
+  const md=prefix+'일반.md', html=prefix+'일반.HTML', pdf=prefix+'파일.PDF';
+  const fx=fixture({[md]:'\ufeff일반\r\n',[html]:'<b>내용</b>',[pdf]:'\x00\xff'});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await assert.rejects(newChild(ctx,md),/하위/);
+  const renamed=await renameEntry(ctx,html,'변경.html');
+  assert.equal(renamed,prefix+'변경.HTML');
+  await data.undo();
+  assert.equal(fx.files.get(html),'<b>내용</b>');
+  assert.ok(!fx.files.has(treePath));
+  assert.equal(await trashEntry(ctx,pdf,[pdf]),false);
+  assert.equal(fx.removed.get(pdf),'\x00\xff');
+  assert.ok(!fx.files.has(treePath));
+  await moveEntry(ctx,md,html,'in');
+  assert.equal(fx.files.get(md),'\ufeff일반\r\n');
+  assert.ok(md in JSON.parse(fx.files.get(treePath)!));
+  await data.undo();
+  assert.ok(!fx.files.has(treePath));
+});
+
 test('WP-57 · only live presentations are leaves, ordered alongside notes',async t=>{
   const fx=fixture({...pair,[ppt]:'binary'});
   t.after(fx.close);
   const data=await fx.setup();
   const nodes=noteTree(data.notes.values(),{[ppt]:1.5,[prefix+'유령/없음.pptx']:1},
-    [ppt,'다른/외부.pptx',prefix+'양식.potx']);
+    {files:[ppt,'다른/외부.pptx'],folders:[]});
   assert.deepEqual(nodes.get('MI/노트')!.children.map(n=>n.name),['A','자료','B']);
-  assert.equal(nodes.get(ppt)?.ppt,true);
+  assert.equal(nodes.get(ppt)?.file,ppt);
   assert.deepEqual(noteBranchPaths(nodes),[]);
   assert.equal(nodes.has(prefix+'유령'),false);
   assert.equal(available('자료.PPTX',path=>path==='자료.PPTX'),'자료 (2).PPTX');
@@ -649,7 +800,7 @@ test('WP-57 · reorder, convert parent, rename, collision, undo and trash never 
   const ctx={data,refresh(){},notify(){}} as unknown as Context;
   const read=t.mock.method(fx.app.vault,'read');
   const order=()=>JSON.parse(fx.files.get(treePath)!);
-  assert.deepEqual([...data.tree!.presentations].sort(),[ppt,prefix+'중복.pptx'].sort());
+  assert.deepEqual([...data.tree!.files].filter(p=>p.endsWith('.pptx')).sort(),[ppt,prefix+'중복.pptx'].sort());
   await moveEntry(ctx,ppt,prefix+'B.md','b');
   assert.equal(order()[ppt],1.5);
   await assert.rejects(renameEntry(ctx,ppt,'중복'),/같은 이름/);
@@ -669,7 +820,7 @@ test('WP-57 · reorder, convert parent, rename, collision, undo and trash never 
   assert.equal(fx.removed.get(nested),'binary');
   assert.ok(fx.removed.has(prefix+'A/A.md'));
   assert.equal(order()[nested],undefined);
-  assert.equal(data.tree!.presentations.has(nested),false);
+  assert.equal(data.tree!.files.has(nested),false);
   assert.ok(read.mock.calls.every(c=>!c.arguments[0].path.endsWith('.pptx')));
 });
 
@@ -679,7 +830,7 @@ test('WP-57 · dropping a note on a PPT means after, and save failure stops nati
   const data=await fx.setup();
   const ctx={data,refresh(){},notify(){}} as unknown as Context;
   await moveEntry(ctx,prefix+'A.md',ppt,'in');
-  const nodes=noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)!),data.tree!.presentations);
+  const nodes=noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)!),data.tree);
   assert.deepEqual(nodes.get('MI/노트')!.children.map(n=>n.name),['B','자료','A']);
   data.tree!.setPresentationGuard(async path=>{assert.equal(path,ppt);throw Error('저장 실패');});
   await assert.rejects(renameEntry(ctx,ppt,'수정'),/저장 실패/);
@@ -698,20 +849,20 @@ test('WP-57 · external creation, rename out of the tree, and deletion update pa
   const changes:string[]=[];
   data.subscribe(path=>changes.push(path));
   await fx.app.vault.create(ppt,'binary');
-  assert.ok(data.tree!.presentations.has(ppt));
+  assert.ok(data.tree!.files.has(ppt));
   const next=prefix+'새 이름.PPTX';
   await fx.app.fileManager.renameFile(fx.app.vault.getFileByPath(ppt)!,next);
   await data.remember('navigationOpen',[]);
-  assert.deepEqual([...data.tree!.presentations],[next]);
+  assert.deepEqual([...data.tree!.files].filter(p=>/\.pptx$/i.test(p)),[next]);
   assert.deepEqual(JSON.parse(fx.files.get(treePath)!),{[next]:5});
   await fx.app.fileManager.renameFile(fx.app.vault.getFileByPath(next)!,'기타/새 이름.PPTX');
   await data.remember('navigationOpen',[]);
-  assert.deepEqual([...data.tree!.presentations],[]);
+  assert.ok(!data.tree!.files.has(next));
   assert.deepEqual(JSON.parse(fx.files.get(treePath)!),{});
   assert.ok(changes.includes(next));
   await fx.app.vault.create(ppt,'binary');
   await fx.app.vault.trash(fx.app.vault.getFileByPath(ppt)!,false);
-  assert.equal(data.tree!.presentations.size,0);
+  assert.ok(!data.tree!.files.has(ppt));
   assert.equal(data.notes.size,2);
 });
 
@@ -736,14 +887,15 @@ test('WP-57 · blocked undo and failed trash preserve paths, binary and sibling 
 
 test('WP-57 · confirmed subtree refuses unlisted files and unconfirmed PPT additions',async t=>{
   const folder=prefix+'그룹', path=folder+'/발표.pptx', extra=folder+'/다른.txt';
-  const fx=fixture({...pair,[path]:'binary',[extra]:'other'});
+  const fx=fixture({...pair,[path]:'binary'});
   t.after(fx.close);
   const data=await fx.setup();
   const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  fx.files.set(extra,'other'); // Added on disk before the Vault event.
   await assert.rejects(trashEntry(ctx,folder),/트리에 없는/);
   assert.ok(fx.files.has(extra));
   fx.files.delete(extra);
-  await assert.rejects(trashEntry(ctx,folder,[]),/PPT가 바뀌었어요/);
+  await assert.rejects(trashEntry(ctx,folder,[]),/파일이 바뀌었어요/);
   assert.equal(fx.files.get(path),'binary');
 });
 
@@ -768,4 +920,17 @@ test('WP-57 · failed save also blocks same-folder PPT reordering',async t=>{
   const ctx={data,refresh(){},notify(){},office:{flush:async()=>{throw Error('저장 실패');}}} as unknown as Context;
   await assert.rejects(moveEntry(ctx,ppt,prefix+'B.md','b'),/저장 실패/);
   assert.equal(fx.files.get(treePath),'{}');
+});
+
+test('scoped undo cannot trash a day created by a multi-file move from a different editor',async t=>{
+  const f = fixture({[journalPath]:'기존'});
+  t.after(f.close);
+  const data = await f.setup();
+  const dest = journalPath.replace('15.md','16.md');
+  await data.commit('이동',[{path:journalPath,expected:'기존',text:''},{path:dest,expected:null,text:'기존'}]);
+  await data.undo(journalPath);
+  assert.equal(await data.read(dest),'기존');
+  await data.undo(dest);
+  assert.equal(await data.read(dest),null);
+  assert.equal(await data.read(journalPath),'기존');
 });

@@ -1,7 +1,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { desktop, main, nav, setup, tick } from './auroraHarness';
-import { closeTrustSettings, expect, test, withIsolatedVault } from './harness';
+import { openJournal, closeTrustSettings, expect, settleJournal, test, withIsolatedVault } from './harness';
 import { issueHashes } from './wp24-boardHelpers';
 import { repo } from '../tools/vault-fixtures.mjs';
 
@@ -72,15 +72,26 @@ test('2·6 · 연속 추가와 일지 빈 곳', async ({}, info) => {
     const issue = join(folder, files[1]);
     const original = await read(issue);
     expect(original).not.toMatch(/합성인|합성P/);
-    const editor = main(p).locator('.le:visible').first();
+    const editor = main(p).locator('.jr-day.selected:visible .le');
     await expect(editor).toContainText('둘째 기록');
     const path = journal(root, '15');
     const before = await read(path);
-    const box = (await editor.boundingBox())!;
-    await p.mouse.click(box.x + 25, box.y + box.height - 6);
+    const clickBlank = async () => {
+      const point = await editor.evaluate(el => {
+        const bottom = [...el.querySelectorAll('.le-l:not([hidden])')].at(-1)!.getBoundingClientRect().bottom;
+        const day = el.closest('.jr-day')!;
+        const x = day.getBoundingClientRect().left + 25, y = bottom + 8;
+        const hit = document.elementFromPoint(x, y);
+        if (!day.contains(hit) || hit?.closest('.le-l,button,input')) throw Error('No blank space below journal rows');
+        return { x, y };
+      });
+      await p.mouse.click(point.x, point.y);
+      await expect(editor).toBeFocused();
+    };
+    await clickBlank();
     await quick.click();
     expect(await read(path)).toBe(before);
-    await p.mouse.click(box.x + 25, box.y + box.height - 6);
+    await clickBlank();
     await p.keyboard.insertText('별도 기록');
     await quick.click();
     await expect.poll(() => read(path)).toContain(before.trimEnd() + '\n별도 기록');
@@ -90,28 +101,30 @@ test('2·6 · 연속 추가와 일지 빈 곳', async ({}, info) => {
 
 test('2 · 주간 빈 곳 클릭은 원문을 보존하고 입력하면 새 줄에 저장', async ({}, info) => {
   await desktop(info, async (p, root) => {
-    await nav(p).locator('[data-nav=week]').click();
-    const editor = main(p).locator('.day[data-day="2026-12-14"] .le');
+    await openJournal(p, 'week');
+    const editor = main(p).locator('.jr-day[data-day="2026-12-14"] .le');
     await expect(editor).toBeVisible();
     const path = journal(root, '14');
     const before = await read(path);
     const clickBlank = async () => {
       const box = (await editor.boundingBox())!;
-      await p.mouse.click(box.x + 20, box.y + box.height - 3);
+      await p.mouse.click(box.x + 20, box.y + box.height + 40);
     };
     await clickBlank();
-    await main(p).locator('.vh h1').click();
+    await main(p).locator('.jr-head h1').click();
     expect(await read(path)).toBe(before);
+    // The first click widened the day. Its text wraps again until the column settles.
+    await settleJournal(p);
     await clickBlank();
     await p.keyboard.insertText('주간 새 기록');
-    await main(p).locator('.vh h1').click();
+    await main(p).locator('.jr-head h1').click();
     await expect.poll(() => read(path)).toContain(before.trimEnd() + '\n주간 새 기록');
   });
 });
 
 test('3 · 월간 연필과 F2', async ({}, info) => {
   await desktop(info, async (p, root) => {
-    await nav(p).locator('[data-nav=month]').click();
+    await openJournal(p, 'month');
     for (const day of ['14', '29']) {
       const path = journal(root, day);
       const before = await read(path).catch(error => { if (error.code !== 'ENOENT') throw error; return ''; });
@@ -120,7 +133,7 @@ test('3 · 월간 연필과 F2', async ({}, info) => {
         await cell.hover();
         if (day === '14') await cell.locator('[data-mini-edit]').click();
         else await cell.locator('[data-day-open]').press('F2');
-        await expect(main(p).locator('.mi-month-edit .le')).toBeFocused();
+        await expect(main(p).locator('[data-day-panel] .le')).toBeFocused();
         if (write) await p.keyboard.insertText('바로 기록');
         await p.keyboard.press('Escape');
         await expect(main(p).locator('.mi-month-edit')).toHaveCount(0);
@@ -225,11 +238,11 @@ for (const theme of ['dark', 'light']) test('7 · 주간 여백 ' + theme, async
     await p.setViewportSize({ width: 1440, height: 900 });
     await p.clock.setFixedTime(new Date('2026-12-15T09:10:00+09:00'));
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-    await expect(nav(p).locator('[data-nav=week]')).toBeVisible();
+    await expect(nav(p).locator('[data-nav=today]')).toBeVisible();
     await closeTrustSettings(p);
-    await nav(p).locator('[data-nav=week]').click();
-    const week = main(p).locator('.wk');
-    await expect(week.locator('.le')).toHaveCount(7);
+    await openJournal(p, 'week');
+    const week = main(p).locator('.jr-main');
+    await expect(week.locator('.jr-day:visible .le')).toHaveCount(7);
     await expect(p.locator('.notice:visible')).toHaveCount(0, { timeout: 10000 });
     await tick(p);
     await p.screenshot({ path: join(repo, 'qa/screens/WP-53/week-' + theme + '.png'), scale: 'css' });

@@ -27,9 +27,11 @@ export function completionMarkup(entries: (LinkCandidate | SlashCommand)[], popu
   return options + (group ? '<div class="mi-slash-foot">↑↓ 이동　 Enter 넣기　 Esc 닫기</div>' : '');
 }
 
-export function editorMarkup(): string {
+export function editorMarkup(instance: number): string {
+  const label = 'mi-editor-name-' + instance;
   return '<div class="le-conflict" hidden></div><div class="le-compare" hidden></div>' +
-    '<div class="le" contenteditable="true" role="textbox" aria-label="MI 편집기" aria-multiline="true"></div>' +
+    '<span id="' + label + '" class="le-name" hidden>MI 편집기</span>' +
+    '<div class="le" contenteditable="true" role="textbox" aria-labelledby="' + label + '" aria-multiline="true"></div>' +
     '<pre class="raw" hidden></pre><div class="le-status meta" role="status" hidden></div>' +
     '<div class="ftb" role="toolbar" aria-label="줄 서식" hidden>' +
     tools.map(([op, label, icon]) => {

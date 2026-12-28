@@ -2,7 +2,7 @@ import { closeWithMotion, openWithMotion } from '../ui/motion';
 import type { Context, Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
 import { splitDocument } from '../core/journal/link';
-import { bindIssueList, bindN, dueOrder, empty, escapeHTML, eventTarget, icon, icons, inspect, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
+import { bindIssueList, dueOrder, empty, escapeHTML, eventTarget, icon, icons, inspect, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
 import { addRow, bindInline } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 
@@ -33,9 +33,9 @@ export const renderTasks: Render = (host, ctx) => {
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverRow: HTMLElement | null = null;
   let preview: HTMLElement | null = null;
-  view.innerHTML = `<div class="vh"><h1>할일</h1><span class="sub"></span><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할일<kbd>N</kbd></button></div>
-    <div class="tb"><div class="seg" id="fseg"></div><span class="sp"></span><label class="srch">${icon('search')}<input id="tq" type="search" placeholder="제목·번호·요청자·Step" aria-label="할일 찾기"></label></div>
-    <div class="pscroll" id="tl2" tabindex="0" aria-label="할일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>${addRow('이슈 추가')}`;
+  view.innerHTML = `<div class="vh"><h1>할 일</h1><span class="sub"></span><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할 일<kbd>N</kbd></button></div>
+    <div class="tb"><div class="seg" id="fseg"></div><span class="sp"></span><label class="srch">${icon('search')}<input id="tq" type="search" placeholder="제목·번호·요청자·Step" aria-label="할 일 찾기"></label></div>
+    <div class="pscroll" id="tl2" tabindex="0" aria-label="할 일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>${addRow('이슈 추가')}`;
   icons(view);
   const box = view.querySelector<HTMLElement>('#tl2')!;
   const seg = view.querySelector<HTMLElement>('#fseg')!;
@@ -61,7 +61,7 @@ export const renderTasks: Render = (host, ctx) => {
     dismissPreview();
     const spacer = (rows: number) => rows > 0 ? `<div class="mi-virtual-space" style="--mi-virtual-rows:${rows}" aria-hidden="true"></div>` : '';
     const markup = list.slice(first, end).map(issue => issueRow(ctx, issue, { planned: true, stepName: names.get(issue.step) })).join('');
-    box.innerHTML = list.length ? spacer(first) + markup + spacer(list.length - end) : empty('조건에 맞는 할일이 없어요');
+    box.innerHTML = list.length ? spacer(first) + markup + spacer(list.length - end) : empty('조건에 맞는 할 일이 없어요');
     box.querySelectorAll<HTMLElement>('[data-iss]').forEach(row => row.classList.toggle('sel', row.dataset.iss === selected));
     icons(box);
   };
@@ -98,7 +98,6 @@ export const renderTasks: Render = (host, ctx) => {
     }
     draw();
   }, { signal });
-  bindN(root, quick, signal);
   view.addEventListener('click', event => {
     const key = eventTarget(event, 'button[data-f]')?.dataset.f as Filter | undefined;
     if (key && Object.prototype.hasOwnProperty.call(FILTERS, key)) {
@@ -119,6 +118,12 @@ export const renderTasks: Render = (host, ctx) => {
   }, { signal });
   root.addEventListener('keydown', event => {
     if (typing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.code === 'KeyN' || event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) quick();
+      return;
+    }
     if (event.key === '/') {
       event.preventDefault();
       event.stopPropagation();

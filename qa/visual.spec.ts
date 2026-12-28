@@ -1,6 +1,6 @@
 import {cp,mkdir,readFile,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
-import {closeTrustSettings,copyBuiltPlugin,expect,test,withIsolatedVault} from './harness'
+import { onRendererError, openJournal,closeTrustSettings,copyBuiltPlugin,expect,test,withIsolatedVault } from './harness'
 import {repo} from '../tools/vault-fixtures.mjs'
 
 const screenRoot=join(repo,'qa','screens')
@@ -21,7 +21,7 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  await copyBuiltPlugin(vault)
  await writeFile(join(config,'plugins','mi-planner','data.json'),JSON.stringify({name:'나',me:'나',density,firstRunDone:true,setupComplete:true,start:'today'}))
  },async p=>{
- p.on('pageerror',e=>{errors.push(e.message);console.error('pageerror',e.stack?.slice(0,480))})
+ onRendererError(p, e=>{errors.push(e.message);console.error('pageerror',e.stack?.slice(0,480))})
  p.on('console',m=>{if(m.type()==='error')console.log('error',m.text().slice(0,350))})
  await p.setViewportSize({width,height})
  await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click({timeout:8000})
@@ -52,14 +52,14 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
   if(code.getBoundingClientRect().right>cell.getBoundingClientRect().right+1)issues.push('clipped code '+code.textContent)
  }
  const visible=(x:HTMLElement)=>x.offsetWidth>0&&x.offsetHeight>0
- const boxes=el.querySelectorAll<HTMLElement>('.today-heading,.today-heading > button,.vh,.vh > button,.toolbar,.grh,.mi-welcome,.topbar,.gr [role=gridcell].c-code,.gr .c-code,.mi-plan-code')
+ const boxes=el.querySelectorAll<HTMLElement>('.jr-top,.jr-top button,.jr-head,.jr-head button,.vh,.vh > button,.toolbar,.grh,.mi-welcome,.topbar,.gr [role=gridcell].c-code,.gr .c-code,.mi-plan-code')
  for(const b of boxes){
  if(!visible(b))continue
  if(b.scrollWidth>b.clientWidth+1)issues.push(b.className+' overflow '+(b.scrollWidth-b.clientWidth))
  const rect=b.getBoundingClientRect()
  if(rect.left<-1||rect.right>innerWidth+1)issues.push(b.className+' outside')
  }
- for (const bar of el.querySelectorAll('.today-heading,.vh,.toolbar,.grh')){
+ for (const bar of el.querySelectorAll('.jr-top,.jr-head,.vh,.toolbar,.grh')){
  const children=Array.from(bar.children).filter((b):b is HTMLElement=>b instanceof HTMLElement&&visible(b)&&getComputedStyle(b).position!=='absolute')
  for(let i=1;i<children.length;i++){
  const a=children[i-1].getBoundingClientRect(),b=children[i].getBoundingClientRect()
@@ -97,9 +97,12 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  await writeFile(join(screenRoot,'WP-19',file),actual)
  }
  }
- for(const [key,title] of Object.entries({today:'오늘',tasks:'할일',week:'주간 일지',month:'월간 일지',structure:'구조'})){
- await nav.locator('[data-nav="'+key+'"]').filter({hasText:title}).click({timeout:3500})
- await p.locator('.mod-root [data-type=mi-'+key+']:visible').first().waitFor({timeout:4000})
+ for(const [key,title] of Object.entries({today:'일지',tasks:'할 일',week:'주간 일지',month:'월간 일지',structure:'구조'})){
+ if (key === 'today' || key === 'week' || key === 'month') await openJournal(p, key === 'today' ? 'day' : key)
+ else {
+  await nav.locator('[data-nav="'+key+'"]').filter({hasText:title}).click({timeout:3500})
+  await p.locator('.mod-root [data-type=mi-'+key+']:visible').first().waitFor({timeout:4000})
+ }
  await shot(key)
  }
  for(const [mode,title] of [['classification','분류 기준'],['free','자유 배치']]){
@@ -117,7 +120,7 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  await expect(p.locator('.mod-root .raw:visible').first()).toContainText('배경')
  await shot('source')
  await nav.locator('[data-date="2026-12-14"]').click({timeout:3000})
- await p.locator('.mod-root [data-type=mi-day]:visible').first().waitFor({timeout:4000})
+ await p.locator('.mod-root .mi-jr[data-view=day]:visible').first().waitFor({timeout:4000})
  await shot('day')
  await nav.locator('[data-action=palette]').click({timeout:3000})
  await expect(p.locator('.pal input[type=search]:visible').first()).toBeVisible()

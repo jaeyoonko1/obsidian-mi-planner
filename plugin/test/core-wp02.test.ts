@@ -64,6 +64,7 @@ test('native issue frontmatter preserves keys and synchronizes the title alias',
   assert.equal(markOf(applyMark(issue, '[x]')), '[x]');
   assert.equal(applyMark(applyMark(issue, '[x]'), '[ ]').status, 'todo');
   assert.equal(applyMark(issue, '[!]').status, 'doing');
+  assert.equal(ISSUE_STATUS_LABELS.todo, '할 일');
   assert.equal(keyForLabel(ISSUE_STATUS_LABELS, '보류'), 'hold');
   assert.equal(stageForLabel('안정'), 6);
 });

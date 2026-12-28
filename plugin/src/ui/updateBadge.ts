@@ -1,4 +1,5 @@
-import { Menu, Notice, type Plugin } from 'obsidian';
+import { miNotice } from './notice';
+import { Menu, type Plugin } from 'obsidian';
 import { applyUpdate, checkUpdate, gitRunner, isGitInstall, type UpdateState } from '../setup/update';
 import type { MiSettings } from '../settings';
 
@@ -44,7 +45,7 @@ export class UpdateBadge {
       if (!this.disposed) await this.reload();
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      new Notice('업데이트하지 못했습니다. 플러그인 폴더의 update.cmd를 실행해 보세요.\n' + reason);
+      miNotice('업데이트하지 못했습니다. 플러그인 폴더의 update.cmd를 실행해 보세요.\n' + reason);
     } finally {
       this.updating = false;
       this.render();
@@ -63,7 +64,7 @@ export class UpdateBadge {
         this.render();
       } catch (error) {
         console.error('MI Planner could not save the skipped version.', error);
-        new Notice('설정을 저장하지 못했어요. 다시 시도하세요.');
+        miNotice('설정을 저장하지 못했어요. 다시 시도하세요.');
       }
     }));
     const rect = this.button.getBoundingClientRect();

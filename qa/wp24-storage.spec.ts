@@ -4,7 +4,7 @@ import playwright, { type Browser, type Page, type TestInfo } from '../plugin/no
 import type { Context, Write } from '../plugin/src/contract';
 import { launchObsidian } from '../tools/launch-obsidian.mjs';
 import { command, desktop, issued, monitorPageErrors, nav, note, openNote, setup, tab } from './auroraHarness';
-import { openInspectorDock, closeTrustSettings, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, openInspectorDock, closeTrustSettings, expect, test, withIsolatedVault } from './harness';
 
 const noteId = 'N-0001';
 const issueId = 'T-0509';
@@ -21,7 +21,7 @@ test('Step 선택 · 외부 Step, 본문, 같은 경로의 ID 교체, 쓰기 직
     expect(original).toMatch(/^mi_step: "S-28JT97"/m);
     await openNote(page);
 
-    const dialog = page.getByRole('dialog', { name: '연결할 Step 찾기' });
+    const dialog = page.getByRole('dialog', { name: '연결할 Step 찾기' }).and(page.locator('dialog[open]'));
     const options = dialog.locator('button[data-step]');
     const search = dialog.getByRole('searchbox');
     const openPicker = async () => {
@@ -168,7 +168,7 @@ test('S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault
     await row.dblclick({ position: { x: 35, y: 11 } });
     await expect(issued(page)).toContainText(issueId);
     await issued(page).locator('[data-action=create-note]').click();
-    const create = page.locator('dialog:visible,.mi-dialog:visible').filter({ has: page.locator('input[name=title]') }).last();
+    const create = page.locator('dialog[open]:visible,.mi-dialog:visible:not(.mi-closing)').filter({ has: page.locator('input[name=title]') });
     await create.locator('input[name=title]').fill(title);
     await create.getByText('생성', { exact: true }).click();
     const editor = page.locator('.mod-root [data-type=mi-note]:visible .le[contenteditable=true]').first();
@@ -184,7 +184,7 @@ test('S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault
     await expect.poll(() => readFile(path, 'utf8')).toContain(body);
     await tab(page, 'insert');
     await command(page, 'step');
-    const option = page.getByRole('dialog', { name: '연결할 Step 찾기' }).locator('[data-step]').first();
+    const option = page.getByRole('dialog', { name: '연결할 Step 찾기' }).and(page.locator('dialog[open]')).locator('[data-step]').first();
     const step = await option.getAttribute('data-step');
     expect(step).toBeTruthy();
     await option.click();
@@ -230,7 +230,7 @@ test('S4 S7 · 이슈에서 연결 노트와 일지를 왕복하고 같은 Vault
       });
       const restarted = context.pages().find(tab => tab.url().startsWith('app://obsidian.md/'))
         ?? await context.waitForEvent('page', { timeout: 20_000 });
-      restarted.on('pageerror', error => errors.push(error.message));
+      onRendererError(restarted, error => errors.push(error.message));
       await restarted.waitForFunction(name => window.app?.vault.getName() === name && window.app?.workspace?.layoutReady, basename(vault));
       await restarted.setViewportSize({ width: 1440, height: 900 });
       const trust = restarted.getByRole('button', { name: trustName });

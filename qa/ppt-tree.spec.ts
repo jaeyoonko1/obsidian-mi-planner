@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path';
 import type { Locator, Page } from '../plugin/node_modules/@playwright/test/index.mjs';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import { restartBoards } from './wp24-boardHelpers';
 
 const root = 'MI/노트/';
@@ -61,7 +61,7 @@ for (const theme of ['light','dark']) test('WP-57 · PPT 생성, 편집과 트�
     await seed(dir,theme);
   },async p=>{
     const errors:string[]=[];
-    p.on('pageerror',error=>errors.push(error.message));
+    onRendererError(p, error=>errors.push(error.message));
     await p.setViewportSize({width:1440,height:900});
     await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
     await expect(row(p,'초안.md')).toBeVisible();
@@ -172,8 +172,7 @@ for (const theme of ['light','dark']) test('WP-57 · PPT 생성, 편집과 트�
     });
     await nav(p).locator('[data-nav=structure]').click();
     await expect(p.locator('.mod-root .mi-structure:visible')).toBeVisible();
-    // Obsidian itself logs this one around settings windows; see docs/WORKLOG.md.
-  expect(errors.filter(error=>error !== 'illegal access')).toEqual([]);
+    expect(errors).toEqual([]);
     await restartBoards(p,vault,info,async next=>{
       await expect.poll(()=>order(next)).toEqual(['가','최종','나']);
       await row(next,target).click();

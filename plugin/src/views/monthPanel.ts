@@ -1,16 +1,19 @@
-import type { Context, Issue } from '../contract';
+import type { Issue } from '../contract';
 import { journalPath } from '../core/journal/link';
+import type { JournalPreview } from '../core/journal/month';
 import { flushEditor, mountEditor } from '../editor/LineEditor';
-import { closeWithMotion, openWithMotion } from '../ui/motion';
-import { addRow, bindInline } from './issueInline';
+import { ring } from '../ui/ring';
+import { M, leave, picture, play } from '../ui/spring';
+import { issueTone } from '../ui/tones';
+import type { JournalMonthOptions } from './journalContract';
+import { addRow, bindInline, editCell } from './issueInline';
 import { offerUndo } from './structure/dialogs';
-import { bindIssueList, dayName, empty, eventTarget, icon, icons, inspect, issueRow, notifyError, shortDate } from './today';
+import { bindIssueList, dayName, escapeHTML, eventTarget, icon, icons, inspect, markHTML, shortDate } from './today';
 
 interface DayPanel {
   date: string;
   panel: HTMLElement;
   body: HTMLElement;
-  preview: HTMLButtonElement;
   list: HTMLElement;
   controller: AbortController;
   inline: ReturnType<typeof bindInline>;
@@ -18,11 +21,15 @@ interface DayPanel {
   cleanup?: () => void;
 }
 
-export function monthPanel(view: HTMLElement, ctx: Context, cells: Map<string, HTMLElement>,
-  journals: Map<string, string[]>, issues: Map<string, Issue[]>, focusDate: (date: string) => void, signal: AbortSignal) {
-  const doc = view.ownerDocument;
+export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTMLElement>,
+  journals: Map<string, JournalPreview>, issues: Map<string, Issue[]>, focusDate: (date: string) => void,
+  select: (date: string) => void) {
+  const { host, view, ctx, signal, openDay, report, ribbons } = options;
+  const doc = host.ownerDocument;
+  const win = doc.defaultView!;
   let active: DayPanel | undefined;
-  const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
+  let request = 0;
+  const observer = new ResizeObserver(position);
 
   function position() {
     if (!active) return;
@@ -33,21 +40,44 @@ export function monthPanel(view: HTMLElement, ctx: Context, cells: Map<string, H
     const grid = cell.parentElement!;
     const x = grid.offsetLeft + cell.offsetLeft;
     const y = grid.offsetTop + cell.offsetTop - grid.parentElement!.scrollTop;
-    const gap = parseFloat(doc.defaultView!.getComputedStyle(panel).getPropertyValue('--mi-px-8'));
-    const width = panel.offsetWidth;
-    const right = x + cell.offsetWidth + gap;
-    const left = right + width <= view.clientWidth ? right : x - width - gap;
-    panel.style.left = Math.max(0, Math.min(view.clientWidth - width, left)) + 'px';
-    panel.style.top = Math.max(0, Math.min(view.clientHeight - panel.offsetHeight, y)) + 'px';
+    const unit = parseFloat(win.getComputedStyle(panel).fontSize) / 15;
+    const space = Math.max(x, host.clientWidth - x - cell.offsetWidth);
+    const flip = x > host.clientWidth - x - cell.offsetWidth;
+    const column = cell.offsetWidth;
+    if (!column) return;
+    const minimum = 280 * unit;
+    const desired = Math.max(Math.ceil(minimum / column), Math.round(400 * unit / column));
+    const count = Math.min(3, desired, Math.floor(space / column));
+    const width = Math.min(host.clientWidth, Math.max(minimum, count * column));
+    panel.style.setProperty('--mi-panel-width', width + 'px');
+    const gap = Math.min(8 * unit, Math.max(0, space - width));
+    const right = x + column + gap;
+    const above = y + cell.offsetHeight / 2 > host.clientHeight / 2;
+    const left = flip ? x - width - gap : right;
+    const top = above ? Math.min(host.clientHeight - 16 * unit, y + cell.offsetHeight) - panel.offsetHeight : y;
+    panel.style.left = Math.max(0, Math.min(host.clientWidth - width, left)) + 'px';
+    panel.style.top = Math.max(0, Math.min(host.clientHeight - panel.offsetHeight, top)) + 'px';
+    panel.style.transformOrigin = (flip ? '100%' : '0') + (above ? ' calc(100% - var(--jr-u) * 60)' : ' calc(var(--jr-u) * 40)');
+  }
+
+  function task(issue: Issue, date: string) {
+    const done = issue.status === 'done';
+    const due = issue.planned !== date;
+    const late = !done && issue.due && issue.due < ctx.today;
+    const deadline = editCell(issue, 'due', due ? '' : issue.due ? shortDate(issue.due) : '납기');
+    return `<div class="ir${done ? ' done' : ''}${due ? ' due-only' : ''}${late ? ' late' : ''}${ctx.selection.issue === issue.id ? ' sel' : ''}" draggable="true" data-iss="${escapeHTML(issue.id)}">
+      <button type="button" class="ck" data-a="toggle" aria-label="${done ? '완료 취소' : '완료'} ${escapeHTML(issue.title)}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
+      <div class="ti">${editCell(issue, 'title').replace('<button ', '<button data-inline-dblclick ')}${markHTML(issue.mark)}</div>
+      ${due ? deadline.replace('</button>', icon('flag') + '</button>') : deadline}</div>`;
   }
 
   function draw() {
     if (!active) return;
-    const { date, list, preview } = active;
-    preview.textContent = journals.get(date)?.join('\n') || '이날의 기록을 적어 보세요';
-    preview.toggleAttribute('data-empty', !journals.get(date)?.join('\n'));
+    const { date, list } = active;
     if (!list.querySelector('[data-inline-editor]')) {
-      list.innerHTML = (issues.get(date) ?? []).map(issue => issueRow(ctx, issue, { planned: true, draggable: true })).join('') || empty();
+      const linked = journals.get(date)?.linked;
+      list.innerHTML = (issues.get(date) ?? []).filter(issue => !linked?.has(issue.id))
+        .map(issue => task(issue, date)).join('');
       icons(list);
     }
     position();
@@ -55,101 +85,83 @@ export function monthPanel(view: HTMLElement, ctx: Context, cells: Map<string, H
 
   async function flush() {
     const current = active;
-    if (!current?.ready) return;
+    if (!current) return;
     await current.ready;
     if (current !== active || !await flushEditor(current.body)) {
       throw new Error('일지를 저장하지 못했어요. 날짜 창에서 변경 내용을 확인하세요.');
     }
   }
 
-  function dispose(current: DayPanel) {
+  function dispose(current: DayPanel, animate = false) {
     active = undefined;
+    observer.disconnect();
+    const { panel } = current;
+    if (animate) {
+      const { transform, opacity } = win.getComputedStyle(panel);
+      const ghost = picture(panel, host);
+      ghost.removeAttribute('data-day-panel');
+      ghost.querySelector('.mi-month-body')!.scrollTop = panel.querySelector('.mi-month-body')!.scrollTop;
+      leave(ghost, [{ transform, opacity }, { transform: 'scale(.9)', opacity: 0 }], M.out);
+    }
     current.controller.abort();
     current.cleanup?.();
     cells.get(current.date)?.classList.remove('open');
-    closeWithMotion(current.panel);
+    panel.remove();
   }
 
   async function close(restoreFocus = true) {
+    const ticket = ++request;
     const current = active;
     if (!current) return true;
     await flush();
-    if (signal.aborted || current !== active) return false;
+    if (signal.aborted || current !== active || ticket !== request) return false;
     if (current.inline.busy()) {
       ctx.notify('이슈 편집을 마친 뒤 다시 닫으세요.');
       return false;
     }
-    dispose(current);
+    dispose(current, true);
     if (restoreFocus) focusDate(current.date);
     return true;
   }
 
-  function edit(current: DayPanel) {
-    if (current.ready) {
-      current.body.querySelector<HTMLElement>('.le')?.focus();
-      return;
-    }
-    current.panel.classList.add('editing');
-    current.preview.hidden = true;
-    current.body.hidden = false;
-    position();
-    current.ready = mountEditor(current.body, ctx, journalPath(current.date)).then(cleanup => {
-      if (active !== current) { cleanup(); return; }
-      current.cleanup = cleanup;
-      position();
-      current.body.querySelector<HTMLElement>('.le')?.focus();
-    }).catch(error => {
-      current.ready = undefined;
-      current.body.hidden = true;
-      current.preview.hidden = false;
-      current.panel.classList.remove('editing');
-      if (active === current) { position(); current.preview.focus(); }
-      throw error;
-    });
-    void current.ready.catch(report);
+  function expand(date: string) {
+    void close(false).then(ok => { if (ok && !signal.aborted) openDay(date); }).catch(report);
   }
 
   function create(date: string): DayPanel {
-    view.querySelector('.mi-month-edit.mi-closing')?.remove();
+    host.querySelector('.mi-month-edit.mi-ghost')?.remove();
     const panel = doc.createElement('section');
-    panel.className = 'mi-month-edit';
+    panel.className = 'mi-month-edit editing';
     panel.tabIndex = -1;
     panel.dataset.dayPanel = date;
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', shortDate(date) + ' 일지와 이슈');
-    panel.innerHTML = `<header><b>${+date.slice(5, 7)}월 ${+date.slice(8)}일</b>
-      <span>${dayName(date)}요일${date === ctx.today ? ' · 오늘' : ''}</span><span class="sp"></span>
-      <button type="button" class="btn" data-pop-open-day aria-label="날짜 탭으로 열기" title="날짜 탭으로 열기">${icon('open')}</button>
-      <button type="button" class="btn" data-pop-close aria-label="닫기" title="닫기 · Esc">${icon('x')}</button></header>
-      <div class="mi-month-body"><h2>일지</h2><button type="button" data-journal-view title="일지 편집"></button>
-      <div data-ribbon-mini hidden></div><h2>이슈</h2><div class="mi-month-list"></div></div>${addRow('이슈 추가')}`;
+    panel.innerHTML = `<header><h2>${+date.slice(5, 7)}월 ${+date.slice(8)}일<span>${dayName(date)}요일</span></h2>
+      <button type="button" data-pop-close aria-label="닫기" title="닫기 · Esc">${icon('x')}</button>
+      <button type="button" data-pop-open-day aria-label="일 보기로 열기" title="일 보기로 열기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button></header>
+      <div class="mi-month-body"><div class="jr-editor"></div><div class="mi-month-list"></div></div>${addRow('이슈 추가')}`;
     icons(panel);
-    view.append(panel);
-    openWithMotion(panel);
+    host.append(panel);
+    observer.observe(panel);
     const controller = new AbortController();
     const listen = { signal: controller.signal };
     const list = panel.querySelector<HTMLElement>('.mi-month-list')!;
-    const preview = panel.querySelector<HTMLButtonElement>('[data-journal-view]')!;
-    const body = panel.querySelector<HTMLElement>('[data-ribbon-mini]')!;
+    const body = panel.querySelector<HTMLElement>('.jr-editor')!;
     bindIssueList(list, ctx, draw, controller.signal);
     const inline = bindInline(panel, ctx, {
       defaults: () => ({ level: 'issue', status: 'todo', planned: date }),
       create: async values => { await flush(); return ctx.createIssue(values); },
       saved: id => offerUndo(view, ctx, id + ' 저장'),
     }, controller.signal);
-    const current: DayPanel = { date, panel, body, list, preview, controller, inline };
+    const current: DayPanel = { date, panel, body, list, controller, inline };
     const finish = () => void close().catch(report);
-    // The add row expands on focus. Keep bottom-week panels inside the view.
     panel.querySelector('[data-inline-add]')!.addEventListener('focusin', position, listen);
     panel.addEventListener('mi-inline-idle', draw, listen);
     panel.addEventListener('mi-close-month-editor', finish, listen);
     panel.querySelector('[data-pop-close]')!.addEventListener('click', finish, listen);
-    panel.querySelector('[data-pop-open-day]')!.addEventListener('click', () => {
-      void close(false).then(ok => {
-        if (ok) return ctx.open(date === ctx.today ? 'today' : 'day', date === ctx.today ? undefined : date);
-      }).catch(report);
-    }, listen);
-    preview.addEventListener('click', () => edit(current), listen);
+    panel.querySelector('[data-pop-open-day]')!.addEventListener('click', () => expand(date), listen);
     list.addEventListener('click', event => {
       if (eventTarget(event, '.ck, [data-inline-editor], [data-inline-field]:not([data-inline-dblclick])')) return;
       const issue = ctx.data.issues.get(eventTarget(event, '[data-iss]')?.dataset.iss ?? '');
@@ -175,33 +187,70 @@ export function monthPanel(view: HTMLElement, ctx: Context, cells: Map<string, H
     return current;
   }
 
-  function open(date: string, mode: 'view' | 'edit' | 'add') {
+  async function switchTo(date: string, mode: 'edit' | 'add') {
+    const ticket = ++request;
     if (!cells.has(date)) return;
-    if (active && active.date !== date) { void close().catch(report); return; }
+    const previous = active;
+    let from: DOMRect | undefined;
+    if (previous && previous.date !== date) {
+      await flush();
+      if (signal.aborted || ticket !== request || previous !== active || !cells.has(date)) return;
+      if (previous.inline.busy() || previous.panel.querySelector<HTMLInputElement>('[data-inline-add] [data-inline-input=title]')?.value.trim()) {
+        ctx.notify('이슈 입력을 마친 뒤 날짜를 바꾸세요.');
+        return;
+      }
+      from = previous.panel.getBoundingClientRect();
+      dispose(previous);
+    }
     if (!active) {
-      active = create(date);
+      select(date);
+      const current = active = create(date);
+      const { panel, body } = current;
       cells.get(date)!.classList.add('open');
       draw();
+      panel.focus({ preventScroll: true });
+      if (from) {
+        const to = panel.getBoundingClientRect();
+        play(panel, [{ transform: `translate(${from.left - to.left}px,${from.top - to.top}px)` }, { transform: 'none' }], M.move);
+      } else {
+        play(panel, [{ transform: 'scale(.82)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], M.open);
+      }
+      current.ready = mountEditor(body, ctx, journalPath(date), ctx, undefined, {
+        host: ribbons, activate: ribbon => { ribbon.hidden = false; },
+      }).then(cleanup => {
+        if (active !== current) { cleanup(); return; }
+        current.cleanup = cleanup;
+        position();
+      }).catch(error => {
+        if (active === current) { dispose(current); focusDate(date); }
+        throw error;
+      });
     }
-    if (mode === 'edit') edit(active);
-    else if (mode === 'add') active.inline.focusAdd();
-    else active.panel.focus({ preventScroll: true });
+    const current = active;
+    await current.ready;
+    if (ticket !== request || current !== active) return;
+    if (mode === 'add') current.inline.focusAdd();
+    else current.body.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
+  }
+
+  function open(date: string, mode: 'edit' | 'add') {
+    void switchTo(date, mode).catch(report);
   }
 
   doc.addEventListener('click', event => {
     if (!active || event.composedPath().includes(active.panel) || !active.panel.getClientRects().length) return;
     const target = event.target as Element;
     if (target.closest('.toast, .pop, .ov, .ftb, .mi-find, .mi-peek, .mi-overlay-root, .menu, .modal-container, dialog, [popover]')) return;
-    if (!view.contains(target)) {
+    if (target.closest('.jr-head, .jr-top, .jr-month-tools, .jr-tools, .mog [data-day]')) return;
+    if (!host.contains(target)) {
       // Let the destination handle the click and keep its focus while the journal saves.
       void close(false).catch(report);
       return;
     }
-    if (target.closest('.vh button, .mog button.it')) return;
     event.preventDefault();
     event.stopPropagation();
     void close().catch(report);
   }, { signal, capture: true });
   signal.addEventListener('abort', () => { if (active) dispose(active); }, { once: true });
-  return { open, draw, close, flush, position, get date() { return active?.date; } };
+  return { open, expand, draw, close, flush, position, get date() { return active?.date; } };
 }

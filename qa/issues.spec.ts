@@ -45,7 +45,7 @@ test('WP38 filter roundtrip', async ({}, info) => {
     for (const [field, name, values] of [
       ['project', '프로젝트', ['TSV Reveal CMP 검출력']],
       ['product', '제품', ['DEMO-HBM12']],
-      ['status', '상태', ['할일', '진행']],
+      ['status', '상태', ['할 일', '진행']],
       ['assignee', '담당자', ['검토 담당']],
       ['requester', '요청자', ['정TD']],
       ['priority', '우선순위', ['보통', '높음']],

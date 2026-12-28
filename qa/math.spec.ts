@@ -27,7 +27,7 @@ for (const theme of ['dark', 'light']) {
       await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
       await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeVisible();
       await closeTrustSettings(p);
-      await expect(main(p).locator('#jrHost .le')).toBeVisible();
+      await expect(main(p).locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toBeVisible();
       await expect(p.locator('.notice:visible')).toHaveCount(0, { timeout: 10000 });
       await openNote(p);
       await expect(p.locator('body')).toHaveClass(new RegExp('theme-' + theme));

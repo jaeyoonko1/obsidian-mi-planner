@@ -1,10 +1,5 @@
-import { mountTodayTasks } from './todayTasks';
-import { mountTodayJournal } from './todayJournal';
-import { mountStalled } from './eval/evalToday';
-import type { Context, Issue, Plan, Render, Step } from '../contract';
+import type { Context, Issue, Plan, Step } from '../contract';
 import { dDay } from '../core/dates';
-import { isStage, STAGE_LABELS } from '../core/model';
-import { stepRisk } from '../core/plan/risk';
 import { setMiIcon, type MiIcon } from '../ui/icons';
 import { offerUndo } from './structure';
 import { editCell } from './issueInline';
@@ -96,7 +91,7 @@ export function bindIssueList(box: HTMLElement, ctx: Context, draw: () => void, 
     inspect(issue, row) {
       // The day panel's capture listener saves the journal and closes before opening detail.
       if (box.closest('[data-day-panel]')) return row.click();
-      const journals = box.closest('.wk')?.querySelectorAll<HTMLElement>('#days .dbody');
+      const journals = box.closest('.jr-list')?.closest('.mi-jr')?.querySelectorAll<HTMLElement>('.jr-editor');
       if (!journals) return inspect(ctx, issue);
       void Promise.all([...journals].map(flushEditor)).then(saved => {
         if (signal.aborted) return;
@@ -128,15 +123,6 @@ export function bindIssueList(box: HTMLElement, ctx: Context, draw: () => void, 
   }, { signal });
 }
 
-export function bindN(view: HTMLElement, action: () => void, signal: AbortSignal): void {
-  view.addEventListener('keydown', event => {
-    if (typing(event) || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== 'n') return;
-    event.preventDefault();
-    event.stopPropagation();
-    action();
-  }, { signal });
-}
-
 interface NamedStep { step: Step; plan: Plan }
 
 export async function loadSteps(ctx: Context): Promise<NamedStep[]> {
@@ -153,10 +139,6 @@ export function stepNames(steps: readonly NamedStep[]): Map<string, string> {
   return new Map(steps.map(({ step }) => [step.id, `${step.code} ${step.name}`.trim()]));
 }
 
-const switcher = `<div class="today-switch" role="group" aria-label="오늘 화면">
-  <button type="button" data-pane="list" aria-pressed="true">할 일</button>
-  <button type="button" data-pane="log" aria-pressed="false">일지</button></div>`;
-
 export function dateLabel(date: string, today: string): string {
   const days = dDay(date, today);
   if (days === null) return '날짜 없음';
@@ -164,135 +146,3 @@ export function dateLabel(date: string, today: string): string {
   if (days <= 1) return ['어제', '오늘', '내일'][days + 1];
   return days < 7 ? dayName(date) + '요일' : `${+date.slice(5,7)}월 ${+date.slice(8)}일`;
 }
-
-export const renderToday: Render = (host, ctx, ref) => {
-  const view = viewRoot(host);
-  view.classList.add('mi-today');
-  const controller = new AbortController();
-  const { signal } = controller;
-  const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
-  const dateTitle = `${+ctx.today.slice(5, 7)}월 ${+ctx.today.slice(8)}일 ${dayName(ctx.today)}요일`;
-  view.innerHTML = `<div class="today-layout" data-current="list">
-    <section class="today-column today-list" aria-label="할 일">
-      <header class="today-heading"><h1>오늘</h1>${switcher}
-        <button type="button" data-a="scope" aria-haspopup="menu"><span></span>${icon('chevd')}</button>
-        <button type="button" class="today-icon" data-a="add" title="할 일 추가  N" aria-label="할 일 추가 (N)">${icon('plus')}</button>
-      </header>
-      <div class="today-scroll"><div data-tasks></div>
-        <div data-stalled></div>
-        <section class="today-steps" aria-label="내 셋업" hidden>
-          <div class="today-section"><span>내 셋업<small></small></span><button type="button" data-a="plans">제품 열기</button></div>
-          <div class="today-step-list"></div>
-          <button type="button" data-a="settings">설정에서 내 이름을 확인하세요</button>
-        </section>
-      </div>
-    </section>
-    <section class="today-column today-log" aria-label="오늘 일지">
-      <header class="today-heading"><h2>${dateTitle}</h2>${switcher}
-        <button type="button" class="today-icon" data-a="format" title="서식" aria-label="서식" aria-haspopup="true">가</button>
-        <button type="button" class="today-icon" data-a="journal-menu" title="더 보기" aria-label="더 보기" aria-haspopup="menu">${icon('more')}</button>
-      </header>
-      <div id="jrHost"><div></div><pre class="raw" hidden></pre></div>
-    </section></div>`;
-  icons(view);
-  const layout = view.querySelector<HTMLElement>('.today-layout')!;
-  const switchTo = (pane: string) => {
-    layout.dataset.current = pane;
-    for (const button of layout.querySelectorAll<HTMLButtonElement>('[data-pane]')) {
-      button.ariaPressed = String(button.dataset.pane === pane);
-    }
-  };
-  const flush = mountTodayJournal(view.querySelector('.today-log')!, ctx, signal, report);
-  const tasks = mountTodayTasks(view, ctx, signal, flush, report);
-  mountStalled(view.querySelector<HTMLElement>('[data-stalled]')!, ctx, signal);
-  const stepSection = view.querySelector<HTMLElement>('.today-steps')!;
-  const stepList = stepSection.querySelector<HTMLElement>('.today-step-list')!;
-  let steps: NamedStep[] = [];
-  let version = 0;
-  const refreshSteps = async () => {
-    const current = ++version;
-    const loaded = await loadSteps(ctx);
-    if (signal.aborted || current !== version) return;
-    steps = loaded;
-    tasks.names(stepNames(steps));
-    const mine = steps.filter(({ step }) => !!ctx.me && step.owner === ctx.me && step.kind === 'mi' && Number(step.stage) < 6)
-      .sort((a, b) => Number(!a.step.next_lot) - Number(!b.step.next_lot)
-        || a.step.next_lot.localeCompare(b.step.next_lot)
-        || idOrder.compare(a.plan.plan, b.plan.plan)
-        || a.step.code.localeCompare(b.step.code));
-    stepSection.hidden = !!ctx.me && !mine.length && !!ctx.data.plans.size;
-    stepSection.querySelector('small')!.textContent = mine.length ? String(mine.length) : '';
-    stepSection.querySelector<HTMLElement>('[data-a=settings]')!.hidden = !!ctx.me;
-    const old = new Map([...stepList.children].map(el => [(el as HTMLElement).dataset.step, el]));
-    let cursor = stepList.firstElementChild;
-    for (const {step,plan} of mine) {
-      const stage = Number(step.stage);
-      const risk = stepRisk({kind:'mi',stage:isStage(stage) ? stage : null,next_lot:step.next_lot}, ctx.today);
-      const label = isStage(stage) ? STAGE_LABELS[stage] : '셋업 미지정';
-      const button = old.get(step.id) as HTMLButtonElement | undefined ?? view.ownerDocument.createElement('button');
-      const stamp = JSON.stringify([step.name,step.code,plan.id,plan.plan,plan.productName,stage,step.next_lot,risk]);
-      if (button.dataset.stamp !== stamp) {
-        button.dataset.stamp = stamp;
-        button.type = 'button';
-        button.className = 'today-step today-row';
-        button.dataset.step = step.id;
-        button.dataset.plan = plan.id;
-        button.dataset.code = step.code;
-        button.title = `${plan.productName} · ${step.code} ${step.name} · ${step.next_lot || '다음 Lot 미정'}`;
-        button.innerHTML = `<svg class="today-ring" viewBox="0 0 18 18" role="img" aria-label="${label}">
-          <circle cx="9" cy="9" r="7"/><circle cx="9" cy="9" r="7" pathLength="6" stroke-dasharray="${isStage(stage) ? stage : 0} 6"/></svg>
-          <span class="today-text"><span>${escapeHTML(step.name)}</span><small>${escapeHTML(plan.plan)} · ${label}</small></span>
-          <span class="today-when ${risk}" aria-label="다음 Lot ${escapeHTML(step.next_lot)}">${dateLabel(step.next_lot,ctx.today)}</span>`;
-      }
-      if (cursor !== button) stepList.insertBefore(button,cursor);
-      cursor = button.nextElementSibling;
-      old.delete(step.id);
-    }
-    for (const el of old.values()) el.remove();
-  };
-  const quick = () => {
-    switchTo('list');
-    tasks.focus();
-  };
-  const root = view.closest<HTMLElement>('.mi-root') ?? view;
-  // Handle N before the workspace hotkey reopens this leaf with a different ref.
-  view.ownerDocument.defaultView!.addEventListener('keydown', event => {
-    if (!root.contains(event.target as Node) || typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.code !== 'KeyN' && event.key.toLowerCase() !== 'n') return;
-    event.preventDefault();
-    event.stopPropagation();
-    quick();
-  }, {capture:true,signal});
-  view.addEventListener('click', event => {
-    const button = eventTarget(event,'button');
-    if (!button) return;
-    const {pane,a,step,plan} = button.dataset;
-    if (pane === 'list' || pane === 'log') {
-      switchTo(pane);
-      layout.querySelector<HTMLElement>(`.today-${pane} [data-pane="${pane}"]`)?.focus();
-    }
-    if (a === 'add') quick();
-    if (a === 'settings') ctx.action('settings');
-    if (a === 'plans') {
-      const product = steps.find(({step}) => step.owner === ctx.me)?.plan ?? ctx.data.plans.values().next().value;
-      if (product) ctx.open('plan', product.id);
-      else ctx.notify('열 수 있는 제품이 없어요. 제품을 먼저 가져오세요.');
-    }
-    if (step && plan && button.classList.contains('today-step')) {
-      ctx.select({ step, plan });
-      void Promise.resolve(ctx.open('plan', plan)).then(() => {
-        if (ctx.selection.step === step) return ctx.open('inspector', step);
-      }).catch(report);
-    }
-  }, {signal});
-  const unsubscribe = ctx.data.subscribe(changed => {
-    if (!changed || changed.startsWith('MI/이슈/')) tasks.draw();
-    if (!changed || changed.startsWith('MI/제품/') || [...ctx.data.plans.values()].some(plan => plan.path === changed)) void refreshSteps().catch(report);
-  });
-  void refreshSteps().catch(report);
-  if (ref === 'quick-add') {
-    root.addEventListener('focus', quick, {signal});
-    quick();
-  }
-  return () => { controller.abort(); unsubscribe(); };
-};

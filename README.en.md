@@ -135,7 +135,7 @@ The editor cannot open legacy `.ppt` files or files protected by a password or D
 - **Jira-style issue search** — Basic filters, JQL-style advanced queries, saved filters, sorting, and bulk editing of selected issues.
 - **Kanban** — Status columns, work-in-progress (WIP) warnings, swimlanes, quick filters, and drag or keyboard moves.
 - **Inline issue creation** — Use **+ 이슈 만들기** (Create issue) in lists, on boards, and in details, or **이슈 추가** (Add issue) in Structure. Create child issues in details and organize issues with assignees and labels.
-- **Today, weekly, and monthly journals** — Link a journal line to an issue and manage planned dates and deadlines separately.
+- **Day, week, and month journal** — Switch views on one page. Turn a journal line into a task and manage planned dates and deadlines separately.
 - **Structure** — View the same issues on multiple boards using hierarchies, groupings, or manual placement.
 - **Product Plans and Steps** — Preview and import Excel data, edit steps in a table, and see their linked issues.
 - **Note editor** — Manage child notes, images, formatting, and links. The `[[` link suggestions and **Ctrl+F** results update during Korean IME composition.
@@ -156,17 +156,17 @@ Every screenshot was captured in Obsidian using synthetic DEMO data.
 | **Structure** | **Notes** |
 | ![Issue hierarchy and details](design/screens/02-구조-다크.png) | ![Note editor with formatting and a table](design/screens/04-노트-다크.png) |
 
-## Using the monthly journal
+## Using the journal
 
 | Weekdays across | Weekdays down |
 | :--- | :--- |
 | ![Monthly journal with weekdays across the top and today's entries](design/screens/10-월간가로-다크.png) | ![Monthly journal with weekdays on the left and the day panel open](design/screens/11-월간세로-라이트.png) |
 
-1. **Find a date** — Open **Monthly journal (월간 일지)** in the sidebar. Use the arrow buttons or `PageUp` and `PageDown` to change months. Choose **Today (오늘)** or press `T` to return. The summary counts an issue once even if its planned date and deadline both fall in that month.
-2. **Switch layouts** — Weekdays start across the top. Select **요일 세로** or press `V` to put them on the left. The journal remembers your last layout. **Weekends (주말)** also affects the weekly journal.
-3. **Read and edit** — Move with the arrow keys and press `Enter` to open a date. Hover over a day and click the pencil or press `F2` to edit in place. Click **+** or press `N` to add an issue for that day.
-4. **See hidden entries** — `기록 4` means the journal has four lines in total. Click `+n` to see the remaining entries and issues in the day panel. In a narrow view, click the date to open this panel. Press `Esc` to save and close. If saving fails, the panel stays open with your draft.
-5. **Reschedule an issue** — Rings mark planned dates and flags mark deadlines. A red flag means an unfinished issue is overdue. Click an issue for details in the current tab. Drag either marker to move the planned date and linked journal lines. The deadline stays fixed. Choose **Undo (되돌리기)** to restore the original plan.
+1. **Switch views** — Open **Journal (일지)** in the sidebar and use `일 | 주 | 월` (day, week, month) at the top, or `Alt+1`, `Alt+2`, `Alt+3`. `PageUp` and `PageDown` move by one period. `T` returns to today.
+2. **Switch layouts** — In the month view, weekdays start across the top. Press `V` to put them on the left. The journal remembers your choice. Hiding weekends also affects the week view.
+3. **Read and write** — Select a day to open a panel you can type in right away. Double-click to open the day view. `Esc` saves and closes. If saving fails, the draft stays open.
+4. **Make a task** — Right-click a line and choose **할 일로 만들기**, or press `Ctrl+Shift+Enter`.
+5. **Move plans** — Drag a task to another day. Its planned date and linked journal line move. Its deadline stays. Use undo to restore it.
 
 ## Advanced search examples
 
@@ -196,8 +196,8 @@ Search covers fields on issues in the vault. Jira integration and full-text sear
 
 The interface is in Korean. Follow the labels in parentheses as you try this workflow.
 
-1. **Today (오늘)** — Write “Review the measurements” in the journal. With the cursor on that line, press **Ctrl+Shift+Enter** to create a linked issue.
-2. **Weekly journal (주간 일지)** — Drag the task to the day you plan to work on it. Use **Ctrl+Z** to undo the move.
+1. **Journal (일지)** — Write “Review the measurements”. With the cursor on that line, press **Ctrl+Shift+Enter** to create a linked issue.
+2. **Week (주)** — Switch to the week view and drag the task to the day you plan to work on it. Use **Ctrl+Z** to undo the move.
 3. **Structure (구조)** — Select the issue. Set a deadline in the details panel, then use **↑** and **↓** to inspect nearby issues.
 4. **Product Plan (제품 Plan)** — If you have a plan, open it in the sidebar and select a step to review its linked issues. In an empty vault, try the sample data below.
 5. **Command palette** — Press **Ctrl+P** in Obsidian and search for `MI-Planner`. In an MI view, use **Ctrl+K** to find the issue by title and **Esc** to return.

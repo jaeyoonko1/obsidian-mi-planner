@@ -1,4 +1,5 @@
-import { Notice, setIcon, setTooltip } from "obsidian";
+import { miNotice } from '../../ui/notice';
+import { setIcon, setTooltip } from "obsidian";
 import type { CommandContext } from "../edit/commands";
 import { renameShape, selectedShapes } from "../edit/commands";
 import { setGeometry } from "../edit/formatCommands";
@@ -70,7 +71,7 @@ export class InspectorPane {
 			event.stopPropagation();
 			if (!this.options.canCopy || !this.xml) return;
 			void navigator.clipboard.writeText(this.xml);
-			new Notice(t("pane.copied"));
+			miNotice(t("pane.copied"));
 		});
 		this.bodyEl = this.root.createDiv({ cls: "pptx-inspector-body" });
 		this.refresh();

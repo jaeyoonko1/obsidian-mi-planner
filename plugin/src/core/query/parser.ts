@@ -64,6 +64,7 @@ function literal(token: Token, field: Field, op: Test['op']): Value {
   if (token.kind === 'word' && !/^[\p{L}\p{M}\p{N}_.:+-]+$/u.test(value)) fail(token, '특수문자가 있는 값은 따옴표로 감싸세요.');
   if (field === 'status' || field === 'priority' || field === 'mark') {
     const labels: Record<string,string> = codes[field];
+    if (field === 'status' && value === '할일') value = 'todo';
     value = keyForLabel(labels, value.normalize('NFC')) ?? value.toLowerCase();
     if (!Object.prototype.hasOwnProperty.call(labels, value)) fail(token, '목록에 없는 값이에요. 코드나 표시 이름을 확인하세요.');
   }

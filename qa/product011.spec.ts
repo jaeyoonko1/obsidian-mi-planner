@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
-import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { readZip, writeZip } from '../plugin/src/import/zip';
 
@@ -66,7 +66,7 @@ async function session(info: TestInfo, id: string, exercise: (page: Page, root: 
     await writeFile(join(config, 'plugins/mi-planner/data.json'), JSON.stringify({name:me,firstRunDone:true,density:'compact'}));
   }, async p => {
     p.setDefaultTimeout(6000);
-    p.on('pageerror', error => errors.push(error.stack || error.message));
+    onRendererError(p, error => errors.push(error.stack || error.message));
     await p.setViewportSize({width:1440,height:900});
     expect(await p.evaluate(() => window.require('electron').ipcRenderer.sendSync('version'))).toBe('1.13.7');
     await p.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());
@@ -249,7 +249,7 @@ test('S9 · Step 카드 셋업·Lot·연결 이슈·노트·일지 한 번 클�
     await panel.locator('[data-action=note]').click();
     await expect(p.locator('.mod-root .workspace-leaf-content[data-type=mi-note]:visible')).toContainText('외곽 검출');
     await panel.locator('[data-action=journal]').click();
-    await expect(p.locator('.mod-root .le:visible').first()).toContainText('외곽 검출 재확인');
+    await expect(p.locator('.mod-root .jr-days:not(.mi-ghost) .jr-day.selected:visible .le')).toContainText('외곽 검출 재확인');
     await panel.locator('[data-action=table]').click();
     await expect(view.locator(activeRow + '.sel')).toBeVisible();
   });

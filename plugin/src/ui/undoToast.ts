@@ -1,4 +1,5 @@
-import { Notice } from 'obsidian';
+import type { Notice } from 'obsidian';
+import { miNotice } from './notice';
 import type { Context } from '../contract';
 
 const notices = new WeakMap<Context, Notice>();
@@ -11,10 +12,10 @@ export function dismissUndo(ctx: Context): void {
 export function undoToast(ctx: Context, message: string, undo?: () => void | Promise<void>): void {
   dismissUndo(ctx);
   const fragment = document.createDocumentFragment();
-  const content = fragment.createDiv({ cls: 'mi-root mi-undo-toast' });
+  const content = fragment.createDiv({ cls: 'mi-undo-toast' });
   content.createSpan({ text: message });
   const button = content.createEl('button', { text: '되돌리기', attr: { type: 'button' } });
-  const notice = new Notice(fragment, 6500);
+  const notice = miNotice(fragment, 6500);
   notices.set(ctx, notice);
   button.addEventListener('click', async event => {
     event.stopPropagation();

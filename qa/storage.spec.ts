@@ -6,7 +6,7 @@ import type { Data, Write } from '../plugin/src/contract';
 import { launchObsidian } from '../tools/launch-obsidian.mjs';
 import { planSidecarFixture } from '../tools/gen-perf.mjs';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, expect, test } from './harness';
+import { onRendererError, closeTrustSettings, expect, test } from './harness';
 
 const pluginId = 'mi-storage-qa';
 const issuePath = 'MI/이슈/T-0001.md';
@@ -104,6 +104,7 @@ async function start(vault: string, info: TestInfo, phase: string) {
     await evidence(info, phase + '-offline', { proxy: run.externalRequests, renderer: requests, diagnostics: renderer });
     expect(run.externalRequests).toEqual([]);
     expect(requests).toEqual([]);
+    expect(renderer).toEqual([]);
   };
   try {
     browser = await chromium.connectOverCDP(run.endpoint);
@@ -114,7 +115,7 @@ async function start(vault: string, info: TestInfo, phase: string) {
     });
     const page = context.pages().find(entry => entry.url().startsWith('app://obsidian.md/'))
       ?? await context.waitForEvent('page', { timeout: 20_000 });
-    page.on('pageerror', error => renderer.push(error.message));
+    onRendererError(page, error => renderer.push(error.message));
     await page.waitForFunction(name => window.app?.vault?.getName() === name && window.app.workspace?.layoutReady, basename(vault));
     const trust = page.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ });
     await expect.poll(async () => await trust.isVisible() || await page.evaluate(() => !!window.miStorageQa)).toBe(true);

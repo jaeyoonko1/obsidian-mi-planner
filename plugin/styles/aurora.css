@@ -164,23 +164,6 @@
     flex: none;
     white-space: nowrap;
   }
-  body .notice:has(.mi-undo-toast) {
-    position: fixed;
-    bottom: var(--mi-toast-offset);
-    left: 50%;
-    transform: translateX(-50%);
-    margin: 0;
-    padding: var(--mi-toast-padding);
-    border-radius: var(--mi-r-surface);
-    font-size: var(--mi-t-sm);
-    background: var(--panel);
-    animation: mi-aurora-toast 250ms var(--ease);
-  }
-  body .notice .mi-root.mi-undo-toast {
-    flex-direction: row;
-    gap: var(--mi-px-12);
-  }
-  body .mi-root.mi-undo-toast button,
   body .mi-root .toast button {
     background: transparent;
     color: var(--mi-link-fg);
@@ -198,10 +181,6 @@
 @keyframes mi-aurora-segment {
   from { translate: var(--mi-segment-inset, calc(-1 * var(--mi-px-2))) 0; }
   to { translate: none; }
-}
-@keyframes mi-aurora-toast {
-  from { opacity: 0; translate: 0 var(--size-4-3); }
-  to { opacity: 1; translate: none; }
 }
 
 /* New controls can use the mockup vocabulary even when the user selects Graphite. */
@@ -257,8 +236,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after,
-  .notice:has(.mi-undo-toast) {
+  .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after {
     transition: none !important;
     animation: none !important;
     scroll-behavior: auto !important;

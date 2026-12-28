@@ -2,7 +2,7 @@ import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const issue = (id: number) => '이슈/T-0' + id + '.md';
 const journal = '일지/2026/2026-12-15.md';
@@ -49,7 +49,7 @@ async function desktop(info: TestInfo, exercise: (ui: ReturnType<typeof controls
   }, async p => {
     p.setDefaultTimeout(5000);
     const errors: string[] = [];
-    p.on('pageerror', error => errors.push(error.stack || error.message));
+    onRendererError(p, error => errors.push(error.stack || error.message));
     await p.setViewportSize({ width: 1440, height: 900 });
     expect(await p.evaluate(() => window.require('electron').ipcRenderer.sendSync('version'))).toBe('1.13.7');
     await p.waitForFunction(() => {
@@ -237,7 +237,7 @@ test('S6 · 분류 머리로 상태 변경, 묶기 편집, 자유 배치 파일 
     const before = await snapshot();
     await mode('class');
     await drag(row(509), tree.locator('[data-group=todo]'));
-    await expect(row(509).locator('.stc')).toContainText('할일');
+    await expect(row(509).locator('.stc')).toContainText('할 일');
     expect(await read(issue(509))).toMatch(/status: ["']?todo/);
     await press('Control+z');
     await expect(row(509).locator('.stc')).toContainText('진행');

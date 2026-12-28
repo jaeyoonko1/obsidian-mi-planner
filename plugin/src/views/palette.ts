@@ -1,8 +1,14 @@
-import { logicalPath } from '../core/noteTree';
+import { basename, logicalPath } from '../core/noteTree';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { editorBookmark } from '../editor/LineEditor';
 import { invalidateBodies, loadPaletteBodies, norm, orderedGroups, PalettePage, snippet } from '../editor/paletteSearch';
-import type { BodyHit } from '../core/markdown/bodyFind';
+import { editorsFor } from '../editor/findDocuments';
+import { searchKey } from '../editor/keys';
+import { clearFlash, flash } from '../ui/flash';
+import { M, play } from '../ui/spring';
+import { ring } from '../ui/ring';
+import { issueTone, loadTones } from '../ui/tones';
+import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 import type { Grid } from '../editor/excel/bridge';
 import { Modal, type App } from 'obsidian';
 import type { Context, Data } from '../contract';
@@ -15,7 +21,7 @@ export function groupPage<T>(rows: T[], visible: number) {
 }
 
 export interface PaletteCommand { id: string; title: string; glyph: MiIcon; hint?: string; run(): void }
-interface Entry { expand?: () => void; key: string; group: '명령' | '이슈' | 'Step' | '노트'; glyph: MiIcon; title: string; hint: string; haystack: string; path?: string; hit?: BodyHit; run(): void }
+interface Entry { expand?: () => void; key: string; group: '명령' | '이슈' | 'Step' | '노트' | '기록'; glyph: MiIcon; title: string; hint: string; haystack: string; path?: string; hit?: BodyHit; run(): void }
 interface StepIndex { plan: string; step: string; stage: string; title: string; hint: string; haystack: string }
 const stepIndexes = new WeakMap<Data, Promise<StepIndex[]>>();
 const recent = new WeakMap<Data, string[]>();
@@ -80,19 +86,67 @@ export function rememberFocus(origin: HTMLElement | null) {
   };
 }
 
+function markedTitle(title:string, query:string) {
+  const at = query ? title.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (at<0) return esc(title);
+  return esc(title.slice(0,at))+'<b>'+esc(title.slice(at,at+query.length))+'</b>'+esc(title.slice(at+query.length));
+}
+
+const searches = new WeakMap<Document, AbortController>();
+
+async function openRecord(doc: Document, ctx: Context, entry: Entry, signal: AbortSignal) {
+  await ctx.open('day',entry.key);
+  if (!entry.hit) return;
+  // The host can resolve before the journal flushes and mounts its day editor.
+  const win = doc.defaultView!;
+  const term = entry.hit.text.slice(entry.hit.start,entry.hit.end);
+  for (let i=0; i<180 && !signal.aborted; i++) {
+    await new Promise(resolve=>win.requestAnimationFrame(resolve));
+    if (signal.aborted) return;
+    const editor = editorsFor(ctx.data,entry.path).find(e=>e.root.ownerDocument===doc &&
+      e.root.closest('.mi-jr')?.getAttribute('data-ref')==='day:'+entry.key && e.root.getClientRects().length);
+    if (!editor) continue;
+    let moving = false;
+    for (let el:HTMLElement|null=editor.root; el; el=el.parentElement) {
+      if (el.getAnimations().some(a=>a.playState==='running' && a.effect?.getTiming().iterations!==Infinity)) {
+        moving = true;
+        break;
+      }
+    }
+    if (moving) continue;
+    const hit = findBody(editor.text(),term,false)[0];
+    if (!hit) return;
+    editor.reveal(hit);
+    const range = editor.range(hit);
+    if (range) flash(range,true);
+    return;
+  }
+}
+
 export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], density: Density, linkIssue?: string): void {
   const modal = new Modal(app);
   const doc = modal.containerEl.ownerDocument;
-  doc.querySelector('.mi-palette-exit')?.remove();
+  searches.get(doc)?.abort();
+  const search = new AbortController();
+  searches.set(doc,search);
+  clearFlash(doc);
   modal.containerEl.classList.add('mi-palette');
-  openWithMotion(modal.modalEl);
+  modal.modalEl.classList.add('mi-root','mi-palette-panel');
+  modal.modalEl.dataset.density = density;
   modal.scope.register([], 'Escape', event => {
     if (!event.isComposing && event.keyCode !== 229) modal.close();
     return false;
   });
   modal.setTitle(linkIssue ? '연결할 Step 찾기' : '찾기 · 이동 · 명령');
-  const root = modal.contentEl.createDiv({ cls: 'mi-root mi-overlay-root', attr: { 'data-density': density } });
-  root.innerHTML = `<div class="pal"><input type="search" aria-label="찾기" placeholder="${linkIssue ? 'Step 코드·PPID·설비 찾기' : '노트 제목·내용, 이슈(T-), Step, 명령 찾기'}" aria-controls="mi-palette-list"><div class="pl" id="mi-palette-list" role="listbox"></div><div class="pfoot"><span><kbd>↑↓</kbd> 이동</span><span><kbd>Enter</kbd> ${linkIssue ? '연결' : '실행·열기'}</span><span><kbd>Esc</kbd> 닫기</span></div></div>`;
+  const root = modal.contentEl.createDiv({ cls: 'mi-overlay-root' });
+  const placeholder = linkIssue ? 'Step 코드·PPID·설비 찾기' : '노트, 기록, 이슈, Step, 명령 찾기';
+  root.innerHTML = '<div class="pal"><div class="pq">'+icon('search')+
+    '<input type="search" aria-label="찾기" placeholder="'+placeholder+'" aria-controls="mi-palette-list" autocomplete="off">'+
+    '<kbd>esc</kbd></div><div class="pl" id="mi-palette-list" role="listbox">'+
+    '<i class="hl" aria-hidden="true" hidden></i><div class="pr"></div></div></div>';
+  drawIcons(root);
+  const rows = root.querySelector<HTMLElement>('.pr')!;
+  const bar = root.querySelector<HTMLElement>('.hl')!;
   const input = root.querySelector('input')!;
   const list = root.querySelector<HTMLElement>('.pl')!;
   const restoreFocus = rememberFocus(modal.containerEl.ownerDocument.activeElement as HTMLElement | null);
@@ -109,6 +163,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   let active = 0;
   let current: Entry[] = [];
   let alive = true;
+  let size: Animation | undefined, slide: Animation | undefined;
   const unsubscribe = ctx.data.subscribe(path=>{
     if (!alive) return;
     if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) loadIndex();
@@ -117,30 +172,35 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     const notesChanged = !path || path.startsWith('MI/노트/') || noteEntries.length!==ctx.data.notes.size ||
       (/\.md$/i.test(path) && noteEntries.some(entry=>entry.path===path));
     if (issuesChanged) indexIssues();
-    if (notesChanged) {
-      indexNotes();
-      loadBodies();
-    }
-    if (issuesChanged || notesChanged) draw(true);
+    const recordsChanged = !path || path.startsWith('MI/일지/') || recordEntries.length!==ctx.data.journals.size ||
+      recordEntries.some(entry=>entry.path===path);
+    if (notesChanged) indexNotes();
+    if (recordsChanged) indexRecords();
+    if (notesChanged || recordsChanged) loadBodies();
+    if (issuesChanged || notesChanged || recordsChanged) draw(true);
   });
   const stopIcons = watchNoteIcons(list, ctx.data);
+  const resize = new win.ResizeObserver(()=>select(active,false));
+  resize.observe(input);
   modal.onClose = () => {
+    resize.disconnect();
     stopIcons();
     alive = false;
     win.cancelAnimationFrame(frame);
     unsubscribe();
-    // Obsidian owns the modal scope and detaches its container on close.
-    // Leave only an inert visual layer, outside the host's modal selectors.
-    const exit = doc.createElement('div');
-    exit.className = 'mi-palette-exit';
-    exit.inert = true;
-    exit.append(...modal.containerEl.children);
-    doc.body.append(exit);
-    closeWithMotion(modal.modalEl, () => exit.remove());
+    closeWithMotion(modal.modalEl, () => {}); // Obsidian detaches its own modal.
     if (restore) queueMicrotask(restoreFocus);
   };
   const issueEntries: Entry[] = [];
   const noteEntries: Entry[] = [];
+  let recordEntries: Entry[] = [];
+  function indexRecords() {
+    pages.delete('기록');
+    recordEntries = [...ctx.data.journals].sort(([a],[b])=>b.localeCompare(a)).map(([date,path])=>({
+      key:date, path, group:'기록', glyph:'cal', title:date, hint:'', haystack:'',
+      run:()=>ctx.open('day',date),
+    }));
+  }
   function indexIssues() {
     pages.delete('이슈');
     issueEntries.length = 0;
@@ -149,20 +209,23 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       haystack: norm(`${issue.id} ${issue.title} ${issue.requester}`), run: () => ctx.open('inspector', issue.id) });
   }
   function indexNotes() {
-    win.cancelAnimationFrame(frame);
-    frame = 0;
     pages.delete('노트');
     noteEntries.length = 0;
     for (const note of ctx.data.notes.values()) noteEntries.push({ key: note.id, group: '노트', glyph: 'file', path: note.path,
       title: note.title, hint: note.id + ' · ' + logicalPath(note.path).replace(/^MI\/노트\//,''),
       haystack: norm(`${note.id} ${note.title} ${logicalPath(note.path)} ${note.path}`), run: () => ctx.open('note', note.id) });
+    const notes = new Set([...ctx.data.notes.values()].map(note => note.path));
+    for (const path of ctx.data.tree?.files ?? []) if (!notes.has(path)) noteEntries.push({ key: path, group: '노트', glyph: 'file',
+      title: basename(path), hint: path.replace(/^MI\/노트\//,''), haystack: norm(path), run: () => ctx.openFile(path) });
   }
-  if (!linkIssue) { indexIssues(); indexNotes(); }
+  if (!linkIssue) { indexIssues(); indexNotes(); indexRecords(); }
   const commandEntries: Entry[] = commands.map(command => ({ key: command.id, group: '명령', glyph: command.glyph,
     title: `MI: ${command.title}`, hint: command.hint ?? '', haystack: norm(`MI: ${command.title}`), run: command.run }));
   let stepEntries: Entry[] = [];
 
   function loadBodies() {
+    win.cancelAnimationFrame(frame);
+    frame = 0;
     const token = ++bodyGeneration;
     bodies = undefined;
     void loadPaletteBodies(ctx.data).then(index=>{
@@ -191,13 +254,15 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       add(stepEntries,linkIssue ? 30 : 6);
       if (!linkIssue) {
         add(noteEntries,8);
+        add(recordEntries,5);
         add(issueEntries,6);
         add(commandEntries,8);
       }
+      const deadline = performance.now()+6;
       current = orderedGroups([...pages.values()]).flatMap(page=>{
         const {group} = page;
-        if (group!=='노트') page.advance();
-        else if (!frame && page.advance(bodies,performance.now()+6)) {
+        if (group!=='노트' && group!=='기록') page.advance();
+        else if (!frame && page.advance(bodies,deadline)) {
           frame = win.requestAnimationFrame(()=>{ frame = 0; draw(true); });
         }
         const {items:rows,more} = groupPage(page.rows,page.visible);
@@ -208,7 +273,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         return rows;
       });
     } else {
-      const entries = new Map([...issueEntries, ...stepEntries, ...noteEntries].map(entry => [entry.key, entry]));
+      const entries = new Map([...issueEntries, ...stepEntries, ...noteEntries, ...recordEntries].map(entry => [entry.key, entry]));
       const latest = (recent.get(ctx.data) ?? []).flatMap(key => entries.get(key) ?? []);
       current = [...commandEntries.slice(0, 7), ...latest];
     }
@@ -220,19 +285,54 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     }
     active = Math.max(0, Math.min(active, current.length - 1));
     let group = '';
-    list.innerHTML = current.map((entry, index) => {
+    const height = rows.hasChildNodes() ? list.offsetHeight : 0;
+    size?.cancel();
+    rows.innerHTML = current.map((entry, index) => {
       const label = group === entry.group ? '' : `<div class="pg">${entry.group}</div>`;
       group = entry.group;
-      return `${label}<button type="button" class="pi${index === active ? ' on' : ''}" role="option" id="mi-palette-${index}" aria-selected="${index === active}" data-result="${index}">${entry.group === '노트' && !entry.expand ? noteGlyph(entry.key) : icon(entry.glyph)}<span class="tt">${esc(entry.title)}</span><span class="k meta">${entry.hit ? snippet(entry.hit) : esc(entry.hint)}</span></button>`;
-    }).join('') + (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">노트 내용을 읽는 중입니다.</div>' :
+      const issue = entry.group==='이슈' && ctx.data.issues.get(entry.key);
+      const glyph = issue ? ring(issue.status,issueTone(ctx.data,issue)) :
+        entry.group==='노트' && !entry.expand ? noteGlyph(entry.key) :
+        entry.group==='기록' && !entry.expand ? '<i class="dot" aria-hidden="true"></i>' : icon(entry.glyph);
+      const record = entry.group==='기록' && entry.hit;
+      const title = record ? snippet(record) : markedTitle(entry.title,query);
+      const hint = record ? esc(entry.key) : entry.hit ? snippet(entry.hit) : esc(entry.hint);
+      return `${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}">${glyph}<span class="tt">${title}</span><span class="k meta">${hint}</span></button>`;
+    }).join('') + (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">노트와 기록을 읽는 중입니다.</div>' :
       loading ? '<div class="empty" role="status">색인을 만드는 중입니다.</div>' :
       current.length ? '' : '<div class="empty" role="status">결과가 없습니다. 검색어를 줄여 보세요.</div>');
-    if (current.length) input.setAttribute('aria-activedescendant', `mi-palette-${active}`);
-    else input.removeAttribute('aria-activedescendant');
-    drawIcons(list);
-    drawNoteIcons(list, ctx.data);
+    drawIcons(rows);
+    drawNoteIcons(rows, ctx.data);
     if (preserve) list.scrollTop = scroll;
-    else list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+    select(active,!preserve);
+    const next = list.offsetHeight;
+    if (height && height!==next)
+      size = play(list,[{height:height+'px'},{height:next+'px'}],M.size);
+  }
+
+  function select(index:number, reveal:boolean) {
+    const previous = rows.querySelector('.on');
+    previous?.classList.remove('on');
+    previous?.setAttribute('aria-selected','false');
+    const row = rows.querySelector<HTMLElement>('[data-result="'+index+'"]');
+    if (!row) {
+      bar.hidden = true;
+      input.removeAttribute('aria-activedescendant');
+      return;
+    }
+    active = index;
+    row.classList.add('on');
+    row.setAttribute('aria-selected','true');
+    input.setAttribute('aria-activedescendant',row.id);
+    const target = 'translateY('+row.offsetTop+'px)';
+    if (bar.style.transform!==target) {
+      const from = win.getComputedStyle(bar).transform;
+      slide?.cancel();
+      bar.style.transform = target;
+      if (!bar.hidden) slide = play(bar,[{transform:from},{transform:target}],{...M.size,duration:160});
+    }
+    bar.hidden = false;
+    if (reveal) row.scrollIntoView({block:'nearest'});
   }
 
   function choose(index: number) {
@@ -249,30 +349,46 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     restore = false;
     if (entry.group !== '명령') recent.set(ctx.data, [entry.key, ...(recent.get(ctx.data) ?? []).filter(key => key !== entry.key)].slice(0, 5));
     modal.close();
-    entry.run();
+    if (entry.group==='기록') {
+      void openRecord(doc,ctx,entry,search.signal).catch(error=>{
+        console.warn('MI Planner could not open a journal search result.',error);
+        ctx.notify('기록을 열지 못했어요. 날짜를 확인하고 다시 찾으세요.');
+      });
+    } else entry.run();
   }
 
   input.addEventListener('input', reset);
   input.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229) {event.stopPropagation(); return;}
-    if (event.key === 'Escape') { event.preventDefault(); modal.close(); return; }
+    if (event.key === 'Escape' || searchKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) modal.close();
+      return;
+    }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      active += event.key === 'ArrowDown' ? 1 : -1;
-      draw();
+      if (!current.length) return;
+      select((active+(event.key==='ArrowDown' ? 1 : -1)+current.length)%current.length,true);
       selected = current[active];
     } else if (event.key === 'Enter') {
       event.preventDefault();
       choose(active);
     }
   });
+  list.addEventListener('mousemove',event=>{
+    const row = (event.target as Element).closest<HTMLElement>('[data-result]');
+    if (!row || Number(row.dataset.result)===active) return;
+    select(Number(row.dataset.result),false);
+    selected = current[active];
+  });
   list.addEventListener('click', event => {
     const result = (event.target as HTMLElement).closest<HTMLElement>('[data-result]');
     if (result) choose(Number(result.dataset.result));
   });
-  draw();
   modal.open();
-  input.focus();
+  input.focus({preventScroll:true});
+  openWithMotion(modal.modalEl);
   if (!linkIssue) loadBodies();
   loadIndex();
   function loadIndex() {
@@ -282,7 +398,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     stepEntries = [];
     pages.delete('Step');
     draw(true);
-    void getStepIndex(ctx.data).then(steps => {
+    void Promise.all([getStepIndex(ctx.data),loadTones(ctx.data)]).then(([steps]) => {
     if (!alive || token !== generation) return;
     stepEntries = steps.map(step => ({ key: step.step, group: 'Step', glyph: 'box', title: step.title, hint: step.hint,
       haystack: step.haystack, run: () => {

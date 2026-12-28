@@ -59,6 +59,19 @@ function originals() {
   return files;
 }
 
+test('undo a star restores the exact issue and linked journal bytes', async t => {
+  const files = originals();
+  const target = targets[0];
+  const before = target.text.replace('{"mi_type"', '{  "mi_type"').replaceAll('\n', '\r\n');
+  files.set(target.path, before);
+  const { ctx, data } = await fixture(t, files);
+  await actions(ctx).patchIssue(target.id, { mark: 'star' });
+  assert.match(files.get(target.path)!, /"mark":"star"/);
+  await data.undo();
+  assert.equal(files.get(target.path), before);
+  assert.equal(files.get(journal), text);
+});
+
 test('missing_filters_no_write', async t => {
   const { data, calls, files } = await fixture(t);
   assert.deepEqual(await loadFilters(data), { raw: null, value: empty });

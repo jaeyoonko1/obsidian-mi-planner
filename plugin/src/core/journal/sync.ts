@@ -4,7 +4,7 @@ import { appendLines, issueLine, linkedText, subtreeEnd, taskLines, unlinkText, 
 
 export function changedIssueFields(issue: Issue, before: TaskLine, after: TaskLine): Partial<Issue> {
   const fields: Partial<Issue> = {};
-  if (after.title && before.title !== after.title) fields.title = after.title;
+  if (before.title === issue.title && after.title && before.title !== after.title) fields.title = after.title;
   if (before.mark !== after.mark) {
     if (after.mark === '[x]') fields.status = 'done';
     else {
@@ -15,11 +15,21 @@ export function changedIssueFields(issue: Issue, before: TaskLine, after: TaskLi
   return fields;
 }
 
-export function rewriteLinks(doc: Document, issue: Issue, unlink = false): void {
+export function syncLinkedLine(line: Line, row: TaskLine, issue: Issue, previousTitle: string): void {
+  if (row.title === previousTitle && row.title !== issue.title) {
+    line.text = linkedText(row, issue);
+  } else if (row.mark !== markOf(issue)) {
+    // Preserve authored text, including the spacing around it and the link.
+    const offset = row.indent.length + row.bullet.length;
+    line.text = line.text.slice(0, offset) + markOf(issue) + line.text.slice(offset + row.mark.length);
+  }
+}
+
+export function rewriteLinks(doc: Document, issue: Issue, previousTitle = issue.title, unlink = false): void {
   for (const [index, row] of taskLines(doc.lines)) {
     if (row.id !== issue.id) continue;
     if (unlink) doc.lines[index].text = unlinkText(doc.lines[index].text);
-    else if (row.title !== issue.title || row.mark !== markOf(issue)) doc.lines[index].text = linkedText(row, issue);
+    else syncLinkedLine(doc.lines[index], row, issue, previousTitle);
   }
 }
 
@@ -32,7 +42,7 @@ export function takeLinks(doc: Document, issue: Issue, keepOnClear: boolean): Li
     if (original < endOfRemoved) continue;
     const index = original - offset;
     const end = subtreeEnd(doc.lines, index, row.indent);
-    if (keepOnClear && end > index + 1) {
+    if (keepOnClear && (end > index + 1 || row.title !== issue.title)) {
       doc.lines[index].text = unlinkText(doc.lines[index].text);
       continue;
     }
@@ -45,8 +55,16 @@ export function takeLinks(doc: Document, issue: Issue, keepOnClear: boolean): Li
 }
 
 export function addIssueLink(doc: Document, issue: Issue, blocks: readonly Line[][]): void {
-  const links = [...taskLines(doc.lines).values()].some(row => row.id === issue.id);
-  if (!links && !blocks.length) appendLines(doc, [issueLine(issue, doc.end)]);
-  for (const block of blocks) appendLines(doc, block);
+  let linked = [...taskLines(doc.lines).values()].some(row => row.id === issue.id);
+  if (!linked && !blocks.length) appendLines(doc, [issueLine(issue, doc.end)]);
+  for (const block of blocks) {
+    if (linked) {
+      // Returning to a day with a backlink must not duplicate it or discard a note or subtree.
+      if (block.length === 1 && taskLines(block).get(0)?.title === issue.title) continue;
+      block[0].text = unlinkText(block[0].text);
+    }
+    appendLines(doc, block);
+    linked = true;
+  }
   rewriteLinks(doc, issue);
 }

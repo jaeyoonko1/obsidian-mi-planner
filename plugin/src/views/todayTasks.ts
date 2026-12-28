@@ -1,58 +1,67 @@
 import { Menu } from 'obsidian';
 import { quickAdd } from '../actions';
 import type { Context, Issue } from '../contract';
-import { addDays } from '../core/dates';
+import { addDays, dDay } from '../core/dates';
 import { parseTaskTokens } from '../core/journal/promote';
 import { ISSUE_MARK_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { todayBucket, todayGroups, type TodayBucket } from '../core/today';
+import { ring } from '../ui/ring';
+import { issueTone } from '../ui/tones';
+import { M, play } from '../ui/spring';
 import { addRow, bindInline, editCell, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
-import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, dayName } from './today';
+import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, dayName, shortDate } from './today';
 import { command, showMenu } from '../ui/menu';
 import { bindIssueMenu, issueMenu } from './issueMenu';
 import { todayPlan } from './statusbar';
 
-const titles = { late:'지남', today:'오늘', soon:'3일 안에', later:'이후' };
+const titles = { late:'지남', today:'오늘', week:'이번 주', next:'다음 주', later:'나중에' };
 const buckets = Object.keys(titles) as TodayBucket[];
 const guide = '<b>~내일</b> 날짜  <b>@이름</b> 요청한 사람  <b>제품:이름</b>  <b>!</b> 긴급';
 const dateError = '날짜를 읽지 못했어요. ~내일이나 ~12/30처럼 적어 주세요';
 
-function when(issue: Issue, bucket: TodayBucket, today: string): string {
-  const {due, planned} = issue;
-  const date = dateLabel(due,today);
-  const late = `<span class="today-late">${date}</span>`;
-  if (bucket === 'late') return late;
-  if (bucket === 'today') return due && due !== today ? date + '까지' : '';
-  if (planned <= today) return date;
-  const deadline = due && due <= planned ? ', ' + (due < today ? late : due === planned ? '마감' : date + ' 마감') : '';
-  return dateLabel(planned,today) + deadline;
+function when({due,planned}: Issue, bucket: TodayBucket, today: string): string {
+  const date = planned > today ? planned : due;
+  if (bucket === 'late') return `${dDay(today,due)}일 지남`;
+  if (!date || date === today) return '';
+  const label = (dDay(date,today) ?? 0) < 7 ? dateLabel(date,today) : shortDate(date);
+  return planned && planned <= today ? label + '까지' : label;
 }
 
-function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context, step: string, done: boolean) {
+function pop(row: HTMLElement) {
+  const circle = row.querySelector('.mi-ring')!;
+  play(circle, [{transform:'scale(.55)'}, {transform:'scale(1)'}], M.pop);
+  const check = row.querySelector('.mi-ring[data-status=done] path');
+  if (check) play(check, [{strokeDasharray:10,strokeDashoffset:10}, {strokeDasharray:10,strokeDashoffset:0}], M.size);
+}
+
+function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context, step: string, done: boolean, tone: number) {
   const status = ISSUE_STATUS_LABELS[done ? 'done' : issue.status];
   const meta = [!done && issue.status !== 'todo' && status, issue.assignee !== ctx.me && issue.assignee,
     issue.requester && issue.requester + ' 요청', step].filter(Boolean).join(' · ');
   const mark = issue.mark && ISSUE_MARK_LABELS[issue.mark];
-  const date = when(issue,bucket,ctx.today);
+  const date = done ? '' : when(issue,bucket,ctx.today);
   row.title = issue.id + ' · ' + issue.title;
   row.ariaLabel = [issue.title, status, mark, issue.assignee, issue.requester && issue.requester+' 요청', step,
-    date.replace(/<[^>]*>/g,'') || '오늘'].filter(Boolean).join(', ');
+    date || titles[bucket]].filter(Boolean).join(', ');
   row.classList.toggle('done',done);
   row.dataset.iss = issue.id;
   row.dataset.bucket = bucket;
   row.dataset.planned = issue.planned;
-  row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-a="toggle" tabindex="-1" aria-label="${done?'완료 해제':'완료'}">${icon('ok')}</button></span>
-    <span class="today-text" role="gridcell"><span class="today-title">${esc(issue.title)}</span>
-      ${mark ? `<span class="today-mark ${issue.mark}" role="img" aria-label="${mark}" title="${mark}">${issue.mark === 'star' ? icon('star') : '!'}</span>` : ''}
+  row.draggable = true;
+  row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-a="toggle" tabindex="-1" aria-label="${done?'완료 해제':'완료'}">${ring(done ? 'done' : issue.status, tone)}</button></span>
+    <span class="today-text" role="gridcell"><span class="today-name"><span class="today-title">${esc(issue.title)}</span>
+      ${mark ? `<span class="today-mark ${issue.mark}" role="img" aria-label="${mark}" title="${mark}">${issue.mark === 'star' ? '★' : '!'}</span>` : ''}</span>
       ${meta ? `<small>${esc(meta)}</small>` : ''}</span>
     <span class="today-end" role="gridcell"><span class="today-actions">
-      <button type="button" data-a="tomorrow" tabindex="-1" title="내일로  T" aria-label="내일로 미루기">${icon('move')}</button>
+      <button type="button" data-a="tomorrow" tabindex="-1" title="하루 미루기  T" aria-label="하루 미루기">${icon('move')}</button>
       <button type="button" data-a="menu" tabindex="-1" title="더 보기" aria-label="할 일 메뉴" aria-haspopup="menu">${icon('more')}</button></span>
-      <span class="today-when">${date}</span></span>`;
+      <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}">${esc(date)}</span></span>`;
   icons(row);
 }
 
-export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSignal, flush: () => Promise<void>, report: (error: unknown) => void) {
+export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSignal, flush: () => Promise<void>,
+  report: (error: unknown) => void) {
   const doc = view.ownerDocument;
   const list = view.querySelector<HTMLElement>('[data-tasks]')!;
   const scopeButton = view.querySelector<HTMLButtonElement>('[data-a=scope]')!;
@@ -63,29 +72,36 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   let selected = '';
   let names = new Map<string,string>();
   const leaving = new Map<string, Issue>();
+  const completed = new Set<string>();
+  let open = new Set<string>();
+  let day = ctx.today;
+  let mounted = false;
   const pending = new Set<string>();
   const nodes = new Map<string, HTMLElement>();
   const stamps = new Map<string, string>();
   const quick = `<div class="today-quick today-row">
-    ${icon('plus')}<input id="qa" placeholder="새 할 일" aria-label="새 할 일" autocomplete="off" aria-describedby="today-hint">
+    <button type="button" data-a="expand-add" aria-label="자세히 추가" aria-expanded="false">${icon('plus')}</button>
+    <input id="qa" placeholder="새 할 일" aria-label="새 할 일" autocomplete="off" aria-describedby="today-hint">
     <button type="button" data-a="details" aria-haspopup="menu" aria-label="추가 옵션" title="추가 옵션">${icon('more')}</button>
     <div id="today-hint" class="today-hint" role="status">${guide}</div></div>
     <div class="today-compose" hidden>${addRow('이슈 추가')}<button type="button" data-a="close-add">접기</button></div>
     <div class="today-empty" hidden></div>`;
   list.innerHTML = buckets.map(key => `<section data-group="${key}">
-    <div class="today-section"><span>${titles[key]}<small></small></span>
+    <div class="today-section"><span>${titles[key]}</span>
     ${key === 'later' ? '<button type="button" data-a="collapse">접기</button>' : ''}</div>
     <div role="grid" aria-label="${titles[key]}"></div>
-    ${key === 'today' ? quick : ''}${key === 'late' || key === 'later' ? '<button type="button" class="today-more" data-a="more" hidden></button>' : ''}
-    </section>`).join('');
+    ${key === 'late' || key === 'later' ? '<button type="button" class="today-more" data-a="more" hidden></button>' : ''}
+    ${key === 'today' ? quick : ''}</section>`).join('');
   icons(list);
   const input = list.querySelector<HTMLInputElement>('#qa')!;
   const hint = list.querySelector<HTMLElement>('.today-hint')!;
   const empty = list.querySelector<HTMLElement>('.today-empty')!;
   const compose = list.querySelector<HTMLElement>('.today-compose')!;
+  const expandAdd = list.querySelector<HTMLButtonElement>('[data-a=expand-add]')!;
   const sections = buckets.map(key => {
     const section = list.querySelector<HTMLElement>(`[data-group="${key}"]`)!;
     return {key,section,head:section.querySelector<HTMLElement>('.today-section')!, grid:section.querySelector<HTMLElement>('[role=grid]')!,
+      collapse:section.querySelector<HTMLButtonElement>('[data-a=collapse]'),
       expand:section.querySelector<HTMLButtonElement>('.today-more')};
   });
   const rows = () => [...list.querySelectorAll<HTMLElement>('[data-iss]')];
@@ -106,13 +122,26 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     if (signal.aborted) return;
     const active = doc.activeElement?.closest<HTMLElement>('[data-iss]');
     const focused = active && list.contains(active) ? active : null;
-    const before = focused ? rows() : [];
+    const before = rows();
+    const origin = list.getBoundingClientRect().top;
+    const positions = new Map(before.map(row => [row, { top:row.offsetTop, y:row.getBoundingClientRect().top - origin }]));
+    const hits: HTMLElement[] = [];
     const editing = list.querySelector('[data-inline-editor]')?.closest<HTMLElement>('[data-iss]');
     const all = [...ctx.data.issues.values()];
+    // Files have a plan date but no completion date. Keep observed completions until midnight.
+    if (day !== ctx.today) { day = ctx.today; completed.clear(); leaving.clear(); open.clear(); }
+    for (const id of completed) if (ctx.data.issues.get(id)?.status !== 'done') completed.delete(id);
+    const previous = open;
+    open = new Set();
+    for (const issue of all) {
+      if (issue.status !== 'done') open.add(issue.id);
+      else if (previous.has(issue.id)) completed.add(issue.id);
+    }
     for (const id of leaving.keys()) {
       if (!pending.has(id) && ctx.data.issues.get(id)?.status !== 'done') leaving.delete(id);
     }
-    const groups = todayGroups(leaving.size ? all.map(i => leaving.get(i.id) ?? i) : all, ctx.today, ctx.me, scope);
+    const issues = leaving.size ? all.map(i => leaving.get(i.id) ?? i) : all;
+    const groups = todayGroups(issues,ctx.today,ctx.me,scope,completed);
     const planned = todayPlan(ctx);
     scopeButton.title = `오늘 계획 ${planned.length} · 남음 ${planned.filter(i => i.status !== 'done').length}`;
     const keep = new Set<string>();
@@ -120,20 +149,17 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const caption = scopeButton.querySelector('span')!;
     if (caption.textContent !== label) caption.textContent = label;
     view.querySelector('.today-scroll')!.classList.toggle('today-marked',scope.marked);
-    for (const {key,section,head,grid,expand} of sections) {
+    for (const {key,section,head,grid,expand,collapse} of sections) {
       const group = groups[key];
       const held = editing?.parentElement === grid;
-      const count = group.filter(i => !leaving.has(i.id)).length;
       const collapsed = key === 'later' && !later && !held;
       section.hidden = key !== 'today' && !group.length && !held;
-      head.hidden = collapsed;
-      const size = head.querySelector('small')!;
-      if (size.textContent !== String(count || '')) size.textContent = String(count || '');
+      head.title = `${titles[key]} ${group.length}개`;
+      if (collapse) collapse.hidden = collapsed;
       const cut = key === 'late' && !more && group.length > 5;
       if (expand) {
         expand.hidden = !(cut || collapsed);
-        const text = cut ? `${group.length-5}개 더 보기` : `이후 ${count}개 보기`;
-        if (expand.textContent !== text) expand.textContent = text;
+        expand.textContent = `${group.length - (cut ? 5 : 0)}개 더 보기`;
       }
       const visible = collapsed ? [] : cut ? group.slice(0,5) : group;
       const wanted = new Set(visible.map(i=>i.id));
@@ -157,10 +183,12 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
           nodes.set(id,row);
         }
         const step = names.get(issue.step) ?? '';
-        const done = leaving.has(id);
-        const stamp = JSON.stringify([key,issue.title,issue.status,issue.mark,issue.assignee,issue.requester,step,issue.due,issue.planned,done]);
+        const done = leaving.has(id) || issue.status === 'done';
+        const tone = issueTone(ctx.data,issue);
+        const stamp = JSON.stringify([key,tone,ctx.today,issue.title,issue.status,issue.mark,issue.assignee,issue.requester,step,issue.due,issue.planned,done]);
         if (stamps.get(id) !== stamp) {
-          paint(row, issue, key, ctx, step, done);
+          if (mounted && (!stamps.has(id) || row.classList.contains('done') !== done || row.dataset.planned !== issue.planned)) hits.push(row);
+          paint(row, issue, key, ctx, step, done, tone);
           stamps.set(id,stamp);
         }
         if (cursor !== row) grid.insertBefore(row,cursor);
@@ -173,7 +201,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       nodes.delete(id);
       stamps.delete(id);
     }
-    empty.hidden = !!(groups.late.length || groups.today.length);
+    empty.hidden = buckets.some(key => groups[key].length);
     if (!empty.hidden) {
       const finished = all.some(i=>i.level==='issue' && i.status==='done' && (scope.all || !i.assignee || i.assignee===ctx.me));
       empty.innerHTML = scope.marked ? '<p>중요하거나 긴급한 일이 없어요</p>' : finished ?
@@ -195,6 +223,19 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       if (next) select(next, next === focused);
       else scopeButton.focus({preventScroll:true});
     }
+    if (mounted && list.getClientRects().length) {
+      const targets = rows().map(row => ({row, top:row.offsetTop}));
+      for (const {row,top} of targets) {
+        const old = positions.get(row);
+        if (old?.top === top) continue;
+        for (const animation of row.getAnimations()) if (animation.id === 'task-move') animation.cancel();
+        const from = old ? {transform:`translateY(${old.y - top}px)`} :
+          {transform:'translateY(calc(var(--jr-u) * -10))',opacity:0};
+        play(row, [from, {transform:'none',opacity:1}], M.move, 'task-move');
+      }
+      hits.forEach(pop);
+    }
+    mounted = true;
   }
   function remember() {
     draw();
@@ -272,16 +313,18 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
         if (current.status === 'done') patch({status:prior?.status ?? 'todo'},'다시 열었어요');
         else patch({status:'done'},'완료했어요');
       },
-      tomorrow(current = issue) {
+      tomorrow(current = issue, byDay = false) {
         if (current.status === 'done') return;
-        const next = addDays(ctx.today,1);
+        const base = byDay && current.planned > ctx.today ? current.planned : ctx.today;
+        const next = addDays(base,1);
         if (current.planned === next) return ctx.notify('이미 내일로 잡혀 있어요');
-        const message = (current.planned || current.due) > next || !current.planned && !current.due ? '내일 하기로 했어요' :
+        const message = base !== ctx.today ? `${shortDate(next)}로 미뤘어요. 마감일은 그대로예요` :
+          (current.planned || current.due) > next || !current.planned && !current.due ? '내일 하기로 했어요' :
           current.due && current.due < next ? '내일로 미뤘어요. 마감일은 그대로예요' : '내일로 미뤘어요';
         const order = rows();
         const index = order.indexOf(row);
         const neighbor = order[index+1] ?? order[index-1];
-        if (neighbor && todayBucket(current,ctx.today) !== 'soon') select(neighbor);
+        if (neighbor && todayBucket(current,ctx.today) !== todayBucket({...current,planned:next},ctx.today)) select(neighbor);
         patch({planned:next},message);
       },
       inspect: () => inspect(ctx,issue),
@@ -306,15 +349,21 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const issue = ctx.data.issues.get(eventTarget(event,'[data-iss]')?.dataset.iss ?? '');
     if (issue && !eventTarget(event,'button, [data-inline-editor]')) inspect(ctx,issue);
   },{signal});
+  function expandDetails() {
+    compose.hidden = false;
+    expandAdd.ariaExpanded = 'true';
+    inline.focusAdd();
+  }
   list.addEventListener('click',event=>{
     const button = eventTarget(event,'button');
     const action = button?.dataset.a;
     if (button && action === 'details') {
       const menu = new Menu();
-      command(menu,'자세히 추가',()=>{compose.hidden = false; inline.focusAdd();});
+      command(menu,'자세히 추가',expandDetails);
       showMenu(menu,button);
     }
-    if (action === 'close-add') { compose.hidden = true; input.focus(); }
+    if (action === 'expand-add') expandDetails();
+    if (action === 'close-add') { compose.hidden = true; expandAdd.ariaExpanded = 'false'; input.focus(); }
     if (action === 'more' || action === 'collapse') {
       const late = button!.closest('[data-group=late]');
       if (late) more = true;
@@ -333,11 +382,12 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     if (event.detail > 1) return;
     const run = actions(row,issue);
     if (action === 'toggle') run.toggle();
-    if (action === 'tomorrow') run.tomorrow();
+    if (action === 'tomorrow') run.tomorrow(issue,true);
   },{signal});
   const root = view.closest<HTMLElement>('.mi-root') ?? view;
   root.addEventListener('keydown',event=>{
-    if (typing(event) || event.ctrlKey || event.metaKey || event.altKey || !view.querySelector('.today-list')?.getClientRects().length) return;
+    if (typing(event) || event.ctrlKey || event.metaKey || event.altKey || view.dataset.todo === 'closed' || !list.getClientRects().length) return;
+    if (event.target === root && view.dataset.view === 'month') return;
     const row = eventTarget(event,'[data-iss]');
     if (event.target !== root && (!row || event.target !== row || !list.contains(row))) return;
     const key = event.key.toLowerCase();
@@ -356,7 +406,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       else if (key === 'enter' && event.shiftKey) ctx.open('note',[...ctx.data.notes.values()].find(n=>n.issue===issue.id)?.id ?? issue.id);
       else if (key === 'enter') run.inspect();
       else if (key === ' ' || key === 'x') { if (!event.repeat) run.toggle(); }
-      else if (key === 't' || event.code === 'KeyT') run.tomorrow();
+      else if (key === 't' || event.code === 'KeyT') run.tomorrow(issue,true);
       else if (key === 'delete') { if (!event.repeat) run.remove(); }
       else return;
     } else return;
@@ -386,10 +436,14 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   input.addEventListener('keydown',event=>{
     if (composing || event.isComposing || event.keyCode === 229 || input.readOnly) return;
     if (event.key === 'Escape') {
+      const overlay = view.classList.contains('jr-overlay');
+      if (overlay && !input.value) return;
+      event.preventDefault();
+      event.stopPropagation();
       input.value = '';
       updateHint();
+      if (overlay) return;
       (nodes.get(selected) ?? list.querySelector<HTMLElement>('[data-iss]') ?? scopeButton).focus();
-      event.stopPropagation();
       return;
     }
     if (!input.value && ['ArrowUp','ArrowDown'].includes(event.key)) {
@@ -413,5 +467,6 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     },report).finally(()=>{input.readOnly = false;});
   },{signal});
   draw();
-  return {draw, focus:()=>input.focus(), names(value: Map<string,string>) { names = value; draw(); }};
+  return {draw, focus:()=>input.focus(),
+    names(value: Map<string,string>) { names = value; draw(); }};
 }

@@ -1,5 +1,15 @@
-// Inline paths from design/aurora/mi-aurora-mockup.html, scoped to the owning editor.
+// Journal and note glyphs use their respective mockups.
 const paths = {
+  more: '<path d="M6 9l6 6 6-6"/>',
+  task: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  grid: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M3 9h18M3 15h18"/>',
+  bold: '<path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/>',
+  italic: '<path d="M19 4h-9M14 20H5M15 4 9 20"/>',
+  underline: '<path d="M6 4v6a6 6 0 0 0 12 0V4M4 20h16"/>',
+  strike: '<path d="M16 4H9a3 3 0 0 0-2.83 4M14 12a4 4 0 0 1 0 8H6M4 12h16"/>',
+  marker: '<path d="m9 11-6 6v3h9l3-3m7-5-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
+  outdent: '<path d="M21 12H11M21 18H11M21 6H11M7 8l-4 4 4 4"/>',
+  indent: '<path d="M21 12H11M21 18H11M21 6H11M3 8l4 4-4 4"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
   file: '<path d="M7 3h7l5 5v11a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z"/><path d="M14 3v5h5"/>',

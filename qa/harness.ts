@@ -1,11 +1,30 @@
+import { ignoreRendererError } from './rendererErrors';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, expect, type Browser, type Page, type TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
+import * as playwright from '../plugin/node_modules/@playwright/test/index.mjs';
+import type { Browser, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import type { App, MetadataCache, TFile } from '../plugin/node_modules/obsidian/obsidian';
 import { launchObsidian } from '../tools/launch-obsidian.mjs';
 import { repo } from '../tools/vault-fixtures.mjs';
 
-export { expect, test } from '../plugin/node_modules/@playwright/test/index.mjs';
+const { chromium, expect, test } = playwright as typeof import('../plugin/node_modules/@playwright/test/index.js');
+export { expect, test };
+
+const monitors = new WeakMap<Page, Set<(error: Error) => void>>();
+
+export function onRendererError(page: Page, report: (error: Error) => void, source: 'obsidian' | 'reference' = 'obsidian') {
+  let listeners = monitors.get(page);
+  if (!listeners) {
+    const info = test.info();
+    listeners = new Set();
+    monitors.set(page, listeners);
+    page.on('pageerror', error => {
+      if (source === 'obsidian' && ignoreRendererError(error, info.annotations)) return;
+      for (const listener of listeners!) listener(error);
+    });
+  }
+  listeners.add(report);
+}
 
 // Selection-only tests exercise the optional dock a user has explicitly opened.
 export async function openInspectorDock(page: Page) {
@@ -124,7 +143,7 @@ export function createStartupDiagnostics() {
     if (windows.has(page)) return;
     windows.set(page, windows.size + 1);
     mark('window:observed', page);
-    page.on('pageerror', error => {
+    onRendererError(page, error => {
       errors.push(error.message);
       mark('pageerror', page, { message: error.message, stack: error.stack });
     });
@@ -169,7 +188,7 @@ export function createStartupDiagnostics() {
 export type StartupDiagnostics = ReturnType<typeof createStartupDiagnostics>;
 
 export type DesktopApp = App & {
-  commands: { commands: Record<string, { name: string }> };
+  commands: { commands: Record<string, { name: string }>; executeCommandById(id: string): boolean };
   plugins: { plugins: Record<string, { manifest: { id: string; version: string } }> };
   metadataCache: MetadataCache & { initialized: boolean; isCacheClean(): boolean };
 };
@@ -179,6 +198,24 @@ declare global {
     app?: DesktopApp;
     require: (module: 'electron') => { ipcRenderer: { sendSync(channel: 'version'): string } };
   }
+}
+
+export const journal = (page: Page) => page.locator('.mod-root .view.mi-jr:not(.mi-ghost):visible');
+
+// A departing sheet can still be visible and contain a second copy of every row.
+export async function settleJournal(page: Page) {
+  await expect(journal(page).locator('.mi-ghost, .jr-leaving')).toHaveCount(0);
+  await expect.poll(() => journal(page).evaluate(root =>
+    [root, ...root.querySelectorAll('.jr-sheet:not([hidden]), .jr-head h1, .jr-day:not([hidden])')]
+      .flatMap(el => el.getAnimations()).filter(a => a.playState === 'running').length
+  )).toBe(0);
+}
+
+export async function openJournal(page: Page, view: 'day' | 'week' | 'month') {
+  const command = view === 'day' ? 'today' : view;
+  expect(await page.evaluate(id => window.app!.commands.executeCommandById('mi-planner:' + id), command)).toBe(true);
+  await expect(journal(page)).toHaveAttribute('data-view', view);
+  await settleJournal(page);
 }
 
 export async function copyBuiltPlugin(vault: string): Promise<void> {
@@ -202,6 +239,7 @@ export async function withIsolatedVault(
   const vault = join(root, name);
   const rendererRequests: string[] = [];
   const rendererDiagnostics: string[] = [];
+  const pageErrors: string[] = [];
   let run: Awaited<ReturnType<typeof launchObsidian>> | undefined;
   let browser: Browser | undefined;
   try {
@@ -211,10 +249,15 @@ export async function withIsolatedVault(
     run = await launchObsidian(vault);
     browser = await chromium.connectOverCDP(run.endpoint);
     const context = browser.contexts()[0];
-    if (diagnostics) {
-      context.on('page', diagnostics.observe);
-      for (const openPage of context.pages()) diagnostics.observe(openPage);
-    }
+    const observe = (page: Page) => {
+      diagnostics?.observe(page);
+      onRendererError(page, error => {
+        rendererDiagnostics.push(error.message);
+        pageErrors.push(error.stack || error.message);
+      });
+    };
+    context.on('page', observe);
+    for (const openPage of context.pages()) observe(openPage);
     context.on('request', request => {
       const url = new URL(request.url());
       if (['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) && url.hostname !== '127.0.0.1') {
@@ -229,10 +272,9 @@ export async function withIsolatedVault(
         rendererDiagnostics.push(message.text());
       }
     });
-    page.on('pageerror', error => rendererDiagnostics.push(error.message));
     await page.waitForFunction(vaultName => {
       const app = window.app;
-      return app?.vault?.getName() === vaultName && app.workspace?.layoutReady;
+      return app !== undefined && app.vault?.getName() === vaultName && app.workspace?.layoutReady;
     }, name, { timeout: 45_000 });
     if (diagnostics) {
       diagnostics.mark('main:layout-ready', page);
@@ -275,6 +317,7 @@ export async function withIsolatedVault(
   }
   expect(run?.externalRequests).toEqual([]);
   expect(rendererRequests).toEqual([]);
+  expect(pageErrors, 'Unexpected renderer errors').toEqual([]);
   if (diagnostics) expect(diagnostics.errors, 'Startup page errors across all windows').toEqual([]);
 }
 
@@ -289,7 +332,7 @@ export async function measurePlan(page: Page, path: string, rowCount: number, ru
     const marker = / \| O22-\d{3} \|/g;
     if ([...source.matchAll(marker)].length !== 1) throw new Error(`Expected one editable O-22 cell in ${path}`);
 
-    const samples = [];
+    const samples: number[] = [];
     for (let run = 0; run <= runs; run++) {
       const cell = ` | O22-${String(run + 1).padStart(3, '0')} |`;
       const next = source.replace(marker, cell);

@@ -2,7 +2,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page } from '../plugin/node_modules/@playwright/test/index.mjs';
 import { issued, main, nav } from './auroraHarness';
-import { openInspectorDock, expect, test } from './harness';
+import { openJournal, openInspectorDock, expect, test } from './harness';
 import { boardUI, isolatedBoards, issueHashes, read, readBoard, restartBoards, shared } from './wp24-boardHelpers';
 import { repo } from '../tools/vault-fixtures.mjs';
 
@@ -20,7 +20,7 @@ const titleExists = async (vault: string, text: string) => {
   }
   return '';
 };
-const open = (page: Page, kind: string) => nav(page).locator(`[data-nav=${kind}]`).click();
+const open = (page: Page, kind: string) => kind === 'week' || kind === 'month' ? openJournal(page, kind) : nav(page).locator(`[data-nav=${kind}]`).click();
 
 async function add(scope: Locator, vault: string, text: string): Promise<string> {
   const open = scope.locator('[data-inline-open]');
@@ -79,14 +79,21 @@ test('WP38 inline matrix', async ({}, info) => {
     await expect(cell(center, id, 'title')).toHaveText('제목 바로 수정');
 
     await open(page, 'week');
-    await center.locator('[data-week-date="2026-12-17"]').click();
-    for (const [filter, field] of [['p', 'planned'], ['d', 'due']]) {
-      await center.locator(`[data-w=${filter}]`).click();
-      const created = await add(center, vault, '주간 바로 입력 ' + filter);
-      expect(await read(vault, path(created))).toContain(`${field}: "2026-12-17"`);
-    }
+    await center.locator('.jr-day[data-day="2026-12-17"] [data-jr-open]').click();
+    await expect(center.locator('.mi-jr')).toHaveAttribute('data-ref', 'day:2026-12-17');
+    await center.locator('[data-jr-view=week]').click();
+    await expect(center.locator('.mi-jr')).toHaveAttribute('data-view', 'week');
+    if (await center.locator('.jr-pane').isHidden()) await center.locator('[data-jr-todo]').click();
+    if (await form.isHidden()) await center.locator('[data-a=expand-add]').click();
+    const weeklyPlan = await add(form, vault, '주간 바로 입력 계획');
+    expect(fieldValue(await read(vault, path(weeklyPlan)), 'planned')).toBe('2026-12-15');
+    await form.locator('[data-inline-input=due]').fill('2026-12-17');
+    const weekly = await add(form, vault, '주간 바로 입력 납기');
+    const file = await read(vault, path(weekly));
+    expect(fieldValue(file, 'planned')).toBe('2026-12-15');
+    expect(fieldValue(file, 'due')).toBe('2026-12-17');
     await open(page, 'month');
-    const friday = center.locator('[data-day="2026-12-18"]');
+    const friday = center.locator('.mog [data-day="2026-12-18"]');
     await friday.hover();
     await friday.locator('[data-issues-day]').click();
     const monthly = await add(center.locator('[data-day-panel]'), vault, '월간 바로 입력');
@@ -107,6 +114,7 @@ test('WP38 inline matrix', async ({}, info) => {
     const linked = await add(issued(page), vault, '상세 하위 바로 입력');
     expect(await read(vault, path(linked))).toContain(`parent: "[[${shared}]]"`);
     await open(page, 'today');
+    if (await center.locator('.jr-pane').isHidden()) await center.locator('[data-jr-todo]').click();
     await center.locator('[data-a=scope]').click();
     await page.locator('.menu:visible').getByText('중요·긴급만 보기',{exact:true}).click();
     const step = center.locator('.today-step').first();

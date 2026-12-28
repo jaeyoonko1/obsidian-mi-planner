@@ -1,4 +1,4 @@
-.mi-root, :is(.mi-toc-native, .mi-office, .mi-office-card, .pptx-presenter, .pptx-color-popup, .pptx-find-results, .pptx-context-toolbar), .mi-setting-segment, .notice:has(.mi-undo-toast) {
+.mi-root, :is(.mi-toc-native, .mi-office, .mi-office-card, .pptx-presenter, .pptx-color-popup, .pptx-find-results, .pptx-context-toolbar), .mi-setting-segment {
   --mi-fs: 13px;
   --mi-t-sm: calc(var(--mi-fs) * 12 / 13);
   --mi-h-sm: calc(var(--mi-fs) * 24 / 13);
@@ -235,7 +235,7 @@
   --mi-primary-hover: color-mix(in srgb, var(--mi-primary-bg) 94%, #fff);
 }
 
-body:not(:focus-within) .mi-root {
+body:not(.is-focused) .mi-root {
   --mi-sel: color-mix(in srgb, var(--mi-muted) 18%, transparent);
 }
 
@@ -300,3 +300,8 @@ body:not(:focus-within) .mi-root {
 .theme-dark :is(.mi-root, .mi-explorer-icon, .workspace-tab-header-inner-icon[data-note-icon]) {
   --mi-note-lightness: 80%;
 }
+
+/* One unit of the journal design. Wide windows at 100% scaling enlarge type and spacing together. */
+.mi-root, .mi-palette, .mi-find { --mi-wide: 1; --jr-u: calc(var(--mi-fs, 13px) / 13 * var(--mi-wide)); }
+@media (min-width: 2400px) { .mi-root, .mi-palette, .mi-find { --mi-wide: 1.25; } }
+@media (min-width: 3300px) { .mi-root, .mi-palette, .mi-find { --mi-wide: 1.6; } }

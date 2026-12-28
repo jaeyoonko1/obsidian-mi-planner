@@ -6,6 +6,7 @@ import { esc } from '../util/dom';
 
 export type InlineField = 'title' | 'status' | 'assignee' | 'planned' | 'due' | 'priority';
 export type InlineOptions = {
+  titleFocus?: HTMLElement
   defaults: () => Partial<Issue>
   create: (values: Partial<Issue>) => Promise<Issue>
   saved: (id: string) => void
@@ -149,7 +150,8 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     savedDrafts.delete(current.id + '/' + current.field);
     current.box.replaceWith(current.button);
     const active = doc.activeElement;
-    if (restoreFocus && (hadFocus || active === doc.body)) current.button.focus({ preventScroll: true });
+    const target = current.field === 'title' && options.titleFocus || current.button;
+    if (restoreFocus && (hadFocus || active === doc.body)) target.focus({ preventScroll: true });
     if (id) options.saved(id);
     idle();
     if (restoreFocus && !current.button.isConnected &&

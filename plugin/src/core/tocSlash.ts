@@ -32,7 +32,7 @@ const commands = [
   ['h3','제목','제목 3','H3','heading 3 h3'],
   ['bullet','목록','글머리 목록','•','bullet list'],
   ['number','목록','번호 목록','1.','numbered list'],
-  ['check','목록','할일 체크박스','☐','todo check checkbox task','[ ]'],
+  ['check','목록','할 일 체크박스','☐','todo check checkbox task','[ ]'],
   ['table','블록','표','▦','table excel','3×3'],
   ['code','블록','코드 블록','</>','code block'],
   ['quote','블록','인용','❝','quote'],

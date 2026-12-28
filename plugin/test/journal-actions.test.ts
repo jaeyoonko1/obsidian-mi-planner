@@ -4,6 +4,7 @@ import { actions, commitJournal, promote, quickAdd } from '../src/actions';
 import type { Context, Data, Issue, Note, RecordFields, Write } from '../src/contract';
 import { joinDocument, journalPath, newJournal, splitDocument, taskLines } from '../src/core/journal/link';
 import { parseTaskTokens } from '../src/core/journal/promote';
+import { todayGroups } from '../src/core/today';
 import { assertCurrent } from '../src/data/conflict';
 
 const today = '2026-12-15';
@@ -201,7 +202,7 @@ test('quick add creates a journal without inheriting hidden defaults; creating a
   const first = await quickAdd(ctx, '빠른 추가 @합성인 ~내일 ! 제품:합성P');
   assert.equal(history.length, 1);
   assert.match(files.get(firstPath)!, /^---\nmi_type: journal\nmi_id: jr\/2026-12-15\n---\n- \[!\] 빠른 추가 \[\[T-0001\]\]\n$/);
-  const second = await quickAdd(ctx, '다음 할일');
+  const second = await quickAdd(ctx, '다음 할 일');
   assert.equal(first.requester, '합성인');
   assert.equal(first.fields.f_product, '합성P');
   assert.equal(second.requester, '');
@@ -212,6 +213,41 @@ test('quick add creates a journal without inheriting hidden defaults; creating a
   assert.equal(fieldsOf(files.get(note.path)!).mi_issue, second.id);
   assert.deepEqual(JSON.parse(files.get('MI/.mi/ids.json')!), { T: 2, N: 1 });
   await assert.rejects(ctx.newNote('합성 노트', second.id, '분류'), /같은 이름/);
+});
+
+test('adding for today, deferring and undoing keep one list row and one journal link', async () => {
+  const { ctx, files } = fixture();
+  const issue = await quickAdd(ctx, '합성 확인 ~내일');
+  const groups = () => todayGroups([...ctx.data.issues.values()], today, ctx.me, {all:false, marked:false});
+  assert.deepEqual(groups().today.map(i => i.id), [issue.id]);
+  await ctx.patchIssue(issue.id, { planned: tomorrow });
+  assert.deepEqual(groups().today, []);
+  assert.deepEqual(groups().week.map(i => [i.id,i.due]), [[issue.id,tomorrow]]);
+  assert.match(files.get(nextPath)!, /합성 확인/);
+  await ctx.data.undo();
+  assert.deepEqual(groups().week, []);
+  assert.deepEqual(groups().today.map(i => [i.id,i.due]), [[issue.id,tomorrow]]);
+  assert.equal(files.has(nextPath), false);
+  assert.equal(files.get(firstPath), newJournal(today) + '- [ ] 합성 확인 [[T-0001]]\n');
+});
+
+test('quick add writes the selected plan and its journal together, keeping explicit deadlines', async () => {
+  const { ctx, files, history } = fixture();
+  const issue = await quickAdd(ctx, '선택한 날 ~오늘', 'star', tomorrow);
+  assert.equal(issue.planned, tomorrow);
+  assert.equal(issue.due, today);
+  assert.equal(files.has(firstPath), false);
+  assert.equal(files.get(nextPath), newJournal(tomorrow) + '- [*] 선택한 날 [[T-0001]]\n');
+  assert.equal(history.length, 1);
+});
+
+test('quick add without a plan can set just the deadline or leave both dates empty', async () => {
+  const { ctx, history } = fixture();
+  const due = await quickAdd(ctx, '납기만', '', '', tomorrow);
+  const undated = await quickAdd(ctx, '날짜 없음', '', '');
+  assert.deepEqual([due.planned,due.due,undated.planned,undated.due], ['',tomorrow,'','']);
+  assert.equal(ctx.data.journals.size, 0);
+  assert.equal(history.length, 2);
 });
 
 test('quick add in the marked scope keeps the issue visible and gives explicit urgency precedence', async () => {
@@ -226,7 +262,7 @@ test('quick add in the marked scope keeps the issue visible and gives explicit u
   assert.equal(files.get(firstPath), newJournal(today) + '- [*] 중요 검증 [[T-0001]]\n- [!] 긴급 검증 [[T-0002]]\n');
 });
 
-test('inserting a link uses the indexed title and mark and retains only one link per saved day', async () => {
+test('inserting a link preserves prose, uses the indexed mark and retains one link per day', async () => {
   const { ctx, files, history } = fixture();
   const issue = await ctx.createIssue({ title: '정식 제목', planned: today, status: 'hold', mark: 'star', due: today });
   const previous = files.get(firstPath);
@@ -234,14 +270,52 @@ test('inserting a link uses the indexed title and mark and retains only one link
   const count = history.length;
   await commitJournal(ctx, nextPath, null, after);
   assert.equal(history.length, count + 1);
-  assert.equal(files.get(firstPath), `${newJournal(today)}- [*] 정식 제목\n`);
-  assert.equal(files.get(nextPath), `${newJournal(tomorrow)}- [*] 정식 제목 [[${issue.id}]]\n- [ ] 중복 텍스트\n`);
+  // What was written on an earlier day stays linked, today included.
+  assert.equal(files.get(firstPath), `${newJournal(today)}- [*] 정식 제목 [[${issue.id}]]\n`);
+  assert.equal(files.get(nextPath), `${newJournal(tomorrow)}- [*] 임시 제목 [[${issue.id}]]\n- [ ] 중복 텍스트\n`);
   assert.equal(ctx.data.issues.get(issue.id)?.planned, tomorrow);
   assert.equal(ctx.data.issues.get(issue.id)?.due, today);
   assert.equal(ctx.data.issues.get(issue.id)?.status, 'hold');
   await ctx.data.undo();
   assert.equal(files.get(firstPath), previous);
   assert.equal(files.has(nextPath), false);
+});
+
+test('only prior mirrors sync titles, while all linked rows sync marks without losing prose', async () => {
+  const {ctx,files,set} = fixture();
+  const issue = await ctx.createIssue({title:'확인',planned:today});
+  const earlier = journalPath('2026-12-14');
+  const prose = newJournal('2026-12-14') + '- [ ]  회신: **재측정**  [['+issue.id+']]  \r\n';
+  set(earlier,prose);
+  const mirror = files.get(firstPath)!;
+  set(nextPath,mirror.replace(today,tomorrow));
+  const changed = prose.replace('재측정','추가 측정').replace('[ ]','[x]');
+  await commitJournal(ctx,earlier,prose,changed);
+  assert.equal(ctx.data.issues.get(issue.id)?.title,'확인');
+  assert.equal(ctx.data.issues.get(issue.id)?.status,'done');
+  const done = mirror.replace('[ ]','[x]');
+  assert.equal(files.get(firstPath),done);
+  await commitJournal(ctx,firstPath,done,done.replace('확인','검토'));
+  assert.equal(files.get(nextPath),done.replace(today,tomorrow).replace('확인','검토'));
+  assert.equal(files.get(earlier),changed);
+  await ctx.patchIssue(issue.id,{title:'검증',status:'todo',mark:'urgent'});
+  assert.equal(files.get(earlier),changed.replace('[x]','[!]'));
+  assert.equal(files.get(nextPath),mirror.replace(today,tomorrow).replace('확인','검증').replace('[ ]','[!]'));
+});
+
+test('linking another day retains past backlinks and rescheduling only takes the previous plan', async () => {
+  const {ctx,files} = fixture();
+  const past = '2026-12-14', earlier = journalPath(past);
+  const issue = await ctx.createIssue({title:'확인',planned:past});
+  const original = files.get(earlier)!;
+  const current = original.replace(past,today);
+  await commitJournal(ctx,firstPath,null,current);
+  assert.equal(files.get(earlier),original);
+  assert.equal(ctx.data.issues.get(issue.id)?.planned,today);
+  await ctx.patchIssue(issue.id,{planned:tomorrow});
+  assert.equal(files.get(earlier),original);
+  assert.equal(files.get(firstPath),newJournal(today));
+  assert.equal(files.get(nextPath),current.replace(today,tomorrow));
 });
 
 test('inline title edits keep the file revision observed before the serial queue', async () => {
@@ -267,4 +341,18 @@ test('WP25-6 일지 치환은 중복 연결 할 일과 이슈를 보존한다', 
   await assert.rejects(commitJournal(ctx,firstPath,after,after.replace('합성','다른 값'),'body'));
   assert.equal(files.get(firstPath),after);
   assert.equal(ctx.data.issues.get(issue.id)?.title,'합성');
+});
+
+test('clearing a plan keeps authored prose, and a move back to a linked day keeps one link', async () => {
+  const {ctx,files,set} = fixture();
+  const issue = await ctx.createIssue({title:'검토',planned:today});
+  const original = files.get(firstPath)!;
+  const prose = original.replace('검토','어제 받은 의견');
+  set(firstPath,prose);
+  await ctx.patchIssue(issue.id,{planned:''});
+  assert.equal(files.get(firstPath),prose.replace(' [['+issue.id+']]',''));
+  set(firstPath,prose);
+  await ctx.patchIssue(issue.id,{planned:tomorrow});
+  await ctx.patchIssue(issue.id,{planned:today});
+  assert.equal(files.get(firstPath),prose);
 });

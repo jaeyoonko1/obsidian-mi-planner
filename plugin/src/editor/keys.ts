@@ -1,5 +1,5 @@
 import { plainText, serializeInline, sliceInline, styledChars } from '../core/markdown/inline';
-import { MARK_ORDER, type LineKind, type Mark } from '../core/markdown/lines';
+import { adoptTaskLink, MARK_ORDER, type LineKind, type Mark } from '../core/markdown/lines';
 import { makeRow, type DocumentModel, type EditableRow, type Row } from '../core/markdown/serialize';
 import { childEnd, foldEnd } from './fold';
 import { parseImage } from './images';
@@ -104,6 +104,7 @@ export function keyAction(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
   }
   if (!ctrl || alt) return;
   if (key === 'z' || code === 'KeyZ') return shift ? 'redo' : 'undo';
+  if (!shift && (key === 'y' || code === 'KeyY')) return 'redo';
   if (key === ';' || code === 'Semicolon') return shift ? 'time' : 'date';
   if (shift) {
     if (key === 'x' || code === 'KeyX') return 'strike';
@@ -135,6 +136,7 @@ function setMark(row: EditableRow, mark: Mark): void {
   row.mark = mark;
   if (mark && row.kind !== 'n') row.kind = 'b';
   if (!mark) row.link = '';
+  else adoptTaskLink(row);
 }
 
 function indentRows(rows: Row[], selection: EditorSelection, direction: number): void {

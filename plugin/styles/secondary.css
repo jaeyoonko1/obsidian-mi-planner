@@ -209,47 +209,6 @@
     box-shadow: var(--mi-segment-shadow);
   }
 
-  .modal:has(.mi-overlay-root > .pal) {
-    /* The native modal is outside .mi-root, where these tokens normally live. */
-    --mi-px-640: 640px;
-    --mi-vw-92: 92vw;
-    --mi-vh-11: 11vh;
-    width: min(var(--mi-vw-92), var(--mi-px-640));
-    align-self: flex-start;
-    margin-block-start: var(--mi-vh-11);
-    padding: 0;
-  }
-  .modal:has(.mi-overlay-root > .pal) .modal-header {
-    padding: var(--size-4-4);
-    margin-bottom: 0;
-  }
-  .mi-root .pal {
-    max-width: min(var(--mi-vw-92), var(--mi-pct-100));
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    background: var(--mi-bg-elev);
-  }
-  .mi-root .pal input {
-    height: var(--mi-h-md);
-    font-size: var(--mi-t-lg);
-    letter-spacing: var(--mi-tracking-lg);
-  }
-  .mi-root .pal .pl .pi {
-    min-height: var(--mi-row);
-    height: auto;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    padding-block: var(--mi-px-4);
-  }
-  .mi-root .pal .pl .pi.on {
-    background: var(--nav-on);
-    box-shadow: var(--mi-inset-marker);
-    color: var(--mi-text);
-  }
-  .mi-root .pal .pl .pi.on svg { color: var(--mi-inset-link); }
-  .mi-root .pal .pl .pi .k { color: var(--mi-muted); }
-  .mi-root .pal .pfoot { flex-wrap: wrap; }
 
   body dialog.mi-root.mi-product-dialog {
     inset: 0;

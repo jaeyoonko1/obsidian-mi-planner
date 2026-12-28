@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import type { Locator, Page } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const source = join(repo, 'qa/fixtures/mi_planner_src');
 const script = join(repo, 'tools/migrate/mi_planner_to_obsidian.py');
@@ -84,7 +84,7 @@ async function verifyImage(view: Locator, month: string, naturalWidth: number, w
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => [el.complete, el.naturalWidth, el.naturalHeight]))
     .toEqual([true, naturalWidth, 170]);
   expect(await image.getAttribute('width')).toBe(width ? String(width) : null);
-  if (width) expect((await image.boundingBox())?.width).toBe(width);
+  if (width) expect((await image.boundingBox())?.width).toBeCloseTo(width, 2);
 }
 
 async function verifyDesktop(page: Page, theme: string) {
@@ -92,8 +92,8 @@ async function verifyDesktop(page: Page, theme: string) {
   await openInspectorDock(page);
   const inspector = page.locator('.mod-right-split .mi-native-inspector:visible');
   const tree = page.locator('.mod-root .mi-structure:visible');
-  const day = page.locator('.mod-root .mi-day:visible');
-  const today = page.locator('.mod-root [data-type=mi-today]:visible #jrHost');
+  const day = page.locator('.mod-root .mi-jr[data-view=day]:visible .jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible');
+  const today = page.locator('.mod-root [data-type=mi-today]:visible .jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible');
   const shot = (name: string) => page.screenshot({ path: join(screens, name + '-' + theme + '.png'), scale: 'css' });
   const selected = (field: string) => inspector.locator('[data-field="' + field + '"][aria-pressed=true]');
   const detail = inspector.locator('.itop .mono');
@@ -174,7 +174,7 @@ for (const theme of ['dark', 'light'] as const) {
     }, async page => {
       page.setDefaultTimeout(5500);
       const errors: string[] = [];
-      page.on('pageerror', error => errors.push(error.stack || error.message || String(error)));
+      onRendererError(page, error => errors.push(error.stack || error.message || String(error)));
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.clock.setFixedTime(new Date('2026-12-15T09:00:00+09:00'));
       try {

@@ -1,0 +1,45 @@
+import type { Context, Issue } from '../contract';
+import { splitDocument, taskLines } from '../core/journal/link';
+import { ring } from '../ui/ring';
+import { issueTone } from '../ui/tones';
+import { escapeHTML, eventTarget, inspect, toggleIssue } from './today';
+
+export function journalRecord(text: string | null) {
+  const { lines } = splitDocument(text ?? '');
+  return {
+    hasText: lines.some(line => !!line.text.trim()),
+    linked: new Set([...taskLines(lines).values()].map(task => task.id).filter(Boolean)),
+  };
+}
+
+export function plannedTasks<T extends Pick<Issue, 'id' | 'planned'>>(issues: Iterable<T>, date: string, linked: Set<string>): T[] {
+  return [...issues].filter(issue => issue.planned === date && !linked.has(issue.id));
+}
+
+export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, linked: Set<string>) {
+  const html = plannedTasks(ctx.data.issues.values(), date, linked).map(issue => {
+    const done = issue.status === 'done';
+    const title = escapeHTML(issue.title);
+    const mark = issue.mark === 'star' ? '<span title="중요" class="jr-star">★</span>' :
+      issue.mark === 'urgent' ? '<span title="긴급" class="jr-urgent">!</span>' : '';
+    return `<div data-iss="${escapeHTML(issue.id)}" draggable="true">
+      <button type="button" data-jr-check aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
+      <button type="button" data-jr-inspect>${title}${mark}</button></div>`;
+  }).join('');
+  if (host.innerHTML !== html) host.innerHTML = html;
+  host.hidden = !html;
+}
+
+export function bindDayTasks(host: HTMLElement, ctx: Context, signal: AbortSignal, flush: () => Promise<void>, report: (error: unknown) => void) {
+  host.addEventListener('click', event => {
+    const button = eventTarget(event, '[data-jr-check], [data-jr-inspect]');
+    if (!button) return;
+    const id = button.closest<HTMLElement>('[data-iss]')!.dataset.iss!;
+    const issue = ctx.data.issues.get(id);
+    if (!issue) return;
+    if (button.hasAttribute('data-jr-inspect')) return inspect(ctx, issue);
+    void flush().then(() => {
+      if (!signal.aborted) return toggleIssue(ctx, issue, host.closest<HTMLElement>('.mi-jr')!);
+    }).catch(report);
+  }, { signal });
+}

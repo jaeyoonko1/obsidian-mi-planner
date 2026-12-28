@@ -3,7 +3,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const path = 'MI/노트/MI 공정업무/설비사 평가/TSV Reveal 설비사 간 검출력 비교.md';
 const screens = join(repo, 'qa/screens/WP-20');
@@ -30,7 +30,7 @@ async function desktop(info: TestInfo, source: string, exercise: (p: Page, file:
   },async p => {
     p.setDefaultTimeout(6000);
     const errors: string[] = [];
-    p.on('pageerror', e => {errors.push(e.message); console.log(e.stack);});
+    onRendererError(p, e => {errors.push(e.message); console.log(e.stack);});
     await p.setViewportSize({width:1440,height:900});
     await p.clock.setFixedTime(new Date('2026-12-15T09:10:00+09:00'));
     await p.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());
@@ -298,7 +298,7 @@ test('WP25-3 Markdown 표에서 찾기 취소 후 셀과 범위 유지', async (
       const before = await block.evaluate(el => (el as Grid)._selection!());
       for (const key of ['Control+k','Control+Space']) {
         await p.keyboard.press(key);
-        await expect(p.locator('.pal input')).toBeFocused();
+        await expect(p.locator('.mi-palette-panel:not(.mi-ghost) .pal input')).toBeFocused();
         await p.keyboard.press('Escape');
         await expect(field).toBeFocused();
         await expect.poll(()=>block.evaluate(el => (el as Grid)._selection!()),{message:shortcut}).toEqual(before);

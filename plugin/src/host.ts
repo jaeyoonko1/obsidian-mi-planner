@@ -1,14 +1,17 @@
+import { miNotice } from './ui/notice';
 import { shell, webUtils } from 'electron';
 import { openExternalLink } from './editor/links';
-import { flushEditor, selectedImageAction } from './editor/LineEditor';
+import { selectedImageAction } from './editor/LineEditor';
 import { bodyShortcut, canRouteBodyKey, emptyWorkspace, routePaletteKey, trackComposition, workspaceBlocked } from './editor/keys';
-import { Modal, Notice, Scope, ItemView, TextFileView, WorkspaceLeaf, type Modifier, type Plugin, type ViewState, type ViewStateResult } from 'obsidian';
+import { FileView, Modal, Scope, ItemView, TextFileView, WorkspaceLeaf, type FileSystemAdapter, type Modifier, type Plugin, type TFile, type ViewState, type ViewStateResult } from 'obsidian';
 import { dismissUndo, undoToast } from './ui/undoToast';
 import { closeWithMotion, openWithMotion } from './ui/motion';
+import { pageMotion } from './ui/pageMotion';
 import { actions, afterActions } from './actions';
 import { FindController, findShortcut } from './editor/findBar';
 import type { Cleanup, Context, Data, Kind, Render, Selection } from './contract';
 import { isDateKey, todayInSeoul } from './core/dates';
+import { formatJournalRef, parseJournalRef } from './core/journal/view';
 import { openImport } from './import/importModal';
 import { openPack } from './pack/packModal';
 import { DENSITIES, type Density, type MiSettings } from './settings';
@@ -20,9 +23,12 @@ import { renderDay } from './views/day';
 import { renderInspector } from './views/inspector';
 import { renderIssues } from './views/issues';
 import { renderKanban } from './views/kanban';
-import { renderMonth } from './views/month';
+import { renderJournal } from './views/journal';
+import { journalPlace, restoredJournal } from './views/journalDays';
 import { showIssuePage } from './views/pageMenu';
 import { renderNavigator, updateNavigator } from './views/navigator';
+import { htmlFrame } from './views/htmlPage';
+import { inNoteTree, isPresentation } from './core/noteTree';
 import { noteIcon, noteIconChanged, paintNoteIcon } from './ui/icons';
 import { renderNote } from './views/note';
 import { GUIDE, SCHEMA } from './core/vaultGuide';
@@ -32,12 +38,10 @@ import { renderPlan } from './views/plan';
 import { renderStatusbar } from './views/statusbar';
 import { renderStructure } from './views/structure';
 import { renderTasks } from './views/tasks';
-import { renderToday } from './views/today';
-import { renderWeek } from './views/week';
 
+const journal = { label: '일지', icon: 'calendar', draw: renderJournal };
 const views: Record<Kind, { label: string; icon: string; draw: Render }> = {
-  today: { label: '오늘', icon: 'sun', draw: renderToday }, tasks: { label: '할일', icon: 'square-check', draw: renderTasks },
-  week: { label: '주간 일지', icon: 'calendar', draw: renderWeek }, month: { label: '월간 일지', icon: 'calendar-days', draw: renderMonth },
+  today: journal, week: journal, month: journal, tasks: { label: '할 일', icon: 'square-check', draw: renderTasks },
   day: { label: '일지', icon: 'calendar', draw: renderDay }, note: { label: '노트', icon: 'file-text', draw: renderNote },
   issues: { label: '이슈 검색', icon: 'list-filter', draw: renderIssues },
   kanban: { label: '칸반', icon: 'columns-3', draw: renderKanban },
@@ -49,6 +53,7 @@ const kinds = Object.keys(views) as Kind[];
 const viewType = (kind: Kind) => kind === 'navigator' ? 'mi-nav' : `mi-${kind}`;
 const isFileView = (kind: Kind): kind is 'day' | 'note' | 'plan' => kind === 'day' || kind === 'note' || kind === 'plan';
 const isDock = (kind: Kind) => kind === 'navigator' || kind === 'inspector';
+const isJournal = (kind: Kind | ''): kind is 'today' | 'week' | 'month' => kind === 'today' || kind === 'week' || kind === 'month';
 const isEditing = (target: EventTarget | null) => target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 const readRef = (state: Record<string, unknown>) => typeof state.ref === 'string' ? state.ref : '';
 const isBoardRequest = (kind: Kind, ref: string) => kind === 'structure' && /^(board|board-new):/.test(ref);
@@ -76,6 +81,10 @@ class Mount {
     this.container.addClass('mi-host-content');
     const root = this.container.createDiv({ cls: 'mi-root', attr: { tabindex: '-1' } });
     this.root = root;
+    if (isJournal(this.kind)) root.addEventListener('mi-journal-place', event => {
+      this.ref = (event as CustomEvent<string>).detail;
+      this.host.rememberJournal(this, this.ref);
+    });
     this.slot = root.createDiv({ attr: { id: this.kind === 'navigator' ? 'side' : this.kind === 'inspector' ? 'insp' : 'host' } });
     const unbindKeys = this.host.bindKeys(root, this.kind);
     const unwatch = watchStatusInset(root);
@@ -85,8 +94,23 @@ class Mount {
   }
 
   show(ref: string): void {
+    if (isJournal(this.kind)) ref = formatJournalRef(journalPlace(ref, this.host.context.today, this.kind));
     if (this.version && this.ref === ref && this.slot?.childElementCount) return;
+    if (isJournal(this.kind) && this.goJournal(ref)) return;
     this.draw(ref);
+  }
+
+  get journalRef() { return this.ref; }
+
+  goJournal(ref: string): boolean {
+    const view = this.slot?.querySelector('.mi-jr');
+    if (!view) return false;
+    view.dispatchEvent(new CustomEvent('mi-journal-go', { detail: ref }));
+    return true;
+  }
+
+  flushJournal(saves: Promise<void>[]) {
+    this.slot?.querySelector('.mi-jr')?.dispatchEvent(new CustomEvent('mi-journal-flush', { detail: saves }));
   }
 
   draw(ref: string): void {
@@ -97,7 +121,7 @@ class Mount {
     const { slot } = this;
     if (!slot || !this.host.ready) return;
     if (this.kind === 'inspector') this.detailSelection = this.host.context.selection;
-    if(this.kind==='today' && this.host.welcome && this.root) this.root.prepend(this.host.welcome);
+    if (isJournal(this.kind) && this.host.welcome && this.root) this.root.prepend(this.host.welcome);
     if (this.kind === 'navigator') {
       if (this.navigatorData === this.host.context.data) {
         updateNavigator(slot, new Set(['']));
@@ -181,7 +205,12 @@ class Mount {
     this.root.dataset.density = this.host.density;
     this.root.dataset.lineSpacing = this.host.lineSpacing;
   }
-  redraw(): void {
+  redraw(rebuilt = false): void {
+    const page = !rebuilt && isJournal(this.kind) && this.slot?.querySelector('.mi-jr');
+    if (page) {
+      page.dispatchEvent(new Event('mi-journal-refresh'));
+      return;
+    }
     if ((this.kind === 'structure' || this.kind === 'inspector' && this.detailSelection === this.host.context.selection) &&
         this.slot?.querySelector('[data-inline-held]')) return;
     // A location jump is a one-time request. Background redraws must not
@@ -216,7 +245,9 @@ class MiView extends ItemView {
   getViewType(): string { return viewType(this.kind); }
   getDisplayText(): string { return views[this.kind].label; }
   getIcon(): string { return views[this.kind].icon; }
-  getState(): Record<string, unknown> { return { ...super.getState(), ref: this.ref }; }
+  getState(): Record<string, unknown> {
+    return { ...super.getState(), ref: isJournal(this.kind) ? this.mount.journalRef : this.ref };
+  }
   async setState(state: Record<string, unknown>, result: ViewStateResult): Promise<void> {
     const request = ++this.stateRequest;
     await super.setState(state, result);
@@ -293,9 +324,39 @@ class MiFileView extends TextFileView {
   async onClose(): Promise<void> { this.syncTab(undefined, true); this.mount.close(); }
 }
 
+const htmlFileType = 'mi-html-file';
+class HtmlFileView extends FileView {
+  private request = 0;
+  constructor(leaf:WorkspaceLeaf, private readonly host:NativeHost) {
+    super(leaf);
+    this.contentEl.addClass('mi-root');
+  }
+  getViewType() { return htmlFileType; }
+  getIcon() { return 'code'; }
+  canAcceptExtension(ext:string) { return /^html?$/i.test(ext); }
+  async onLoadFile(file:TFile) {
+    const request = ++this.request, path = file.path;
+    if (!this.host.ready) return;
+    try {
+      if (!inNoteTree(path) || !this.canAcceptExtension(file.extension)) throw Error('HTML 파일 위치를 확인하세요.');
+      const source = await this.host.context.data.read(path);
+      if (request !== this.request || file.path !== path) return;
+      if (source === null) throw Error('HTML 파일을 찾을 수 없어요.');
+      this.contentEl.replaceChildren(htmlFrame(this.contentEl.ownerDocument,path,source,true));
+    } catch (error) {
+      if (request !== this.request) return;
+      console.error('MI Planner could not load the HTML file.', error);
+      this.contentEl.textContent = 'HTML을 읽지 못했어요. 파일 위치와 읽기 권한을 확인하세요.';
+    }
+  }
+  async onUnloadFile() { this.request++; this.contentEl.empty(); }
+}
+
 type Hotkey = { modifiers: Modifier[]; key: string };
 type NativeCommand = { id: string; name: string; hotkeys?: Hotkey[] };
 type NativeApp = Plugin['app'] & {
+  viewRegistry?: { getTypeByExtension?(ext:string):string | null };
+  openWithDefaultApp?(path:string):Promise<void>;
   commands?: { commands: Record<string, NativeCommand>; executeCommandById(id: string): boolean };
   hotkeyManager?: { getHotkeys(id: string): Hotkey[] | undefined };
   setting?: { open(): void; openTabById(id: string): void };
@@ -312,6 +373,7 @@ const shortcuts: [Hotkey, string, string][] = [
   [{ modifiers: ['Mod', 'Shift'], key: '.' }, 'density', '밀도 바꾸기'],
   [{ modifiers: ['Mod'], key: 'Z' }, 'undo', '되돌리기'],
   [{ modifiers: ['Mod', 'Shift'], key: 'Z' }, 'redo', '다시 실행'],
+  [{ modifiers: ['Ctrl'], key: 'Y' }, 'redo', '다시 실행'],
   [{ modifiers: [], key: '?' }, 'help', '단축키 도움말'],
 ];
 
@@ -334,6 +396,7 @@ export class NativeHost {
   private saveFailed = false;
   private disposed = false;
   private pendingPalette = false;
+  private lastJournal?: { ref: string; on: string };
 
   constructor(private readonly plugin: Plugin, private readonly options: HostOptions) {
     const host = this;
@@ -347,9 +410,10 @@ export class NativeHost {
       get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
       open: (kind: Kind, ref?: string): ReturnType<Context['open']> => host.run(host.open(kind, ref)),
       source: (path: string) => void host.run(host.source(path)),
+      openFile: (path:string,external?:boolean) => void host.run(host.openFile(path,external)),
       select: (selection: Selection) => host.select(selection),
       refresh: () => host.refresh(),
-      notify: (message: string) => { new Notice(message); },
+      notify: (message: string) => { miNotice(message); },
       action: (name: string, ref?: string) => host.action(name, ref),
     } as Context;
     this.context = ctx;
@@ -444,6 +508,7 @@ export class NativeHost {
         ? new (View as typeof MiFileView)(leaf, kind, this)
         : new (View as typeof MiView)(leaf, kind, this));
     }
+    plugin.registerView(htmlFileType,leaf=>new HtmlFileView(leaf,this));
     this.finder.install(plugin);
     for (const command of this.commands(true)) {
       const item = plugin.addCommand({ id: command.id, name: command.title, checkCallback: checking => {
@@ -458,7 +523,7 @@ export class NativeHost {
     }
     plugin.addRibbonIcon('layout-dashboard', 'MI 탐색', () => this.run(this.open('navigator')));
     plugin.addRibbonIcon('search', 'MI 찾기', () => this.action('palette'));
-    plugin.addRibbonIcon('sun', 'MI 오늘', () => this.run(this.open('today')));
+    plugin.addRibbonIcon('calendar', 'MI 일지', () => this.run(this.open('today')));
     plugin.addRibbonIcon('circle-help', 'MI 단축키 도움말', () => this.action('help'));
     try {
       plugin.register(around(WorkspaceLeaf.prototype, 'setViewState', original => {
@@ -515,13 +580,13 @@ export class NativeHost {
         if (!this.ready || checkingDate || shownDate === this.context.today) return;
         checkingDate = true;
         try {
-          for (const root of Array.from(activeWindow.document.querySelectorAll<HTMLElement>('.mi-today #jrHost > div'))) {
-            if (!await flushEditor(root)) return;
-          }
+          const saves: Promise<void>[] = [];
+          for (const mount of this.mounts) if (isJournal(mount.kind)) mount.flushJournal(saves);
+          await Promise.all(saves);
           if (!this.ready) return;
           shownDate = this.context.today;
           for (const mount of this.mounts) {
-            if (mount.kind === 'today' || mount.kind === 'navigator') mount.redraw();
+            if (isJournal(mount.kind) || mount.kind === 'navigator') mount.redraw();
             else mount.refreshQuery();
           }
           this.paintStatus();
@@ -540,7 +605,7 @@ export class NativeHost {
     this.unsubscribe?.();
     const record = async (promise: Promise<void>, label: string) => {
       await this.track(promise);
-      if (this.disposed || !/할일로 올리기|노트 트리 편집/.test(label)) return;
+      if (this.disposed || !/할 일로 만들기|다음 날로 옮기기|노트 트리 편집/.test(label)) return;
       const last = data.captureUndo?.();
       if (last?.label === label) undoToast(this.context, label, () => this.track(last.run()));
     };
@@ -553,8 +618,8 @@ export class NativeHost {
         },
         apply: (moves, writes) => record(data.tree!.apply(moves,writes), '노트 트리 편집') },
       commit: (label,writes) => record(data.commit(label,writes),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
-      undo: () => { dismissUndo(this.context); return this.track(data.undo()); },
-      redo: () => { dismissUndo(this.context); return this.track(data.redo()); },
+      undo: path => { dismissUndo(this.context); return this.track(data.undo(path)); },
+      redo: path => { dismissUndo(this.context); return this.track(data.redo(path)); },
     };
     Object.assign(this.context, actions(this.context));
     const prior = data.state<Selection>('lastSelection', {});
@@ -564,7 +629,9 @@ export class NativeHost {
       invalidatePalette(this.context.data, path);
       this.scheduleRefresh(path);
     });
-    for (const mount of this.mounts) mount.redraw();
+    // A rebuilt index has new subscriptions. Ordinary date refreshes keep the editors alive.
+    for (const mount of this.mounts) mount.redraw(true);
+    this.refreshHtmlFiles();
     this.paintStatus();
   }
 
@@ -575,8 +642,17 @@ export class NativeHost {
 
   welcome?: HTMLElement;
 
+  rememberJournal(mount: Mount, ref: string): void {
+    const active = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view;
+    if (!(active instanceof MiView) || active.mount !== mount) return;
+    this.lastJournal = { ref, on: this.context.today };
+    this.app.workspace.requestSaveLayout();
+    this.run(this.context.data.remember('lastView', { kind: 'today', ref, journal: this.lastJournal }));
+  }
+
   async showStart(firstRun=false): Promise<void> {
     const { workspace } = this.app;
+    const priorTab = workspace.getMostRecentLeaf(workspace.rootSplit)?.getViewState();
     const navStart = performance.now();
     await workspace.ensureSideLeaf(viewType('navigator'), 'left', { reveal: true });
     performance.measure('mi-planner:ensureSideLeaf:navigator', { start: navStart });
@@ -595,13 +671,20 @@ export class NativeHost {
     if (previous.issue !== this.selection.issue || previous.note !== this.selection.note ||
       previous.step !== this.selection.step || previous.plan !== this.selection.plan) this.refresh('inspector');
     const initial = this.options.settings().start === 'plan' && this.context.data.plans.size ? 'plan' : 'today';
-    const saved = data.state<{kind:Kind,ref:string}|null>('lastView', null);
+    const saved = data.state<{kind:Kind,ref:string,journal?:{ref:string;on:string}}|null>('lastView', null);
+    if (saved?.journal?.on === this.context.today && typeof saved.journal.ref === 'string') this.lastJournal = saved.journal;
     const canRestore = saved && typeof saved.ref === 'string' && kinds.includes(saved.kind) && !isDock(saved.kind)
       && (saved.kind !== 'plan' || data.plans.has(saved.ref))
       && (saved.kind !== 'day' || isDateKey(saved.ref))
       && (saved.kind !== 'note' || data.notes.has(saved.ref) || data.issues.has(saved.ref));
-    if (!firstRun && saved && canRestore) await this.open(saved.kind, saved.kind === 'structure' ? '' : saved.ref);
-    else await this.open(initial);
+    if (!firstRun && saved && canRestore) {
+      if ((isJournal(saved.kind) || saved.kind === 'day') && saved.journal && !this.lastJournal) await this.open('day', this.context.today);
+      else await this.open(saved.kind, saved.kind === 'structure' ? '' : saved.ref);
+    } else {
+      const legacy = !firstRun && initial === 'today' && priorTab
+        ? restoredJournal(priorTab.type, readRef(priorTab.state ?? {}), this.context.today) : undefined;
+      await this.open(initial, initial === 'today' ? legacy ?? this.context.today : '');
+    }
     this.startupDrawBudget = 0;
     const width = workspace.containerEl.ownerDocument.defaultView?.innerWidth ?? 1440;
     if (width < 1180) workspace.rightSplit.collapse();
@@ -622,6 +705,18 @@ export class NativeHost {
     if (kind === 'inspector') return this.showPeek(ref);
     if (kind === 'navigator') { await workspace.ensureSideLeaf(viewType(kind), 'left', { reveal: true }); return; }
     const { data, today } = this.context;
+    const quick = kind === 'today' && ref === 'quick-add';
+    if (kind === 'day' && !newTab) {
+      kind = 'today';
+      if (!isDateKey(ref)) ref = today;
+    }
+    const page = isJournal(kind);
+    if (isJournal(kind)) {
+      const saved = this.lastJournal?.on === today ? this.lastJournal.ref : '';
+      const date = parseJournalRef(saved)?.date ?? today;
+      ref = formatJournalRef(journalPlace(ref || (kind === 'today' ? saved : date), today, kind));
+      kind = 'today';
+    }
     if (kind === 'plan' && !ref) ref = data.plans.keys().next().value ?? '';
     if (kind === 'day' && !isDateKey(ref)) ref = today;
     const path = kind === 'plan' ? data.plans.get(ref)?.path : kind === 'note' ? data.notes.get(ref)?.path ?? data.issues.get(ref)?.path ?? ref : kind === 'day' ? data.journals.get(ref) : undefined;
@@ -630,25 +725,67 @@ export class NativeHost {
       this.context.notify(kind === 'plan' ? '열 수 있는 Plan이 없어요. 제품을 가져오세요.' : '노트 파일을 찾을 수 없어요. 목록을 다시 확인하세요.');
       return;
     }
-    const list = newTab ? [] : workspace.getLeavesOfType(viewType(kind));
-    const leaf = list.find(candidate => {
+    const list = page ? ['mi-today', 'mi-week', 'mi-month'].flatMap(type => workspace.getLeavesOfType(type))
+      : newTab ? [] : workspace.getLeavesOfType(viewType(kind));
+    const recent = workspace.getMostRecentLeaf(workspace.rootSplit);
+    const surface = (item: WorkspaceLeaf) => item.view.containerEl.querySelector<HTMLElement>(
+      '.mi-host-content > .mi-root > #host > .view:not(.mi-ghost)');
+    const enter = recent && pageMotion(surface(recent), this.activeKind(), kind);
+    const leaf = page && recent && list.includes(recent) ? recent : list.find(candidate => {
       const state = candidate.getViewState().state;
       if (file) return state?.file === file.path;
       return !isFileView(kind) || state?.ref === ref;
     }) ?? workspace.getLeaf('tab');
     const state = { ref, ...(file ? { file: file.path } : {}) };
     const existing = leaf.getViewState();
-    if (existing.type !== viewType(kind) || existing.state?.ref !== ref || existing.state?.file !== state.file) {
+    const live = page && leaf.view instanceof MiView && isJournal(leaf.view.kind) ? leaf.view.mount : undefined;
+    if (!live && (existing.type !== viewType(kind) || existing.state?.ref !== ref || existing.state?.file !== state.file)) {
       await leaf.setViewState({ type: viewType(kind), state });
     }
     await workspace.revealLeaf(leaf);
     // The palette may have opened while startup was restoring the saved tab.
     const paletteOpen = !!leaf.view.containerEl.ownerDocument.querySelector('.mi-palette input');
     workspace.setActiveLeaf(leaf, { focus: !paletteOpen });
+    enter?.(surface(leaf));
     if (!paletteOpen && (leaf.view instanceof MiView || leaf.view instanceof MiFileView)) leaf.view.mount.focus();
     if (kind === 'note' && data.notes.has(ref)) this.selectNote(ref);
     else if (kind !== 'note' && this.selection.note) this.select(this.priorToNote);
-    await data.remember('lastView',{kind,ref:isBoardRequest(kind, ref) ? '' : ref});
+    if (page) {
+      if (live?.goJournal(quick ? 'quick-add' : ref)) return;
+      if (leaf.view instanceof MiView) {
+        if (quick) leaf.view.mount.goJournal('quick-add');
+        this.lastJournal = { ref, on: today };
+      }
+    }
+    await data.remember('lastView',{kind,ref:isBoardRequest(kind, ref) ? '' : ref, journal: this.lastJournal});
+  }
+
+  private refreshHtmlFiles(paths?:ReadonlySet<string>) {
+    for (const {view} of this.app.workspace.getLeavesOfType(htmlFileType)) {
+      if (view instanceof HtmlFileView && view.file && (!paths || paths.has(view.file.path))) void view.onLoadFile(view.file);
+    }
+  }
+
+  private async openFile(path:string, external=false) {
+    const {vault,workspace,viewRegistry} = this.app;
+    const file = vault.getFileByPath(path);
+    if (!file || !inNoteTree(path)) throw Error('파일을 찾을 수 없어요. 트리에서 다시 선택하세요.');
+    const ext = file.extension.toLowerCase();
+    if (!external) {
+      if (ext === 'md') return this.source(path);
+      if (isPresentation(path) && this.context.office && this.context.officeEnabled !== false) return this.context.office.open(path);
+      if (/^html?$/.test(ext)) {
+        const leaf = workspace.getLeaf('tab');
+        await leaf.setViewState({type:htmlFileType,state:{file:path},active:true});
+        return workspace.revealLeaf(leaf);
+      }
+      if (viewRegistry?.getTypeByExtension?.(ext) || /^(pdf|png|jpe?g|gif|bmp|svg|webp|avif|mp3|wav|mp4|webm|ogg|flac|canvas|base)$/.test(ext)) {
+        return workspace.getLeaf('tab').openFile(file,{active:true});
+      }
+    }
+    if (this.app.openWithDefaultApp) return this.app.openWithDefaultApp(path);
+    const reason = await shell.openPath((vault.adapter as FileSystemAdapter).getFullPath(path));
+    if (reason) throw Error('파일을 열지 못했어요. 기본 앱과 파일 위치를 확인하세요.');
   }
 
   async source(path: string): Promise<void> {
@@ -672,7 +809,13 @@ export class NativeHost {
   refForPath(kind: Kind, path: string): string {
     if (kind === 'day') return /(?:^|\/)(\d{4}-\d{2}-\d{2})\.md$/.exec(path)?.[1] ?? '';
     const id = this.app.metadataCache.getCache(path)?.frontmatter?.mi_id;
-    return typeof id === 'string' ? id : path;
+    if (typeof id === 'string') return id;
+    // A newly opened leaf can precede the native metadata cache.
+    if (kind === 'note' && this.data) {
+      for (const [ref, note] of this.data.notes) if (note.path === path) return ref;
+      for (const [ref, issue] of this.data.issues) if (issue.path === path) return ref;
+    }
+    return path;
   }
 
   displayName(kind: Kind, ref: string): string {
@@ -708,7 +851,8 @@ export class NativeHost {
 
   activeKind(): Kind | '' {
     const active = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.getViewState().type;
-    return kinds.find(kind => viewType(kind) === active) ?? '';
+    const kind = kinds.find(kind => viewType(kind) === active) ?? '';
+    return isJournal(kind) || kind === 'day' ? 'today' : kind;
   }
 
   private selectNote(note:string): void {
@@ -813,7 +957,7 @@ export class NativeHost {
   }
 
   refresh(kind?: Kind): void {
-    for (const mount of this.mounts) if (kind ? mount.kind === kind : isDock(mount.kind) || mount.kind === 'structure') mount.redraw();
+    for (const mount of this.mounts) if (kind ? mount.kind === kind || kind === 'today' && isJournal(mount.kind) : isDock(mount.kind) || mount.kind === 'structure') mount.redraw();
     this.paintStatus();
   }
 
@@ -851,6 +995,7 @@ export class NativeHost {
       const paths = this.pendingPaths;
       this.pendingPaths = new Set();
       for (const mount of this.mounts) mount.refreshNavigator(paths);
+      this.refreshHtmlFiles(paths);
       this.paintStatus();
       for (const mount of this.mounts) mount.followMovedNote();
       if (this.selection.note) this.refresh('inspector');
@@ -898,6 +1043,9 @@ export class NativeHost {
     const ctx = this.context;
     const activePlan = ref || ctx.selection.plan || (this.activeKind() === 'plan' ? this.stateRef('plan') : undefined);
     switch (name) {
+      case 'journal-file':
+        if (isDateKey(ref) && ctx.data.journals.has(ref)) this.run(this.open('day', ref, true));
+        break;
       case 'note-icon-changed': {
         if (!ref) return;
         const docs = new Set<Document>([this.app.workspace.containerEl.ownerDocument]);
@@ -924,6 +1072,11 @@ export class NativeHost {
       case 'packout': openPack(ctx, 'out', activePlan); break;
       case 'quick': {
         const root = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view.containerEl;
+        const page = root?.querySelector('.mi-jr');
+        if (page) {
+          page.dispatchEvent(new Event('mi-journal-add'));
+          break;
+        }
         const active = root?.ownerDocument.activeElement;
         const scope = active?.closest('[data-kb-column], .mi-native-inspector');
         const row = scope?.querySelector('.mi-inline-compact') ?? root?.querySelector('.mi-inline-compact');
@@ -1001,6 +1154,9 @@ export class NativeHost {
     modal.setTitle('MI 단축키');
     const list = modal.contentEl.createEl('ul');
     for (const [key, , label] of shortcuts) list.createEl('li', { text: `${hotkeyLabel(key)} · ${label}` });
+    for (const text of ['Alt+2 / Alt+3 · 주 / 월 보기', 'Alt+PageUp / Alt+PageDown · 이전 / 다음', 'Alt+Home · 오늘']) {
+      list.createEl('li', { text });
+    }
     modal.open();
   }
 
@@ -1026,8 +1182,8 @@ export class NativeHost {
     const command = (id: string, title: string, glyph: PaletteCommand['glyph'], action: string, hint?: string): PaletteCommand =>
       ({ id, title, glyph, hint, run: () => this.action(action) });
     return [
-      { id: 'today', title: '오늘 열기', glyph: 'sun', run: open('today') },
-      { id: 'tasks', title: '할일 열기', glyph: 'check', run: open('tasks') },
+      { id: 'today', title: '오늘 일지 열기', glyph: 'cal', run: () => this.context.open('day', this.context.today) },
+      { id: 'tasks', title: '할 일 열기', glyph: 'check', run: open('tasks') },
       { id: 'week', title: '주간 일지 열기', glyph: 'cal', run: open('week') },
       { id: 'month', title: '월간 일지 열기', glyph: 'calm', run: open('month') },
       { id: 'structure', title: '구조 열기', glyph: 'tree', run: open('structure') },
@@ -1090,6 +1246,15 @@ export class NativeHost {
     };
     scope.register(null, null, palette);
     root.addEventListener('keydown', palette, capture);
+    // Closing a native menu can leave the pane focused before its scope is active.
+    if (isJournal(kind)) root.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.target !== root || root.ownerDocument.activeElement !== root) return;
+      const action = bodyShortcut(event);
+      if (action !== 'undo' && action !== 'redo') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.action(action);
+    }, capture);
     scope.register([], 'F2', event => {
       if (event.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLElement)) return;
       const cell = event.target instanceof HTMLButtonElement && event.target.matches('[data-inline-field]')
@@ -1101,9 +1266,11 @@ export class NativeHost {
       if (root.contains(event.target as Node) && findShortcut(root.ownerDocument,event)) return false;
     });
     for (const [key, action] of shortcuts) if (!(action === 'palette' && (key.key !== '/' || kind === 'tasks'))) scope.register(key.modifiers, key.key, event => {
-      if (event.isComposing || event.keyCode === 229 || isEditing(event.target) || !root.contains(root.ownerDocument.activeElement)) return;
-      if (action === 'quick' && kind !== 'today' && kind !== 'structure' && !root.querySelector('.mi-inline-compact')) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || isEditing(event.target) || !root.contains(root.ownerDocument.activeElement)) return;
+      if (action === 'quick' && isJournal(kind) && root.querySelector('.mi-jr[data-view="month"]')) return;
+      if (action === 'quick' && !isJournal(kind) && kind !== 'structure' && !root.querySelector('.mi-inline-compact')) return;
       if ((action === 'undo' || action === 'redo') && (kind === 'structure' || kind === 'plan' || kind === 'evaluation')) return;
+      if (action === 'undo' || action === 'redo') event.preventDefault();
       this.action(action);
       return false;
     });
@@ -1122,6 +1289,7 @@ export class NativeHost {
     this.unsubscribe?.();
     if (this.queueFrame !== undefined) window.cancelAnimationFrame(this.queueFrame);
     for (const mount of this.mounts) mount.close();
+    this.app.workspace.detachLeavesOfType(htmlFileType);
     for (const kind of kinds) this.app.workspace.detachLeavesOfType(viewType(kind));
   }
 }

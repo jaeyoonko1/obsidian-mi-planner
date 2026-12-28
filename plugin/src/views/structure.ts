@@ -94,6 +94,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
   let inlineParent = "";
   let groupController: AbortController | undefined;
   const inline = bindInline(host, ctx, {
+    titleFocus: scroller,
     defaults: () => ({}),
     create: values => createInline(values, inlineParent),
     saved: id => { offerUndo(stateRoot, ctx, id + " 저장"); },

@@ -137,7 +137,7 @@ async function blurEvidence(page: Page) {
     };
     return {
       sidebar: style('.workspace .mod-left-split'),
-      ribbon: style('.mi-today .mi-ribbon'),
+      ribbon: style('.mi-jr .jr-tools .mi-ribbon'),
     };
   });
 }
@@ -365,7 +365,7 @@ async function switches(page: Page, kind: 'note' | 'issue' | 'day' | 'plan') {
       }[kind];
       const to = {
         note:'.mod-root [data-type=mi-note] .le',
-        day:'.mod-root [data-type=mi-day] .le',
+        day:'.mod-root .mi-jr[data-view=day] .jr-day.selected .jr-editor .le',
         issue:'#insp [data-input=title]',
         plan:'.mod-root [data-type=mi-plan] .gr[aria-rowcount="101"] [data-step="S-' + (100000+n*100) + '"]',
       }[kind];
@@ -440,7 +440,7 @@ async function keySamples(page: Page, editing: boolean) {
           requestAnimationFrame(() => {
             window.setTimeout = original;
             const target = editing
-              ? [...document.querySelectorAll<HTMLElement>('.mi-day .le')].find(el => el.offsetHeight)?.querySelector<HTMLElement>('.le-l:last-child .le-t')
+              ? [...document.querySelectorAll<HTMLElement>('.mi-jr[data-view=day] .jr-day.selected .jr-editor .le')].find(el => el.offsetHeight)?.querySelector<HTMLElement>('.le-l:last-child .le-t')
               : document.querySelector<HTMLElement>('.mi-structure .str.sel');
             if (!target?.offsetHeight || !(editing ? target.textContent?.endsWith(expected) : target.dataset.issue === expected))
               return reject(Error('Expected key result ' + expected + ', got ' + target?.textContent?.slice(-50)));
@@ -499,7 +499,7 @@ test('B8 note, day and typing · 1000 lines', async ({}, info) => {
     record(info,'noteMs',await switches(page,'note'),100);
     record(info,'dayMs',await switches(page,'day'),100);
     await page.locator(nav + ' [data-date="2026-12-13"]').evaluate(button => (button as HTMLButtonElement).click());
-    const editor = page.locator('.mod-root .mi-day .le:visible');
+    const editor = page.locator('.mod-root .mi-jr[data-view=day] .jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le:visible');
     await expect(editor.locator('.le-l')).toHaveCount(1000);
     await editor.locator('.le-l:last-child .le-t').click();
     await page.keyboard.press('End');
@@ -513,7 +513,7 @@ test('B8 note, day and typing · 1000 lines', async ({}, info) => {
 test('B8 Plan · 2 × 100 and 9549 virtual rows', async ({}, info) => {
   await withIsolatedVault('MI-B8-plan',info,vault => populate(vault,'actions'), async page => {
     await start(page,2);
-    await expect(page.locator('.mod-root [data-type=mi-today] .le:visible').first()).toBeVisible();
+    await expect(page.locator('.mod-root [data-type=mi-today] .jr-day.selected .le:visible').first()).toBeVisible();
     await page.locator(nav + ' [data-plan="PL-000001"]').click();
     await page.locator('.gr[aria-rowcount="101"] [data-step="S-100100"]').waitFor();
     record(info,'planMs',await switches(page,'plan'),100);
@@ -563,18 +563,22 @@ test('Aurora F · today input + 1000 row scroll', async ({},info) => {
     await page.getByRole('button',{name:trust}).click();
     await closeTrustSettings(page);
     await ready(page,2);
-    const line=page.locator('.mi-today .le-l .le-t').first();
+    const line=page.locator('.mi-jr .jr-day.selected .le-l .le-t').first();
     await line.click();
     await page.keyboard.press('End');
-    await page.locator('.mi-today [data-a=format]').click();
-    await expect(page.locator('.mi-today .mi-ribbon')).toBeVisible();
+    await expect(page.locator('.mi-jr .jr-tools .jr-ribbon:visible [data-jr-format]')).toBeEnabled();
+    await expect(line.locator('xpath=ancestor::*[@contenteditable="true"][1]')).toBeFocused();
     const blur = await blurEvidence(page);
     await page.keyboard.press('Escape');
-    await expect(page.locator('.mi-today .mi-ribbon')).toBeHidden();
+    await expect(page.locator('.mi-jr .jr-day.selected .le')).not.toBeFocused();
+    await expect(page.locator('.mi-jr .jr-tools .jr-ribbon:visible')).toHaveCount(1);
     expect(blur.sidebar).not.toBeNull();
     expect(blur.ribbon).not.toBeNull();
     expect(blur.sidebar === 'none').toBe(noBlur);
-    expect(blur.ribbon === 'none').toBe(noBlur);
+    expect(blur.ribbon).toBe('none');
+    await line.click();
+    await page.keyboard.press('End');
+    await expect(page.locator('.mi-jr .jr-day.selected .le')).toBeFocused();
     const timings: { keyAt: number; keyHandledAt: number; textObservedAt: number; frameAt: number; elapsed: number }[] = [];
     for(let i=0;i<runs;i++){
       const pending=await line.evaluateHandle(el=>({next:new Promise<{

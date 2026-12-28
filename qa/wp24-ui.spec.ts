@@ -2,20 +2,20 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator } from '../plugin/node_modules/@playwright/test/index.js';
 import { desktop, issued, main, nav } from './auroraHarness';
-import { openInspectorDock, expect, test } from './harness';
+import { openJournal, openInspectorDock, expect, test } from './harness';
 
 const journal = (root: string, date: string) => join(root, 'MI', '일지', '2026', date + '.md');
 const issue = (root: string, id: string) => join(root, 'MI', '이슈', id + '.md');
-const day = (month: Locator, date: string) => month.locator(`[data-day="${date}"]`);
+const day = (month: Locator, date: string) => month.locator(`.jr-month:not(.mi-ghost) [data-day="${date}"]`);
 const miniEdit = (cell: Locator) => cell.getByRole('button', { name: /일지 편집/ });
 const openDay = (cell: Locator) => cell.getByRole('button', { name: /일지 열기/ });
-const editor = (month: Locator) => month.locator('.mi-month-edit');
-const weekend = (month: Locator) => month.getByRole('button', { name: '주말', exact: true });
+const editor = (month: Locator) => month.locator('[data-day-panel]');
+const weekend = (month: Locator) => month.getByRole('button', { name: /^주말 (숨기기|보기)$/ });
 
 test('WP-24 월간 조합키와 셀 재생성', async ({}, info) => {
   await desktop(info, async (page, root) => {
-    const calendar = nav(page).locator('[data-nav=month]');
-    await calendar.click();
+    const calendar = () => openJournal(page, 'month');
+    await calendar();
     const month = main(page);
     const cell = day(month, '2026-12-14');
     const panel = editor(month);
@@ -26,8 +26,8 @@ test('WP-24 월간 조합키와 셀 재생성', async ({}, info) => {
     await openDay(day(month, '2026-12-07')).press('ArrowDown');
     await expect(open).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(main(page).locator('.mi-day h1')).toContainText('12월 14일 월요일');
-    await calendar.click();
+    await expect(main(page).locator('.jr-head h1')).toContainText('12월 14일 월요일');
+    await calendar();
     await open.focus();
     await expect(open).toBeFocused();
 
@@ -72,7 +72,7 @@ test('WP-24 월간 조합키와 셀 재생성', async ({}, info) => {
 
 test('WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버튼으로 복귀한다', async ({}, info) => {
   await desktop(info, async (page, root) => {
-    await nav(page).locator('[data-nav=month]').click();
+    await openJournal(page, 'month');
     const month = main(page);
     const saturday = day(month, '2026-12-12');
     const file = journal(root, '2026-12-12');
@@ -82,7 +82,7 @@ test('WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버
     const text = panel.getByRole('textbox', { name: 'MI 편집기' });
     await miniEdit(saturday).press('Enter');
     await text.locator('.le-t').first().click();
-    await page.keyboard.press('End');
+    await page.keyboard.press('Control+End');
 
     // Keep the autosave timer pending while a separate writer changes the file.
     const now = new Date('2026-12-15T09:10:00+09:00');
@@ -102,7 +102,7 @@ test('WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버
     await panel.getByRole('button', { name: '내 것으로', exact: true }).click();
     await expect.poll(() => readFile(file, 'utf8')).toContain('합성 주말 초안');
     await text.locator('.le-t').first().click();
-    await page.keyboard.press('End');
+    await page.keyboard.press('Control+End');
     await page.keyboard.insertText(' 저장 후 숨김');
     await toggle.press('Enter');
     await expect(panel).toHaveCount(0);
@@ -115,7 +115,7 @@ test('WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버
 
 test('WP-24 월간 드롭은 계획일과 일지 줄을 옮기고 취소로 원본을 복원한다', async ({}, info) => {
   await desktop(info, async (page, root) => {
-    await nav(page).locator('[data-nav=month]').click();
+    await openJournal(page, 'month');
     const month = main(page);
     const source = day(month, '2026-12-14').locator('[data-iss=T-0512]');
     const target = day(month, '2026-12-17');

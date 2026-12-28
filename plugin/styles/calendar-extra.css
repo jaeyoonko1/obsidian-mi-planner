@@ -1,7 +1,7 @@
 .mi-root .mi-cal-icon {display:inline-flex; flex:none}
 .mi-root .ck .mi-cal-icon .i {width:var(--mi-px-10); height:var(--mi-px-10)}
 .mi-root .ir button.tt {border:0; background:none; box-shadow:none; color:inherit; text-align:left; font:inherit; height:var(--mi-h-tag)}
-.mi-root .ir.done button.tt {color:var(--mi-meta-fg); text-decoration:line-through}
+.mi-root .ir.done button.tt {color:var(--mi-meta-fg)}
 .mi-root #tl2 {border-top:var(--mi-px-1) solid var(--mi-line)}
 .mi-root .mi-virtual-space {height:calc(var(--mi-virtual-rows) * var(--mi-row))}
 .mi-root .mi-task-preview {white-space:pre-line; pointer-events:none; overflow-wrap:anywhere}

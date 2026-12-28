@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page } from '../plugin/node_modules/@playwright/test/index.js';
 import { desktop, main, nav, tick } from './auroraHarness';
-import { expect, test } from './harness';
+import { openJournal, expect, test } from './harness';
 
 const item = (p: Page, text: string) => p.locator('.menu:visible').getByText(text, { exact: true }).first();
 const issue = (root: string, id: string) => readFile(join(root, 'MI/이슈', id + '.md'), 'utf8');
@@ -22,7 +22,9 @@ async function submenu(p: Page, field: string, value: string) {
 async function undo(p: Page, root: string, id: string, before: string) {
   const toast = p.locator('.mod-root .mi-root:visible .toast.show');
   await expect(toast).toBeVisible();
+  await expect(p.locator('.menu:visible')).toHaveCount(0);
   await main(p).focus();
+  await expect(main(p)).toBeFocused();
   await p.keyboard.press('Control+z');
   await expect.poll(() => issue(root, id).catch(error => {
     if (error.code === 'ENOENT') return null;
@@ -109,14 +111,14 @@ test('WP55 할일 · 메뉴 키, 날짜, 이름, 휴지통과 완료 상태', as
 
 test('WP55 주간, 월간 칸과 날짜 창, 칸반 · 별표와 되돌리기', async ({}, info) => {
   await desktop(info, async (p, root) => {
-    await nav(p).locator('[data-nav=week]').click();
-    await star(p, root, main(p).locator('#wl [data-iss=T-0509]'));
-    await nav(p).locator('[data-nav=month]').click();
+    await openJournal(p, 'week');
+    await star(p, root, main(p).locator('.jr-list [data-iss=T-0509]'));
+    await openJournal(p, 'month');
     await expect(main(p).locator('.mo > .mog > .c')).toHaveCount(35);
     await tick(p);
     await star(p, root, main(p).locator('.mog [data-day="2026-12-14"] .it[data-iss=T-0512]'), 'T-0512');
-    await main(p).locator('.mog [data-day="2026-12-15"] [data-issues-expand]').click();
-    await star(p, root, main(p).locator('[data-day-panel] [data-iss=T-0509]'));
+    await main(p).locator('.mog [data-day="2026-12-19"] [data-day-open]').click();
+    await star(p, root, main(p).locator('[data-day-panel] [data-iss=T-0512]'), 'T-0512');
     await nav(p).locator('[data-nav=kanban]').click();
     await star(p, root, main(p).locator('[data-kb-card=T-0509]'));
   });

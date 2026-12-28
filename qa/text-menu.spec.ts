@@ -2,7 +2,7 @@ import { appendFile, cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const date = '2026-12-15';
 const journal = 'MI/일지/2026/' + date + '.md';
@@ -24,7 +24,7 @@ async function desktop(info: TestInfo, exercise: (page: Page, read: (path: strin
     await appendFile(join(vault, journal), '\n일지 서식 검사\n');
   }, async page => {
     const errors: string[] = [];
-    page.on('pageerror', error => errors.push(error.stack || error.message));
+    onRendererError(page, error => errors.push(error.stack || error.message));
     page.setDefaultTimeout(6000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());

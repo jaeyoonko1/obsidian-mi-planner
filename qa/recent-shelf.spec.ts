@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const shots = join(repo, 'qa/screens');
 for (const theme of ['light', 'dark']) test('WP47 fullscreen recent shelf · ' + theme, async ({}, info) => {
@@ -23,7 +23,7 @@ for (const theme of ['light', 'dark']) test('WP47 fullscreen recent shelf · ' +
     await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeVisible();
     await closeTrustSettings(p);
     const errors: string[] = [];
-    p.on('pageerror', e => errors.push(e.message));
+    onRendererError(p, e => errors.push(e.message));
     const trigger = p.locator('.mi-shelf-trigger');
     const shelf = p.locator('.mi-shelf');
     const cards = shelf.locator('.mi-shelf-card');

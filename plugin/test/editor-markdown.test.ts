@@ -152,7 +152,7 @@ test('WP25-2 한 행 삭제 · 같은 파일의 다른 임베드와 원문 바�
   assert.equal(writeDocument(doc), before.replace(secondEmbed + '\r\n', ''));
 });
 
-test('WP25-2 한 행 삭제 · 할일 링크와 하위 줄은 남기고 마지막 단독 이미지는 제거', () => {
+test('WP25-2 한 행 삭제 · 할 일 링크와 하위 줄은 남기고 마지막 단독 이미지는 제거', () => {
   for (const [before, after] of [
     ['- [ ] ![[a.png]] [[T-0001]]\n', '- [ ] [[T-0001]]\n'],
     ['![[a.png]]\n  자식\n', '\n  자식\n'],
@@ -180,7 +180,7 @@ test('WP25-7 이미지 이동 · 같은 첨부, 양방향, 끝 개행과 원문 
   assert.equal(writeDocument(doc), frontmatter + lines.join('\r\n'));
 });
 
-test('WP25-7 이미지 이동 · 할일과 하위 줄의 소유권은 원래 자리에 유지', () => {
+test('WP25-7 이미지 이동 · 할 일과 하위 줄의 소유권은 원래 자리에 유지', () => {
   const doc = readDocument('- [ ] ![[a.png]] [[T-0001]]\n  자식\n끝\n');
   assert.equal(moveImageRow(doc, doc.rows[0].id, 3), true);
   assert.equal(writeDocument(doc), '- [ ] [[T-0001]]\n  자식\n끝\n![[a.png]]\n');

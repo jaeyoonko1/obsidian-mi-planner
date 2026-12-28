@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+test('palette, journal navigation and in-editor find in the same window', async t => {
+  const load = createRequire(resolve('package.json'));
+  const { chromium } = load('playwright') as typeof import('playwright');
+  const { build } = load('esbuild') as typeof import('esbuild');
+  const bundle = await build({
+    stdin:{contents:`
+      export { openPalette } from './src/views/palette';
+      export { FindController } from './src/editor/findBar';
+      export { registerFindEditor } from './src/editor/findDocuments';
+      export { bindTopLayerMotion, openWithMotion, closeWithMotion } from './src/ui/motion';
+    `,resolveDir:process.cwd()},
+    bundle:true, platform:'browser', external:['obsidian','node:*','../editor/LineEditor'], globalName:'mi', write:false,
+  });
+  const browser = await chromium.launch({channel:'msedge'});
+  t.after(()=>browser.close());
+  const p = await browser.newPage({offline:true,viewport:{width:1440,height:900}});
+  p.setDefaultTimeout(10000);
+  const errors:string[] = [];
+  p.on('pageerror', e=>errors.push(e.message));
+  await p.setContent('<body class="theme-light"><div class="mi-root"><main class="view mi-jr" data-view="day" data-ref="day:2026-12-23"><div class="jr-main"><div class="jr-days"><div class="le" contenteditable>합성 기록</div></div></div></main></div></body>');
+  for (const path of ['styles/tokens.css','styles/find.css','styles/secondary.css','styles/views.css','src/util/host.css','styles/interaction.css'])
+    await p.addStyleTag({path});
+  await p.addScriptTag({content:`
+    window.require = () => ({
+      setIcon(){}, editorBookmark(){}, createHash:()=>({ update:value=>({digest:()=>value}) }),
+      Scope: class { register(){} },
+      Modal: class {
+        scope = { register(){} };
+        containerEl = document.createElement('div');
+        constructor() {
+          this.containerEl.className = 'modal-container';
+          this.containerEl.innerHTML = '<div class="modal"><div class="modal-content"></div></div>';
+          this.modalEl = this.containerEl.firstChild;
+          this.contentEl = this.modalEl.firstChild;
+          this.contentEl.createDiv = ({cls})=>this.contentEl.appendChild(Object.assign(document.createElement('div'),{className:cls}));
+        }
+        setTitle(){}
+        open(){document.body.append(this.containerEl)}
+        close(){this.onClose();this.containerEl.remove()}
+      }
+    });
+    ${bundle.outputFiles[0].text}
+    const root = document.querySelector('.le'), path = 'MI/일지/2026-12-23.md';
+    const data = {issues:new Map(), plans:new Map(), notes:new Map([['N-1',{id:'N-1',title:'합성 노트',path:'MI/노트/합성.md'}]]),
+      journals:new Map([['2026-12-23',path]]), read:async()=>root.textContent, state:()=>null, subscribe:()=>()=>{}};
+    const ctx = { data, action(name){ if(name==='palette') openSearch(); }, open(kind,date) {
+      window.destination = [kind,date];
+      window.moving = root.parentElement.animate([{transform:'translateX(20px)'},{transform:'none'}],300);
+    }};
+    mi.registerFindEditor(data,{root,path,text:()=>root.textContent,bookmark:()=>()=>root.focus(),
+      reveal(){},range(hit){ const r = new Range(); r.setStart(root.firstChild,hit.start); r.setEnd(root.firstChild,hit.end); return r; }
+    },new AbortController().signal);
+    new mi.FindController(ctx,()=>true,async()=>{}).install({app:{workspace:{containerEl:document.body,on(){}},
+      keymap:{pushScope(){},popScope(){}}},register(){},registerEvent(){}});
+    window.openSearch = ()=>mi.openPalette({},ctx,[],'normal');
+    window.flashes = [];
+    new MutationObserver(records=>{
+      for (const record of records) for (const node of record.addedNodes)
+        if (node.classList?.contains('mi-flash')) flashes.push([node.textContent,window.moving?.playState]);
+    }).observe(document.body,{childList:true});
+  `});
+  assert.deepEqual(errors,[]);
+  await t.test('focus and row identity survive arrows, composition and asynchronous navigation',async()=>{
+    await p.evaluate('openSearch()');
+    const input = p.locator('.pal input');
+    assert.ok(await input.evaluate(el=>document.activeElement===el));
+    await input.fill('합성');
+    await p.locator('.pi').nth(1).waitFor();
+    await p.evaluate('window.first = document.querySelector(".pi")');
+    await input.dispatchEvent('keydown',{key:'ArrowDown',isComposing:true});
+    assert.equal(await p.locator('.pi.on').getAttribute('data-result'),'0');
+    await input.press('ArrowDown');
+    assert.equal(await p.evaluate('window.first === document.querySelector(".pi")'),true);
+    assert.deepEqual(await p.locator('.pg').allTextContents(),['노트','기록']);
+    await input.press('Enter');
+    assert.deepEqual(await p.evaluate('window.destination'),['day','2026-12-23']);
+    await p.waitForFunction('flashes.length>0');
+    assert.deepEqual(await p.evaluate('flashes'),[['합성','finished']]);
+  });
+  await t.test('palette and selection scale together at desktop and wide widths',async()=>{
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await p.evaluate('openSearch()');
+    await p.locator('.pal input').fill('합성');
+    await p.locator('.pi').nth(1).waitFor();
+    await p.keyboard.press('ArrowDown');
+    for (const [width,height,scale] of [[1366,768,1],[2560,1440,1.25],[3840,2160,1.6]]) {
+      await p.setViewportSize({width,height});
+      await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      const metrics = await p.evaluate(()=>{
+        const box = (selector:string)=>document.querySelector(selector)!.getBoundingClientRect();
+        const font = (selector:string)=>parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize);
+        return [box('.pal').width,box('.pal').top,box('.pi.on').height,font('.pi.on'),font('.pq input'),box('.hl').top-box('.pi.on').top];
+      });
+      [640*scale,height*.17,40*scale,14*scale,21*scale,0].forEach((want,i)=>
+        assert.ok(Math.abs(metrics[i]-want)<.6,JSON.stringify(metrics)));
+    }
+    await p.keyboard.press('Escape');
+    await p.setViewportSize({width:1440,height:900});
+    await p.emulateMedia({reducedMotion:'no-preference'});
+  });
+  await t.test('compact bar, options, highlights and Escape',async()=>{
+    await p.locator('.le').focus();
+    await p.keyboard.press('Control+f');
+    const bar = p.locator('.mi-find');
+    assert.deepEqual(await bar.evaluate(el=>[el.offsetWidth,el.offsetHeight]),[372,48]);
+    await bar.locator('input').first().fill('기록');
+    await p.waitForFunction("CSS.highlights.get('mi-current')?.size===1");
+    assert.equal(await p.evaluate('flashes.at(-1)[0]'),'기록');
+    await bar.locator('[data-find=options]').click();
+    assert.ok(await bar.locator('[data-find=global]').isVisible());
+    await p.keyboard.press('Control+Space');
+    assert.ok(await p.locator('.mi-palette input').evaluate(el=>document.activeElement===el));
+    await p.keyboard.press('Control+k');
+    assert.ok(await bar.locator('input').first().evaluate(el=>document.activeElement===el));
+    await p.keyboard.press('Escape');
+    assert.ok(await p.evaluate("document.activeElement.matches('.le') && !CSS.highlights.has('mi-match')"));
+  });
+  await t.test('a closing native dialog cannot compete with its replacement',async()=>{
+    await p.evaluate(`
+      for (let i=0; i<2; i++) {
+        const dialog = document.body.appendChild(document.createElement('dialog'));
+        dialog.setAttribute('aria-label','합성');
+        dialog.innerHTML = '<input type="search">';
+        mi.bindTopLayerMotion(dialog);
+        dialog.showModal();
+        if (i===0) {
+          dialog.close();
+          if (!dialog.inert || dialog.ariaHidden!=='true') throw Error('Accessible closing dialog');
+          dialog.querySelector('input').focus();
+          if (dialog.contains(document.activeElement)) throw Error('Closing dialog took focus');
+        }
+      }
+    `);
+    const live = p.getByRole('dialog',{name:'합성'});
+    assert.equal(await live.count(),1);
+    assert.ok(await live.getByRole('searchbox').evaluate(el=>document.activeElement===el));
+    await live.evaluate(el=>(el as HTMLDialogElement).close());
+  });
+  await t.test('interrupted exits do not remove a reopened surface',async()=>{
+    assert.deepEqual(await p.evaluate(`(async()=>{
+      const el = document.body.appendChild(document.createElement('div'));
+      mi.openWithMotion(el); mi.closeWithMotion(el);
+      if (!el.inert || el.getAttribute('aria-hidden') !== 'true') throw Error('Accessible closing surface');
+      mi.openWithMotion(el);
+      if (el.hasAttribute('aria-hidden')) throw Error('Reopened surface is hidden');
+      await Promise.allSettled(el.getAnimations().map(a=>a.finished));
+      await new Promise(requestAnimationFrame);
+      return [el.isConnected,el.inert,document.querySelectorAll('.mi-ghost').length];
+    })()`),[true,false,0]);
+  });
+  assert.deepEqual(errors,[]);
+});

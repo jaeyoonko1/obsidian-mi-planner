@@ -1,24 +1,24 @@
 /* Aurora mockup palette. Additional colors from MI_Planner f04aa8c, web/css/theme.css lines 3–56. */
 body.theme-dark {
   color-scheme:dark;
-  --bg:#02040a; --bg-2:#070c18; --panel:#0d1421; --panel-2:#101a2b; --raise:#152137; --hover:#16233a;
-  --line:rgba(145,174,255,.13); --line-2:rgba(132,166,255,.32);
-  --text:#edf4ff; --text-2:#c3d0e6; --muted:#9aa9c3; --dim:#75849e;
-  --blue:#729eff; --blue-s:#376ee8; --cyan:#5ee6f4; --violet:#ac91ff; --green:#64e4ae; --red:#ff8ba1; --yellow:#ffd27b; --orange:#ffb36b;
-  --sel-bg:rgba(114,158,255,.16); --sel-bd:rgba(114,158,255,.5); --sel-fg:#dbe7ff;
-  --nav-on:linear-gradient(90deg,rgba(55,110,232,.28),rgba(55,110,232,.04));
-  --glow:radial-gradient(ellipse at 82% -10%,rgba(51,82,164,.22),transparent 52%),radial-gradient(ellipse at 18% 105%,rgba(51,49,124,.14),transparent 46%);
-  --vib:rgba(9,14,26,.62); --vib-2:rgba(13,20,33,.72); --ribbon:rgba(13,20,33,.78);
-  --shadow-pop:0 18px 50px rgba(0,0,0,.55),0 0 0 1px rgba(145,174,255,.1);
+  --bg:#1c1c1e; --bg-2:#202022; --panel:#1c1c1e; --panel-2:#262629; --raise:#323236; --hover:rgba(255,255,255,.06);
+  --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.2);
+  --text:#f2f2f4; --text-2:#c7c7cc; --muted:#9a9aa1; --dim:#8e8e95;
+  --blue:#58a6ff; --blue-s:#376ee8; --cyan:#5ee6f4; --violet:#ac91ff; --green:#64e4ae; --red:#ff7369; --yellow:#ffd27b; --orange:#f5b84a;
+  --sel-bg:rgba(88,166,255,.18); --sel-bd:rgba(88,166,255,.5); --sel-fg:#dbe7ff;
+  --nav-on:rgba(255,255,255,.1);
+  --glow:none;
+  --vib:rgba(37,37,40,.78); --vib-2:#252528; --ribbon:rgba(28,28,30,.86);
+  --shadow-pop:0 16px 44px rgba(0,0,0,.55),0 0 0 .5px rgba(255,255,255,.14);
   --shadow-1:0 1px 2px rgba(0,0,0,.35);
-  --seg-bg:rgba(255,255,255,.05); --seg-on:rgba(255,255,255,.1);
-  --knob-off:#3a4962; --le-star:#f5b73d; --le-urgent:#ef5a78; --le-done:#34c98a; --le-hl:rgba(255,210,123,.3); --le-guide:rgba(150,168,205,.16);
-  --rail-bg:#080c16; --top-bg:rgba(6,10,19,.8); --pop-bg:#0e1625;
-  --weekend-bg:rgba(255,139,161,.05); --today-bg:rgba(94,230,244,.06);
+  --seg-bg:rgba(255,255,255,.08); --seg-on:#3a3a3e;
+  --knob-off:#48484c; --le-star:#f5b73d; --le-urgent:#ef5a78; --le-done:#34c98a; --le-hl:#5c4a12; --le-guide:rgba(255,255,255,.14);
+  --rail-bg:#252528; --top-bg:rgba(37,37,40,.86); --pop-bg:#2c2c2f;
+  --weekend-bg:transparent; --today-bg:rgba(255,255,255,.04);
   --warn-bg:rgba(255,210,123,.1); --warn-fg:#ffd27b; --warn-bd:rgba(255,210,123,.35);
-  --check-bd:#5d6f8d; --scrim:rgba(0,4,12,.55); --scroll-thumb:#2c3b57;
+  --check-bd:#8e8e95; --scrim:rgba(0,0,0,.45); --scroll-thumb:#4a4a4f;
   --lv-violet:#b8a2ff; --lv-mint:#5de1dc; --lv-blue:#8cb5ff; --lv-peach:#ffbf84; --lv-pink:#f5a9ce; --lv-yellow:#e5d580;
-  --le-hover:rgba(114,158,255,.07); --le-ring:rgba(114,158,255,.32);
+  --le-hover:rgba(255,255,255,.05); --le-ring:rgba(114,158,255,.32);
   --mi-seg-fill:rgba(114,158,255,.18);
   --mi-seg-ink:var(--sel-fg);
   --mi-seg-edge:inset 0 0 0 1px var(--sel-bd);
@@ -26,24 +26,24 @@ body.theme-dark {
 
 body.theme-light {
   color-scheme:light;
-  --bg:#f3f5f9; --bg-2:#eef1f6; --panel:#ffffff; --panel-2:#f7f9fc; --raise:#fff; --hover:#eef3fb;
-  --line:rgba(24,44,84,.11); --line-2:rgba(24,44,84,.22);
-  --text:#101828; --text-2:#344054; --muted:#556179; --dim:#6b7488;
-  --blue:#2f6be0; --blue-s:#2f6be0; --cyan:#0b7a8a; --violet:#6a46d8; --green:#14804c; --red:#cf2e52; --yellow:#8a5800; --orange:#b8620a;
-  --sel-bg:#e3ecfc; --sel-bd:#8eaee6; --sel-fg:#173a7a;
-  --nav-on:linear-gradient(90deg,rgba(47,107,224,.16),rgba(47,107,224,.03));
-  --glow:radial-gradient(ellipse at 82% -10%,rgba(47,107,224,.09),transparent 52%);
-  --vib:rgba(246,248,252,.7); --vib-2:rgba(255,255,255,.75); --ribbon:rgba(255,255,255,.82);
-  --shadow-pop:0 18px 50px rgba(16,24,40,.18),0 0 0 1px rgba(24,44,84,.08);
-  --shadow-1:0 1px 2px rgba(16,24,40,.12);
-  --seg-bg:rgba(16,24,40,.05); --seg-on:#fff;
-  --knob-off:#c5ccd6; --le-star:#d27a00; --le-urgent:#d92d20; --le-done:#1a9d5b; --le-hl:#ffe9a8; --le-guide:rgba(60,80,120,.14);
-  --rail-bg:#f7f9fc; --top-bg:rgba(255,255,255,.82); --pop-bg:#ffffff;
-  --weekend-bg:#fbf6f7; --today-bg:#f1fafb;
+  --bg:#ffffff; --bg-2:#fafafb; --panel:#ffffff; --panel-2:#f6f6f8; --raise:#fff; --hover:rgba(0,0,0,.045);
+  --line:rgba(0,0,0,.085); --line-2:rgba(0,0,0,.17);
+  --text:#1d1d1f; --text-2:#48484c; --muted:#66666b; --dim:#76767b;
+  --blue:#0a66d6; --blue-s:#0a66d6; --cyan:#0b7a8a; --violet:#6a46d8; --green:#14804c; --red:#d1001f; --yellow:#8a5800; --orange:#a86400;
+  --sel-bg:rgba(10,102,214,.12); --sel-bd:rgba(10,102,214,.45); --sel-fg:#063f87;
+  --nav-on:rgba(0,0,0,.08);
+  --glow:none;
+  --vib:rgba(245,245,247,.8); --vib-2:#f5f5f7; --ribbon:rgba(255,255,255,.82);
+  --shadow-pop:0 12px 36px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.12);
+  --shadow-1:0 1px 3px rgba(0,0,0,.14);
+  --seg-bg:rgba(0,0,0,.06); --seg-on:#fff;
+  --knob-off:#c9c9ce; --le-star:#d27a00; --le-urgent:#d92d20; --le-done:#1a9d5b; --le-hl:#ffe9a8; --le-guide:rgba(0,0,0,.12);
+  --rail-bg:#f5f5f7; --top-bg:rgba(245,245,247,.86); --pop-bg:#ffffff;
+  --weekend-bg:transparent; --today-bg:#f6f6f8;
   --warn-bg:#fff6dc; --warn-fg:#7a5a00; --warn-bd:#e6c85c;
-  --check-bd:#9aa7bd; --scrim:rgba(15,23,42,.3); --scroll-thumb:#c3cbd9;
+  --check-bd:#85858b; --scrim:rgba(0,0,0,.24); --scroll-thumb:#c8c8cd;
   --lv-violet:#6a46d8; --lv-mint:#0b8a86; --lv-blue:#2f6be0; --lv-peach:#b8620a; --lv-pink:#c2397a; --lv-yellow:#8a6d00;
-  --le-hover:rgba(47,107,224,.06); --le-ring:rgba(47,107,224,.24);
+  --le-hover:rgba(0,0,0,.035); --le-ring:rgba(47,107,224,.24);
   --mi-seg-fill:var(--seg-on);
   --mi-seg-ink:var(--text);
   --mi-seg-edge:var(--shadow-1);
@@ -226,7 +226,12 @@ body:is(.mi-density-cozy, :has(.mi-status[data-density="cozy"])),
   --fs:14px; --row:30px; --pad:18px; --rb:30px;
 }
 
-/* One continuous glow behind the workspace. Only chrome and docks need blur. */
+/* The navigator shares its surface and state colours with the native dock. */
+.workspace .workspace-leaf-content[data-type="mi-nav"] .mi-root {
+  --mi-hover: var(--hover);
+  --mi-press: var(--nav-on);
+  --mi-active: var(--seg-bg);
+}
 .app-container {
   background: var(--glow) var(--bg);
 }

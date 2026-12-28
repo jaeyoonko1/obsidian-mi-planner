@@ -1,14 +1,8 @@
-.mi-root #side .mi-board-nav {
-  margin-block: var(--mi-px-2) var(--mi-px-8);
-}
-.mi-root #side .mi-board-nav .mi-board-current {
-  box-shadow: inset var(--mi-px-2) 0 var(--mi-accent);
-}
 .mi-root #side .mi-board-nav .mi-board-current .mi-board-nav-name {
-  color: var(--mi-text);
-  font-weight: var(--mi-w-medium);
+  font-weight: 600;
 }
 .mi-root #side .mi-board-nav-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -17,34 +11,38 @@
 .mi-root #side .mi-board-nav-tools {
   display: flex;
   align-items: center;
-  gap: var(--mi-px-4);
-  padding: var(--mi-px-4);
+  gap: calc(var(--jr-u) * 4);
+  padding: calc(var(--jr-u) * 4) var(--mi-nav-pad);
 }
 .mi-root #side .mi-board-nav-scopes {
   flex: 1;
   display: flex;
-  gap: var(--mi-px-2);
-  padding: var(--mi-px-2);
-  border-radius: var(--mi-r-ctl);
-  background: var(--mi-bg-input);
+  gap: calc(var(--jr-u) * 2);
+  padding: calc(var(--jr-u) * 2);
+  border-radius: var(--mi-nav-radius);
+  background: var(--mi-active);
 }
 .mi-root #side .mi-board-nav-scopes button {
   flex: 1;
-  height: var(--mi-h-sm);
-  padding: 0 var(--mi-px-4);
+  height: calc(var(--jr-u) * 24);
+  padding: 0 calc(var(--jr-u) * 4);
   border: 0;
   border-radius: var(--mi-r-ctl);
   background: transparent;
   color: var(--mi-text-2);
-  font-size: var(--mi-t-sm);
+  font-size: calc(var(--jr-u) * 13);
 }
 .mi-root #side .mi-board-nav-scopes button[aria-pressed="true"] {
-  background: var(--mi-active);
+  background: var(--mi-bg-elev);
   box-shadow: var(--mi-segment-shadow);
   color: var(--mi-text);
 }
-.mi-root #side .mi-board-nav-add { inline-size: var(--mi-ctl); block-size: var(--mi-ctl); }
-.mi-root #side .mi-board-nav-hint { padding: var(--mi-px-4) var(--mi-px-8); }
+.mi-root #side .mi-board-nav-add { width: calc(var(--jr-u) * 24); height: calc(var(--jr-u) * 24); }
+.mi-root #side .mi-board-nav-hint {
+  padding: calc(var(--jr-u) * 4) var(--mi-nav-pad);
+  font-size: calc(var(--jr-u) * 12);
+  color: var(--mi-muted);
+}
 
 .mi-root #insp .mi-board-locations {
   padding: var(--mi-px-4);

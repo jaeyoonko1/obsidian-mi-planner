@@ -1,5 +1,7 @@
+import { setIcon } from 'obsidian';
 import type { Data, Kind, Note, Plan, Render } from '../contract';
-import { dirname, isBranch, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
+import { productTone } from '../ui/ring';
+import { dirname, extension, isBranch, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
 import { boardPath, parseBoard, type BoardScope } from '../core/structure/boards';
 import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry } from '../data/folderNotes';
@@ -9,7 +11,7 @@ import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
 import { getStepIndex } from './palette';
 import { counts } from './statusbar';
 
-function indent(depth: number): string { return `style="padding-left:calc(var(--mi-px-2) + var(--mi-px-14) * ${depth})"`; }
+function indent(depth: number): string { return `style="--mi-depth:${depth}"`; }
 
 export const boardScopeLabels: Record<BoardScope, string> = { personal: '개인', department: '부서' };
 export const boardsChanged = 'mi-boards-changed';
@@ -56,7 +58,7 @@ function patchRow(current: HTMLElement, next: HTMLElement): void {
     if (current.textContent !== next.textContent || current.childElementCount) current.textContent = next.textContent;
     return;
   }
-  // Product progress combines icons, a bar and a text node.
+  // The read-only lock shares the trailing label with a text node.
   if (next.classList.contains('rt')) {
     if (current.innerHTML !== next.innerHTML) {
       current.innerHTML = next.innerHTML;
@@ -107,7 +109,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   const orderText = await data.read(treePath);
   if (!host.isConnected || updates.get(host) !== enqueue || data !== ctx.data) return;
   let order = orderText ? JSON.parse(orderText) as FolderOrder : {};
-  let nodes = noteTree(data.notes.values(), order, data.tree?.presentations);
+  let nodes = noteTree(data.notes.values(), order, data.tree);
   const display = new Map<string, Note>();
   function snapshot() {
     display.clear();
@@ -200,20 +202,37 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     void loadBoards();
   }
 
-  const nav = (kind: Kind, glyph: MiIcon, label: string, count?: string | number) =>
-    `<button type="button" class="nv${ref === kind ? ' on' : ''}" data-nav="${kind}"${ref === kind ? ' aria-current="page"' : ''}${kind === 'today' ? ` aria-label="오늘 · 미완료 ${c.today}건"` : ''}>${icon(glyph)}<span>${label}</span>${count === undefined ? '' : `<span class="ct${kind === 'tasks' && c.overdue ? ' warn' : ''}">${count}</span>`}</button>`;
-  const treeRow = (depth: number, glyph: MiIcon, label: string, attrs: string, group = false, expanded = false, count = '', noteId?: string) =>
-    `<button type="button" class="tr" ${indent(depth)} ${attrs}${group ? ` aria-expanded="${expanded}"` : ''}><span class="tw${expanded ? ' open' : ''}">${group ? icon('chev', 'xs') : ''}</span>${noteId ? noteGlyph(noteId, glyph) : icon(glyph)}<span class="lb">${esc(label)}</span>${count ? `<span class="rt">${count}</span>` : ''}</button>`;
+  const taskCount = () => (c.overdue ? `<span class="warn">지남 ${c.overdue}</span> · ` : '') + c.tasks;
+  const nav = (kind: Kind, glyph: string, label: string, count?: string | number) =>
+    `<button type="button" class="nv${ref === kind ? ' on' : ''}" data-nav="${kind}"${ref === kind ? ' aria-current="page"' : ''}${kind === 'today' ? ` aria-label="일지 · 오늘 미완료 ${c.today}건"` : ''}>
+      <span data-nav-icon="${glyph}" aria-hidden="true"></span><span class="lb">${label}</span>${count === undefined ? '' : `<span class="ct">${count}</span>`}</button>`;
+  const treeRow = (depth: number, glyph: MiIcon | { tone: number; percent: number }, label: string, attrs: string,
+    group = false, expanded = false, count = '', noteId?: string) => {
+    const leading = typeof glyph === 'string' ? (noteId ? noteGlyph(noteId, glyph) : icon(glyph)) :
+      `<i class="mi-pie" data-tone="${glyph.tone}" style="--mi-progress:${glyph.percent}%" aria-hidden="true"></i>`;
+    return `<button type="button" class="tr" ${indent(depth)} ${attrs}${group ? ` aria-expanded="${expanded}"` : ''}>
+      <span class="tw${expanded ? ' open' : ''}">${group ? icon('chev', 'xs') : ''}</span>${leading}<span class="lb">${esc(label)}</span>${count ? `<span class="rt">${count}</span>` : ''}</button>`;
+  };
   const childTool = (path:string) => `<button type="button" class="ib mi-tree-add" data-add-page="${esc(path)}" aria-label="하위 페이지 추가" title="하위 페이지 추가">${icon('plus','xs')}</button>`;
   const tool = (action: string, glyph: MiIcon, label: string) => `<button type="button" data-action="${action}" class="ib" aria-label="${label}" title="${label}">${icon(glyph, 'xs')}</button>`;
-  const issueSection = `<div class="sec" id="mi-issue-nav-label">이슈</div>
+  host.innerHTML = `<div id="lbody">
+    <button type="button" class="find" data-action="palette" title="찾기 · 이동 · 명령">${icon('search')}<span>찾기</span><kbd>Ctrl K</kbd></button>
+    ${nav('today', 'notebook-pen', '일지', c.today)}${nav('tasks', 'circle-check', '할 일', taskCount())}
+    <div class="sec" id="mi-issue-nav-label">이슈</div>
     <div class="mi-issue-nav" role="group" aria-labelledby="mi-issue-nav-label">
-      ${nav('issues', 'search', '이슈 검색')}${nav('kanban', 'cols', '칸반')}${nav('structure', 'tree', '구조', data.issues.size)}
-    </div><div class="sec" id="mi-saved-structure-label">저장한 구조</div>
-    <div class="mi-board-nav" role="group" aria-labelledby="mi-saved-structure-label"></div>`;
-  host.innerHTML = `<div id="lbody"><button type="button" class="find" data-action="palette">${icon('search')}<span>찾기 · 이동 · 명령</span><span class="sp"></span><kbd>Ctrl K</kbd></button>${nav('today', 'sun', '오늘', c.today)}${nav('tasks', 'check', '할일', c.overdue ? `지남 ${c.overdue} · ${c.tasks}` : c.tasks)}${nav('week', 'cal', '주간 일지')}${nav('month', 'calm', '월간 일지')}${issueSection}${nav('evaluation', 'table', '평가 현황판')}<div class="sec"><span>제품 · Step</span><span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div><div class="mi-products"></div><div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div><div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div></div><div class="sfoot"><span class="dot"></span><span>볼트 · 로컬</span><span class="sp"></span>${tool('settings', 'gear', '볼트 설정')}</div>`;
+      ${nav('issues', 'list-filter', '검색')}${nav('kanban', 'columns-3', '칸반')}${nav('structure', 'list-tree', '구조', data.issues.size)}
+      ${nav('evaluation', 'table', '평가 현황판')}
+    </div>
+    <div class="sec" id="mi-saved-structure-label">저장한 구조</div>
+    <div class="mi-board-nav" role="group" aria-labelledby="mi-saved-structure-label"></div>
+    <div class="sec"><span>제품</span><span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div>
+    <div class="mi-products"></div>
+    <div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div>
+    <div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div>
+  </div><button type="button" class="nv sfoot" data-action="settings" title="볼트 설정 · 로컬">${icon('gear')}<span>설정</span></button>`;
   boardMarkup = '';
   drawIcons(host);
+  for (const el of host.querySelectorAll<HTMLElement>('[data-nav-icon]')) setIcon(el, 'lucide-' + el.dataset.navIcon);
   paintBoards();
   const body=host.querySelector<HTMLElement>('#lbody')!;
   const rows=body.querySelector<HTMLElement>('.mi-note-rows')!;
@@ -272,16 +291,17 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   let treeRequest = 0;
 
   function paintProducts() {
+    const ids = [...products.keys()].sort();
     const groups = [...products].flatMap(([id, plans]) => {
       const [first] = plans;
       const stats = plans.map(plan => planCounts.get(plan.id) ?? { count: 0, ready: 0 });
       const count = stats.reduce((sum, stat) => sum + stat.count, 0);
       const ready = stats.reduce((sum, stat) => sum + stat.ready, 0);
-      const percent = count ? `${Math.round(ready / count * 100)}%` : '';
+      const percent = count ? Math.round(ready / count * 100) : 0;
       const readonly = first.owner && first.owner !== ctx.me ? icon('lock', 'xs') : '';
-      const bar = `<span class="mi-product-progress" aria-hidden="true"><i style="width:${percent || '0%'}"></i></span>`;
-      return [{ key: id, html: treeRow(0, 'box', first.productName, `data-toggle="${esc(id)}"`, true, open.has(id), readonly + bar + percent) }]
-        .concat(open.has(id) ? plans.map(plan => ({ key: plan.id, html: treeRow(1, 'box', plan.plan, `data-plan="${esc(plan.id)}"`, false, false,
+      const pie = { tone: productTone(ids, id), percent };
+      return [{ key: 'product:' + id, html: treeRow(0, pie, first.productName, `data-toggle="${esc(id)}"`, true, open.has(id), readonly + percent + '%') }]
+        .concat(open.has(id) ? plans.map(plan => ({ key: 'plan:' + plan.id, html: treeRow(1, 'box', plan.plan, `data-plan="${esc(plan.id)}"`, false, false,
           planCounts.has(plan.id) ? `${planCounts.get(plan.id)!.count} Step` : '') })) : []);
     });
     reconcile(productSlot, groups);
@@ -313,21 +333,24 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (focusKey) focusPath = visible.find(item => nodeKey(item.node) === nodeKey(focusKey))?.node.path ?? focusPath;
     while (focusPath && !visible.some(x => x.node.path === focusPath)) focusPath = dirname(focusPath);
     if (!focusPath) focusPath = visible[0]?.node.path ?? '';
-    height = parseFloat(getComputedStyle(body).getPropertyValue('--mi-nav'));
-    virtual = visible.length > 240 && height > 0;
-    previous = -1;
+    measureRow();
     reconcile(workSlot, nodes.has(workRoot) ? [] : [{ key: workRoot, html:
       treeRow(0,'folder',titles[workRoot] || 'MI 공정업무','data-root="' + workRoot + '"',false,false,'만들기') }]);
   }
   const renderRow = ({node,depth}:typeof visible[number]) => {
     const folder = isBranch(node);
     const page = node.note?.page;
-    const tag = [node.ppt ? 'PPT' : node.note?.issue, page === 'html' ? 'HTML' : page === 'table' ? '표' : '',
+    const ext = node.file ? extension(node.file).slice(1).toUpperCase() : '';
+    const type = ext === 'MD' ? '' : ext === 'PPTX' ? 'PPT' : ext === 'HTM' ? 'HTML' : ext;
+    const tag = [type || node.note?.issue, page === 'html' ? 'HTML' : page === 'table' ? '표' : '',
       automatic.has(node.path) ? '자동' : ''].filter(Boolean).join(' · ');
-    const row = treeRow(depth, node.ppt ? 'presentation' : page === 'html' ? 'code' : page === 'table' ? 'table' : node.note ? 'file' : 'folder',
-      titles[node.path] || node.name, `data-node="${esc(node.path)}"${folder && node.note ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
+    const glyph = type === 'PPT' ? 'presentation' : page === 'html' || type === 'HTML' ? 'code' :
+      page === 'table' || /^(XLSX?|CSV|TSV|ODS)$/.test(type) ? 'table' :
+      /^(PNG|JPE?G|GIF|WEBP|BMP|SVG|AVIF|ICO)$/.test(type) ? 'img' : node.note || !folder ? 'file' : 'folder';
+    const row = treeRow(depth, glyph,
+      titles[node.path] || node.name, `data-node="${esc(node.path)}"${folder && (node.note || node.file) ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
       folder, open.has(node.path), esc(tag), node.note?.id);
-    return '<div class="mi-tree-line">' + (node.note && ctx.selection.note === node.note.id ? row.replace('class="tr"', 'class="tr on"') : row) + (node.ppt ? '' : childTool(node.path)) + '</div>';
+    return '<div class="mi-tree-line">' + (node.note && ctx.selection.note === node.note.id ? row.replace('class="tr"', 'class="tr on"') : row) + (node.file === node.path ? '' : childTool(node.path)) + '</div>';
   };
 
   function paintNotes() {
@@ -378,6 +401,20 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     findRow(focusPath)?.focus();
   };
 
+  // The find button follows density and --mi-wide independently of the virtual stride.
+  const find = body.querySelector<HTMLElement>('.find')!;
+  function measureRow() {
+    height = find.getBoundingClientRect().height || parseFloat(getComputedStyle(find).height);
+    if (height) host.style.setProperty('--mi-nav', height + 'px');
+    virtual = visible.length > 240 && height > 0;
+    previous = -1;
+  }
+  const resize = new ResizeObserver(() => {
+    if (!active || !body.clientHeight) return;
+    preservePosition(measureRow);
+  });
+  resize.observe(body);
+  resize.observe(find);
   body.addEventListener('scroll',paintNotes,{passive:true});
 
   function toggle(id: string) {
@@ -419,18 +456,13 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (d.action) ctx.action(d.action);
     if (d.nav) ctx.open(d.nav as Kind);
     if (d.plan) ctx.open('plan', d.plan);
-    if (d.date) ctx.open(d.date === ctx.today ? 'today' : 'day', d.date);
+    if (d.date) ctx.open('day', d.date);
     if (d.toggle) toggle(d.toggle);
     if (d.node) {
       const node = nodes.get(d.node);
-      if (node?.ppt) {
-        if (ctx.office) void ctx.office.open(node.path);
-        else ctx.notify('설정에서 프레젠테이션 편집기를 켜고 플러그인을 다시 시작하세요.');
-        return;
-      }
-      if (node?.note && !(node.note.path !== node.path && (event.target as Element).closest('.tw'))) {
-        ctx.open('note', node.note.id);
-      }
+      if (node && isBranch(node) && (event.target as Element).closest('.tw')) toggle(d.node);
+      else if (node?.file) ctx.openFile(node.file);
+      else if (node?.note) ctx.open('note', node.note.id);
       else toggle(d.node);
     }
   }
@@ -474,7 +506,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   function hit(event:DragEvent, row:HTMLElement) {
     const rect = row.getBoundingClientRect();
     const hit = zone((event.clientY - rect.top) / rect.height);
-    return hit === 'in' && nodes.get(row.dataset.node!)?.ppt ? 'a' : hit;
+    return hit === 'in' && nodes.get(row.dataset.node!)?.file === row.dataset.node ? 'a' : hit;
   }
   function over(event: DragEvent) {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
@@ -531,14 +563,15 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       if (el.textContent !== value) el.textContent = value;
       return el;
     };
-    badge('today', String(c.today)).parentElement!.setAttribute('aria-label', `오늘 · 미완료 ${c.today}건`);
-    badge('tasks', c.overdue ? `지남 ${c.overdue} · ${c.tasks}` : String(c.tasks)).classList.toggle('warn', !!c.overdue);
+    badge('today', String(c.today)).parentElement!.setAttribute('aria-label', `일지 · 오늘 미완료 ${c.today}건`);
+    const tasks = body.querySelector<HTMLElement>('[data-nav="tasks"] .ct')!;
+    if (tasks.innerHTML !== taskCount()) tasks.innerHTML = taskCount();
     badge('structure', String(data.issues.size));
     paintBoards();
   }
 
   function rebuild() {
-    nodes = noteTree(data.notes.values(), order, data.tree?.presentations);
+    nodes = noteTree(data.notes.values(), order, data.tree);
     branches = noteBranchPaths(nodes);
     snapshot();
     automatic = new Set(data.state<string[]>('autoPageFolders', []));
@@ -553,7 +586,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       return;
     }
     const force = paths.has('');
-    let notes = force || paths.has(treePath);
+    let notes = force || paths.has(treePath) || paths.has(notesRoot);
     let journals = force || dates.size !== data.journals.size;
     let issues = force, plans = force, boardList = force;
     for (const path of paths) {
@@ -606,6 +639,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   host.addEventListener('drop', drop);
   host.addEventListener('dragend', end);
   return () => {
+    resize.disconnect();
     stopIcons();
     active = false;
     if (updates.get(host) === update) updates.delete(host);

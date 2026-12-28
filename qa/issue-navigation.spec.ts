@@ -8,9 +8,10 @@ import { repo } from '../tools/vault-fixtures.mjs';
 test('WP38 navigation preserves boards', async ({}, info) => {
   await isolatedBoards(info, async page => {
     const sidebar = nav(page);
-    await expect(sidebar.locator('.mi-issue-nav > [data-nav]')).toHaveCount(3);
+    await expect(sidebar.locator('.mi-issue-nav > [data-nav]')).toHaveCount(4);
     expect(await sidebar.locator('.mi-issue-nav > [data-nav]').evaluateAll(items =>
-      items.map(item => (item as HTMLElement).dataset.nav))).toEqual(['issues', 'kanban', 'structure']);
+      items.map(item => (item as HTMLElement).dataset.nav))).toEqual(['issues', 'kanban', 'structure', 'evaluation']);
+    await expect(sidebar.locator('[data-nav=evaluation]')).toHaveAccessibleName('평가 현황판');
     const saved = sidebar.getByRole('group', { name: '저장한 구조' });
     await expect(saved.locator('[data-board-id=default]')).toBeVisible();
     const ui = boardUI(page);

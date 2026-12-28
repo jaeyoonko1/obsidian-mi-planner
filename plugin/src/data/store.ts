@@ -3,13 +3,48 @@ import { isDeepStrictEqual } from 'node:util';
 import type { App } from 'obsidian';
 import type { TreeMove, Write } from '../contract';
 import { todayInSeoul } from '../core/dates';
-import { isPresentation, notesRoot } from '../core/noteTree';
+import { inNoteTree } from '../core/noteTree';
 import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 
 type Change = { path: string; before: string | null; after: string | null };
 type HistoryEntry = { label: string; changes: Change[]; moves?: TreeMove[] };
+
+function historyPaths(entry: HistoryEntry): string[] {
+  return entry.changes.map(change => change.path).concat(
+    entry.moves?.flatMap(move => [move.from, move.to, ...(move.create ? [move.create] : [])]) ?? []);
+}
+
+const journalFile = /^MI\/일지\/\d{4}\/\d{4}-(\d\d)-(\d\d)\.md$/;
+
+function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: string): number {
+  if (path === undefined) return stack.length - 1;
+  const later = new Set<string>();
+  const folders = new Set<string>();
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const paths = historyPaths(stack[i]);
+    if (paths.includes(path)) {
+      if (backwards && stack[i].changes.some(change =>
+        change.path !== path && change.before === null && journalFile.test(change.path))) return -1;
+      // A later edit may have restored identical bytes or moved a containing folder.
+      for (const target of paths) {
+        if (later.has(target) || folders.has(target)) return -1;
+        for (let slash = target.indexOf('/'); slash >= 0; slash = target.indexOf('/', slash + 1)) {
+          if (later.has(target.slice(0, slash))) return -1;
+        }
+      }
+      return i;
+    }
+    for (const target of paths) {
+      later.add(target);
+      for (let slash = target.indexOf('/'); slash >= 0; slash = target.indexOf('/', slash + 1)) {
+        folders.add(target.slice(0, slash));
+      }
+    }
+  }
+  return -1;
+}
 // The adapter has no create-if-absent primitive. Serialize state creation across views of the same vault.
 const stateWrites = new WeakMap<App['vault']['adapter'], Promise<void>>();
 const HISTORY_LIMIT = 50;
@@ -29,6 +64,7 @@ export class Store {
     private readonly app: App,
     private readonly changed: (path: string, text: string | null) => void,
     private readonly yaml: Yaml,
+    private readonly historyNotice?: (message: string) => void,
   ) {}
 
   enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -242,16 +278,16 @@ export class Store {
   }
 
   // Trash a mixed subtree in one native operation. Never serialize binary data into history.
-  trashBranch(path:string, files:string[], order:Write):Promise<void> {
+  trashBranch(path:string, files:string[], order?:Write):Promise<void> {
     return this.enqueue(async () => {
       assertVaultPath(path);
       const {vault} = this.app;
       const entry = vault.getAbstractFileByPath(path);
-      if (!entry || !path.startsWith(notesRoot + '/') || !files.some(isPresentation)) {
+      if (!entry || !inNoteTree(path) || (!('children' in entry) && !files.includes(path))) {
         throw new Error('페이지가 이동했어요. 트리를 다시 확인하세요.');
       }
       await this.flushPresentations?.(path);
-      await this.commitQueued('페이지 휴지통', [order], undefined, async () => {
+      await this.commitQueued('페이지 휴지통', order ? [order] : [], undefined, async () => {
         const expected = new Set(files);
         async function check(dir:string) {
           const contents = await vault.adapter.list(dir);
@@ -273,7 +309,7 @@ export class Store {
 
   /** Called by jobs already inside the store queue. */
   async commitQueued(label: string, writes: Write[], moves?: TreeMove[], trash?: () => Promise<void>): Promise<void> {
-    if (!writes.length && !moves?.length) return;
+    if (!writes.length && !moves?.length && !trash) return;
     const paths = new Set<string>();
     for (const write of writes) {
       assertVaultPath(write.path);
@@ -409,14 +445,18 @@ export class Store {
     return { label: entry.label, run: () => this.replay(this.past, createdPath ? [] : this.future, true, entry) };
   }
 
-  undo(): Promise<void> { return this.replay(this.past, this.future, true); }
-  redo(): Promise<void> { return this.replay(this.future, this.past, false); }
+  undo(path?: string): Promise<void> { return this.replay(this.past, this.future, true, undefined, path); }
+  redo(path?: string): Promise<void> { return this.replay(this.future, this.past, false, undefined, path); }
 
-  private replay(from: HistoryEntry[], to: HistoryEntry[], backwards: boolean, expected?: HistoryEntry): Promise<void> {
+  private replay(from: HistoryEntry[], to: HistoryEntry[], backwards: boolean, expected?: HistoryEntry, path?: string): Promise<void> {
     return this.enqueue(async () => {
-      const entry = from[from.length - 1];
+      const index = replayIndex(from, backwards, path);
+      const entry = from[index];
       if (expected && entry !== expected) throw new Error('그 뒤에 편집한 내용이 있어요. 최근 변경부터 되돌리세요.');
-      if (!entry) return;
+      if (!entry) {
+        if (path !== undefined) this.historyNotice?.(backwards ? '여기서 되돌릴 변경이 없어요.' : '여기서 다시 실행할 변경이 없어요.');
+        return;
+      }
       const id = randomUUID();
       const desired = backwards
         ? [...entry.changes].reverse().map(({ path, before, after }) => ({ path, before: after, after: before }))
@@ -439,7 +479,7 @@ export class Store {
       };
       if (!backwards && entry.moves?.length) await this.relocate(entry.moves, false, replayWrites);
       else await replayWrites();
-      from.pop();
+      from.splice(index, 1);
       to.push(entry);
       for (const change of applied) {
         let path = change.path;
@@ -449,6 +489,13 @@ export class Store {
         this.changed(path, change.after);
       }
       await this.clearRecovery(id);
+      if (path === undefined && !expected) {
+        const days = applied.flatMap(change => {
+          const match = journalFile.exec(change.path);
+          return match ? [Number(match[1]) + '월 ' + Number(match[2]) + '일'] : [];
+        });
+        if (days.length) this.historyNotice?.(days.join(', ') + (backwards ? ' 일지를 되돌렸어요.' : ' 일지를 다시 실행했어요.'));
+      }
     });
   }
 }

@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { EVAL_PATH, evaluationApi, parseEvaluations } from '../plugin/src/core/eval/evalData';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const date = '2026-12-15';
 const journal = 'MI/일지/2026/' + date + '.md';
 const issue = (id: string) => 'MI/이슈/' + id + '.md';
 const item = (p: Page, text: string) => p.locator('.menu:visible').getByText(text, {exact:true}).first();
-const today = (p: Page) => p.locator('.mod-root .mi-today:visible');
+const today = (p: Page) => p.locator('.mod-root .mi-jr:visible');
 
 async function run(info: TestInfo, theme: string, mode: string, exercise: (p: Page, vault: string) => Promise<void>) {
   let root = '';
@@ -33,7 +33,7 @@ async function run(info: TestInfo, theme: string, mode: string, exercise: (p: Pa
   }, async p => {
     p.setDefaultTimeout(6000);
     const errors: string[] = [];
-    p.on('pageerror', e=>errors.push(e.message));
+    onRendererError(p, e=>errors.push(e.message));
     await p.setViewportSize({width:1440,height:900});
     await p.clock.setFixedTime(new Date(date+'T09:00:00+09:00'));
     await p.waitForFunction(()=>window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());
@@ -70,7 +70,7 @@ test('WP51 목록 · 완료 복구, 미루기, 파일 갱신 중 F2, 연속 입�
     await late.press('t');
     await expect.poll(()=>read(issue('T-0520'))).toMatch(/^planned: "?2026-12-16"?$/m);
     expect(await read(issue('T-0520'))).toMatch(/^due: "?2026-12-12"?$/m);
-    await expect(late).toHaveAttribute('data-bucket','soon');
+    await expect(late).toHaveAttribute('data-bucket','late');
     await expect(late).toContainText('3일 지남');
     await first.press('F2');
     const rename = first.locator('[data-inline-input=title]');
@@ -134,36 +134,34 @@ test('WP51 목록 · 완료 복구, 미루기, 파일 갱신 중 F2, 연속 입�
   });
 });
 
-test('WP51 일지 · 선택 서식, 원본, 고정과 밀린 평가',async ({},info)=>{
+test('WP51 일지 · 선택 서식, 원본과 밀린 평가',async ({},info)=>{
   await run(info,'MI Aurora','dark',async(p,vault)=>{
     const view = today(p);
-    const ribbon = view.locator('#jrHost .mi-ribbon');
-    await expect(ribbon).toBeHidden();
-    await view.locator('.le-t').first().click();
+    const tools = view.locator('.jr-tools');
+    const ribbon = tools.locator('.mi-ribbon:visible');
+    await expect(tools).toBeVisible();
+    await expect(ribbon.locator('[data-jr-format]')).toBeEnabled();
+    await view.locator('.jr-day.selected .le-t').first().click();
     await p.keyboard.press('End');
     await p.keyboard.insertText('굵게');
     await p.keyboard.press('Shift+ArrowLeft');
     await p.keyboard.press('Shift+ArrowLeft');
-    await expect(view.locator('.ftb')).toBeVisible();
-    await view.locator('[data-a=format]').click();
-    await ribbon.locator('[data-cmd=bold]:visible').first().click();
+    await expect(view.locator('.ftb:visible')).toBeVisible();
+    await ribbon.locator('[data-jr-format]').click();
+    await expect(ribbon.locator('[data-jr-format]')).toHaveAttribute('aria-expanded','true');
+    await ribbon.locator('.jr-fmt [data-cmd=bold]').click();
     await expect.poll(()=>readFile(join(vault,journal),'utf8')).toContain('**굵게**');
     await p.keyboard.press('Escape');
-    await expect(ribbon).toBeHidden();
+    await expect(ribbon.locator('[data-jr-format]')).toBeEnabled();
     const command = async (name:string)=>{
-      await view.locator('[data-a=journal-menu]').click();
+      await view.locator('[data-jr-more]').click();
       await item(p,name).click();
     };
     await command('원본 보기');
-    await expect(view.locator('pre.raw:visible')).toContainText('**굵게**');
+    await expect(view.locator('pre.jr-raw:visible')).toContainText('**굵게**');
     await command('편집으로 돌아가기');
-    await expect(view.locator('#jrHost .le')).toBeVisible();
-    await command('서식 도구 항상 보기');
-    await expect(ribbon).toBeVisible();
-    await expect.poll(async()=>JSON.parse(await readFile(join(vault,'MI/.mi/state.json'),'utf8')).todayRibbonPinned).toBe(true);
-    await p.evaluate(()=>window.app!.workspace.getLeavesOfType('mi-today')[0].detach());
-    await p.locator('[data-nav=today]:visible').click();
-    await expect(ribbon).toBeVisible();
+    await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toBeVisible();
+    await expect(tools).toBeVisible();
     const stalled = view.locator('[data-stalled]');
     await expect(stalled.locator('.stall-row')).toHaveCount(2);
     await stalled.getByText('심각만',{exact:true}).click();
@@ -182,20 +180,32 @@ for (const theme of ['','MI Aurora']) for (const mode of ['light','dark']) {
       for (const width of [1440,1024,720,390]) {
         await p.setViewportSize({width,height:900});
         await p.evaluate(async()=>{await document.fonts.ready; await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
-        const check = async () => expect(await view.evaluate(el=>[el,...el.querySelectorAll('.today-layout,.today-column,.today-scroll,#jrHost,.le')]
+        const check = async () => expect(await view.evaluate(el=>[el,...el.querySelectorAll('.jr-main,.jr-list,.jr-editor,.le')]
           .filter(node=>node.clientWidth && node.scrollWidth>node.clientWidth).map(node=>node.className))).toEqual([]);
         await check();
-        await expect(view.locator('#qa')).toBeVisible();
-        if (width<800) {
-          await expect(view.locator('#jrHost')).toBeHidden();
-          const input = view.locator('#qa');
+        const toggle = view.locator('[data-jr-todo]');
+        const list = view.locator('.jr-list');
+        await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le').first()).toBeVisible();
+        if (width < 760) {
+          if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+          await expect(list).toBeVisible();
+          const input = list.locator('#qa');
+          await expect(view).toHaveClass(/\bjr-overlay\b/);
           await input.fill('폭 변경 초안');
-          await view.locator('[data-pane=log]:visible').click();
-          await check();
-          await expect(view.locator('#jrHost .le')).toBeVisible();
-          await view.locator('[data-pane=list]:visible').click();
+          await toggle.click();
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await toggle.click();
           await expect(input).toHaveValue('폭 변경 초안');
-        } else await expect(view.locator('#jrHost .le')).toBeVisible();
+          await input.press('Escape');
+          await expect(input).toHaveValue('');
+          await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+          await p.keyboard.press('Escape');
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await expect(toggle).toBeFocused();
+        } else if (await toggle.getAttribute('aria-expanded') === 'false') {
+          await toggle.click();
+          await expect(list).toBeVisible();
+        }
         if (width===1440) await p.screenshot({path:join(repo,'qa/screens/WP-51',(theme?'aurora':'default')+'-'+mode+'.png'),scale:'css',animations:'disabled'});
       }
     });

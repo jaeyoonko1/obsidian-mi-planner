@@ -98,6 +98,13 @@ const event = (key: string, modifiers: Partial<Key> = {}): Key => ({
 });
 const key = (name: string, modifiers?: Partial<Key>, enabled = true) => keyAction(event(name, modifiers), enabled);
 
+test('Ctrl+Y and Korean KeyY redo except during IME composition', () => {
+  assert.equal(key('y',{ctrlKey:true}),'redo');
+  assert.equal(key('ㅛ',{ctrlKey:true,code:'KeyY'}),'redo');
+  assert.equal(key('y',{ctrlKey:true,keyCode:229}),undefined);
+  assert.equal(key('y',{ctrlKey:true,isComposing:true}),undefined);
+});
+
 test('WP25-3 팔레트 키 판정', () => {
   const ctrl = {ctrlKey:true};
   const space = event(' ', {...ctrl, code:'Space'});
@@ -132,4 +139,14 @@ test('IME, modifier precedence and approved shortcuts are mapped without a DOM',
   assert.equal(key('D', { altKey: true, shiftKey: true }), 'date');
   assert.equal(key('Tab', { shiftKey: true }, false), 'outdent');
   assert.equal(key('.', { ctrlKey: true }, false), undefined);
+});
+
+test('marking prose with a trailing issue link immediately identifies the linked task', () => {
+  const doc = readDocument('회신: 재측정 필요 [[T-1205]]');
+  runStructural('cycle',doc,caret(0));
+  assert.equal(writeDocument(doc),'- [ ] 회신: 재측정 필요 [[T-1205]]');
+  const row = doc.rows[0];
+  assert.ok(row.type === 'line');
+  assert.equal(row.link,'T-1205');
+  assert.equal(row.text,'회신: 재측정 필요');
 });

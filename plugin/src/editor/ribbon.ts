@@ -1,11 +1,13 @@
 import { bindTopLayerMotion } from '../ui/motion';
+import { M, play } from '../ui/spring';
 import type { Context } from '../contract';
 import type { MiSettings } from '../settings';
 import { quickColors, tableCommands, type RibbonBindings, type RibbonId } from '../core/ribbon';
 import { COLORS, HIGHLIGHTS, SIZES } from '../core/markdown/sanitize';
 import type { Style } from '../core/markdown/inline';
 import type { Grid } from './excel/bridge.js';
-import { ribbonMarkup, styleButtons, taskButtons } from './ribbonMarkup';
+import type { JournalBar } from '../views/journalContract';
+import { barMarkup, barMenus, ribbonMarkup, styleButtons, taskButtons } from './ribbonMarkup';
 
 interface Actions {
   enabled(): boolean;
@@ -17,7 +19,7 @@ interface Actions {
   shortcuts(value:boolean): void;
   strip(): void;
   fold(): void;
-  insert(op:'date'|'time'|'link'|'table'|'image'): void;
+  insert(op:'date'|'time'|'link'|'table'|'plain'|'image'): void;
   chart(grid?:Grid): void;
   promote(): Promise<void>;
   child(html:boolean): Promise<void>;
@@ -36,6 +38,7 @@ interface Host {
   mounted:Set<Mounted>;
   current?:Mounted;
   painter?:Style;
+  journalFormat?:boolean;
 }
 const hosts = new WeakMap<Context,Host>();
 export function editorPreferences(ctx:Context): Pick<Host,'settings'|'update'> | undefined {
@@ -60,6 +63,7 @@ const chip = (value:string, label:string, swatch=false) =>
   '<button type="button" data-value="'+value+'" title="'+label+'" aria-label="'+label+'"'+
     (swatch?' class="rb sw" style="--mi-swatch:'+value+'"></button>':'>'+label+'</button>');
 const menus = {
+  ...barMenus,
   size:SIZES.map(n => chip(String(n),String(n))).join('')+chip('0','기본'),
   color:chip('','기본')+COLORS.map(c => chip(c,c,true)).join(''),
   highlight:chip('','없음')+HIGHLIGHTS.map(c => chip(c,c,true)).join(''),
@@ -100,7 +104,7 @@ export function bindRibbon(actions:CommandActions):RibbonBindings {
     h1:() => actions.structural('h1'), h2:() => actions.structural('h2'), h3:() => actions.structural('h3'),
     body:() => actions.structural('p'), styles:() => popup('styles'), promote:actions.promote,
     star:() => actions.structural('star'), urgent:() => actions.structural('urgent'),
-    table:() => actions.insert('table'), chart:() => actions.chart(), columns:actions.columns,
+    table:v => actions.insert(v === 'plain' ? 'plain' : 'table'), chart:() => actions.chart(), columns:actions.columns,
     image:() => actions.insert('image'), html:() => actions.child(true), child:() => actions.child(false), step:actions.step,
     'row-above':() => table('row-above'), 'row-below':() => table('row-below'),
     'col-left':() => table('col-left'), 'col-right':() => table('col-right'),
@@ -114,28 +118,37 @@ export function bindRibbon(actions:CommandActions):RibbonBindings {
   };
 }
 
-export interface JournalRibbon {
+export type JournalRibbon = JournalBar | {
   collapsed(): boolean;
   toggle(): void;
   reveal(): void;
-}
+};
 
 export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, actions:Actions, signal:AbortSignal, journal?:JournalRibbon) {
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
   const host = hosts.get(ctx);
-  const mini = !!shell.closest('.dbody,[data-ribbon-mini]');
+  const bar = journal && 'host' in journal ? journal : undefined;
+  const legacy = journal && 'collapsed' in journal ? journal : undefined;
+  const mini = !bar && !!shell.closest('.dbody,[data-ribbon-mini]');
   const el = doc.createElement('div');
   el.className = 'mi-ribbon ribbon'+(mini?' mi-ribbon-mini':'');
-  el.innerHTML = ribbonMarkup(mini);
-  if (journal) {
+  el.innerHTML = bar ? barMarkup() : ribbonMarkup(mini);
+  if (bar) {
+    el.classList.add('jr-ribbon');
+    el.hidden = !!bar.host.querySelector('.jr-ribbon:not([hidden])');
+    bar.host.append(el);
+  } else if (legacy) {
     const slot = doc.createElement('div');
     slot.className = 'today-tools';
     slot.append(el);
     shell.prepend(slot);
   } else if (mini) shell.append(el); else shell.prepend(el);
   const pop = el.querySelector<HTMLElement>('.mi-ribbon-pop')!;
-  const body = el.querySelector<HTMLElement>('.rbody')!;
+  const body = el.querySelector<HTMLElement>('.rbody');
+  const gridButton = el.querySelector<HTMLButtonElement>('[data-menu=tables]');
+  const formatButton = el.querySelector<HTMLButtonElement>('[data-jr-format]');
+  const formatRow = el.querySelector<HTMLElement>('.jr-fmt');
   const tabs = [...el.querySelectorAll<HTMLButtonElement>('.rtab')];
   const panes = [...el.querySelectorAll<HTMLElement>('.rpane')];
   const buttons = [...el.querySelectorAll<HTMLButtonElement>('[data-cmd]')];
@@ -144,7 +157,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
   let currentMenu:Menu | undefined;
   let grid:Grid | undefined;
   let pane = 'home';
-  const collapsed = () => journal?.collapsed() ?? (!mini && ctx.data.state('ribbon-collapsed',false));
+  const collapsed = () => legacy?.collapsed() ?? (!bar && !mini && ctx.data.state('ribbon-collapsed',false));
   const container = () => shell.closest<HTMLElement>('.col-root') ?? shell;
   const bind = {signal};
   function hide() {
@@ -152,16 +165,25 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     currentMenu = undefined;
   }
   function popup(menu:Menu) {
-    journal?.reveal();
+    legacy?.reveal();
     if (currentMenu === menu && pop.matches(':popover-open')) return hide();
     hide();
-    const target = menu === 'more' ? el.querySelector<HTMLElement>('[data-more]') : find(menu);
+    const target = bar && (menu === 'grid' || menu === 'delete' || menu === 'sort') ? gridButton :
+      controls.get(menu === 'tables' ? 'table' : menu) ?? el.querySelector<HTMLElement>('[data-more]');
     const rect = (target?.offsetWidth && !collapsed() ? target : el).getBoundingClientRect();
     currentMenu = menu;
     pop.innerHTML = menus[menu];
-    if (menu === 'tools') {
+    if (menu === 'all') {
+      for (const item of pop.querySelectorAll<HTMLElement>('[data-cmd]')) {
+        if (controls.get(item.dataset.cmd)?.offsetWidth) item.remove();
+      }
+      for (const group of pop.querySelectorAll('.jr-tool-group')) if (!group.querySelector('button')) group.remove();
+    }
+    if (menu === 'tools' || menu === 'grid' && bar && grid) {
       const column = shell.closest('.col-root');
-      const controls = [...column?.querySelectorAll<HTMLButtonElement>('.col-bar button:not([hidden])') ?? [],
+      const controls = menu === 'grid' ? grid!.querySelectorAll<HTMLButtonElement>(
+        '.note-table-tools button.chip, .note-table-tools button[aria-expanded]') :
+        [...column?.querySelectorAll<HTMLButtonElement>('.col-bar button:not([hidden])') ?? [],
         ...shell.closest('.col-cell')?.querySelectorAll<HTMLButtonElement>('.col-head button') ?? [],
         ...shell.querySelectorAll<HTMLButtonElement>('.excel-add button:not([hidden])')];
       for (const source of controls) {
@@ -171,16 +193,20 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
         proxy.title = source.title || proxy.textContent || '';
         proxy.disabled = source.disabled;
         if (source.ariaPressed !== null) proxy.ariaPressed = source.ariaPressed;
+        if (source.ariaExpanded !== null) proxy.ariaExpanded = source.ariaExpanded;
         proxy.onclick = () => { hide(); if (source.isConnected) source.click(); };
         pop.append(proxy);
       }
     }
     pop.showPopover();
     pop.style.left = Math.max(0,Math.min(rect.left,win.innerWidth-pop.offsetWidth-6))+'px';
-    const above = rect.bottom+pop.offsetHeight+6 >= win.innerHeight;
+    const nav = bar && menu === 'tables' ? el.closest('.mi-jr')?.querySelector('.jr-nav') : null;
+    const bottom = Math.max(rect.bottom, nav?.getBoundingClientRect().bottom ?? 0);
+    const above = bottom+pop.offsetHeight+6 >= win.innerHeight && (!bar || rect.top > win.innerHeight-bottom);
     pop.classList.toggle('mi-above', above);
+    if (bar) pop.style.maxHeight = Math.max(0,(above ? rect.top : win.innerHeight-bottom)-8)+'px';
     pop.style.top = Math.max(0,!above ?
-      rect.bottom+4 : rect.top-pop.offsetHeight-4)+'px';
+      bottom+4 : rect.top-pop.offsetHeight-4)+'px';
     refresh();
   }
   function showPane(next:string) {
@@ -197,10 +223,25 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     if (grid && !root.contains(grid)) { grid = undefined; showPane('home'); }
     const min = collapsed();
     el.classList.toggle('min',min);
-    if (body.inert !== min) body.inert = min;
+    if (body && body.inert !== min) body.inert = min;
+    if (gridButton && gridButton.ariaPressed !== String(!!grid)) {
+      gridButton.ariaPressed = String(!!grid);
+      gridButton.dataset.menu = grid ? 'grid' : 'tables';
+      gridButton.title = gridButton.ariaLabel = grid ? '표 도구' : '표 넣기';
+    }
+    if (formatRow && formatButton) {
+      const open = host?.journalFormat ?? ctx.data.state('journalFormat',false);
+      if (formatRow.hidden === open) {
+        formatRow.hidden = !open;
+        formatButton.ariaExpanded = String(open);
+        formatButton.title = formatButton.ariaLabel = open ? '서식 접기' : '서식 펼치기';
+        if (open && formatRow.offsetWidth) play(formatRow,
+          [{transform:'translateX(calc(var(--jr-u) * 8))',opacity:0},{transform:'none',opacity:1}],M.fade);
+      }
+    }
     const shortcuts = ctx.data.state('shortcuts',true);
     actions.shortcuts(shortcuts);
-    const toggle = find('shortcuts');
+    const toggle = find('shortcuts') ?? pop.querySelector('[data-cmd=shortcuts]');
     if (toggle && toggle.getAttribute('aria-checked') !== String(shortcuts)) toggle.setAttribute('aria-checked',String(shortcuts));
     const {style,pressed} = actions.style();
     const settings = host?.settings();
@@ -218,8 +259,9 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
       const id = control.dataset.cmd!;
       if (id in pressed && control.getAttribute('aria-pressed') !== String(pressed[id])) control.setAttribute('aria-pressed',String(pressed[id]));
     }
-    const size = String(style.size || 14);
-    if (find('size')!.textContent !== size) find('size')!.textContent = size;
+    const size = (bar ? '글자 크기 ' : '') + (style.size || 14);
+    const sizeButton = find('size') ?? pop.querySelector('[data-cmd=size]');
+    if (sizeButton && sizeButton.textContent !== size) sizeButton.textContent = size;
     for (const id of ['color','highlight'] as const) {
       const swatch = style[id] || (id === 'color' ? 'var(--mi-red)' : 'var(--mi-hl)');
       const control = find(id)!;
@@ -237,6 +279,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     }
   },bind);
   function context(event:Event) {
+    if (bar && event.type !== 'click') bar.activate(el);
     if (host) host.current = instance;
     const target = event.target as Element;
     // Switching tabs can move a cell between pointerdown and mouseup. Chromium
@@ -257,10 +300,27 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     await host.update(change);
   };
   async function minimize(value:boolean) {
-    if (journal) return journal.toggle();
+    if (bar) return popup('all');
+    if (legacy) return legacy.toggle();
     await ctx.data.remember('ribbon-collapsed',value);
     refreshRibbons(ctx);
     actions.strip();
+  }
+  async function toggleFormat() {
+    if (!formatRow || !formatButton) return;
+    if (win.getComputedStyle(formatButton).getPropertyValue('--jr-menu-only')) return popup('all');
+    const open = formatRow.hidden;
+    if (host) {
+      host.journalFormat = open;
+      refreshRibbons(ctx);
+    }
+    try { await ctx.data.remember('journalFormat',open); }
+    catch {
+      if (host && host.journalFormat === open) host.journalFormat = undefined;
+      ctx.notify('서식 줄 설정을 저장하지 못했어요. 다시 눌러 주세요.');
+    }
+    if (!host) refresh();
+    else refreshRibbons(ctx);
   }
   function table(id:RibbonId,value?:string) {
     if (!grid || !root.contains(grid)) throw Error('표 안의 셀을 먼저 선택하세요.');
@@ -305,7 +365,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     catch (error) { ctx.notify(error instanceof Error ? error.message : '리본 명령을 실행하지 못했어요. 선택 영역을 확인하세요.'); }
     if (!signal.aborted) refresh();
   }
-  const instance:Mounted = {el, refresh, run, active:id => actions.enabled() && el.isConnected && !!(journal ? root : el).getClientRects().length &&
+  const instance:Mounted = {el, refresh, run, active:id => actions.enabled() && el.isConnected && !!(legacy ? root : el).getClientRects().length &&
     (!tableCommands.has(id) || !!grid && grid.isConnected)};
   host?.mounted.add(instance);
   signal.addEventListener('abort',() => {
@@ -324,16 +384,19 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     if (!button || !actions.enabled()) return;
     e.stopPropagation();
     const menu = currentMenu;
-    if (button.hasAttribute('data-more')) return popup('more');
+    if (button === formatButton) return void toggleFormat();
+    if (button.hasAttribute('data-more')) return popup(bar ? 'all' : 'more');
+    if (button.dataset.menu) return popup(button.dataset.menu as Menu);
     if (button.dataset.rp) {
       hide();
       showPane(button.dataset.rp);
       if (collapsed()) void run('collapse');
       return;
     }
-    if (pop.contains(button)) hide();
-    if (button.dataset.cmd) void run(button.dataset.cmd as RibbonId);
-    else if (menu && menu !== 'more' && button.hasAttribute('data-value')) void run(menu,button.dataset.value);
+    if (pop.contains(button) && !(bar && button.dataset.cmd === 'collapse')) hide();
+    if (button.dataset.cmd) void run(button.dataset.cmd as RibbonId,button.dataset.value);
+    else if (menu && menu !== 'more' && menu !== 'all' && menu !== 'grid' && menu !== 'tables' &&
+      button.hasAttribute('data-value')) void run(menu,button.dataset.value);
   },bind);
   root.addEventListener('focusin',context,{capture:true,signal});
   root.addEventListener('pointerdown',context,{capture:true,signal});
@@ -359,12 +422,13 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     e.preventDefault();
     e.stopImmediatePropagation();
   },{capture:true,signal});
-  if (journal) shell.parentElement?.addEventListener('mi-ribbon-change', () => {
+  if (legacy) shell.parentElement?.addEventListener('mi-ribbon-change', () => {
     if (collapsed()) hide();
     refresh();
     actions.strip();
   }, bind);
   showPane('home');
   refresh();
-  return { el, refresh, collapsed, run };
+  // A compact journal bar has no visible formatting commands for the current selection.
+  return { el, refresh, collapsed: () => bar ? !formatRow?.offsetWidth : collapsed(), run };
 }

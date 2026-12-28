@@ -12,10 +12,22 @@
 .mi-root .mi-editor .le-f { transform: rotate(90deg); }
 .mi-root .mi-editor .le-f.closed { transform: none; }
 .mi-root .mi-editor :is(.le-ph,.mstar,.murg,.wl,.idl) { border: 0; padding-inline: 0; background: transparent; }
-.mi-root .mi-editor :is(.wl,.idl) {
+.mi-root .mi-editor :is(.wl,.idl) { text-align: start;
   display: inline-block; min-height: var(--mi-h-tag); height: auto; line-height: 1.3; white-space: inherit; padding-block: 0; box-shadow: none;
 }
 .mi-root .mi-editor .le-t mark { background: var(--mi-inline-hl, var(--mi-hl)); }
+.mi-root .mi-editor .le-l:has(> .le-m > .le-promote) { padding-right: calc(var(--mi-fs) * 4.8); }
+.mi-root .mi-editor .le-promote {
+  visibility: hidden; position: absolute; right: 0; user-select: none; white-space: nowrap;
+  height: var(--mi-px-24); top: calc((var(--mi-editor-pitch) - var(--mi-px-24)) / 2);
+  padding: 0 var(--mi-px-5); border: 0; border-radius: var(--mi-r-ctl); box-shadow: none;
+  background: transparent; color: var(--mi-meta-fg);
+  font-size: calc(var(--mi-fs) * 12 / 12.5); font-weight: var(--mi-w-medium);
+}
+.mi-root .mi-editor .le-promote::before { content: attr(aria-label); }
+.mi-root .mi-editor .le-promote:hover { background: var(--mi-hover); }
+.mi-root .mi-editor .le-conflict[hidden] ~ .le[contenteditable=true]:not(.le-composing)
+  > :is(.le-l:hover, .le:focus > .le-current) > .le-m > .le-promote { visibility: visible; }
 .mi-root .mi-editor .le-status,
 .mi-root .mi-editor .le-source-actions { padding: var(--mi-px-4) var(--mi-pad); }
 .mi-root .mi-editor .le-status button { margin-inline-start: var(--mi-px-6); }
@@ -66,3 +78,139 @@
 .mi-root .mi-editor .ftb button[data-format="highlight"] .sw { background: var(--mi-hl); }
 .mi-root .mi-editor .ftb { flex-wrap: wrap; }
 .mi-root .mi-editor :is(.ftb,.pop) { overflow: auto; }
+
+/* The day, week column and month panel set the editor's type size. */
+.mi-root .mi-jr .mi-editor .le {
+  padding: 0;
+  line-height: 1.5;
+  letter-spacing: -.006em;
+}
+.mi-root .mi-jr .le .le-l:not(.blk) {
+  --jr-indent: 1.7em;
+  gap: .62em;
+  min-height: 0;
+  padding: .24em 0 .24em calc(var(--mi-d, 0) * var(--jr-indent));
+  border-radius: calc(var(--jr-u) * 7);
+}
+.mi-root .mi-jr .le .le-l::before { content: none; }
+.mi-root .mi-jr .le .le-l .le-f {
+  left: calc(var(--mi-d, 0) * var(--jr-indent, 1.7em) - 1em);
+  top: .24em;
+  width: 1em;
+  height: 1.5em;
+  font-size: inherit;
+}
+.mi-root .mi-jr .le .le-m { width: 1.13em; height: 1.5em; }
+.mi-root .mi-jr .le .bul { width: .34em; height: .34em; color: var(--mi-muted); }
+.mi-root .mi-jr .le .bul.b1 { border: 0; box-shadow: inset 0 0 0 1.2px currentColor; }
+.mi-root .mi-jr .le .le-l > .le-t {
+  min-height: 1.5em;
+  padding: 0;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.mi-root .mi-jr .le .k-h1 > .le-t { font-size: 1.5em; }
+.mi-root .mi-jr .le .k-h2 > .le-t { font-size: 1.25em; }
+.mi-root .mi-jr .le .k-h3 > .le-t { font-size: 1.1em; }
+.mi-root .mi-jr .le .le-t mark { border-radius: calc(var(--jr-u) * 3); padding: 0 .1em; }
+.mi-root .mi-jr .le :is(.le-t,.note-table-view) b { font-weight: 650; }
+.mi-root .mi-jr .le .le-l:has(> .le-t[aria-expanded=true]) {
+  background: var(--mi-hover);
+  box-shadow: calc(var(--jr-u) * -6) 0 0 var(--mi-hover), calc(var(--jr-u) * 6) 0 0 var(--mi-hover);
+}
+.mi-root .mi-jr .le .le-m :is(.mbox,.mstar,.murg,.jr-check) {
+  display: grid;
+  place-items: center;
+  width: 1.13em;
+  height: 1.13em;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  font-size: inherit;
+}
+.mi-root .mi-jr .le .jr-check .mi-ring { font-size: 1.13em; }
+.mi-root .mi-jr .mi-editor .le button.mbox::before { width: 1.13em; height: 1.13em; border-radius: 50%; }
+.mi-root .mi-jr .mi-editor .le button.mbox.done { color: var(--mi-bg); }
+.mi-root .mi-jr .mi-editor .le button.mbox.done::before { background: var(--mi-tone-0); }
+/* A table at rest shows only its text and lines. */
+.mi-root .mi-jr .le .note-table:not(:hover, :focus-within) [data-sort] { opacity: 0; }
+.mi-root .mi-jr .le .note-table:not(:focus-within) [data-selected] { background: transparent; box-shadow: none; }
+.mi-root .mi-jr .le .note-table-scroll { scrollbar-width: none; }
+.mi-root .mi-jr .le :is(.note-table-view, .note-table-cell) { word-break: keep-all; overflow-wrap: normal; }
+.mi-root .mi-jr .le .mstar { color: var(--mi-orange); }
+.mi-root .mi-jr .le .murg { color: var(--mi-red); }
+.mi-root .mi-jr .le .le-l.m-done > .le-t { color: inherit; text-decoration: none; }
+.mi-root .mi-jr .le .le-l:has(.mi-ring[data-status=done],.mbox.done) > .le-t { color: var(--mi-muted); }
+.mi-root .mi-jr .le .le-l .tchip {
+  margin: 0;
+  padding: 0;
+  height: auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  font-size: calc(var(--jr-u) * 12.5);
+  line-height: 1.9;
+  font-variant-numeric: tabular-nums;
+  color: var(--mi-muted);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.mi-root .mi-jr .le .le-l:hover .tchip, .mi-root .mi-jr .le .le-l .tchip:focus-visible { opacity: 1; }
+.mi-root .mi-jr .le .le-l .le-promote {
+  top: .3em;
+  height: 1.9em;
+  font-size: .78em;
+  color: var(--mi-muted);
+  background: var(--mi-bg);
+}
+.mi-root .mi-jr .le .le-l .le-promote:hover { color: var(--mi-accent); }
+.mi-root .mi-jr .mi-editor .le .mi-excel {
+  margin: 0;
+  padding: .5em 0 .6em 1.75em;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  line-height: 1.5;
+}
+.mi-root .mi-jr .le .note-table-scroll {
+  max-width: calc(var(--jr-u) * 380);
+  border-radius: 0;
+  font-size: .94em;
+  font-variant-numeric: tabular-nums;
+}
+/* The journal grid menu owns these controls. Keep the live status in the document. */
+.mi-root .mi-jr .le .note-table-tools { padding: 0; }
+.mi-root .mi-jr .le .note-table-tools > :not(.note-table-status) { display: none; }
+.mi-root .mi-jr .le .note-table-grid :is(th,td) {
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--mi-line);
+}
+.mi-root .mi-jr .le .note-table-grid tbody tr:last-child td { border-bottom: 0; }
+.mi-root .mi-jr .le .note-table-grid th:not([data-selected]) { background: transparent; color: var(--mi-muted); }
+.mi-root .mi-jr .le .note-table-grid th { font-size: .92em; font-weight: 400; }
+.mi-root .mi-jr .le .note-table-grid :is(.note-table-cell,.note-table-view) {
+  min-height: 0;
+  padding: .4em 0;
+  line-height: 1.5;
+}
+
+.mi-root .mi-jr[data-view=week] .le { container: jr-lines / inline-size; }
+@container jr-lines (width < 17em) {
+  .mi-root .mi-jr .le .le-l:not(.blk) {
+    --jr-indent: calc(var(--jr-u) * 13);
+    gap: calc(var(--jr-u) * 7);
+  }
+  .mi-root .mi-jr .le .le-m, .mi-root .mi-jr .le .le-m .jr-check { width: calc(var(--jr-u) * 14); }
+  .mi-root .mi-jr .le .jr-check .mi-ring { font-size: calc(var(--jr-u) * 14); }
+  .mi-root .mi-jr .le .le-l .tchip { position: absolute; right: 0; background: var(--mi-bg); }
+  .mi-root .mi-jr .le .le-l:not(:hover, :active) .tchip { pointer-events: none; }
+  .mi-root .mi-jr .mi-editor .le .mi-excel { padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-root .mi-jr .le .le-l .tchip { transition: none; }
+}

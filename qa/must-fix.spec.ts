@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '../plugin/node_modules/@playwright/test/index.js';
 import { frontmatter, repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openJournal, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const trust = /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/;
 const input = (p: Page) => p.locator('.mi-palette input[aria-label="찾기"]');
@@ -48,6 +48,8 @@ test('마우스 완료 뒤 연속 되돌리기와 찾기, 일반 노트의 기�
     }
     await palette(p);
     await p.keyboard.press('Control+k');
+    await expect(input(p)).toHaveCount(0);
+    await palette(p);
     await expect(input(p)).toHaveCount(1);
     await p.keyboard.press('Escape');
     const sidebar = p.locator('[data-type=mi-nav]:visible #side');
@@ -81,8 +83,8 @@ test('주간 드래그 뒤 추가 클릭 없이 계획일과 일지 복원 후 �
     await config(vault);
   },async p => {
     await enable(p);
-    await nav(p,'week').click();
-    const week = p.locator('[data-type=mi-week]:visible');
+    await openJournal(p, 'week');
+    const week = p.locator('.mod-root .mi-jr[data-view=week]:visible');
     const issue = () => readFile(join(root,'MI/이슈/T-0509.md'),'utf8');
     const day = () => readFile(join(root,'MI/일지/2026/2026-12-15.md'),'utf8');
     const original = await day();

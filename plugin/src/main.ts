@@ -1,4 +1,5 @@
-import { Component, MarkdownRenderChild, MarkdownView, Notice, Plugin, type FileSystemAdapter } from 'obsidian';
+import { miNotice } from './ui/notice';
+import { Component, MarkdownRenderChild, MarkdownView, Plugin, type FileSystemAdapter } from 'obsidian';
 import { commandHistory } from './core/tocSlash';
 import { tocBox, tocLinks } from './editor/noteToc';
 import { join } from 'node:path';
@@ -47,7 +48,7 @@ export default class MiPlannerPlugin extends Plugin {
       id: 'status',
       name: '상태',
       callback: () => {
-        new Notice(`MI-Planner ${this.manifest.version} · 볼트 ${this.app.vault.getName()}`, 10_000);
+        miNotice(`MI-Planner ${this.manifest.version} · 볼트 ${this.app.vault.getName()}`, 10_000);
       },
     });
     command.name = 'MI: 상태';
@@ -59,7 +60,7 @@ export default class MiPlannerPlugin extends Plugin {
     this.addCommand({ id: 'check-update', name: '업데이트 확인', callback: () => updates.check() }).name = 'MI: 업데이트 확인';
     if (localStorage.getItem(updatedKey) === this.manifest.version) {
       localStorage.removeItem(updatedKey);
-      new Notice(`MI-Planner ${this.manifest.version}로 업데이트했습니다.`);
+      miNotice(`MI-Planner ${this.manifest.version}로 업데이트했습니다.`);
     }
     const host = new NativeHost(this, { settings: () => this.miPreferences, update: change => this.update(change) });
     this.host = host;
@@ -111,9 +112,9 @@ export default class MiPlannerPlugin extends Plugin {
       rebuild: async () => {
         if (!this.miPreferences.firstRunDone) throw new Error('첫 실행 설정을 먼저 완료하세요.');
         await this.loadIndex();
-        new Notice('MI 색인을 다시 만들었어요.');
+        miNotice('MI 색인을 다시 만들었어요.');
       },
-      notify: message => { new Notice(message); },
+      notify: message => { miNotice(message); },
     }));
     this.app.workspace.onLayoutReady(() => {
       if (this.unloaded) return;
@@ -131,7 +132,7 @@ export default class MiPlannerPlugin extends Plugin {
       if (this.miPreferences.firstRunDone) {
         void this.start().catch(error => {
           console.error('MI Planner could not initialize the workspace.', error);
-          new Notice('MI 화면을 열지 못했어요. 볼트를 다시 열어 주세요.');
+          miNotice('MI 화면을 열지 못했어요. 볼트를 다시 열어 주세요.');
         });
       } else {
         const hasContent = this.app.vault.getMarkdownFiles().some(file => file.path.startsWith('MI/'));
@@ -144,7 +145,7 @@ export default class MiPlannerPlugin extends Plugin {
           host.welcome = undefined;
           host.refresh('today');
           await host.showStart(true);
-          if (sample) new Notice('예시를 넣었어요. 명령 팔레트에서 “MI: 예시 데이터 치우기”로 치울 수 있어요.');
+          if (sample) miNotice('예시를 넣었어요. 명령 팔레트에서 “MI: 예시 데이터 치우기”로 치울 수 있어요.');
         });
         void this.loadIndex().then(async () => {
           if (this.unloaded) return;
@@ -156,7 +157,7 @@ export default class MiPlannerPlugin extends Plugin {
           }
         }).catch(error => {
           console.error('MI Planner setup failed.', error);
-          new Notice('MI 준비에 실패했어요. 볼트를 다시 열어 주세요.');
+          miNotice('MI 준비에 실패했어요. 볼트를 다시 열어 주세요.');
         });
       }
     });
@@ -190,7 +191,7 @@ export default class MiPlannerPlugin extends Plugin {
     if (!this.dataScope || !this.host) return;
     await maintainGuide(this.app, this.host.context.data, this.dataScope, error => {
       console.error('MI Planner guide refresh failed.', error);
-      new Notice('MI 설명서와 스키마를 갱신하지 못했어요. 구조 설정과 파일 권한을 확인하세요.');
+      miNotice('MI 설명서와 스키마를 갱신하지 못했어요. 구조 설정과 파일 권한을 확인하세요.');
     });
   }
 

@@ -261,7 +261,7 @@ export const renderInspector: Render = (host, ctx) => {
     }
     if (!selectedIssue && !selection.step) {
       historyDepth.delete(stateRoot);
-      display('<div class="iempty"><b>선택한 항목이 없어요</b><br>구조·할일·제품 표에서 행을 고르면 여기에 상세가 열려요.<br><br>' +
+      display('<div class="iempty"><b>선택한 항목이 없어요</b><br>구조·할 일·제품 표에서 행을 고르면 여기에 상세가 열려요.<br><br>' +
         '<kbd>↑</kbd><kbd>↓</kbd> 이동하면 따라옴 · <kbd>Esc</kbd> 닫기<br>일지 줄 끝의 번호 칩을 눌러도 열려요.</div>');
       return;
     }

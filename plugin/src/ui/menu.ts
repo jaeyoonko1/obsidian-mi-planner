@@ -1,6 +1,7 @@
 import { Menu, type MenuItem } from 'obsidian';
 
 export function command(menu: Menu, title: string | DocumentFragment, run: () => void, state: { checked?: boolean; disabled?: boolean } = {}): void {
+  if (typeof title !== 'string') title.querySelector('kbd')?.classList.add('mi-menu-shortcut');
   menu.addItem(item => {
     item.setTitle(title).setDisabled(!!state.disabled).onClick(run);
     if (state.checked !== undefined) item.setChecked(state.checked);

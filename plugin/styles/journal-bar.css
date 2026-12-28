@@ -1,0 +1,100 @@
+.mi-root .mi-jr .mi-editor > .excel-add { display: none; }
+.menu kbd.mi-menu-shortcut { font: inherit; }
+.mi-root .mi-ribbon.jr-ribbon, .mi-root .jr-idle, .mi-root .jr-ribbon .jr-fmt {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--jr-u) * 2);
+  height: calc(var(--jr-u) * 30);
+  min-width: 0;
+}
+.mi-root .mi-ribbon.jr-ribbon {
+  container: none;
+  position: static;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.mi-root .jr-ribbon .jr-fmt {
+  container: jr-format / inline-size;
+  box-sizing: content-box;
+  width: calc(var(--jr-u) * 304);
+  min-width: calc(var(--jr-u) * 32);
+  font-size: calc(var(--jr-u) * 14);
+  padding-right: calc(var(--jr-u) * 6);
+  margin-right: calc(var(--jr-u) * 6);
+  border-right: 1px solid var(--mi-line);
+}
+.mi-root .mi-ribbon.jr-ribbon[hidden], .mi-root .jr-idle[hidden], .mi-root .jr-ribbon .jr-fmt[hidden] { display: none; }
+.mi-root :is(.mi-ribbon.jr-ribbon,.jr-idle,.jr-ribbon .jr-fmt) > button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(var(--jr-u) * 32);
+  min-width: 0;
+  height: calc(var(--jr-u) * 30);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: calc(var(--jr-u) * 7);
+  background: transparent;
+  box-shadow: none;
+  color: var(--mi-text-2);
+  font: 600 calc(var(--jr-u) * 14)/1.5 var(--mi-font);
+  transition: background 120ms;
+}
+.mi-root :is(.jr-ribbon,.jr-idle) > button[data-jr-format] { font-size: calc(var(--jr-u) * 16); }
+.mi-root .jr-ribbon .jr-fmt > button[data-cmd=color] { color: var(--mi-swatch); }
+.mi-root :is(.mi-ribbon.jr-ribbon,.jr-idle,.jr-ribbon .jr-fmt) > button > svg {
+  width: calc(var(--jr-u) * 17);
+  height: calc(var(--jr-u) * 17);
+  fill: none;
+  color: inherit;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mi-root .mi-ribbon.jr-ribbon :is(.jr-fmt > .rb[aria-pressed=true], [data-jr-format][aria-expanded=true], [data-menu=grid]) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--mi-accent);
+}
+.mi-root :is(.mi-ribbon.jr-ribbon,.jr-idle,.jr-ribbon .jr-fmt) > button:enabled:hover { background: var(--mi-hover); }
+.mi-root :is(.mi-ribbon.jr-ribbon,.jr-idle,.jr-ribbon .jr-fmt) > button:enabled:active { background: var(--mi-press); }
+.mi-root .jr-ribbon .mi-ribbon-pop { overflow: auto; }
+.mi-root .jr-ribbon .jr-tool-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  padding-block: calc(var(--jr-u) * 3);
+}
+.mi-root .jr-ribbon .jr-tool-group + .jr-tool-group { border-top: 1px solid var(--mi-line); }
+.mi-root .jr-ribbon .jr-tool-group > span {
+  width: calc(var(--jr-u) * 72);
+  padding-left: calc(var(--jr-u) * 6);
+  font-size: calc(var(--jr-u) * 12);
+  color: var(--mi-muted);
+}
+
+/* Drop the last buttons first as space runs out. The all-tools menu includes the hidden commands. */
+@container jr-format (width < 21.7em) {
+  .mi-root .mi-ribbon.jr-ribbon .jr-fmt > :is([data-cmd=outdent],[data-cmd=indent]) { display: none; }
+}
+@container jr-format (width < 17em) {
+  .mi-root .mi-ribbon.jr-ribbon .jr-fmt > :is([data-cmd=highlight],[data-cmd=color]) { display: none; }
+}
+@container jr-format (width < 12.2em) {
+  .mi-root .mi-ribbon.jr-ribbon .jr-fmt > button[data-cmd] { display: none; }
+}
+@container (width < 49em) {
+  .mi-root .mi-ribbon.jr-ribbon .jr-fmt { display: none; }
+  .mi-root .jr-ribbon [data-jr-format] { --jr-menu-only: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-root :is(.jr-ribbon,.jr-idle,.jr-fmt) > button { transition: none; }
+}

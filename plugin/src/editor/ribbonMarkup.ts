@@ -43,6 +43,47 @@ const view = group('밀도 Ctrl+Shift+.',segment('compact','normal','cozy'))+gro
 const panes = {home,insert,table,view};
 const labels = {home:'홈',insert:'삽입',table:'표',view:'보기'};
 const ids = Object.keys(panes) as (keyof typeof panes)[];
+const barGroup = (name:string, ...commands:RibbonId[]) =>
+  '<div class="jr-tool-group"><span>'+name+'</span>'+commands.map(id => button(id)).join('')+'</div>';
+const tableChoices = button('table')+'<button type="button" data-cmd="table" data-value="plain">일반 표</button>';
+export const barMenus = {
+  tables:tableChoices,
+  grid:barGroup('행 · 열','row-above','row-below','col-left','col-right','delete')+
+    barGroup('맞춤','left','center','right','merge','wrap')+barGroup('셀','fit','sort','header','sum','graph'),
+  all:barGroup('클립보드','undo','redo','cut','copy','paste','paint','clear')+
+    barGroup('글꼴','size','smaller','larger','bold','italic','underline','strike','color','highlight')+
+    '<div class="jr-tool-group"><span>빠른 색</span>'+swatches+'</div>'+
+    barGroup('단락','styles','bullet','check','outdent','indent','fold')+
+    barGroup('삽입','date','time','image','link','chart','columns','html','child','step')+
+    '<div class="jr-tool-group"><span>표</span>'+tableChoices+'</div>'+
+    barGroup('할일','promote','star','urgent')+barGroup('밀도','compact','normal','cozy')+
+    barGroup('모양','system','light','dark','wide')+
+    '<div class="jr-tool-group"><span>리본</span>'+button('tools')+button('collapse')+
+      button('shortcuts','<span class="knob"></span>단축키','sw-toggle','role="switch"')+'</div>',
+};
+function journalButtons(idle:boolean) {
+  const disabled = idle ? 'disabled' : '';
+  return '<button type="button" data-jr-format aria-label="서식 펼치기" title="서식 펼치기" aria-expanded="false" '+disabled+'>가</button>'+
+    '<button type="button" aria-label="할 일로 만들기" title="할 일로 만들기 Ctrl+Shift+Enter" '+
+      (idle ? disabled : 'data-cmd="promote"')+'>'+glyph('task')+'</button>'+
+    '<button type="button" aria-label="표 넣기" title="표 넣기" '+
+      (idle ? disabled : 'data-cmd="table" data-menu="tables"')+'>'+glyph('grid')+'</button>'+
+    '<button type="button" aria-label="되돌리기" title="되돌리기 Ctrl+Z" '+
+      (idle ? 'data-jr-undo' : 'data-cmd="undo"')+'>'+glyph('undo')+'</button>';
+}
+
+export function idleBar(): string {
+  return '<div class="jr-idle">'+journalButtons(true)+'</div>';
+}
+
+export function barMarkup() {
+  return '<div class="jr-fmt" hidden>'+small('bold','bold')+small('italic','italic')+
+    small('underline','underline')+small('strike','strike')+small('highlight','marker')+
+    button('color','가')+small('outdent','outdent')+small('indent','indent')+
+    '<button type="button" data-more title="모든 도구" aria-label="모든 도구">'+glyph('more')+'</button></div>'+
+    journalButtons(false)+'<div class="mi-ribbon-pop" popover="auto"></div>';
+}
+
 export function ribbonMarkup(mini:boolean) {
   const tabs = mini ? '' : '<div class="rtabs"><div role="tablist" aria-label="서식 리본">'+
     ids.map(id => '<button type="button" class="rtab" role="tab" data-rp="'+id+'" '+(id==='table'?'hidden':'')+'>'+labels[id]+'</button>').join('')+

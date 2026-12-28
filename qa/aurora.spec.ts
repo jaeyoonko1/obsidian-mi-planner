@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo, Locator } from '../plugin/node_modules/@playwright/test/index.js';
-import { openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { openJournal, openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { ribbonCommands } from '../plugin/src/core/ribbon';
 
@@ -73,16 +73,16 @@ for(const theme of ['dark','light'])for(const density of ['compact','normal','co
       for (const width of [1440,1280,1024]){
         await p.setViewportSize({width,height:900});
         for(const key of ['today','tasks','week','month','structure','evaluation']){
-          await nav(p).locator('[data-nav='+key+']').click();
-          await expect(p.locator('.mod-root [data-type="mi-'+key+'"]:visible').first()).toBeVisible();
+          if (key === 'today' || key === 'week' || key === 'month') await openJournal(p, key === 'today' ? 'day' : key);
+          else {
+            await nav(p).locator('[data-nav='+key+']').click();
+            await expect(p.locator('.mod-root [data-type="mi-'+key+'"]:visible').first()).toBeVisible();
+          }
           if(key==='today'){
-            const log = main(p).locator('[data-pane=log]:visible');
-            if (await log.isVisible()) await log.click();
-            await expect(main(p).locator('.today-log .mi-ribbon')).toBeHidden();
-            await main(p).locator('[data-a=format]').click();
-            await expect(ribbon(p)).toBeVisible();
+            await main(p).locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le-t').first().click();
+            await expect(main(p).locator('.jr-tools').locator('.jr-ribbon:visible [data-jr-format]')).toBeEnabled();
             await p.keyboard.press('Escape');
-            const list = main(p).locator('[data-pane=list]:visible');
+            const list = main(p).locator('[data-jr-todo][aria-expanded=false]');
             if (await list.isVisible()) await list.click();
             await main(p).locator('.today-task[data-iss="T-0509"]').click();
             await expect(main(p).locator('.today-step .today-ring circle + circle').first()).toHaveAttribute('pathLength','6');
@@ -97,7 +97,9 @@ for(const theme of ['dark','light'])for(const density of ['compact','normal','co
         await openNote(p);
         if(width>=1180) {
           await main(p).locator('[data-page-issue]').first().click();
+          await expect(p.locator('.notice:visible')).toHaveCount(0);
           await p.locator('.mi-peek-close').click();
+          await expect(p.locator('.mi-peek-close')).toBeHidden();
         }
         await tab(p,'home');
         await record('note');
@@ -298,21 +300,26 @@ test('Aurora promotion · real issue, undo and journal',async({},info)=>{
     const read=()=>readFile(join(root,'MI/일지/2026/2026-12-15.md'),'utf8');
     const original=await read();
     await focusText(p,'정TD 문의');
-    await main(p).locator('[data-a=format]').click();
-    await command(p,'promote');
+    await main(p).locator('.jr-tools [data-cmd=promote]:visible').click();
     await expect.poll(read).toMatch(/정TD 문의[^\n]+\[\[T-\d+\]\]/);
     const id=(await read()).split('\n').find(s=>s.includes('정TD 문의'))?.match(/T-\d+/)?.[0];
     expect(id).toBeTruthy();
     const file=join(root,'MI/이슈/'+id+'.md');
+    // The journal precedes the issue in the promotion transaction and its redo.
+    const readIssue=()=>readFile(file,'utf8').catch((error:NodeJS.ErrnoException)=>{
+      if(error.code==='ENOENT') return null;
+      throw error;
+    });
+    await expect(p.locator('.mi-undo-toast button').last()).toBeVisible();
     const snapshot=await readFile(file,'utf8');
     const linked=await read();
     expect(snapshot).toContain('정TD 문의');
     await p.locator('.mi-undo-toast button').last().click();
     await expect.poll(read).toBe(original);
-    await expect.poll(()=>readFile(file,'utf8').catch((e:NodeJS.ErrnoException)=>e.code)).toBe('ENOENT');
+    await expect.poll(readIssue).toBeNull();
     await globalHistory(p,'redo');
     await expect.poll(read).toBe(linked);
-    await expect.poll(()=>readFile(file,'utf8')).toBe(snapshot);
+    await expect.poll(readIssue).toBe(snapshot);
     console.log('ROUNDTRIP promote');
   });
 });
@@ -350,28 +357,28 @@ test('Aurora clipboard · selected text cut copy paste and saved content',async(
   });
 });
 
-test('Aurora calendar · mini home, month save, zoom, issue memo',async({},info)=>{
+test('Aurora calendar · fixed toolbar, month save, zoom, issue memo',async({},info)=>{
   await desktop(info,async(p,root)=>{
     const view=main(p);
-    await nav(p).locator('[data-nav=week]').click();
-    const week=view.locator('.day.today');
-    await expect(week.locator('.mi-ribbon-mini')).toBeHidden();
+    await openJournal(p, 'week');
+    const week=view.locator('.jr-day[data-day="2026-12-15"]');
+    await expect(view.locator('.jr-top .jr-tools').locator('.jr-ribbon:visible [data-jr-format]')).toBeEnabled();
     await week.locator('.le-t').first().click();
-    await expect(week.locator('.mi-ribbon-mini')).toBeVisible();
-    await nav(p).locator('[data-nav=month]').click();
+    await expect(view.locator('.jr-top .jr-tools').locator('.jr-ribbon:visible [data-jr-format]')).toBeEnabled();
+    await openJournal(p, 'month');
     const date=view.locator('[data-day="2026-12-14"] [data-day-open]');
     await date.press('F2');
-    const panel=view.locator('.mi-month-edit');
-    await expect(panel.locator('.mi-ribbon-mini')).toBeVisible();
+    const panel=view.locator('[data-day-panel]');
+    await expect(view.locator('.jr-top [data-owner=month] .jr-ribbon')).toBeVisible();
     await panel.locator('.le-t').filter({hasText:'MT-03'}).first().click();
     await p.keyboard.press('End');
     await p.keyboard.insertText(' 칸편집');
     await panel.getByRole('button',{name:'닫기',exact:true}).click();
     await expect(panel).toBeHidden();
     await expect.poll(()=>readFile(join(root,'MI/일지/2026/2026-12-14.md'),'utf8')).toContain('칸편집');
-    await date.click();
-    await expect(view.locator('.mi-day .le')).toContainText('칸편집');
-    await expect(view.locator('.mi-day .mi-ribbon:not(.mi-ribbon-mini)')).toBeVisible();
+    await date.dblclick();
+    await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toContainText('칸편집');
+    await expect(view.locator('.jr-top .jr-tools')).toBeVisible();
     await nav(p).locator('[data-nav=structure]').click();
     await main(p).locator('[data-issue="T-0509"]').first().click();
     await openInspectorDock(p);
@@ -444,11 +451,11 @@ test('CR-028 · 계획 전체와 미완료, 취소와 날짜 변경', async ({},
     const planned = day.locator('.today-task[data-planned="2026-12-15"]');
     const verify = async (total:number, left:number) => {
       await expect(day.locator('[data-a=scope]')).toHaveAttribute('title', '오늘 계획 '+total+' · 남음 '+left);
-      await expect(day.locator('#jrHost .tchip')).toHaveCount(total);
-      await expect(day.locator('#jrHost .le-l:has(.tchip).m-done')).toHaveCount(total-left);
+      await expect(day.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .tchip')).toHaveCount(total);
+      await expect(day.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le-l:has(.tchip).m-done')).toHaveCount(total-left);
       const date = total ? '2026-12-15' : '2027-02-01';
       await expect(day.locator('.today-task:not(.done)[data-planned="'+date+'"]')).toHaveCount(left);
-      await expect(nav(p).locator('[data-nav=today]')).toHaveAccessibleName('오늘 · 미완료 '+left+'건');
+      await expect(nav(p).locator('[data-nav=today]')).toHaveAccessibleName('일지 · 오늘 미완료 '+left+'건');
       await expect(p.locator('.mi-status')).toContainText('오늘 남음 '+left);
     };
     await verify(5,4);
@@ -463,7 +470,7 @@ test('CR-028 · 계획 전체와 미완료, 취소와 날짜 변경', async ({},
     }
     await p.clock.setFixedTime(new Date('2027-02-01T00:00:01+09:00'));
     await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
-    await expect(day.locator('.today-heading h2')).toContainText('2월 1일');
+    await expect(day.locator('.jr-head h1')).toContainText('2월 1일');
     await verify(0,0);
   });
 });
@@ -472,13 +479,17 @@ test('CR-029 · 그룹별 확장, 정확한 ID, 빈 결과, 조합과 Esc',async
   await desktop(info,async p=>{
     const trigger = nav(p).locator('[data-action=palette]');
     await trigger.click();
-    const search = p.locator('.pal input');
+    const search = p.locator('.mi-palette .pal input');
     const options = p.locator('#mi-palette-list [role=option]');
     const more = options.filter({hasText:'이슈 더 보기'});
-    const hits = options.filter({has:p.locator('.tt',{hasText:/^T-05\d\d/})});
+    const hits = options.filter({has:p.locator('.mi-ring')}).filter({has:p.locator('.tt',{hasText:/^T-05\d\d/})});
     await search.fill('T-05');
     await expect(hits).toHaveCount(6);
-    for(let i=0;i<6;i++)await search.press('ArrowDown');
+    await expect(p.locator('#mi-palette-list [role=status]')).toHaveCount(0);
+    const firstIssueIndex = await hits.first().evaluate(el => Number((el as HTMLElement).dataset.result));
+    const moreIndex = await more.evaluate(el => Number((el as HTMLElement).dataset.result));
+    expect(moreIndex - firstIssueIndex).toBe(6);
+    for(let i=0;i<moreIndex;i++)await search.press('ArrowDown');
     await expect(more).toHaveAttribute('aria-selected','true');
     await search.dispatchEvent('keydown',{key:'Enter',isComposing:true,bubbles:true});
     await expect(hits).toHaveCount(6);

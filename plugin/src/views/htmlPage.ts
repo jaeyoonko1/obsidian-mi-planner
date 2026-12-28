@@ -17,13 +17,38 @@ function offlineSource(source:string) {
     return head+tag.slice(start);
   });
 }
-function documentFrame(source: string) {
+// Opaque origins throw on storage access. Each document gets its own transient stores.
+const memoryStorage = `<script>
+for (const name of ['localStorage','sessionStorage']) {
+  const data = Object.create(null);
+  const storage = Object.create({
+    get length(){return Object.keys(data).length},
+    key(i){return Object.keys(data)[i] ?? null},
+    getItem(k){return data[k] ?? null},
+    setItem(k,v){data[k]=String(v)},
+    removeItem(k){delete data[k]},
+    clear(){for(const k of Object.keys(data))delete data[k]}
+  });
+  Object.defineProperty(window,name,{value:storage});
+}
+</script>`;
+
+export function documentFrame(source: string, temporary = false) {
   // The outer frame keeps its own frame-src policy even when the inner document navigates itself.
   return csp('; frame-src about:') + '<style>body{margin:0}iframe{border:0;width:100%;height:100vh;display:block}</style>'
-    + '<iframe title="HTML 본문" sandbox="allow-scripts" srcdoc="' + escapeHtml(csp() + offlineSource(source)) + '"></iframe>'
+    + '<iframe title="HTML 본문" sandbox="allow-scripts" srcdoc="' + escapeHtml(csp() + (temporary ? memoryStorage : '') + offlineSource(source)) + '"></iframe>'
     + '<script>const child=document.querySelector("iframe").contentWindow;'
     + 'addEventListener("message",e=>{if(e.source===child)parent.postMessage(e.data,"*");'
     + 'else if(e.source===parent)child.postMessage(e.data,"*")})</script>';
+}
+
+export function htmlFrame(doc: Document, path: string, source: string, temporary = false) {
+  const frame = doc.createElement('iframe');
+  frame.title = path.split('/').pop() + ' (HTML 문서)';
+  if (temporary) frame.dataset.htmlFile = '';
+  frame.setAttribute('sandbox','allow-scripts');
+  frame.srcdoc = documentFrame(source,temporary);
+  return frame;
 }
 
 export async function mountHtml(host: HTMLElement, ctx:Context, path:string, id:string) {
@@ -129,9 +154,7 @@ export async function mountHtml(host: HTMLElement, ctx:Context, path:string, id:
       for(const url of urls){const row=doc.createElement('div');row.textContent=url;warn.append(row);}
       host.append(warn);
     }
-    frame=doc.createElement('iframe');frame.title=path.split('/').pop()+' (HTML 문서)';
-    frame.setAttribute('sandbox','allow-scripts');applyHeight();
-    frame.srcdoc=documentFrame(body);host.append(frame);
+    frame=htmlFrame(doc,path,body);applyHeight();host.append(frame);
   }
   win.addEventListener('message', async e=>{
     const sender=frame?.contentWindow, msg=e.data;

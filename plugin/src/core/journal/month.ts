@@ -1,7 +1,10 @@
 import { addDays, isoWeek } from '../dates';
+import { physicalLines, segment } from '../markdown/blocks';
+import { cellText, parseNoteTable } from '../markdown/excel/note-table-model.js';
+import { isExcelBlock, readExcelBlock } from '../markdown/excelBlock';
 import { plainText } from '../markdown/inline';
 import { parseLine } from '../markdown/lines';
-import { splitDocument, taskLines } from './link';
+import { separateFrontmatter } from '../markdown/serialize';
 
 export type MonthAxis = 'across' | 'down';
 
@@ -17,24 +20,41 @@ export function monthWeeks(month: string): string[] {
   return weeks;
 }
 
-export function journalLines(source: string): string[] {
-  const { lines } = splitDocument(source);
-  const tasks = taskLines(lines);
-  const preview: string[] = [];
-  lines.forEach(({ text }, index) => {
-    if (tasks.get(index)?.id || !text.trim()) return;
-    const value = plainText(parseLine(text).text).trim();
-    if (value) preview.push(value);
-  });
+export interface JournalPreview { first: string; linked: Set<string> }
+
+export function journalPreview(source: string): JournalPreview {
+  const preview: JournalPreview = { first: '', linked: new Set() };
+  for (const block of segment(separateFrontmatter(source).body).blocks) {
+    if (preview.first && block.kind !== 'list') continue;
+    if (block.kind === 'table' || isExcelBlock(block)) {
+      let cells: string[];
+      if (block.kind === 'table') {
+        const first = block.src.split(/\r\n?|\n/, 1)[0].trim();
+        if (/^\|?[\s:|-]+\|?$/.test(first) && first.includes('-')) continue;
+        const header = parseNoteTable(block.src)?.rows[0].cells ?? first.replace(/^\||\|$/g, '').split(/(?<!\\)\|/);
+        cells = header.map(value => plainText(cellText(value)));
+      } else {
+        cells = readExcelBlock(block)?.rows[0].map(cell => cell?.displayText ?? '') ?? [];
+      }
+      const title = cells.map(value => value.replace(/[\r\n]+/g, ' ').trim()).filter(Boolean).join(', ');
+      preview.first = title ? '표 · ' + title : '표';
+      continue;
+    }
+    for (const { src } of physicalLines(block.src)) {
+      const line = parseLine(src);
+      if (block.kind === 'list' && line.link) preview.linked.add(line.link);
+      else if (!preview.first) preview.first = plainText(line.text).trim();
+    }
+  }
   return preview;
 }
 
-export function allocate(journal: number, issues: number, capacity: number) {
+export function allocate(lines: number, issues: number, capacity: number) {
+  const journal = Math.min(1, lines);
   const total = journal + issues;
   if (total <= capacity) return { journal, issues, rest: 0 };
   const slots = Math.max(1, capacity - 1);
-  const shown = Math.min(journal, Math.max(1, slots - issues));
-  return { journal: shown, issues: slots - shown, rest: total - slots };
+  return { journal, issues: slots - journal, rest: total - slots };
 }
 
 export function step(date: string, key: string, axis: MonthAxis): string {

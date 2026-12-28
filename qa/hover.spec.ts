@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { desktop, main, nav, openNote, tick } from './auroraHarness';
-import { openInspectorDock, expect, test } from './harness';
+import { openJournal, openInspectorDock, expect, test } from './harness';
 
 const controls = 'button,[role=button],.nv,.row,[data-iss],.tr,.chip,.seg button,.str,.grr,.lk,.wl,.idl,a,.kb-card,tr[data-issue]';
 
@@ -148,10 +148,11 @@ for (const theme of ['dark', 'light']) {
       await row.hover();
       await p.waitForTimeout(120);
       if (theme === 'light') await expect.poll(() => contrast(row)).toBeGreaterThanOrEqual(1.08);
-      else await expect.poll(() => row.evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe('rgba(255, 255, 255, 0.07)');
+      else await expect.poll(() => row.evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe('rgba(255, 255, 255, 0.06)');
 
       for (const view of ['today', 'tasks', 'week', 'month', 'structure', 'issues', 'kanban', 'evaluation', 'note']) {
         if (view === 'note') await openNote(p);
+        else if (view === 'today' || view === 'week' || view === 'month') await openJournal(p, view === 'today' ? 'day' : view);
         else {
           await nav(p).locator('[data-nav=' + view + ']').click();
           await expect(p.locator('.mod-root [data-type="mi-' + view + '"]:visible').first()).toBeVisible();

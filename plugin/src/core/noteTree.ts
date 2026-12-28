@@ -4,9 +4,12 @@ export const notesRoot = 'MI/노트';
 export const treePath = 'MI/.mi/tree.json';
 export type FolderOrder = Record<string, number>;
 export type Zone = 'in' | 'b' | 'a';
-export interface TreeNode { path: string; name: string; note?: Note; ppt?: true; children: TreeNode[]; order: number }
+export interface TreeNode { path: string; name: string; note?: Note; file?: string; children: TreeNode[]; order: number }
+export const inNoteTree = (path:string) => path.startsWith(notesRoot + '/') &&
+  path.split('/').every(part => part && !part.startsWith('.') && part !== '휴지통' && part !== '보관');
+export const extension = (path:string) => path.match(/\.[^./]+$/)?.[0] ?? '';
 export const isPresentation = (path: string) => /\.pptx$/i.test(path);
-export const isBranch = (node: TreeNode) => !node.ppt && node.note?.path !== node.path;
+export const isBranch = (node: TreeNode) => node.file !== node.path && node.note?.path !== node.path;
 export const nodeKey = (node: TreeNode) => node.note?.id ?? node.path;
 export function sameNoteDisplay(previous: Note, current?: Note): boolean {
   return !!current && previous.path === current.path && previous.title === current.title &&
@@ -16,7 +19,7 @@ export const dirname = (path: string) => path.slice(0, Math.max(0, path.lastInde
 export const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 export const join = (dir: string, name: string) => dir ? dir + '/' + name : name;
 export const folderBody = (path: string) => join(path, basename(path) + '.md');
-export const isBody = (path: string) => dirname(path) !== notesRoot && !!dirname(path) && path === folderBody(dirname(path));
+export const isBody = (path: string) => dirname(path) !== notesRoot && !!dirname(path) && path.replace(/\.md$/i,'.md') === folderBody(dirname(path));
 export const nodePath = (file: string) => isBody(file) ? dirname(file) : file;
 export const logicalPath = (file: string) => nodePath(file).replace(/\.md$/i, '');
 export const zone = (fraction: number): Zone => fraction < .3 ? 'b' : fraction > .7 ? 'a' : 'in';
@@ -25,10 +28,10 @@ export function assertMove(source: string, target: string) {
 }
 
 export function available(path: string, occupied: (path:string)=>boolean, file = true) {
-  const extension = file ? path.match(/\.(?:pptx|md)$/i)?.[0] ?? '.md' : '';
-  const stem = extension && path.endsWith(extension) ? path.slice(0,-extension.length) : path;
+  const suffix = file ? extension(path) : '';
+  const stem = path.slice(0,path.length-suffix.length);
   let result = path;
-  for (let n = 2; occupied(result); n++) result = stem + ' (' + n + ')' + extension;
+  for (let n = 2; occupied(result); n++) result = stem + ' (' + n + ')' + suffix;
   return result;
 }
 
@@ -47,13 +50,7 @@ export function remap(order: FolderOrder, from: string, to: string) {
   return next;
 }
 
-function hasPresentationParent(path:string, live:ReadonlySet<string>) {
-  if (!live.size) return false;
-  for (let dir=dirname(path); dir; dir=dirname(dir)) if (live.has(dir)) return true;
-  return false;
-}
-
-export function noteTree(notes: Iterable<Note>, order: FolderOrder, presentations: Iterable<string> = []): Map<string, TreeNode> {
+export function noteTree(notes: Iterable<Note>, order: FolderOrder, tree?: {files:Iterable<string>; folders:Iterable<string>}): Map<string, TreeNode> {
   const root: TreeNode = { path: notesRoot, name: '노트', children: [], order: 0 };
   const nodes = new Map<string, TreeNode>([[notesRoot, root]]);
   function folder(path: string): TreeNode {
@@ -64,21 +61,9 @@ export function noteTree(notes: Iterable<Note>, order: FolderOrder, presentation
     nodes.set(path, node);
     return node;
   }
-  const live = new Set(presentations);
-  for (const path of Object.keys(order)) {
-    if (!path.startsWith(notesRoot + '/') || isPresentation(path)) continue;
-    if (path.split('/').every(part => part && part !== '..' && part !== '.') &&
-        !hasPresentationParent(path, live)) folder(path);
-  }
-  for (const path of live) {
-    if (!path.startsWith(notesRoot + '/') || !isPresentation(path)) continue;
-    const node: TreeNode = {path, name:basename(path).slice(0,-5), ppt:true, children:[],
-      order:order[path] ?? Number.MAX_SAFE_INTEGER};
-    folder(dirname(path)).children.push(node);
-    nodes.set(path,node);
-  }
+  for (const path of tree?.folders ?? []) if (inNoteTree(path)) folder(path);
   for (const note of notes) {
-    if (!note.path.startsWith(notesRoot + '/')) continue;
+    if (!inNoteTree(note.path)) continue;
     if (isBody(note.path)) {
       const node = folder(dirname(note.path));
       node.note = note;
@@ -88,6 +73,18 @@ export function noteTree(notes: Iterable<Note>, order: FolderOrder, presentation
       folder(dirname(note.path)).children.push(node);
       nodes.set(note.path, node);
     }
+  }
+  for (const path of tree?.files ?? []) {
+    if (!inNoteTree(path) || nodes.has(path)) continue;
+    if (isBody(path)) {
+      const node = folder(dirname(path));
+      if (!node.note) node.file = path;
+      continue;
+    }
+    const node = {path, name:basename(path).replace(/\.[^.]+$/, ''), file:path, children:[],
+      order:order[path] ?? Number.MAX_SAFE_INTEGER};
+    folder(dirname(path)).children.push(node);
+    nodes.set(path,node);
   }
   for (const node of nodes.values()) node.children.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ko'));
   return nodes;

@@ -31,14 +31,14 @@ const example = (path: string, order: number, issue = ''): Note =>
 
 test('page menu uses ordered siblings, folder bodies and protected descendants', () => {
   const nodes = noteTree([example('가/가.md', 0), example('가/나.md', 2),
-    example('가/다/라.md', 3, 'T-0003'), example('가/다/다.md', 1)], { [root + '일지']: 2 });
+    example('가/다/라.md', 3, 'T-0003'), example('가/다/다.md', 1)], { [root + '일지']: 2 }, {files:[],folders:[root+'일지']});
   assert.equal(pageFamily(nodes,root + '가/나.md').prev.path,root + '가/다');
   assert.equal(pageFamily(nodes,root + '가/나.md').outdent,false);
   assert.equal(pageFamily(nodes,root + '가/다/라.md').outdent,true);
   assert.equal(pageFamily(nodes,root + '가').count,3);
   assert.match(pageFamily(nodes,root + '가').blocked,/T-0003/);
   assert.match(pageFamily(nodes,root + '일지').blocked,/시스템/);
-  assert.match(pageFamily(noteTree([], { [root + '한 개']: 0 }),root + '한 개').blocked,/하나/);
+  assert.match(pageFamily(noteTree([], {}, {files:[],folders:[root+'한 개']}),root + '한 개').blocked,/하나/);
   assert.throws(() => pageFamily(nodes,root + '없음'),/이동/);
 });
 
@@ -57,7 +57,7 @@ test('page preview selects first matching rule, override, and month without crea
   assert.equal(auto.folder,root + '자료/동쪽/T-0004');
   assert.equal(placement('folder','별도','2026-12-15',issue,config).folder,root + '별도');
   assert.equal(placement('journal','','2026-12-15',issue,config).folder,root + '일지/2027/2027-01');
-  const nodes = noteTree([], { [root + '자료']: 0 });
+  const nodes = noteTree([], {}, {files:[],folders:[root+'자료']});
   assert.deepEqual(previewFolders(auto.folder,nodes),['동쪽','T-0004']);
   assert.equal(nodes.size,2);
 });
@@ -100,10 +100,10 @@ test('a stale issue number in a preview aborts before any write', async () => {
 
 test('WP-57 · PPT leaves count in confirmation and cannot protect or replace the last root',()=>{
   const deck=root+'폴더/하위/발표.pptx';
-  const nodes=noteTree([],{},[deck,root+'자료.pptx']);
+  const nodes=noteTree([],{},{files:[deck,root+'자료.pptx'],folders:[]});
   const family=pageFamily(nodes,root+'폴더');
   assert.equal(family.count,2);
-  assert.deepEqual(family.presentations,[deck]);
+  assert.deepEqual(family.files,[deck]);
   assert.match(family.blocked,/하나/);
   assert.equal(pageFamily(nodes,root+'자료.pptx').blocked,'');
   assert.equal(pageFamily(nodes,deck).outdent,true);

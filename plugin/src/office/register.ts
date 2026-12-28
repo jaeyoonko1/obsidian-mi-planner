@@ -1,4 +1,5 @@
-import { editorInfoField, editorLivePreviewField, FuzzySuggestModal, MarkdownRenderChild, Notice,
+import { miNotice } from '../ui/notice';
+import { editorInfoField, editorLivePreviewField, FuzzySuggestModal, MarkdownRenderChild,
   type Plugin, type TFile } from 'obsidian';
 import { Decoration, ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { Context } from '../contract';
@@ -72,7 +73,7 @@ export function installOffice(plugin: Plugin, context: Context) {
   });
   for (const extension of ['pptx','potx']) {
     try { plugin.registerExtensions([extension],type); }
-    catch { new Notice('.'+extension+' 파일은 다른 플러그인이 열고 있어요. 기본 연결 설정을 확인하세요.'); }
+    catch { miNotice('.'+extension+' 파일은 다른 플러그인이 열고 있어요. 기본 연결 설정을 확인하세요.'); }
   }
 
   async function create(folder:string, title?:string, templatePath?:string) {
@@ -122,7 +123,7 @@ export function installOffice(plugin: Plugin, context: Context) {
   plugin.addCommand({id:'office-template',name:'템플릿으로 새로 만들기',callback:async () => {
     const { listFiles } = await import('./source/documents');
     const templates = listFiles(app).filter(file=>file.extension.toLowerCase()==='potx');
-    if (!templates.length) { new Notice('템플릿이 없어요. 볼트에 POTX 파일을 추가하세요.'); return; }
+    if (!templates.length) { miNotice('템플릿이 없어요. 볼트에 POTX 파일을 추가하세요.'); return; }
     new class extends FuzzySuggestModal<TFile> {
       getItems() { return templates; }
       getItemText(file:TFile) { return file.path; }
@@ -133,7 +134,7 @@ export function installOffice(plugin: Plugin, context: Context) {
   async function open(target:string, source:string, created?:TFile) {
     const [path,ref] = target.split('#');
     const file = created ?? app.metadataCache.getFirstLinkpathDest(path,source);
-    if (!file) { new Notice('프레젠테이션을 찾지 못했어요. 링크를 확인하세요.'); return; }
+    if (!file) { miNotice('프레젠테이션을 찾지 못했어요. 링크를 확인하세요.'); return; }
     const existing = app.workspace.getLeavesOfType(type).find(leaf => leaf.getViewState().state?.file === file.path);
     const leaf = existing ?? app.workspace.getLeaf('tab');
     try {
@@ -141,7 +142,7 @@ export function installOffice(plugin: Plugin, context: Context) {
       await app.workspace.revealLeaf(leaf);
       if (existing) app.workspace.setActiveLeaf(leaf,{focus:true});
       if (ref && leaf.view.getViewType() === type) (leaf.view as import('./view/PptxView').PptxView).goToSlide(ref);
-    } catch { new Notice('탭을 열 수 없어요. 문서 연결을 확인하세요.'); }
+    } catch { miNotice('탭을 열 수 없어요. 문서 연결을 확인하세요.'); }
   }
 
   const active = new Map<HTMLElement,number>();

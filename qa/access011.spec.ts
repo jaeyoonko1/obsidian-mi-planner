@@ -4,7 +4,7 @@ import { desktop, main, nav, openNote, tick } from './auroraHarness';
 import {cp,mkdir,readFile,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {repo} from '../tools/vault-fixtures.mjs'
-import {test,expect,copyBuiltPlugin,withIsolatedVault,closeTrustSettings} from './harness'
+import { onRendererError, openJournal,test,expect,copyBuiltPlugin,withIsolatedVault,closeTrustSettings } from './harness'
 const out=join(repo,'qa/screens/021/access')
 test('S12 Ctrl K, Ctrl P, 표시 설정, S14 플러그인 해제',async({},info)=>{
  let root=''
@@ -24,7 +24,7 @@ test('S12 Ctrl K, Ctrl P, 표시 설정, S14 플러그인 해제',async({},info)
  const diag=await p.context().newCDPSession(p)
  diag.on('Runtime.exceptionThrown',({exceptionDetails:e})=>console.log('exception',phase,e.text,e.exception?.description,e.url,e.stackTrace?.callFrames?.slice(0,3)))
  await diag.send('Runtime.enable')
- p.on('pageerror',e=>errors.push(e.stack || e.message || String(e)))
+ onRendererError(p, e=>errors.push(e.stack || e.message || String(e)))
  await p.waitForFunction(()=>window.app!.metadataCache.initialized&&window.app!.metadataCache.isCacheClean())
  await p.setViewportSize({width:1440,height:900})
  await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click({timeout:8000})
@@ -36,15 +36,15 @@ test('S12 Ctrl K, Ctrl P, 표시 설정, S14 플러그인 해제',async({},info)
  await expect(p.locator('.workspace-leaf-content[data-type=mi-nav]:visible')).toContainText('TSV Reveal 설비사 간 검출력 비교')
  await focus()
  await p.keyboard.press('Control+k')
- const input=p.locator('.pal input[type=search]:visible')
+ const input=p.locator('.mi-palette .pal input[type=search]:visible')
  await expect(input).toBeVisible()
- const metrics=[]
+ const metrics: { query: string; ms: number; found: boolean }[]=[]
  for(const [q,target] of [['단축키 도움말','단축키 도움말'],['T-0510','외곽 오검출'],['오검출','T-0510'],['정TD','T-0510'],['100010','2D INSP'],['2D INSP','100010'],['VIA_02','100010'],['OP-12','100010'],['설비사 간 검출력 비교','TSV Reveal 설비사 간 검출력 비교']]){
- const elapsed=await input.evaluate(async (el,[query,expected])=>{
+ const elapsed=await input.evaluate(async (el: HTMLInputElement,[query,expected])=>{
  const start=performance.now()
  el.value=query
  el.dispatchEvent(new Event('input',{bubbles:true}))
- const found=()=>Array.from(document.querySelectorAll('.pal [role=option]')).some(x=>x.textContent?.includes(expected))
+ const found=()=>Array.from(document.querySelectorAll('.mi-palette .pal [role=option]')).some(x=>x.textContent?.includes(expected))
  while(!found()&&performance.now()-start<1000)await new Promise(requestAnimationFrame)
  return {query,ms:performance.now()-start,found:found()}
  },[q,target])
@@ -56,7 +56,7 @@ test('S12 Ctrl K, Ctrl P, 표시 설정, S14 플러그인 해제',async({},info)
  await writeFile(join(out,'query.json'),JSON.stringify(metrics,null,2))
  await shot('find')
  await input.press('ArrowDown')
- await expect(p.locator('.pal .pi.on')).toHaveCount(1)
+ await expect(p.locator('.mi-palette .pal .pi.on')).toHaveCount(1)
  await input.press('Escape')
  await focus()
  await p.keyboard.press('Control+p')
@@ -119,7 +119,7 @@ test('S12 Ctrl K, Ctrl P, 표시 설정, S14 플러그인 해제',async({},info)
 })
 
 const paletteKeys = ['Control+k', 'Control+Space'];
-const palette = (p: Page) => p.locator('.pal:visible');
+const palette = (p: Page) => p.locator('.mi-palette .pal:visible');
 async function checkPalette(p: Page, key: string) {
   await p.keyboard.press(key);
   await expect(palette(p), key).toHaveCount(1, {timeout:1500});
@@ -168,7 +168,10 @@ for (const key of paletteKeys) {
       await expect(palette(p)).toHaveCount(1);
       await expect(palette(p).locator('input')).toBeFocused();
       await p.keyboard.press(key);
-      await expect(palette(p)).toHaveCount(1);
+      await expect(palette(p)).toHaveCount(0);
+      await expect(body).toBeFocused();
+      expect(await selected()).toEqual(before);
+      await checkPalette(p, key);
       await palette(p).locator('input').fill('T-');
       await palette(p).getByText('이슈 더 보기').click();
       await expect.poll(() => palette(p).locator('.pi').count()).toBeGreaterThan(7);
@@ -189,14 +192,15 @@ for (const key of paletteKeys) {
       expect(await title.evaluate((el: HTMLInputElement) => [el.selectionStart,el.selectionEnd,el.selectionDirection])).toEqual([1,4,'backward']);
       await exercise(main(p).locator('.col-cell .le').nth(1));
       await exercise(main(p));
-      for (const [selector, kind] of [['[data-nav=today]','today'], ['[data-date="2026-12-14"]','day'], ['[data-nav=week]','week']]) {
-        await nav(p).locator(selector).click();
-        const pane = p.locator('.mod-root [data-type=mi-' + kind + ']:visible');
-        await exercise(pane.locator(kind === 'week' ? '[data-day="2026-12-14"] .le' : '.le'));
+      for (const [selector, kind] of [['','today'], ['[data-date="2026-12-14"]','day'], ['','week']]) {
+        if (kind === 'week' || kind === 'today') await openJournal(p, kind === 'week' ? 'week' : 'day');
+        else await nav(p).locator(selector).click();
+        const pane = p.locator('.mod-root .mi-jr:visible');
+        await exercise(pane.locator(kind === 'week' ? '.jr-day[data-day="2026-12-14"] .le' : '.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le'));
       }
-      await nav(p).locator('[data-nav=month]').click();
+      await openJournal(p, 'month');
       await main(p).locator('[data-day="2026-12-14"]').getByRole('button',{name:/일지 편집/}).click();
-      await exercise(main(p).locator('.mi-month-edit .le'));
+      await exercise(main(p).locator('[data-day-panel] .le'));
       await p.keyboard.press('Escape');
       await nav(p).locator('[data-action=newhtml]').click();
       await p.locator('.modal input[aria-label="노트 제목"]').fill('검색 시험');
@@ -343,9 +347,9 @@ test('WP25-6 범위와 단축키',async({},info)=>{
   await p.waitForFunction(()=>window.app!.metadataCache.initialized&&window.app!.metadataCache.isCacheClean())
   await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click()
   await closeTrustSettings(p)
-  const bar=p.locator('.mi-find')
+  const bar=p.locator('.mi-find:not(.mi-ghost)')
   await p.locator('[data-nav=today]:visible').first().click()
-  await p.locator('.mi-today .le-t').first().click()
+  await p.locator('.mi-jr .jr-day.selected .le-t').first().click()
   const checkSearchKeys = async () => {
    for (const key of paletteKeys) {
     await checkPalette(p,key)
@@ -365,7 +369,7 @@ test('WP25-6 범위와 단축키',async({},info)=>{
    // the search pane replaces the MI sidebar, so bring the MI nav back first
    await p.evaluate(()=>{const w=window.app!.workspace;w.iterateAllLeaves(l=>{if(l.view.containerEl.querySelector('[data-nav=tasks]'))w.revealLeaf(l)})})
    await p.locator('[data-nav='+nav+']:visible').first().click()
-   if(nav==='today') await p.locator('.mi-today .le-t').first().click()
+   if(nav==='today') await p.locator('.mi-jr .jr-day.selected .le-t').first().click()
    else await p.locator('.mod-root .mi-root:visible').first().click({position:{x:8,y:8}})
    await p.keyboard.press('Control+Shift+f')
    await expect(bar).toHaveCount(0)
@@ -374,8 +378,9 @@ test('WP25-6 범위와 단축키',async({},info)=>{
   }
   await p.evaluate(()=>{const w=window.app!.workspace;w.iterateAllLeaves(l=>{if(l.view.containerEl.querySelector('[data-nav=tasks]'))w.revealLeaf(l)})})
   await p.locator('[data-nav=today]:visible').first().click()
-  await p.locator('.mi-today .le-t').first().click()
+  await p.locator('.mi-jr .jr-day.selected .le-t').first().click()
   await p.keyboard.press('Control+f')
+  await bar.getByRole('button',{name:'바꾸기와 찾기 옵션'}).click()
   await bar.getByText('전체 노트',{exact:true}).click()
   await bar.getByLabel('찾기',{exact:true}).fill('외곽')
   await expect(bar.locator('[data-find-group]').first()).toBeVisible()

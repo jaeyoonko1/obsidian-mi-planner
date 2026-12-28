@@ -10,13 +10,14 @@ function notes(texts: string[]) {
   const reads: string[] = [];
   const data = {
     notes: new Map(entries.map(e => [e.key, {id:e.key, path:e.path}])),
+    journals: new Map<string,string>(),
     async read(path: string) { reads.push(path); return texts[parseInt(path)]; },
   } as unknown as Data;
   return {data, entries, reads};
 }
 
 test('normal order, exact IDs and full command titles promote their group and row', () => {
-  const groups = ['노트','이슈','Step','명령'] as const;
+  const groups = ['노트','기록','이슈','Step','명령'] as const;
   const pages = (query: string) => groups.map(group => new PalettePage([
     {group, key:'partial', haystack:'t-0509 설정 찾기 팔레트'},
     {group, key:group==='이슈' ? 'T-0509' : 'other', haystack:'mi: 설정'},
@@ -29,6 +30,32 @@ test('normal order, exact IDs and full command titles promote their group and ro
     assert.equal(first.group,group);
     assert.equal(first.rows[0].key,key);
   }
+});
+
+test('journal body hits use visible text, share the note cache and refresh by path', async () => {
+  const {data, reads} = notes(['노트']);
+  const path = 'MI/일지/2026-12-23.md';
+  data.journals.set('2026-12-23',path);
+  let raw = '---\nmi_type: journal\n---\n- **합성**기록 하나\n- 둘';
+  const read = data.read;
+  data.read = async p => {
+    if (p !== path) return read(p);
+    reads.push(p);
+    return raw;
+  };
+  const search = async (query:string) => {
+    const page = new PalettePage([{group:'기록',key:'2026-12-23',path,haystack:''}],query,5);
+    page.advance(await loadPaletteBodies(data));
+    return page.rows.map(row=>row.hit?.text);
+  };
+  assert.deepEqual(await search('합성기록 둘'),['합성기록 하나']);
+  assert.deepEqual(await search('mi_type'),[]);
+  assert.deepEqual(reads,['0.md',path]);
+  raw = '- 새 기록';
+  invalidateBodies(data,path);
+  assert.deepEqual(await search('합성기록'),[]);
+  assert.deepEqual(await search('새'),['새 기록']);
+  assert.deepEqual(reads,['0.md',path,path]);
 });
 
 test('metadata precedes body, terms span fields and lines, formatting and NFD preserve hit offsets', async () => {

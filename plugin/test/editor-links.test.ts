@@ -227,6 +227,8 @@ test('Journal links use the indexed path for insertion, preview and day navigati
   assert.equal(previewLink(ctx, target).title, '2026-12-15');
   followLink(ctx, target);
   assert.deepEqual(opened, [['day', '2026-12-15']]);
+  followLink(ctx, '2026-12-15');
+  assert.deepEqual(opened[1], ['day', '2026-12-15']);
 });
 
 test('Link completion stays capped on a 6000-document index without reading files', async t => {

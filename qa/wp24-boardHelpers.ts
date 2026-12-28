@@ -6,7 +6,7 @@ import { chromium, type Browser, type Page, type TestInfo } from '../plugin/node
 import { launchObsidian } from '../tools/launch-obsidian.mjs';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { issued, monitorPageErrors, nav, note, setup, tick } from './auroraHarness';
-import { closeTrustSettings, expect, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, expect, withIsolatedVault } from './harness';
 
 export const shared = 'T-0509';
 export const personalParent = 'T-0503';
@@ -132,15 +132,14 @@ export async function restartBoards(page: Page, vault: string, info: TestInfo, e
   }
   expect(run.externalRequests).toEqual([]);
   expect(rendererRequests).toEqual([]);
-  // Obsidian itself logs this one; see docs/WORKLOG.md.
-  expect(errors.filter(error=>error !== 'illegal access')).toEqual([]);
+  expect(errors).toEqual([]);
 }
 
 export function boardUI(page: Page) {
   const tree = page.locator('.mod-root .mi-structure:visible');
   const rows = tree.locator('[data-issue]');
   const row = (id: string) => tree.locator(`[data-issue="${id}"]`);
-  const dialog = page.locator('dialog:visible,.mi-dialog:visible');
+  const dialog = page.locator('dialog[open]:visible,.mi-dialog:visible:not(.mi-closing)');
   const panel = issued(page);
   const menu = nav(page);
   const current = (id: string) => tree.locator(`[data-board-current="${id}"]`);
@@ -199,7 +198,7 @@ export async function compareBoards(page: Page, theme: Theme) {
   try {
     const reference = await browser.newPage({ viewport, offline: true });
     const errors: string[] = [];
-    reference.on('pageerror', error => errors.push(error.message));
+    onRendererError(reference, error => errors.push(error.message), 'reference');
     reference.on('request', request => {
       if (!request.url().startsWith('file:')) errors.push(request.url());
     });

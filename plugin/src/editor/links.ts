@@ -63,7 +63,9 @@ export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
 }
 
 function journalDate(ctx: Context, target: string): string | undefined {
-  const path = target.replace(/\.md$/i, '') + '.md';
+  const key = target.split('#')[0].replace(/\.md$/i, '');
+  if (ctx.data.journals.has(key) && !findNote(ctx, key)) return key;
+  const path = key + '.md';
   for (const [date, journal] of ctx.data.journals) if (journal === path) return date;
 }
 

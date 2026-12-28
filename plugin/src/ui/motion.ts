@@ -1,39 +1,70 @@
+import { leave, M, picture, play } from './spring';
+
 const pending = new WeakMap<HTMLElement, () => void>();
+const opening = new WeakMap<HTMLElement, Animation>();
+
+function transform(el: HTMLElement, out: boolean) {
+  if (el.classList.contains('mi-find')) return 'translateY(calc(var(--jr-u) * -72))';
+  if (el.classList.contains('mi-palette-panel'))
+    return out ? 'scale(.97)' : 'translateY(calc(var(--jr-u) * -14)) scale(.95)';
+  return out ? 'scale(.99)' : 'scale(.98)';
+}
+
+function position(el: HTMLElement) {
+  const { transform, opacity } = el.ownerDocument.defaultView!.getComputedStyle(el);
+  return { transform, opacity };
+}
 
 export function openWithMotion(el: HTMLElement): void {
-  pending.get(el)?.();
+  const cancel = pending.get(el);
+  if (!cancel && !el.hidden && el.classList.contains('mi-motion') && !el.matches('dialog, [popover]')) return;
+  const surface = el.matches('.mi-palette-panel') ? '.mi-palette-panel' : el.matches('.mi-find') ? '.mi-find' : '';
+  const previous = surface && el.ownerDocument.querySelector<HTMLElement>(surface+'.mi-ghost');
+  const from = previous ? position(previous) : cancel ? position(el) : { transform: transform(el, false), opacity: 0 };
+  if (previous) previous.remove();
+  cancel?.();
   el.classList.add('mi-motion');
   el.hidden = false;
+  opening.set(el, play(el, [from, { transform: 'none', opacity: 1 }], M.open));
 }
 
 export function closeWithMotion(el: HTMLElement, remove = () => el.remove()): void {
   if (pending.has(el)) return;
-  const win = el.ownerDocument.defaultView;
-  if (!win || !el.isConnected || win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!el.isConnected && !el.matches('.mi-palette-panel')) { remove(); return; }
+  const from = el.isConnected ? position(el) : {transform:'none',opacity:1};
+  opening.get(el)?.cancel();
+  const frames = [from, { transform: transform(el, true), opacity: 0 }];
+  if (el.matches('.mi-palette-panel, .mi-find')) {
+    const copy = picture(el, el.ownerDocument.body);
+    const list = el.querySelector('.pl, .find-results');
+    if (list) copy.querySelector('.pl, .find-results')!.scrollTop = list.scrollTop;
+    copy.classList.add('mi-closing');
+    leave(copy, frames, M.out);
     remove();
     return;
   }
 
+  // Native top-layer elements and reusable panels must keep their own close callbacks.
   const inert = el.inert;
-  const timer = win.setTimeout(finish, 150);
+  const hidden = el.getAttribute('aria-hidden');
+  el.inert = true;
+  el.setAttribute('aria-hidden', 'true');
+  el.classList.add('mi-closing');
+  const animation = play(el, frames, M.out);
   function cancel() {
-    win!.clearTimeout(timer);
-    el.removeEventListener('animationend', end);
+    animation.onfinish = animation.oncancel = null;
+    animation.cancel();
     pending.delete(el);
-    el.classList.remove('mi-closing');
+    el.classList.remove('mi-closing', 'mi-motion');
     el.inert = inert;
-  }
-  function finish() {
-    cancel();
-    remove();
-  }
-  function end(event: AnimationEvent) {
-    if (event.target === el && event.animationName === 'mi-surface-out') finish();
+    if (hidden === null) el.removeAttribute('aria-hidden');
+    else el.setAttribute('aria-hidden', hidden);
   }
   pending.set(el, cancel);
-  el.addEventListener('animationend', end);
-  el.classList.add('mi-closing');
-  el.inert = true;
+  animation.onfinish = animation.oncancel = () => {
+    cancel();
+    remove();
+  };
 }
 
 export function hideWithMotion(el: HTMLElement): void {

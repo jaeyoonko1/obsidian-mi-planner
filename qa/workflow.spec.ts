@@ -1,7 +1,7 @@
 import {cp, mkdir,writeFile,readFile,readdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {repo} from '../tools/vault-fixtures.mjs'
-import { openInspectorDock, test,expect,withIsolatedVault,copyBuiltPlugin,closeTrustSettings } from './harness'
+import { onRendererError, openJournal, openInspectorDock, test,expect,withIsolatedVault,copyBuiltPlugin,closeTrustSettings } from './harness'
 
 test('S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복',async({},info)=>{
  let root=''
@@ -20,7 +20,7 @@ test('S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복',asy
  await writeFile(join(config,'plugins/mi-planner/data.json'),JSON.stringify({name:'나',firstRunDone:true,density:'compact'}))
  },async p=>{
  p.setDefaultTimeout(5500)
- p.on('pageerror',e=>errors.push(e.message))
+ onRendererError(p, e=>errors.push(e.message))
  p.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,250))})
  await p.setViewportSize({width:1440,height:900})
  const shot=async(name:string)=>p.screenshot({path:join(out,name+'.png'),scale:'css'})
@@ -64,19 +64,20 @@ test('S4 S7 S13 S15 · 구조에서 노트를 확장하고 일지로 왕복',asy
  expect(await target()).toContain(id)
  await shot('02-note')
  await nav.locator('[data-date="2026-12-15"]').click()
- await expect(p.locator('.mod-root .le:visible').first()).toContainText(renamed)
+ await expect(p.locator('.mod-root .jr-days:not(.mi-ghost) .jr-day.selected:visible .le')).toContainText(renamed)
  await shot('03-journal')
  await nav.locator('[data-nav=structure]').click()
  await expect(row).toContainText(renamed)
  await expect(insp).toContainText(id)
  await shot('04-return')
  expect((await readFile(dayPath,'utf8')).split('[['+id+']]').length-1).toBe(1)
- await nav.locator('[data-nav=week]').click()
- const week=p.locator('.mod-root [data-type=mi-week]:visible')
+ await openJournal(p, 'week')
+ const week=p.locator('.mod-root .mi-jr[data-view=week]:visible')
  const other=join(root,'MI/일지/2026/2026-12-16.md')
  const before=await readFile(dayPath,'utf8')
- const src=week.locator('[draggable=true][data-iss=T-0509]')
- await src.dragTo(week.locator('[data-day="2026-12-16"]'),{targetPosition:{x:72,y:16}})
+ if(await week.locator('.jr-pane').isHidden())await week.locator('[data-jr-todo]').click()
+ const src=week.locator('.jr-list [draggable=true][data-iss=T-0509]')
+ await src.dragTo(week.locator('.jr-day[data-day="2026-12-16"] .jr-day-head'))
  await expect.poll(()=>readFile(other,'utf8').catch(()=>'' )).toContain('[[T-0509]]')
  await expect.poll(()=>readFile(dayPath,'utf8')).not.toContain('[[T-0509]]')
  expect(await readFile(issuePath,'utf8')).toMatch(/due: ["']?2026-12-17/)

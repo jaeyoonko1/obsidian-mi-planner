@@ -1,8 +1,43 @@
-.notice .mi-root.mi-undo-toast {
-  display:flex; align-items:center; gap:1em; background:transparent;
-  color:inherit; font:var(--mi-t-sm)/1.5 var(--mi-font); width:auto; height:auto; overflow:visible;
+body > .mi-root.mi-notices {
+  position: fixed;
+  z-index: var(--layer-notice, 1000);
+  inset: auto auto var(--mi-toast-offset, calc(var(--jr-u) * 44)) 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 92vw;
+  height: auto;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 1em;
+  margin-bottom: -1em;
+  align-items: center;
+  gap: calc(var(--jr-u) * 8);
+  background: transparent;
+  pointer-events: none;
+  font: 400 calc(var(--jr-u) * 14)/1.5 var(--mi-font);
 }
-.notice .mi-undo-toast button {
-  color:inherit; background:transparent; padding:0 .3em; font-weight:var(--mi-w-bold);
-  box-shadow:none; text-decoration:underline; white-space:nowrap;
+body > .mi-root.mi-notices:empty { display: none; }
+body .mi-notices > .notice {
+  margin: 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--mi-toast-padding, .65em 1em);
+  border-radius: var(--mi-r-surface);
+  background: var(--mi-bg-elev);
+  color: var(--mi-text);
+  box-shadow: var(--mi-shadow);
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+body .mi-notices :is(.notice, .notice-message, button) { font: inherit; }
+.mi-notices .mi-undo-toast { display: flex; align-items: center; gap: 1em; }
+body .mi-notices .notice button {
+  color: var(--mi-accent);
+  background: transparent;
+  padding: 0 .3em;
+  height: auto;
+  font-weight: var(--mi-w-bold);
+  box-shadow: none;
+  text-decoration: none;
+  white-space: nowrap;
 }

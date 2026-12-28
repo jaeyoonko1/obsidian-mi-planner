@@ -129,7 +129,15 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
       const path = folder+'/추천자료.pptx';
       const choice = options.filter({hasText:path});
       await expect(choice).toContainText('PPT');
-      await choice.click();
+      await expect(choice).toBeVisible();
+      await choice.evaluate(async option => {
+        const list = option.closest('[role=listbox]')!;
+        await Promise.allSettled(list.getAnimations().map(animation => animation.finished));
+        const rect = option.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        if (!option.contains(hit)) throw Error('PPT option blocked by ' + hit?.tagName + '.' + hit?.className);
+      });
+      await choice.click({timeout:5000});
       await expect(card(path)).toBeAttached();
       await expect.poll(read).toContain('\n![['+path+']]\n');
     }

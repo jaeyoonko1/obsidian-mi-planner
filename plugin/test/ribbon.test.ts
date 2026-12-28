@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { ribbonCommands, tableCommands, type RibbonId } from '../src/core/ribbon';
 import { styleTable, sumCells, tableState } from '../src/core/ribbonTable';
 import { bindRibbon } from '../src/editor/ribbon';
-import { ribbonMarkup } from '../src/editor/ribbonMarkup';
+import { barMarkup, barMenus, idleBar, ribbonMarkup, styleButtons } from '../src/editor/ribbonMarkup';
 import { serializeExcelTable } from '../src/editor/excel/bridge.js';
 import { keyAction, runStructural, caret } from '../src/editor/keys';
 import { readDocument, writeDocument } from '../src/core/markdown/serialize';
 import { promoteLine } from '../src/editor/ribbonPromote';
+import { renderEditorRows } from '../src/editor/lineEditor/rows';
+import { foldPlan } from '../src/editor/fold';
 import { ColumnSession } from '../src/editor/columnSession';
 import { EditorSave, type TableReplay } from '../src/editor/save';
 import type { Context, Write } from '../src/contract';
@@ -92,6 +96,120 @@ test('every ribbon and native palette command dispatches exactly once, including
   assert.deepEqual(calls,[['table','delete','column'],['table','sort','desc'],['format',{color:'#e5484d'}],
     ['format',{highlight:''}],['format',{size:18}],['structural','done'],['structural','p'],
     ['update',{density:'normal'}],['update',{appearance:'system'}]]);
+});
+
+test('journal exposes every command, both table types and only undo while idle', () => {
+  const bar = barMarkup();
+  assert.deepEqual(new Set(ids(bar + styleButtons + Object.values(barMenus).join(''))),new Set(Object.keys(ribbonCommands)));
+  assert.deepEqual(new Set(ids(barMenus.grid)),tableCommands);
+  assert.deepEqual(ids(barMenus.tables),['table','table']);
+  assert.match(barMenus.tables,/일반 표/);
+  assert.deepEqual(ids(bar),['bold','italic','underline','strike','highlight','color','outdent','indent','promote','table','undo']);
+  const idle = idleBar().match(/<button[^>]*>/g)!;
+  assert.equal(idle.length,4);
+  assert.deepEqual(idle.filter(b=>!b.includes('disabled')), [idle[3]]);
+  assert.match(idle[3],/data-jr-undo/);
+});
+
+test('shared journal bar keeps selection, targets the active day and fits the month panel', async t => {
+  const load = createRequire(resolve('package.json'));
+  const {chromium} = load('playwright') as typeof import('playwright');
+  const {build} = load('esbuild') as typeof import('esbuild');
+  const bundle = await build({entryPoints:['src/editor/ribbon.ts'],bundle:true,globalName:'ribbon',write:false});
+  const browser = await chromium.launch({channel:'msedge'});
+  t.after(() => browser.close());
+  const page = await browser.newPage({offline:true,reducedMotion:'reduce'});
+  page.setDefaultTimeout(2500);
+  await page.setContent('<div class="mi-root" data-density="compact"><div class="mi-jr"><div class="jr-tools"></div>'+
+    '<div class="jr-tools"></div><article contenteditable>first</article><article contenteditable>second</article>'+
+    '<article contenteditable>month</article></div></div>');
+  for (const path of ['styles/tokens.css','styles/journal-bar.css','styles/ribbon.css','styles/views.css']) await page.addStyleTag({path});
+  await page.addScriptTag({content:bundle.outputFiles[0].text+`
+    const hosts = document.querySelectorAll('.jr-tools');
+    const state = {};
+    const ctx = {data:{state:(k,v)=>state[k] ?? v,remember:async(k,v)=>{state[k]=v}}};
+    ribbon.registerRibbon(ctx,()=>({}),async()=>{});
+    document.querySelectorAll('article').forEach((root,i) => {
+      const host = hosts[Number(i===2)];
+      ribbon.mountRibbon(root.parentElement,root,ctx,{
+        enabled:()=>true, shortcuts:()=>{}, style:()=>({style:{},pressed:{}}),
+        format:op=>root.dataset.op = op, insert:op=>root.dataset.op = op,
+      },new AbortController().signal,{host,activate(el){
+        for (const child of host.children) child.hidden = child !== el;
+      }});
+    });
+  `});
+  const day = page.locator('.jr-tools').first();
+  const month = page.locator('.jr-tools').last();
+  const editor = page.locator('article').nth(1);
+  await editor.selectText();
+  assert.equal(await day.locator('button:visible').count(),4);
+  await day.getByRole('button',{name:'서식 펼치기'}).click();
+  assert.equal(await month.locator('[data-cmd=bold]').isVisible(),true);
+  assert.equal(await page.locator('.jr-fmt:not([hidden])').count(),3);
+  await day.locator('[data-cmd=bold]:visible').click();
+  assert.equal(await editor.getAttribute('data-op'),'bold');
+  assert.equal(await page.evaluate(() => getSelection()?.toString()),'second');
+  const size = await day.locator('[data-cmd=undo]:visible').evaluate(b => {
+    const u = parseFloat(getComputedStyle(b).fontSize) / 14;
+    return [b,b.querySelector('svg')!].flatMap(el=>{
+      const r=el.getBoundingClientRect();
+      return [Math.round(r.width/u), Math.round(r.height/u)];
+    });
+  });
+  assert.deepEqual(size,[32,30,17,17]);
+  const row = day.locator('.mi-ribbon:visible');
+  for (const [label,op] of [['Excel 표','table'],['일반 표','plain']]) {
+    await row.locator('button[data-menu=tables]').click();
+    await row.getByRole('button',{name:label,exact:true}).click();
+    assert.equal(await editor.getAttribute('data-op'),op);
+  }
+  const more = row.locator('button[data-cmd=table][data-menu]');
+  const initial = await more.boundingBox();
+  await editor.evaluate(root => root.insertAdjacentHTML('beforeend',
+    '<div class="note-table" contenteditable="false"><div class="note-table-tools">'+
+      '<button class="chip" onclick="this.dataset.copied=1">선택 복사</button>'+
+      '<button aria-expanded="false" aria-label="표 단축키 보기"></button></div><button>cell</button></div>'));
+  await editor.getByText('cell').click();
+  await row.getByRole('button',{name:'표 도구',exact:true}).click();
+  assert.deepEqual(await more.boundingBox(),initial);
+  assert.equal(await row.getByRole('button',{name:'표 단축키 보기'}).isVisible(),true);
+  await row.getByRole('button',{name:'선택 복사'}).click();
+  assert.equal(await editor.locator('.chip').getAttribute('data-copied'),'1');
+  await more.click();
+  await row.getByRole('button',{name:'정렬',exact:true}).click();
+  assert.ok(await row.getByText('내림차순').isVisible());
+  await month.locator('[data-more]').click();
+  await month.getByRole('button',{name:'링크',exact:true}).click();
+  assert.equal(await page.locator('article').last().getAttribute('data-op'),'link');
+  await month.evaluate(host => host.style.width = '230px');
+  assert.equal(await month.locator('[data-cmd=bold]').isVisible(),false);
+  await month.locator('[data-more]').click();
+  await month.locator('.mi-ribbon-pop [data-cmd=bold]').click();
+  assert.equal(await page.locator('article').last().getAttribute('data-op'),'bold');
+  await month.getByRole('button',{name:'서식 접기'}).click();
+  assert.equal(await page.locator('.jr-fmt:not([hidden])').count(),0);
+
+  for (const path of ['styles/ring.css','styles/editor-extra.css']) await page.addStyleTag({path});
+  const model = readDocument('- **합성**\n  - 하위\n- [ ] 연결 [[T-0001]]');
+  const ctx = {data:{issues:new Map([['T-0001',{status:'doing'}]])}} as unknown as Context;
+  const rows = renderEditorRows(ctx,model,foldPlan(model.rows,new Set()),false,true,()=>2);
+  await page.locator('.mi-jr').evaluate((el,html)=>{
+    el.setAttribute('data-view','week');
+    el.insertAdjacentHTML('beforeend','<section class="mi-editor"><div class="le" style="font-size:16px">'+html+'</div></section>');
+  },rows);
+  const lines = page.locator('section .le');
+  assert.deepEqual(await lines.evaluate(el=>{
+    const rect = (s:string)=>el.querySelector(s)!.getBoundingClientRect();
+    return [rect('.le-t').left-rect('.le-l').left,rect('.le-l').height,rect('.mi-ring').width,
+      Number(getComputedStyle(el.querySelector('b')!).fontWeight)].map(Math.round);
+  }),[28,32,18,650]);
+  await lines.evaluate(el=>el.style.width='calc(var(--jr-u) * 160)');
+  assert.deepEqual(await lines.evaluate(el=>{
+    const box = el.getBoundingClientRect();
+    return [...el.querySelectorAll('.le-t')].map(text =>
+      Math.round((text.getBoundingClientRect().x - box.x) / box.width * 160));
+  }),[21,34,21]);
 });
 
 test('container boundaries use strict less-than at 900 and 720 CSS pixels', () => {

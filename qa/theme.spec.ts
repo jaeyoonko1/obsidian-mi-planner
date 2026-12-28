@@ -22,8 +22,10 @@ for(const [label,theme] of [['dark','obsidian'],['light','moonstone']]){
  await expect(p.locator('.mod-root .markdown-preview-view:visible').first()).toBeVisible()
  await expect(p.locator('.nav-files-container:visible').first()).toBeVisible()
  for(const path of ['MI','MI/노트','MI/노트/MI 공정업무','MI/노트/MI 공정업무/설비사 평가']){
- const folder=p.locator('.nav-folder.is-collapsed > .nav-folder-title[data-path="'+path+'"]')
- if(await folder.count())await folder.click()
+ const folder=p.locator('.nav-folder-title[data-path="'+path+'"]')
+ await expect(folder).toBeVisible()
+ if(await folder.evaluate(el=>el.parentElement!.classList.contains('is-collapsed')))await folder.click()
+ await expect(folder.locator('..')).not.toHaveClass(/is-collapsed/)
  }
  await expect(p.locator('.nav-file-title[data-path$="/TSV Reveal 설비사 간 검출력 비교.md"]').first()).toBeVisible()
  await expect(p.locator('.markdown-preview-view img').first()).toBeVisible()

@@ -1,0 +1,388 @@
+import { Menu, setIcon } from 'obsidian';
+import type { Render } from '../contract';
+import { idleBar } from '../editor/ribbonMarkup';
+import { loadTones } from '../ui/tones';
+import { bindDayTasks } from './journalDayTasks';
+import { journalMotion, slideThumb, transition } from './journalMotion';
+import { addDays, isDateKey, isoWeek } from '../core/dates';
+import { journalPath, newJournal } from '../core/journal/link';
+import { formatJournalRef, type JournalPlace } from '../core/journal/view';
+import { command, showMenu } from '../ui/menu';
+import type { JournalList, JournalMonth, JournalMonthOptions } from './journalContract';
+import { journalPlace, journalTitle, mountJournalDays, shiftJournal } from './journalDays';
+import { mountJournalList } from './journalList';
+import { mountMonth } from './month';
+import { eventTarget, icon, icons, notifyError, typing, viewRoot } from './today';
+import { bindCalendarDrop } from './week';
+
+export const renderJournal: Render = (host, ctx, ref) => {
+  const view = viewRoot(host);
+  const root = view.closest<HTMLElement>('.mi-root') ?? view;
+  const doc = view.ownerDocument;
+  const win = doc.defaultView!;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
+  let today = ctx.today;
+  let place = journalPlace(ref, today);
+  view.classList.add('mi-jr');
+  view.innerHTML = `<header class="jr-top">
+    <div class="jr-left">
+      <button type="button" data-jr-left aria-label="왼쪽 메뉴" title="왼쪽 메뉴">${icon('pl')}</button>
+      <button type="button" data-jr-todo aria-label="할 일 목록" title="할 일 목록"></button>
+    </div>
+    <div class="jr-seg" role="group"><i class="jr-thumb"></i>
+      <button type="button" data-jr-view="day">일</button>
+      <button type="button" data-jr-view="week" title="주 · Alt+2">주</button>
+      <button type="button" data-jr-view="month" title="월 · Alt+3">월</button>
+    </div>
+    <div class="jr-right"><div class="jr-tools">${idleBar()}
+      <div class="jr-slot" data-owner="days"></div><div class="jr-slot" data-owner="month"></div>
+    </div><button type="button" data-jr-more aria-haspopup="menu" aria-label="더 보기" title="더 보기">${icon('more')}</button></div>
+  </header>
+  <div class="jr-body">
+    <aside class="jr-pane"><div class="jr-list-head"></div><div class="jr-list"></div></aside>
+    <main class="jr-main">
+      <header class="jr-head"><h1></h1><div class="jr-ctl">
+        <div class="jr-strip"><i></i></div><div class="jr-month-tools"></div>
+        <button type="button" data-jr-weekend></button>
+        <div class="jr-nav">
+          <button type="button" data-jr-nav="prev" aria-label="이전" title="이전 · PageUp">${icon('back')}</button>
+          <button type="button" data-jr-nav="today" title="오늘 · Alt+Home">오늘</button>
+          <button type="button" data-jr-nav="next" aria-label="다음" title="다음 · PageDown">${icon('chev')}</button>
+        </div>
+      </div></header>
+      <div class="jr-days jr-sheet"></div><div class="jr-month jr-sheet" hidden></div><pre class="jr-raw" hidden></pre>
+    </main>
+  </div>`;
+  icons(view);
+  const el = (selector: string) => view.querySelector<HTMLElement>(selector)!;
+  const main = el('.jr-main');
+  const title = el('.jr-head h1');
+  const strip = el('.jr-strip');
+  const dayHost = el('.jr-days');
+  const monthHost = el('.jr-month');
+  const raw = el('.jr-raw');
+  const todo = el('[data-jr-todo]');
+  const more = el('[data-jr-more]');
+  const weekend = el('[data-jr-weekend]');
+  const motion = journalMotion(main);
+  setIcon(todo, 'lucide-list-checks');
+  let narrow = false;
+  let listOpen = true;
+  let overlay = false;
+  let month: JournalMonth | undefined;
+  let moving = false;
+  let returnDate: string | undefined;
+  let monthSelection: string | undefined;
+  let desired = place;
+  let version = 0;
+  let composing: Promise<void> | undefined;
+  let release: (() => void) | undefined;
+
+  function updateList() {
+    const open = narrow ? overlay : listOpen;
+    view.dataset.todo = open ? 'open' : 'closed';
+    todo.ariaExpanded = String(open);
+  }
+  function toggleList(open: boolean) {
+    if (narrow) overlay = open;
+    else listOpen = open;
+    updateList();
+  }
+  function resize() {
+    const unit = parseFloat(win.getComputedStyle(view).fontSize) / 14;
+    const next = view.clientWidth < 1040 * unit;
+    if (narrow !== next) overlay = false;
+    narrow = next;
+    view.classList.toggle('jr-overlay', narrow);
+    updateList();
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(view);
+  observer.observe(el('.jr-top'));
+  resize();
+  doc.addEventListener('pointerdown', event => {
+    if (overlay && !eventTarget(event, '.jr-pane, [data-jr-todo], .menu, :popover-open')) toggleList(false);
+  }, { capture: true, signal });
+
+  function publish() {
+    view.dataset.ref = formatJournalRef(place);
+    view.dispatchEvent(new CustomEvent('mi-journal-place', { bubbles: true, detail: view.dataset.ref }));
+  }
+  function select(date: string) {
+    if (moving || !isDateKey(date) || place.date === date) return;
+    desired = place = { ...place, date };
+    publish();
+  }
+  const days = mountJournalDays({ host: dayHost, tools: el('[data-owner=days]'), strip, ctx, signal, select, report });
+  async function flush() {
+    while (composing) await composing;
+    if (signal.aborted) return;
+    await Promise.all([days.flush(), month?.flush()]);
+  }
+  const list: JournalList = mountJournalList({
+    head: el('.jr-list-head'), list: el('.jr-list'), view, ctx, signal, flush, report,
+  });
+  function quick() {
+    toggleList(true);
+    list.add();
+  }
+  bindDayTasks(dayHost, ctx, signal, flush, report);
+  bindCalendarDrop(view, ctx, signal, () => { list.refresh(); days.refresh(); }, flush);
+
+  function tooltip() {
+    title.title = place.view === 'month' ? month?.summary() ?? '' : isoWeek(place.date).week + '주';
+  }
+  title.addEventListener('pointerenter', tooltip, { signal });
+  function paint() {
+    const { view: mode } = place;
+    view.dataset.view = mode;
+    view.dataset.ref = formatJournalRef(place);
+    dayHost.hidden = mode === 'month';
+    monthHost.hidden = mode !== 'month';
+    strip.hidden = mode !== 'day';
+    weekend.hidden = mode === 'day';
+    const weekends = ctx.data.state('calendarWeekends', true);
+    weekend.textContent = weekends ? '주말 숨기기' : '주말 보기';
+    weekend.ariaPressed = String(weekends);
+    const label = journalTitle(displayedPlace());
+    const split = label.lastIndexOf(' ');
+    title.textContent = mode === 'week' ? label : label.slice(0, split);
+    if (mode !== 'week') title.appendChild(doc.createElement('span')).textContent = label.slice(split);
+    tooltip();
+    for (const button of view.querySelectorAll<HTMLElement>('[data-jr-view]')) {
+      button.ariaPressed = String(button.dataset.jrView === mode);
+    }
+    slideThumb(el('.jr-thumb'), `translateX(${{ day: 0, week: 100, month: 200 }[mode]}%)`);
+    updateList();
+  }
+
+  function showMonth(date: string) {
+    if (!month) {
+      const options: JournalMonthOptions = {
+        host: monthHost, tools: el('.jr-month-tools'), ribbons: el('[data-owner=month]'), view, ctx, signal, date, report, navigate,
+        select(key) {
+          if (moving) monthSelection = key;
+          else if (place.view === 'month') select(key);
+        },
+        openDay: key => go({ view: 'day', date: key }, 'edit'),
+      };
+      month = mountMonth(options);
+    }
+    return month.show(date);
+  }
+
+  function displayedPlace(): JournalPlace {
+    return place.view === 'month' && month ? { ...place, date: month.displayedMonth + '-01' } : place;
+  }
+
+  function visiblePlace(next: JournalPlace) {
+    if (next.view !== 'week' || ctx.data.state('calendarWeekends', true)) return next;
+    const friday = addDays(isoWeek(next.date).monday, 4);
+    return next.date > friday ? { ...next, date: friday } : next;
+  }
+  async function move(request: number, next: JournalPlace, action?: 'edit' | 'add') {
+    if (signal.aborted || request !== version) return;
+    await flush();
+    if (signal.aborted || request !== version) return;
+    if (next.view !== 'month' && place.view === 'month' && month && !await month.close()) return;
+    if (composing) await flush();
+    if (signal.aborted || request !== version) return;
+    next = visiblePlace(next);
+    const change = raw.hidden ? transition(displayedPlace(), next) : undefined;
+    const after = change ? motion.before(...change, next) : undefined;
+    moving = true;
+    try {
+      if (next.view === 'month') {
+        monthSelection = undefined;
+        view.dataset.view = 'month';
+        monthHost.hidden = false;
+        dayHost.hidden = true;
+        await showMonth(next.date);
+        if (signal.aborted || request !== version) return;
+        if (monthSelection) next = { ...next, date: monthSelection };
+      }
+      place = next;
+      overlay = false;
+      raw.hidden = true;
+      delete view.dataset.raw;
+      paint();
+      days.show(place);
+      after?.();
+      if (place.view === 'month') month?.focus();
+      publish();
+      returnDate = action === 'edit' ? place.date : undefined;
+      if (action === 'edit') void days.focusFirst(place.date).catch(report);
+      if (action === 'add') quick();
+    } finally {
+      moving = false;
+      view.dataset.view = place.view;
+      dayHost.hidden = place.view === 'month';
+      monthHost.hidden = !dayHost.hidden;
+      if (signal.aborted || request !== version || place !== next) motion.clear();
+    }
+  }
+
+  let queue = Promise.resolve();
+  function go(next: JournalPlace, action?: 'edit' | 'add') {
+    desired = next;
+    const request = ++version;
+    queue = queue.then(() => move(request, next, action)).catch(report).finally(() => {
+      if (request === version) desired = place;
+    });
+  }
+  function navigate(to: 'prev' | 'today' | 'next') {
+    const grid = desired === place && place.view === 'month' ? month?.displayedMonth : undefined;
+    const date = to === 'today' ? ctx.today : shiftJournal(desired, to === 'prev' ? -1 : 1, grid);
+    go({ ...desired, date });
+  }
+  async function toggleWeekends() {
+    await flush();
+    if (signal.aborted) return;
+    await ctx.data.remember('calendarWeekends', !ctx.data.state('calendarWeekends', true));
+    if (signal.aborted) return;
+    await month?.weekends();
+    if (signal.aborted) return;
+    desired = place = visiblePlace(place);
+    days.show(place);
+    paint();
+    publish();
+  }
+  view.addEventListener('compositionstart', () => {
+    release?.();
+    composing = new Promise(resolve => { release = resolve; });
+  }, { capture: true, signal });
+  view.addEventListener('compositionend', () => {
+    const done = release;
+    // Native IME events can run microtasks between listeners. Release navigation
+    // in the bubble phase, after LineEditor has queued its final edit.
+    queueMicrotask(() => {
+      if (release !== done) return;
+      release = undefined;
+      composing = undefined;
+      done?.();
+    });
+  }, { signal });
+  view.addEventListener('mi-journal-add', quick, { signal });
+  view.addEventListener('mi-journal-go', event => {
+    const target = (event as CustomEvent<string>).detail;
+    go(journalPlace(target, ctx.today), target === 'quick-add' ? 'add' : undefined);
+  }, { signal });
+  view.addEventListener('mi-journal-flush', event => {
+    (event as CustomEvent<Promise<void>[]>).detail.push(flush());
+  }, { signal });
+  function refresh() {
+    if (signal.aborted) return;
+    const previous = today;
+    today = ctx.today;
+    if (today !== previous && desired === place && place.view === 'day' && place.date === previous) {
+      go({ view: 'day', date: today });
+    }
+    days.refresh();
+    list.refresh();
+    if (place.view === 'month') void month?.show(place.date, month.displayedMonth).then(tooltip).catch(report);
+  }
+  function tones() {
+    void loadTones(ctx.data).then(refresh).catch(report);
+  }
+  view.addEventListener('mi-journal-refresh', refresh, { signal });
+
+  let rawVersion = 0;
+  async function readRaw() {
+    const current = ++rawVersion;
+    const { date } = place;
+    const text = await ctx.data.read(ctx.data.journals.get(date) ?? journalPath(date));
+    if (!signal.aborted && current === rawVersion && place.date === date) raw.textContent = text ?? newJournal(date);
+  }
+  const off = ctx.data.subscribe(path => {
+    if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) tones();
+    if (!raw.hidden && path === journalPath(place.date)) void readRaw().catch(report);
+  });
+  async function toggleRaw() {
+    if (!raw.hidden) return go(place);
+    const current = version;
+    await flush();
+    if (month && !await month.close()) return;
+    await readRaw();
+    if (signal.aborted || current !== version) return;
+    motion.clear();
+    raw.hidden = false;
+    view.dataset.raw = 'true';
+  }
+  function menu() {
+    const menu = new Menu();
+    const date = place.date;
+    command(menu, raw.hidden ? '원본 보기' : '편집으로 돌아가기', () => void toggleRaw().catch(report));
+    if (ctx.data.journals.has(date)) {
+      command(menu, '노트 탭으로 열기', () => void flush().then(() => {
+        if (!signal.aborted) ctx.action('journal-file', date);
+      }).catch(report));
+    }
+    if (place.view !== 'day') {
+      command(menu, '주말 표시', () => { queue = queue.then(toggleWeekends).catch(report); },
+        { checked: ctx.data.state('calendarWeekends', true) });
+    }
+    menu.addSeparator();
+    command(menu, '단축키', () => ctx.action('help'));
+    showMenu(menu, more);
+  }
+  view.addEventListener('click', event => {
+    const button = eventTarget(event, 'button');
+    if (!button) return;
+    const { jrView, jrNav, jrOpen } = button.dataset;
+    if (jrView === 'day' || jrView === 'week' || jrView === 'month') go({ ...desired, view: jrView });
+    else if (jrNav === 'prev' || jrNav === 'today' || jrNav === 'next') navigate(jrNav);
+    else if (jrOpen) go({ view: 'day', date: jrOpen });
+    else if (button.hasAttribute('data-jr-left')) ctx.action('left');
+    else if (button.hasAttribute('data-jr-undo')) ctx.action('undo');
+    else if (button === weekend) queue = queue.then(toggleWeekends).catch(report);
+    else if (button === todo) toggleList(view.dataset.todo !== 'open');
+    else if (button === more) menu();
+  }, { signal });
+
+  win.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || release ||
+        event.ctrlKey || event.metaKey || event.shiftKey || !root.contains(event.target as Node)) return;
+    const { key, code, altKey } = event;
+    if (altKey && (code === 'Digit2' || key === '2')) go({ ...desired, view: 'week' });
+    else if (altKey && (code === 'Digit3' || key === '3')) go({ ...desired, view: 'month' });
+    else if (altKey && key === 'Home') navigate('today');
+    else if ((key === 'PageUp' || key === 'PageDown') && (altKey || !typing(event))) navigate(key === 'PageUp' ? 'prev' : 'next');
+    else if (!altKey && !typing(event) && !eventTarget(event, '.jr-pane, .jr-tools, [data-day-panel]')) {
+      if (code === 'KeyT' || key.toLowerCase() === 't') navigate('today');
+      else if (place.view === 'month' && eventTarget(event, '[data-day]')) return;
+      else if (key === 'ArrowLeft' || key === 'ArrowRight') navigate(key === 'ArrowLeft' ? 'prev' : 'next');
+      else if ((code === 'KeyN' || key.toLowerCase() === 'n') && place.view !== 'month') quick();
+      else return;
+    } else return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true, signal });
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || release) return;
+    event.stopPropagation();
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    if (view.querySelector('[data-day-panel]')) void month?.close().catch(report);
+    else if (overlay) { toggleList(false); todo.focus(); }
+    else if (!raw.hidden) go(place);
+    else if (returnDate && place.view === 'day') go({ view: 'month', date: returnDate });
+    else root.focus({ preventScroll: true });
+  }, { signal });
+
+  desired = place = visiblePlace(place);
+  paint();
+  if (place.view === 'month') void showMonth(place.date).then(tooltip).catch(report);
+  else days.show(place);
+  tones();
+  if (ref === 'quick-add') quick();
+  return () => {
+    controller.abort();
+    composing = undefined;
+    release?.();
+    observer.disconnect();
+    motion.clear();
+    off();
+  };
+};

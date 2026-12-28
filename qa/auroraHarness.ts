@@ -1,7 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo, Locator } from '../plugin/node_modules/@playwright/test/index.js';
-import { closeTrustSettings, copyBuiltPlugin, createStartupDiagnostics, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, createStartupDiagnostics, expect, test, withIsolatedVault } from './harness';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { ribbonCommands } from '../plugin/src/core/ribbon';
 
@@ -17,7 +17,7 @@ const issued=(p:Page)=>p.locator('.mi-native-inspector:visible .insp').first();
 
 async function openNote(p:Page){
   await nav(p).getByText('TSV Reveal 설비사 간 검출력 비교',{exact:true}).first().click();
-  await expect(main(p).locator('.le').first()).toBeVisible();
+  await expect(main(p).locator('.mi-note .le').first()).toBeVisible();
 }
 async function setup(vault:string,theme:string,density:string){
   await cp(join(repo,'sample-vault'),vault,{recursive:true});
@@ -35,7 +35,7 @@ async function setup(vault:string,theme:string,density:string){
 }
 
 export async function monitorPageErrors(p: Page, errors: string[]) {
-  p.on('pageerror',e=>{console.log('PageError',e.stack||e.message);errors.push(e.message);});
+  onRendererError(p, e=>{console.log('PageError',e.stack||e.message);errors.push(e.message);});
   p.on('console',msg=>{
     if (msg.text().startsWith('MI-QA renderer ')) console.log(msg.text());
   });
@@ -94,7 +94,7 @@ async function desktop(
         expect(settings?.isClosed()).toBe(startup.settingsAction !== 'keep-open');
       }
       if (!startup?.disablePlugin) {
-        await expect(main(p).locator('#jrHost .le')).toBeVisible();
+        await expect(main(p).locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toBeVisible();
         diagnostics?.mark('mi:today-visible', p);
       }
       const versions = await p.evaluate(()=>[
@@ -112,8 +112,12 @@ async function desktop(
       if (startup?.settingsAction === 'keep-open') expect(settings?.isClosed()).toBe(false);
       expect(errors).toEqual([]);
     } catch(e){
-      console.log('Notices',await p.locator('.notice').allTextContents());
-      await p.screenshot({path:info.outputPath('failure.png'),scale:'css'});
+      if (!p.isClosed()) {
+        try {
+          console.log('Notices',await p.locator('.notice').allTextContents());
+          await p.screenshot({path:info.outputPath('failure.png'),scale:'css'});
+        } catch (diagnostic) { console.warn('Could not capture failure evidence', diagnostic); }
+      }
       throw e;
     }
   }, diagnostics);
@@ -149,11 +153,11 @@ export async function audit(p:Page,view:string){
   await tick(p);
   return await p.evaluate(view=>{
     const overlay = [...document.querySelectorAll<HTMLElement>('dialog[open],.modal-content,.mi-ribbon-dialog,.pal,.mi-month-edit,.vertical-tab-content-container')]
-      .reverse().find(node => node.offsetWidth && node.offsetHeight);
+      .reverse().find(node => !node.closest('.mi-ghost,.jr-leaving') && node.offsetWidth && node.offsetHeight);
     const root=overlay ?? document.querySelector<HTMLElement>('.mod-root .workspace-leaf.mod-active .mi-root') ??
       [...document.querySelectorAll<HTMLElement>('.mod-root .mi-root')].find(e=>e.offsetWidth)!;
     const issues=new Set<string>();
-    const visible=(el:HTMLElement)=>el.offsetWidth>0&&el.offsetHeight>0&&getComputedStyle(el).visibility==='visible'&&getComputedStyle(el).opacity!=='0';
+    const visible=(el:HTMLElement)=>!el.closest('.mi-ghost,.jr-leaving')&&el.offsetWidth>0&&el.offsetHeight>0&&getComputedStyle(el).visibility==='visible'&&getComputedStyle(el).opacity!=='0';
     const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})!;
     const colors=new Map<string,number[]>();
     const color=(s:string)=>{
@@ -180,7 +184,7 @@ export async function audit(p:Page,view:string){
     },.05);
     const composite = new Set<string>();
     const ratios:Record<string,number>={};
-    const select='.mi-root :is(.le-t,.meta,.hint,.sec,.gl,.lb,.ct,.vh,.sub,.name,.desc,.path,.vtitle,.mi-panel-value,.rtab,.title,.sfoot,.gl-t,.code,.t,.lbl,.stat,.sum,.subtle,.muted,.card-h,.rt,.mi-note-meta,.mi-n-head,.note-meta,.clabel,.mi-meta,.stitle,.today-heading,.today-title,.today-section,.today-text small,.today-when,.today-late,.today-hint,.mi-crumb,.mi-dim,.le-h,.vh h1,.vh h2)';
+    const select='.mi-root :is(.le-t,.meta,.hint,.sec,.gl,.lb,.ct,.vh,.sub,.name,.desc,.path,.vtitle,.mi-panel-value,.rtab,.title,.sfoot,.gl-t,.code,.t,.lbl,.stat,.sum,.subtle,.muted,.card-h,.rt,.mi-note-meta,.mi-n-head,.note-meta,.clabel,.mi-meta,.stitle,.jr-head h1,.today-title,.today-section,.today-text small,.today-when,.today-late,.today-hint,.mi-crumb,.mi-dim,.le-h,.vh h1,.vh h2)';
     for(const node of document.querySelectorAll<HTMLElement>(select)){
       if(!visible(node)||node.closest('[disabled]')||!node.textContent?.trim())continue;
       const cs=getComputedStyle(node);
@@ -196,7 +200,7 @@ export async function audit(p:Page,view:string){
       if(ratio<4.5) issues.add('contrast '+key+' '+ratio.toFixed(2)+' '+cs.color+' on '+bgColor.map(Math.round).join(','));
     }
     if(root.scrollWidth>root.clientWidth+1)issues.add('root overflow '+(root.scrollWidth-root.clientWidth));
-    for(const bar of document.querySelectorAll<HTMLElement>('.mi-ribbon,.vh,.toolbar,.mi-panel-row,.today-heading,.mi-board-bar,.mi-board-locations')){
+    for(const bar of document.querySelectorAll<HTMLElement>('.mi-ribbon,.jr-top,.jr-tools,.vh,.toolbar,.mi-panel-row,.jr-head,.mi-board-bar,.mi-board-locations')){
       if(!visible(bar)) continue;
       const frame=bar.getBoundingClientRect();
       const buttons=[...bar.querySelectorAll<HTMLElement>('button')].filter(e=>visible(e)&&!e.closest('[popover]'));

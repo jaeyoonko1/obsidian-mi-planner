@@ -24,12 +24,14 @@ export function loadPaletteBodies(data:Data): Promise<Bodies> {
   let index = indexes.get(data);
   if (!index) indexes.set(data,index = {bodies:new Map(),queue:[]});
   const {bodies,queue} = index;
-  for (const {path,id,page} of data.notes.values()) {
-    if (bodies.has(path)) continue;
-    const body = {html:page==='html'};
+  function enqueue(path:string, id:string, html:boolean) {
+    if (bodies.has(path)) return;
+    const body = {html};
     bodies.set(path,body);
     queue.push({path,id,body});
   }
+  for (const {path,id,page} of data.notes.values()) enqueue(path,id,page==='html');
+  for (const [date,path] of data.journals) enqueue(path,date,false);
   if (index.loading) return index.loading;
   if (!queue.length) return Promise.resolve(bodies);
   async function fill(state:Index) {
@@ -41,12 +43,12 @@ export function loadPaletteBodies(data:Data): Promise<Bodies> {
           const raw = await data.read(path);
           // Invalidation detaches this slot even when a new read uses the same path.
           if (bodies.get(path)!==body) return;
-          if (raw===null) throw Error('Missing note');
+          if (raw===null) throw Error('Missing document');
           body.raw = raw;
           body.folded = fold(raw);
         } catch (error) {
           if (bodies.get(path)===body) bodies.delete(path);
-          console.warn('MI Planner could not read a note for palette search.',{id,error});
+          console.warn('MI Planner could not read a document for palette search.',{id,error});
         }
       }));
       if (++count%4===0 && queue.length) await new Promise(resolve=>setTimeout(resolve,0));
@@ -57,7 +59,7 @@ export function loadPaletteBodies(data:Data): Promise<Bodies> {
   return index.loading = fill(index);
 }
 
-const order = ['노트','이슈','Step','명령'] as const;
+const order = ['노트','기록','이슈','Step','명령'] as const;
 interface Candidate { group:typeof order[number]; key:string; title?:string; haystack:string; path?:string }
 
 export function orderedGroups<T extends Candidate>(pages:PalettePage<T>[]) {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Page, type TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const path = 'MI/노트/MI 공정업무/설비사 평가/TSV Reveal 설비사 간 검출력 비교.md';
 const col = '<!-- column -->';
@@ -39,7 +39,7 @@ async function desktop(info: TestInfo, initial: string,
     await writeFile(join(vault, path), header + initial);
   }, async p => {
     const errors: string[] = [];
-    p.on('pageerror', error => { errors.push(error.stack || error.message); console.error(error); });
+    onRendererError(p, error => { errors.push(error.stack || error.message); console.error(error); });
     await p.setViewportSize(viewport);
     await p.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();

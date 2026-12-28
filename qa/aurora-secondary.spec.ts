@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium, type Page } from '../plugin/node_modules/@playwright/test/index.mjs';
 import { EVAL_PATH, evaluationApi, parseEvaluations } from '../plugin/src/core/eval/evalData';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
+import { onRendererError, openJournal, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 import { audit } from './auroraHarness';
 const output = join(repo, 'qa/screens/040/secondary');
@@ -68,12 +68,16 @@ async function settle(page: Page) {
 }
 
 async function compare(reference: Page, actual: Page, name: Screen, mode: string) {
-  const url = pathToFileURL(name === 'month'
-    ? join(repo, 'docs/superpowers/mockups/month-journal.html')
-    : join(repo, 'design/aurora', name + '.html'));
+  // The tracked Aurora targets are visual references. Verify the unified layout separately.
+  const url = pathToFileURL(join(repo, 'design/aurora', name + '.html'));
   url.searchParams.set('mode', mode);
   await reference.goto(url.href);
-  await expect(reference.locator(name === 'month' ? '.mog.across' : '.screen,dialog')).toBeVisible();
+  await expect(reference.locator('.screen,dialog')).toBeVisible();
+  if (name === 'day' || name === 'week' || name === 'month') {
+    await expect(reference.locator('body')).toHaveAttribute('data-screen', name);
+    await expect(reference.locator('html')).toHaveAttribute('data-mode', mode);
+    await expect(actual.locator('.mod-root .mi-jr:visible')).toHaveAttribute('data-view', name);
+  }
   await Promise.all([settle(reference), settle(actual)]);
   const path = (kind: string) => join(output, name + '-' + mode + '-' + kind + '.png');
   const options = { animations: 'disabled', scale: 'css' } as const;
@@ -106,7 +110,7 @@ for (const mode of ['dark', 'light']) test('Aurora secondary visual · ' + mode 
   try {
     const reference = await browser.newPage({ viewport, offline: true });
     const errors: string[] = [];
-    reference.on('pageerror', error => errors.push(error.message));
+    onRendererError(reference, error => errors.push(error.message), 'reference');
     reference.on('request', request => {
       if (!request.url().startsWith('file:')) errors.push('Unexpected reference request ' + request.resourceType());
     });
@@ -120,7 +124,7 @@ for (const mode of ['dark', 'light']) test('Aurora secondary visual · ' + mode 
       await closeTrustSettings(page, undefined, 'page-close');
       const nav = page.locator('[data-type=mi-nav]:visible');
       const main = page.locator('.mod-root .workspace-leaf-content:visible .mi-root').first();
-      await expect(main.locator('#jrHost .le')).toBeVisible();
+      await expect(main.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toBeVisible();
       await expect(main).toHaveAttribute('data-density', density);
       await expect(page.locator('body')).toHaveClass(new RegExp('theme-' + mode));
       expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--mi-aurora').trim())).toBe('1');
@@ -147,27 +151,22 @@ for (const mode of ['dark', 'light']) test('Aurora secondary visual · ' + mode 
       };
       await page.evaluate(() => window.app!.workspace.rightSplit.collapse());
       await expect(page.locator('.mod-right-split.is-sidedock-collapsed')).toBeAttached();
-      const open = (key: string) => nav.locator('[data-nav="' + key + '"]').click();
+      const open = (key: string) => key === 'week' || key === 'month' ? openJournal(page, key) : nav.locator('[data-nav="' + key + '"]').click();
 
       await open('tasks');
       await expect(main.locator('#tl2 .ir')).toHaveCount(9);
       await expect(main.locator('#tl2')).toContainText('300010');
       await shot('tasks');
       await open('week');
-      await expect(main.locator('.wk .day')).toHaveCount(7);
-      await expect(main.locator('.day.today')).toContainText('외곽');
-      const insert = main.locator('.day.today .excel-add:visible');
-      if (await insert.count()) {
-        const header = await main.locator('.day.today .dh [data-count]').boundingBox();
-        const action = await insert.boundingBox();
-        expect(header && action && (header.y + header.height <= action.y || header.x + header.width <= action.x)).toBeTruthy();
-      }
+      await expect(main.locator('.jr-day[data-day]:visible')).toHaveCount(7);
+      await expect(main.locator('.jr-day[data-day="2026-12-15"]')).toContainText('외곽');
+      await expect(main.locator('.jr-editor .excel-add:visible')).toHaveCount(0);
       await shot('week');
       await open('month');
-      await expect(main.locator('.mog .tod')).toContainText('기록');
+      await expect(main.locator('.mog .tod .jl')).toContainText('09:10');
       await shot('month');
-      await main.locator('[data-day="2026-12-14"] [data-day-open]').click();
-      await expect(main.locator('.mi-day .le')).toContainText('MT-03');
+      await main.locator('[data-day="2026-12-14"] [data-day-open]').dblclick();
+      await expect(main.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toContainText('MT-03');
       await shot('day');
 
       await open('structure');

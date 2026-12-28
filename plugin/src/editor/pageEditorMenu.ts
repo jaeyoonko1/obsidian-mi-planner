@@ -10,6 +10,7 @@ import { editable, samePoint, type EditorSelection } from './keys';
 import { placeSelection, readSelection } from './selection';
 import { followLink } from './links';
 import { pageBlock, pageLink, pageStyle } from './pageFormat';
+import type { JournalRowAction } from './lineEditor/rows';
 
 export function pageLinkDialog(root: HTMLElement, prepare: (url:string) => () => void) {
   const doc = root.ownerDocument;
@@ -46,6 +47,9 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   selection: EditorSelection, actions: {
     rows: () => Row[];
     enabled: () => boolean;
+    promote?: () => Promise<void>;
+    journalRows?: (action: JournalRowAction, first: number, last: number) => Promise<void>;
+    editorOptions: () => void;
     checkpoint: () => void;
     changed: (range: EditorSelection) => void;
     format: (op: string | Partial<Style>, range: EditorSelection) => void;
@@ -82,9 +86,8 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   function restoreSelection() {
     if (!ran && doc.activeElement === root && !stale()) placeSelection(root,rows,selection);
   }
-  function action(parent: Menu, label: string | DocumentFragment, run: () => void | Promise<void>, disabled = false,
-    checked?: boolean) {
-    command(parent,label,async () => {
+  function guarded(run: () => void | Promise<void>) {
+    return async () => {
       ran = true;
       root.focus({preventScroll:true});
       try {
@@ -93,7 +96,11 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
         await run();
       }
       catch (error) { ctx.notify(error instanceof Error ? error.message : '선택한 글을 다시 확인하세요.'); }
-    }, { disabled, checked });
+    };
+  }
+  function action(parent: Menu, label: string | DocumentFragment, run: () => void | Promise<void>, disabled = false,
+    checked?: boolean) {
+    command(parent,label,guarded(run),{disabled,checked});
   }
   function modify(fn: (row: Extract<Row, {type:'line'}>, from: number, to: number, index: number) => void) {
     if (!entries.every(editable)) throw Error('표와 읽기 전용 블록을 제외하고 선택하세요.');
@@ -130,6 +137,29 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     const data = new view.DataTransfer();
     data.setData('text/plain',value);
     root.dispatchEvent(new view.ClipboardEvent('paste',{ bubbles: true, cancelable: true, clipboardData: data }));
+  }
+  const first = entries[0];
+  const inText = event.target === root ? event.button !== 2 : (event.target as Element).closest(journal ? '.le-l' : '.le-t');
+  const change = inText && editable(first) && editable(rows[last]) && actions.journalRows;
+  const issue = inText && entries.length === 1 && editable(first) && first.link;
+  if (issue) {
+    action(menu,issue + ' 열기',() => { ctx.select({issue}); return ctx.open('inspector',issue); });
+    menu.addSeparator();
+  } else if (inText && actions.promote) {
+    const label = doc.createDocumentFragment();
+    const title = doc.createElement('span');
+    title.textContent = journal ? '할 일로 만들기' : '할 일로 추가';
+    const shortcut = doc.createElement('kbd');
+    shortcut.textContent = 'Ctrl+Shift+Enter';
+    shortcut.setAttribute('aria-hidden','true');
+    label.append(title,' ',shortcut);
+    action(menu,label,actions.promote);
+    menu.addSeparator();
+  }
+  if (change) {
+    action(menu,'다음 날로 옮기기',() => change('move',start.index,last));
+    action(menu,'복제',() => change('duplicate',start.index,last));
+    menu.addSeparator();
   }
   for (const [label, op] of [['잘라내기','cut'],['복사','copy']]) action(menu,label,() => {
     if (op === 'cut') actions.checkpoint();
@@ -188,7 +218,15 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   }
   menu.addSeparator();
   format(menu,'clear','서식 지우기');
-  if (journal) return restoreSelection;
+  if (journal) {
+    actions.editorOptions();
+    if (change) {
+      menu.addSeparator();
+      menu.addItem(item => item.setTitle('줄 삭제').setIcon('trash-2').setWarning(true)
+        .onClick(guarded(() => change('delete',start.index,last))));
+    }
+    return restoreSelection;
+  }
   menu.addSeparator();
   if (link) {
     const target = link.dataset.link!;
@@ -224,5 +262,6 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     actions.checkpoint();
     root.closest('.mi-editor')!.querySelector<HTMLButtonElement>('[data-xl=plain]')!.click();
   });
+  actions.editorOptions();
   return restoreSelection;
 }

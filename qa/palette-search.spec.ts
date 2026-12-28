@@ -38,7 +38,8 @@ for (const theme of ['light','dark']) test('WP61 노트 우선, 본문과 정확
     await search(p,'검출력');
     const groups = p.locator('.mi-palette .pg');
     await expect(groups.first()).toHaveText('노트');
-    await expect(groups.nth(1)).toHaveText('이슈');
+    await expect(groups.nth(1)).toHaveText('기록');
+    await expect(groups.nth(2)).toHaveText('이슈');
     await input(p).fill('별빛표식');
     await expect(selected(p).locator('mark')).toHaveText('별빛표식');
     await expect(selected(p).locator('.k')).toContainText('다음 단어');

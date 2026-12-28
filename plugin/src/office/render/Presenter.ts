@@ -1,4 +1,5 @@
-import { setIcon, Notice } from "obsidian";
+import { miNotice } from '../../ui/notice';
+import { setIcon } from "obsidian";
 import { t } from "../i18n";
 import type { Deck } from "../pptx/types";
 import { renderSlide } from "./renderSlide";
@@ -81,7 +82,7 @@ export class Presenter {
 			for (const type of ["copy", "cut", "dragstart", "contextmenu"]) this.element.addEventListener(type, event => {
 				event.preventDefault();
 				event.stopImmediatePropagation();
-				new Notice("문서 권한으로 복사할 수 없어요.");
+				miNotice("문서 권한으로 복사할 수 없어요.");
 			}, true);
 		}
 		this.element.tabIndex = -1;
