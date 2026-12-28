@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { actions, commitJournal, promote, quickAdd } from '../src/actions';
+import { actions, commitJournal, listContext, promote, quickAdd } from '../src/actions';
 import type { Context, Data, Issue, Note, RecordFields, Write } from '../src/contract';
 import { joinDocument, journalPath, newJournal, splitDocument, taskLines } from '../src/core/journal/link';
 import { parseTaskTokens } from '../src/core/journal/promote';
@@ -355,4 +355,37 @@ test('clearing a plan keeps authored prose, and a move back to a linked day keep
   await ctx.patchIssue(issue.id,{planned:tomorrow});
   await ctx.patchIssue(issue.id,{planned:today});
   assert.equal(files.get(firstPath),prose);
+});
+
+test('journal title sync counts only matching lines in other days and offers the exact undo', async () => {
+  const {ctx,files,set} = fixture();
+  const issue = await ctx.createIssue({title:'기존',planned:today});
+  set(nextPath,newJournal(tomorrow)+'- [ ] 기존 [['+issue.id+']]\n- [ ] 기록 [['+issue.id+']]\n');
+  const before = files.get(firstPath)!;
+  const notices: unknown[] = [];
+  const commit = ctx.data.commit;
+  ctx.data.commit = async (label,writes,detail) => { notices.push(detail); await commit(label,writes); };
+  await commitJournal(ctx,firstPath,before,before.replace('기존','변경'));
+  assert.equal(files.get(nextPath)!.includes('변경'),true);
+  assert.equal(files.get(nextPath)!.includes('기록'),true);
+  assert.deepEqual(notices,[{otherTitles:1}]);
+});
+
+test('list commands tag transactions without tagging edits from other surfaces',async()=>{
+  const {ctx} = fixture();
+  const list = listContext(ctx);
+  const commit = ctx.data.commit;
+  const labels: (string|undefined)[]=[];
+  ctx.data.commit = async (name,writes,detail)=>{
+    labels.push(detail?.listAction);
+    await commit(name,writes);
+  };
+  const item=await list.createIssue({title:'합성'});
+  await list.patchIssue(item.id,{status:'done'});
+  await list.patchIssue(item.id,{planned:today});
+  await list.patchIssue(item.id,{order:3});
+  await list.patchIssue(item.id,{title:'수정'});
+  await ctx.patchIssue(item.id,{title:'별도'});
+  await list.trashIssue(item.id);
+  assert.deepEqual(labels,['할 일 추가','할 일 완료','할 일 날짜 변경','할 일 순서 변경','할 일 제목 변경',undefined,'할 일 삭제']);
 });

@@ -25,12 +25,17 @@ export function syncLinkedLine(line: Line, row: TaskLine, issue: Issue, previous
   }
 }
 
-export function rewriteLinks(doc: Document, issue: Issue, previousTitle = issue.title, unlink = false): void {
+export function rewriteLinks(doc: Document, issue: Issue, previousTitle = issue.title, unlink = false): number {
+  let titles = 0;
   for (const [index, row] of taskLines(doc.lines)) {
     if (row.id !== issue.id) continue;
     if (unlink) doc.lines[index].text = unlinkText(doc.lines[index].text);
-    else syncLinkedLine(doc.lines[index], row, issue, previousTitle);
+    else {
+      if (row.title === previousTitle && row.title !== issue.title) titles++;
+      syncLinkedLine(doc.lines[index], row, issue, previousTitle);
+    }
   }
+  return titles;
 }
 
 export function takeLinks(doc: Document, issue: Issue, keepOnClear: boolean): Line[][] {

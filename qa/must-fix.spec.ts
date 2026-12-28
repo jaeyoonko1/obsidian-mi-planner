@@ -5,7 +5,7 @@ import { frontmatter, repo } from '../tools/vault-fixtures.mjs';
 import { openJournal, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const trust = /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/;
-const input = (p: Page) => p.locator('.mi-palette input[aria-label="찾기"]');
+const input = (p: Page) => p.locator('.mi-palette input[type=search]');
 const nav = (p: Page, kind: string) => p.locator('[data-type=mi-nav]:visible [data-nav=' + kind + ']');
 const config = async (vault: string, ready = true, theme = '', light = false) => {
   const dir = join(vault, '.obsidian');

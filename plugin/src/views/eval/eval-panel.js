@@ -19,6 +19,50 @@ function button(cls, text, onClick) {
   return b;
 }
 
+// Autosave may already be in flight when Escape restores the focus snapshot.
+export function bindCellNote(area, cell, save, release, showCount) {
+  let original = area.value = cell.note || "";
+  let timer, running;
+  const commit = async () => {
+    clearTimeout(timer);
+    if (running) await running;
+    const text = area.value === original ? original : area.value.trim();
+    if (text === (cell.note || "") || running) return;
+    running = save(text).then(() => {
+      if (area.value === text || area.value.trim() === text) area.value = cell.note || "";
+      area.removeAttribute("aria-invalid");
+    }, () => {
+      // queueSave reports the error. Keep the draft for retry.
+      area.setAttribute("aria-invalid", "true");
+    }).finally(() => { running = undefined; showCount(); });
+    await running;
+  };
+  const schedule = () => {
+    showCount();
+    clearTimeout(timer);
+    timer = setTimeout(commit, 300);
+  };
+  area.addEventListener("focus", () => { original = cell.note || ""; });
+  area.addEventListener("input", event => { if (!event.isComposing) schedule(); });
+  area.addEventListener("compositionend", schedule);
+  area.addEventListener("blur", commit);
+  area.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      commit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      area.value = original;
+      showCount();
+      commit();
+      release();
+    }
+  });
+  return commit;
+}
+
 export function createPanel(ctx) {
   const root = el("aside", "eb-panel");
   root.hidden = true;
@@ -289,36 +333,7 @@ export function createPanel(ctx) {
     const count = el("span", "eb-count");
     const showCount = () => { count.textContent = area.value.length >= NOTE_MAX - 300 ? `${num(area.value.length)}/${num(NOTE_MAX)}` : ""; };
     showCount();
-    let saving = false;
-    const commit = async () => {
-      const text = area.value.trim();
-      if (text === (cell.note || "") || saving) return;
-      saving = true;
-      try {
-        await queueSave(cell.id, { note: text });
-        area.value = cell.note || "";
-        area.removeAttribute("aria-invalid");
-      } catch {
-        area.setAttribute("aria-invalid", "true");
-      }
-      saving = false;
-      showCount();
-    };
-    let timer;
-    const schedule = () => {
-      showCount();
-      clearTimeout(timer);
-      timer = setTimeout(commit, 300);
-    };
-    area.addEventListener("input", event => { if (!event.isComposing) schedule(); });
-    area.addEventListener("compositionend", schedule);
-    area.addEventListener("blur", commit);
-    area.addEventListener("keydown", (event) => {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); commit(); }
-      else if (event.key === "Escape") { event.stopPropagation(); commit(); ctx.release(); }
-    });
-    commits.push(commit);
+    commits.push(bindCellNote(area, cell, text => queueSave(cell.id, { note: text }), () => ctx.release(), showCount));
     const wrap = el("div", "eb-notewrap");
     wrap.append(area, count);
     return wrap;

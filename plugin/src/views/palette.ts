@@ -140,7 +140,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   const root = modal.contentEl.createDiv({ cls: 'mi-overlay-root' });
   const placeholder = linkIssue ? 'Step 코드·PPID·설비 찾기' : '노트, 기록, 이슈, Step, 명령 찾기';
   root.innerHTML = '<div class="pal"><div class="pq">'+icon('search')+
-    '<input type="search" aria-label="찾기" placeholder="'+placeholder+'" aria-controls="mi-palette-list" autocomplete="off">'+
+    '<span id="mi-palette-label" hidden>찾기</span><input type="search" aria-labelledby="mi-palette-label" placeholder="'+placeholder+'" aria-controls="mi-palette-list" autocomplete="off">'+
     '<kbd>esc</kbd></div><div class="pl" id="mi-palette-list" role="listbox">'+
     '<i class="hl" aria-hidden="true" hidden></i><div class="pr"></div></div></div>';
   drawIcons(root);

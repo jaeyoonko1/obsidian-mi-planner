@@ -1,3 +1,4 @@
+import { listContext } from '../actions';
 import type { Context } from '../contract';
 import { isDateKey } from '../core/dates';
 import { eventTarget, notifyError, shortDate } from './today';
@@ -7,6 +8,7 @@ const DRAG_TYPE = 'application/x-mi-issue';
 
 export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortSignal, redraw: () => void, flush?: () => Promise<void>): void {
   let drag = '';
+  let fromList = false;
   let highlighted: HTMLElement | null = null;
   let busy = false;
   const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
@@ -21,6 +23,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     const id = item?.dataset.iss ?? item?.dataset.issue ?? item?.dataset.t ?? item?.textContent?.trim() ?? '';
     if (!ctx.data.issues.has(id) || !event.dataTransfer) return;
     drag = id;
+    fromList = !!item?.closest('.jr-pane, .jr-day-tasks');
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData(DRAG_TYPE, id);
     event.dataTransfer.setData('text/plain', id);
@@ -40,6 +43,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     if (event.defaultPrevented) return;
     const day = eventTarget(event, '[data-day]')?.dataset.day;
     const id = event.dataTransfer?.getData(DRAG_TYPE) || drag;
+    const source = drag === id && fromList ? listContext(ctx) : ctx;
     const issue = ctx.data.issues.get(id);
     highlight(null);
     drag = '';
@@ -51,7 +55,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     const from = issue.planned ? shortDate(issue.planned) : '없음';
     const move = async () => {
       await flush?.();
-      if (!signal.aborted) await ctx.patchIssue(id, { planned: day });
+      if (!signal.aborted) await source.patchIssue(id, { planned: day });
     };
     void move().then(() => {
       if (signal.aborted) return;

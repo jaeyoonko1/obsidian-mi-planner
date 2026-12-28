@@ -181,7 +181,7 @@ test('journal history follows the editor and can recreate a trashed day in eithe
   await data.redo(a);
   assert.equal(await data.read(a),text);
   await data.undo();
-  assert.equal(messages.pop(),'12월 27일 일지를 되돌렸어요.');
+  assert.equal(messages.pop(),'일지 편집을 되돌렸어요.');
 });
 
 test('scoped replay skips independent edits but never crosses a shared path even after an ABA change',async t=>{
@@ -1129,4 +1129,49 @@ test('HTML · adapter storage, draft and legacy state follow tree, undo and nati
   assert.ok([...fx.files].some(([file,value])=>file.startsWith('MI/보관/')&&file.endsWith('/'+next)&&value===initial.slice(1)));
   await assert.rejects(data.commit('HTML 원본 편집',[{path:next,text:'충돌',expected:sha256(initial.slice(1))}]),Conflict);
   assert.equal(fx.files.get(next),initial+'변경');
+});
+
+test('title synchronization offers one guarded undo and a redo for all affected files',async t=>{
+  const f=fixture();
+  t.after(f.close);
+  const notices: {message:string;label?:string;run?:()=>Promise<void>}[]=[];
+  const data=await createWorkspaceData(f.app,f.plugin,yaml,(message,action)=>notices.push({message,...action}));
+  await data.commit('일지 편집',[{path:journalPath,expected:null,text:'이전'}]);
+  await data.commit('일지 편집',[{path:journalPath,expected:'이전',text:'수정'}],{otherTitles:2});
+  assert.equal(notices[0].message,'다른 날 2곳도 바꿨어요.');
+  assert.equal(notices[0].label,'되돌리기');
+  await notices[0].run!();
+  assert.equal(await data.read(journalPath),'이전');
+  assert.equal(notices[1].label,'다시 실행');
+  await notices[1].run!();
+  assert.equal(await data.read(journalPath),'수정');
+});
+
+test('list history never consumes offscreen typing, skips unrelated edits and binds redo to its entry', async t => {
+  const f = fixture();
+  t.after(f.close);
+  const messages: string[] = [];
+  let redo: (() => Promise<void>) | undefined;
+  const data = await createWorkspaceData(f.app,f.plugin,yaml,(message,action) => {
+    messages.push(message);
+    if (action) redo = action.run;
+  });
+  const list = {list:true} as const;
+  await data.commit('일지 편집',[{path:journalPath,expected:null,text:'기록'}]);
+  await data.commit('수정',[{path:issuePath,expected:null,text:'완료'}],{listAction:'할 일 완료'});
+  await data.commit('노트 편집',[{path:notePath,expected:null,text:'보존'}]);
+  await data.undo(list);
+  assert.equal(await data.read(issuePath),null);
+  assert.equal(messages.pop(),'할 일 완료를 되돌렸어요.');
+  await data.undo(list);
+  assert.equal(messages.pop(),'여기서 되돌릴 변경이 없어요.');
+  assert.equal(await data.read(journalPath),'기록');
+  assert.equal(await data.read(notePath),'보존');
+  assert.ok(redo);
+  await redo();
+  assert.equal(await data.read(issuePath),'완료');
+  await data.commit('목록 밖 수정',[{path:issuePath,expected:'완료',text:'새 값'}]);
+  await data.undo(list);
+  assert.equal(await data.read(issuePath),'새 값');
+  await assert.rejects(redo);
 });

@@ -13,7 +13,10 @@ export function offerUndo(root: HTMLElement, ctx: Context, message: string): voi
   toast.setAttribute("role", "status");
   toast.innerHTML = '<span>' + esc(message) + '</span>' + tool("undo", "되돌리기", "undo");
   bindIcons(toast);
+  // A transformed pane would otherwise become the containing block for position:fixed.
+  toast.popover = "manual";
   root.append(toast);
+  if (toast.isConnected) toast.showPopover();
   const close = () => {
     unsubscribe();
     clearTimeout(timer);
@@ -21,13 +24,14 @@ export function offerUndo(root: HTMLElement, ctx: Context, message: string): voi
     undoNotices.delete(data);
   };
   // The store undoes the latest transaction. Retire stale actions on the next write.
+  const entry = data.captureUndo?.();
   const unsubscribe = data.subscribe(close);
   const timer = setTimeout(close, 5000);
   undoNotices.set(data, close);
   toast.querySelector("button")!.addEventListener("click", () => {
     close();
     root.querySelector<HTMLElement>(".mi-structure .st")?.focus({ preventScroll: true });
-    void data.undo().then(() => ctx.refresh(), error => notifyError(ctx, error));
+    void (entry ? entry.run() : data.undo()).then(() => ctx.refresh(), error => notifyError(ctx, error));
   });
 }
 export function notifyError(ctx: Context, error: unknown): void {

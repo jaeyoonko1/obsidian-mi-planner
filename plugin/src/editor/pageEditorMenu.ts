@@ -5,7 +5,7 @@ import type { Context } from '../contract';
 import { COLORS, HIGHLIGHTS, SIZES } from '../core/markdown/sanitize';
 import { plainText, styledChars, type Style } from '../core/markdown/inline';
 import type { Row } from '../core/markdown/serialize';
-import type { LineKind } from '../core/markdown/lines';
+import { lineIssue, type LineKind } from '../core/markdown/lines';
 import { editable, samePoint, type EditorSelection } from './keys';
 import { placeSelection, readSelection } from './selection';
 import { followLink } from './links';
@@ -141,7 +141,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   const first = entries[0];
   const inText = event.target === root ? event.button !== 2 : (event.target as Element).closest(journal ? '.le-l' : '.le-t');
   const change = inText && editable(first) && editable(rows[last]) && actions.journalRows;
-  const issue = inText && entries.length === 1 && editable(first) && first.link;
+  const issue = inText && entries.length === 1 && editable(first) && lineIssue(first);
   if (issue) {
     action(menu,issue + ' 열기',() => { ctx.select({issue}); return ctx.open('inspector',issue); });
     menu.addSeparator();

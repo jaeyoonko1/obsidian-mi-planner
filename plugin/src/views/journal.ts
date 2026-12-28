@@ -1,3 +1,4 @@
+import { listContext } from '../actions';
 import { Menu, setIcon } from 'obsidian';
 import type { Render } from '../contract';
 import { idleBar } from '../editor/ribbonMarkup';
@@ -32,7 +33,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
       <button type="button" data-jr-todo aria-label="할 일 목록" title="할 일 목록"></button>
     </div>
     <div class="jr-seg" role="group"><i class="jr-thumb"></i>
-      <button type="button" data-jr-view="day">일</button>
+      <button type="button" data-jr-view="day" title="일 · Alt+1">일</button>
       <button type="button" data-jr-view="week" title="주 · Alt+2">주</button>
       <button type="button" data-jr-view="month" title="월 · Alt+3">월</button>
     </div>
@@ -121,14 +122,15 @@ export const renderJournal: Render = (host, ctx, ref) => {
     if (signal.aborted) return;
     await Promise.all([days.flush(), month?.flush()]);
   }
+  const tasks = listContext(ctx);
   const list: JournalList = mountJournalList({
-    head: el('.jr-list-head'), list: el('.jr-list'), view, ctx, signal, flush, report,
+    head: el('.jr-list-head'), list: el('.jr-list'), view, ctx: tasks, signal, flush, report,
   });
   function quick() {
     toggleList(true);
     list.add();
   }
-  bindDayTasks(dayHost, ctx, signal, flush, report);
+  bindDayTasks(dayHost, tasks, signal, flush, report);
   bindCalendarDrop(view, ctx, signal, () => { list.refresh(); days.refresh(); }, flush);
 
   function tooltip() {
@@ -182,7 +184,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     const friday = addDays(isoWeek(next.date).monday, 4);
     return next.date > friday ? { ...next, date: friday } : next;
   }
-  async function move(request: number, next: JournalPlace, action?: 'edit' | 'add') {
+  async function move(request: number, next: JournalPlace, action?: 'edit' | 'weekEdit' | 'add') {
     if (signal.aborted || request !== version) return;
     await flush();
     if (signal.aborted || request !== version) return;
@@ -213,7 +215,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
       if (place.view === 'month') month?.focus();
       publish();
       returnDate = action === 'edit' ? place.date : undefined;
-      if (action === 'edit') void days.focusFirst(place.date).catch(report);
+      if (action === 'edit' || (action === 'weekEdit' && doc.activeElement === doc.body))
+        void days.focusFirst(place.date, action === 'weekEdit').catch(report);
       if (action === 'add') quick();
     } finally {
       moving = false;
@@ -225,7 +228,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
   }
 
   let queue = Promise.resolve();
-  function go(next: JournalPlace, action?: 'edit' | 'add') {
+  function go(next: JournalPlace, action?: 'edit' | 'weekEdit' | 'add') {
     desired = next;
     const request = ++version;
     queue = queue.then(() => move(request, next, action)).catch(report).finally(() => {
@@ -333,7 +336,11 @@ export const renderJournal: Render = (host, ctx, ref) => {
     const { jrView, jrNav, jrOpen } = button.dataset;
     if (jrView === 'day' || jrView === 'week' || jrView === 'month') go({ ...desired, view: jrView });
     else if (jrNav === 'prev' || jrNav === 'today' || jrNav === 'next') navigate(jrNav);
-    else if (jrOpen) go({ view: 'day', date: jrOpen });
+    else if (jrOpen) {
+      // Keep the existing editor live while a pending save delays the day transition.
+      if (place.view === 'week') void days.focusFirst(jrOpen, true).catch(report);
+      go({ view: 'day', date: jrOpen }, place.view === 'week' ? 'weekEdit' : undefined);
+    }
     else if (button.hasAttribute('data-jr-left')) ctx.action('left');
     else if (button.hasAttribute('data-jr-undo')) ctx.action('undo');
     else if (button === weekend) queue = queue.then(toggleWeekends).catch(report);
@@ -345,7 +352,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || release ||
         event.ctrlKey || event.metaKey || event.shiftKey || !root.contains(event.target as Node)) return;
     const { key, code, altKey } = event;
-    if (altKey && (code === 'Digit2' || key === '2')) go({ ...desired, view: 'week' });
+    if (altKey && (code === 'Digit1' || key === '1') && !typing(event)) go({ ...desired, view: 'day' });
+    else if (altKey && (code === 'Digit2' || key === '2')) go({ ...desired, view: 'week' });
     else if (altKey && (code === 'Digit3' || key === '3')) go({ ...desired, view: 'month' });
     else if (altKey && key === 'Home') navigate('today');
     else if ((key === 'PageUp' || key === 'PageDown') && (altKey || !typing(event))) navigate(key === 'PageUp' ? 'prev' : 'next');

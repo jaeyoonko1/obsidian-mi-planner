@@ -276,7 +276,7 @@ export function mountJournalDays(options: {
     if (!saved.every(Boolean)) throw new Error('일지를 저장하지 못했어요. 저장 상태를 확인하고 다시 시도하세요.');
   }
 
-  async function focusFirst(date: string) {
+  async function focusFirst(date: string, preferBlank = false) {
     const day = mounted.get(date);
     if (!day) return;
     const request = generation;
@@ -285,7 +285,9 @@ export function mountJournalDays(options: {
     if (signal.aborted || generation !== request || focused !== doc.activeElement) return;
     const root = day.editor.querySelector<HTMLElement>('.le');
     if (!root) return;
-    const first = root.querySelector<HTMLElement>('.le-l:not(.blk) > .le-t');
+    const lines = root.querySelectorAll<HTMLElement>('.le-l:not(.blk) > .le-t');
+    const last = lines[lines.length - 1];
+    const first = preferBlank && last && !last.textContent && !last.parentElement?.querySelector('.tchip') ? last : lines[0];
     if (!first) return root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
     root.focus({ preventScroll: true });
     doc.getSelection()?.collapse(first, 0);

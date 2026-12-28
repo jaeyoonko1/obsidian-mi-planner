@@ -14,6 +14,9 @@ export interface Plan { id:string; path:string; productId:string; productName:st
 export interface Step { [key:string]:string; id:string; code:string; name:string; kind:string; stage:string; owner:string; next_lot:string; tool_group:string; method:string; tool:string; ppid:string; note:string }
 export interface Level { key:string; name:string; icon:string; color:string; rank:number }
 export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
+export type HistoryScope = string | { list: true };
+export interface HistoryDetail { listAction?: string; otherTitles?: number }
+export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
 export type Write = {path:string; text:string; expected:string|null} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
 export interface DropResult { path:string; warning?:string; undo():Promise<void> }
@@ -54,8 +57,8 @@ export interface Data {
  read(path:string):Promise<string|null>;
  steps(planId:string):Promise<Step[]>;
  writeSteps(planId:string,rows:Step[]):Promise<void>;
- commit(label:string,writes:Write[]):Promise<void>;
- undo(path?:string):Promise<void>; redo(path?:string):Promise<void>;
+ commit(label:string,writes:Write[],detail?:HistoryDetail):Promise<void>;
+ undo(path?:HistoryScope):Promise<void>; redo(path?:HistoryScope):Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
  attach(file:Blob,name:string,ppt?:{folder:string; powerPointSource?:string}):Promise<string>; resource(path:string):string;
  trashUnchangedAttachment(path:string, expectedHash:string):Promise<boolean>;

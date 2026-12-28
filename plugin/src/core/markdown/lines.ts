@@ -16,9 +16,15 @@ export function newLine(fields: Partial<Line> = {}): Line {
   return { depth: 0, kind: 'p', mark: '', text: '', link: '', number: 1, ...fields };
 }
 
+const trailingIssue = /(?:^|[ \t]+)\[\[(T-\d{4,})\]\][ \t]*$/;
+
+export function lineIssue(line: Line): string | undefined {
+  return line.link || trailingIssue.exec(line.text)?.[1];
+}
+
 export function adoptTaskLink(line: Line): boolean {
   if (!line.mark || line.link || !line.text.includes('[[T-')) return false;
-  const link = /(?:^|[ \t]+)\[\[(T-\d{4,})\]\][ \t]*$/.exec(line.text);
+  const link = trailingIssue.exec(line.text);
   if (!link) return false;
   line.link = link[1];
   line.text = line.text.slice(0, link.index);

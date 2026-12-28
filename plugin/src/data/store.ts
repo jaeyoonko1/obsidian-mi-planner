@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { App } from 'obsidian';
-import type { TreeMove, Write } from '../contract';
+import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from '../contract';
 import { todayInSeoul } from '../core/dates';
 import { inNoteTree } from '../core/noteTree';
 import { sha256 } from '../core/hash';
@@ -9,7 +9,7 @@ import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflic
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 
 type Change = { path: string; before: string | null; after: string | null };
-type HistoryEntry = { label: string; changes: Change[]; moves?: TreeMove[] };
+type HistoryEntry = HistoryDetail & { label: string; changes: Change[]; moves?: TreeMove[] };
 
 function historyPaths(entry: HistoryEntry): string[] {
   return entry.changes.map(change => change.path).concat(
@@ -18,14 +18,14 @@ function historyPaths(entry: HistoryEntry): string[] {
 
 const journalFile = /^MI\/일지\/\d{4}\/\d{4}-(\d\d)-(\d\d)\.md$/;
 
-function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: string): number {
+function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistoryScope): number {
   if (path === undefined) return stack.length - 1;
   const later = new Set<string>();
   const folders = new Set<string>();
   for (let i = stack.length - 1; i >= 0; i--) {
     const paths = historyPaths(stack[i]);
-    if (paths.includes(path)) {
-      if (backwards && stack[i].changes.some(change =>
+    if (typeof path === 'string' ? paths.includes(path) : stack[i].listAction) {
+      if (backwards && typeof path === 'string' && stack[i].changes.some(change =>
         change.path !== path && change.before === null && journalFile.test(change.path))) return -1;
       // A later edit may have restored identical bytes or moved a containing folder.
       for (const target of paths) {
@@ -66,7 +66,7 @@ export class Store {
     private readonly app: App,
     private readonly changed: (path: string, text: string | null) => void,
     private readonly yaml: Yaml,
-    private readonly historyNotice?: (message: string) => void,
+    private readonly historyNotice?: HistoryNotice,
   ) {}
 
   enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -288,9 +288,9 @@ export class Store {
     return this.app.vault.read(file);
   }
 
-  commit(label: string, writes: Write[]): Promise<void> {
+  commit(label: string, writes: Write[], detail?: HistoryDetail): Promise<void> {
     const submitted = structuredClone(writes);
-    return this.enqueue(() => this.commitQueued(label, submitted));
+    return this.enqueue(() => this.commitQueued(label, submitted, undefined, undefined, detail));
   }
 
   async saveDraft(label: string, draft: unknown): Promise<void> {
@@ -328,7 +328,7 @@ export class Store {
   }
 
   /** Called by jobs already inside the store queue. */
-  async commitQueued(label: string, writes: Write[], moves?: TreeMove[], trash?: () => Promise<void>): Promise<void> {
+  async commitQueued(label: string, writes: Write[], moves?: TreeMove[], trash?: () => Promise<void>, detail?: HistoryDetail): Promise<void> {
     if (!writes.length && !moves?.length && !trash) return;
     const paths = new Set<string>();
     for (const write of writes) {
@@ -366,12 +366,16 @@ export class Store {
     }
     if (trash) this.future.length = 0;
     else if (changes.length || moves?.length) {
-      this.past.push({ label, changes, moves });
+      this.past.push({ label, changes, moves, listAction: detail?.listAction });
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
       this.future.length = 0;
     }
     for (const change of changes) this.changed(change.path, change.after);
     await this.clearRecovery(id);
+    if (changes.length && detail?.otherTitles) {
+      const undo = this.captureUndo()!;
+      this.historyNotice?.('다른 날 ' + detail.otherTitles + '곳도 바꿨어요.', { label: '되돌리기', run: undo.run });
+    }
   }
 
   private async clearRecovery(id: string): Promise<void> {
@@ -469,10 +473,10 @@ export class Store {
     return { label: entry.label, run: () => this.replay(this.past, createdPath ? [] : this.future, true, entry) };
   }
 
-  undo(path?: string): Promise<void> { return this.replay(this.past, this.future, true, undefined, path); }
-  redo(path?: string): Promise<void> { return this.replay(this.future, this.past, false, undefined, path); }
+  undo(path?: HistoryScope): Promise<void> { return this.replay(this.past, this.future, true, undefined, path); }
+  redo(path?: HistoryScope): Promise<void> { return this.replay(this.future, this.past, false, undefined, path); }
 
-  private replay(from: HistoryEntry[], to: HistoryEntry[], backwards: boolean, expected?: HistoryEntry, path?: string): Promise<void> {
+  private replay(from: HistoryEntry[], to: HistoryEntry[], backwards: boolean, expected?: HistoryEntry, path?: HistoryScope): Promise<void> {
     return this.enqueue(async () => {
       const index = replayIndex(from, backwards, path);
       const entry = from[index];
@@ -513,12 +517,15 @@ export class Store {
         this.changed(path, change.after);
       }
       await this.clearRecovery(id);
-      if (path === undefined && !expected) {
-        const days = applied.flatMap(change => {
-          const match = journalFile.exec(change.path);
-          return match ? [Number(match[1]) + '월 ' + Number(match[2]) + '일'] : [];
-        });
-        if (days.length) this.historyNotice?.(days.join(', ') + (backwards ? ' 일지를 되돌렸어요.' : ' 일지를 다시 실행했어요.'));
+      // A replay scoped to one file is the page on screen, where the change itself is visible.
+      if (typeof path !== 'string' && (entry.listAction || applied.some(change => journalFile.test(change.path)))) {
+        const what = entry.listAction ?? entry.label;
+        const particle = (what.charCodeAt(what.length - 1) - 0xac00) % 28 ? '을' : '를';
+        if (backwards && to === this.future) {
+          this.historyNotice?.(what + particle + ' 되돌렸어요.', {
+            label: '다시 실행', run: () => this.replay(this.future, this.past, false, entry),
+          });
+        } else if (!backwards) this.historyNotice?.(what + particle + ' 다시 실행했어요.');
       }
     });
   }

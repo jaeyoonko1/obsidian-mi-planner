@@ -32,7 +32,7 @@ export function bodyShortcut(event: Parameters<typeof keyAction>[0]): 'palette' 
 
 export function workspaceBlocked(doc: Document): boolean {
   return !doc.hasFocus() || !!doc.querySelector(
-    '.modal-container, dialog[open], .prompt, [role=dialog]:not([hidden]), .menu, :popover-open');
+    '.modal-container, dialog[open], .prompt, [role=dialog]:not([hidden]), .menu, :popover-open:not(.toast)');
 }
 
 export function canRouteBodyKey(doc: Document, event: KeyboardEvent): boolean {
@@ -232,7 +232,13 @@ function enter(doc: DocumentModel, selection: EditorSelection, folded: ReadonlyS
   const row = doc.rows[index] as EditableRow;
   const length = visibleLength(row);
   const children = childEnd(doc.rows, index);
-  if (!row.text.trim() && !row.link && (row.kind === 'b' || row.kind === 'n')) {
+  const child = doc.rows[index + 1];
+  if (offset === length && children > index + 1 && !folded.has(row.id) && child.type === 'line') {
+    const kind = child.kind === 'n' || child.kind === 'b' ? child.kind : 'p';
+    doc.rows.splice(index + 1, 0, makeRow({ depth: child.depth, kind, number: child.number }, row.eol || doc.eol));
+    return caret(index + 1);
+  }
+  if (children === index + 1 && !row.text.trim() && !row.link && (row.kind === 'b' || row.kind === 'n')) {
     if (row.depth) indentRows(doc.rows, caret(index), -1);
     else row.kind = 'p';
     row.mark = '';
@@ -241,9 +247,6 @@ function enter(doc: DocumentModel, selection: EditorSelection, folded: ReadonlyS
   if (!offset && length) {
     doc.rows.splice(index, 0, makeRow({}, row.eol || doc.eol));
     return caret(index);
-  }
-  if (offset === length && children > index + 1 && !folded.has(row.id) && editable(doc.rows[index + 1])) {
-    return caret(index + 1);
   }
   const target = folded.has(row.id) ? foldEnd(doc.rows, index) : index + 1;
   // A plain line after a folded heading would still belong to it, so continue with a sibling heading.

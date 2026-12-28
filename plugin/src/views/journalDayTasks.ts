@@ -23,7 +23,7 @@ export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, link
     const mark = issue.mark === 'star' ? '<span title="중요" class="jr-star">★</span>' :
       issue.mark === 'urgent' ? '<span title="긴급" class="jr-urgent">!</span>' : '';
     return `<div data-iss="${escapeHTML(issue.id)}" draggable="true">
-      <button type="button" data-jr-check aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
+      <button type="button" data-jr-check data-tooltip-position="left" aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
       <button type="button" data-jr-inspect>${title}${mark}</button></div>`;
   }).join('');
   if (host.innerHTML !== html) host.innerHTML = html;

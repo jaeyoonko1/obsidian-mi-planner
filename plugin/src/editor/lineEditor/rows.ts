@@ -14,6 +14,7 @@ import { editable, type EditorSelection } from '../keys';
 import { promoteLine } from '../ribbonPromote';
 import { renderReadonly } from '../readonlyBlocks';
 import { imageBox } from './imageMarkup';
+import { lineIssue } from '../../core/markdown/lines';
 import { button } from './markup';
 
 const marks = { '': 'none', ' ': 'todo', x: 'done', '*': 'star', '!': 'urgent' };
@@ -39,14 +40,15 @@ export function richText(row: EditableRow, ctx: Context): string {
 }
 
 export function promoteButton(row: EditableRow): string {
-  return !row.link && (row.kind === 'b' || row.mark) && plainText(row.text).trim() ?
+  // The issue chip or link in the line already opens the issue.
+  return !lineIssue(row) && (row.kind === 'b' || row.mark) && plainText(row.text).trim() ?
     button('promote', '', ' class="le-promote" tabindex="-1" aria-label="할 일로"') : '';
 }
 
 export function promotionTargets(rows: Row[], shown: ReturnType<typeof foldPlan>, {start,end}: EditorSelection) {
   const last = end.index > start.index && !end.offset ? end.index - 1 : end.index;
   return rows.slice(start.index,last+1).filter((row,i): row is EditableRow =>
-    !shown[start.index+i].hidden && editable(row) && !row.kind.startsWith('h') && !row.link && !!plainText(row.text).trim());
+    !shown[start.index+i].hidden && editable(row) && !row.kind.startsWith('h') && !lineIssue(row) && !!plainText(row.text).trim());
 }
 
 export function noteTask(row: EditableRow, planned: string): Partial<Issue> {
@@ -98,7 +100,8 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
         issues.set(issue.id,issue);
       }
     }
-    await ctx.data.commit(targets.length === 1 ? label : targets.length + '개 할 일로 만들기',[...pending.values()]);
+    await ctx.data.commit(targets.length === 1 ? label : targets.length + '개 할 일로 만들기',[...pending.values()],
+      path ? {listAction:'할 일로 만들기'} : undefined);
   });
 }
 
@@ -153,7 +156,7 @@ export async function changeJournalRows(ctx: Context, path: string, model: Docum
 }
 
 export function taskMarker(issue: Issue, tone: number) {
-  return button('done',ring(issue.status,tone),' class="jr-check" aria-label="'+
+  return button('done',ring(issue.status,tone),' class="jr-check" data-tooltip-position="left" aria-label="'+
     (issue.status === 'done' ? '완료 해제' : '완료')+'"');
 }
 

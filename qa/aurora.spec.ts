@@ -380,6 +380,7 @@ test('Aurora calendar · fixed toolbar, month save, zoom, issue memo',async({},i
     await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toContainText('칸편집');
     await expect(view.locator('.jr-top .jr-tools')).toBeVisible();
     await nav(p).locator('[data-nav=structure]').click();
+    await expect(main(p).locator('.mi-structure')).toBeVisible();
     await main(p).locator('[data-issue="T-0509"]').first().click();
     await openInspectorDock(p);
     const memo=issued(p).locator('[data-inspector-memo]');

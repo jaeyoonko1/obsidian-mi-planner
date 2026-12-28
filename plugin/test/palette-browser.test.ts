@@ -69,6 +69,8 @@ test('palette, journal navigation and in-editor find in the same window', async 
     await p.evaluate('openSearch()');
     const input = p.locator('.pal input');
     assert.ok(await input.evaluate(el=>document.activeElement===el));
+    assert.equal(await input.getAttribute('aria-label'),null);
+    assert.equal(await p.getByRole('searchbox',{name:'찾기'}).count(),1);
     await input.fill('합성');
     await p.locator('.pi').nth(1).waitFor();
     await p.evaluate('window.first = document.querySelector(".pi")');

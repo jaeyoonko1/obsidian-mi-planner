@@ -1,4 +1,5 @@
 // Adapted from MI_Planner f04aa8c, web/js/note-columns.js:69-664.
+import { pushScope } from '../util/keyScope';
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { columnText } from '../core/markdown/columnLayout';
 import { Menu, Scope, type App } from 'obsidian';
@@ -156,7 +157,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const data: EditorData = {
       ...ctx.data,
       read: async file => file === path ? session.frame.columns.parts[session.frame.ids.indexOf(id)] ?? null : ctx.data.read(file),
-      commit: (label, writes, replay) => alive ? session.commit(id, label, writes, replay) : Promise.reject(new Error('편집기를 닫았어요.')),
+      commit: (label, writes, replay) => alive ? session.commit(id, label, writes, typeof replay === 'string' ? replay : undefined) : Promise.reject(new Error('편집기를 닫았어요.')),
       state: (name, fallback) => ctx.data.state(key(name), fallback),
       remember: (name, value) => ctx.data.remember(key(name), value),
       subscribe: listener => {
@@ -520,7 +521,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     root.addEventListener('focusin', () => queueMicrotask(() => {
       const el = doc.activeElement;
       if (!closed() && !pushed && el && root.contains(el) && !el.closest('.mi-editor')) {
-        app.keymap.pushScope(scope);
+        pushScope(app, scope, root);
         pushed = true;
       }
     }), bind);

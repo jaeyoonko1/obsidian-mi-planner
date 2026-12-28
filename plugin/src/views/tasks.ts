@@ -1,3 +1,4 @@
+import { listContext } from '../actions';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import type { Context, Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
@@ -19,7 +20,8 @@ function groups(ctx: Context, all: Issue[]): Record<Filter, Issue[]> {
   };
 }
 
-export const renderTasks: Render = (host, ctx) => {
+export const renderTasks: Render = (host, owner) => {
+  const ctx = listContext(owner);
   const view = viewRoot(host);
   const root = view.closest<HTMLElement>('.mi-root') ?? view;
   const controller = new AbortController();

@@ -1,5 +1,17 @@
 # 작업 기록
 
+## 2026-12-28 · WP-66 · 0.8.4 일지 재평가에서 나온 문제 수정
+
+- 표 원문과 평가 메모를 취소할 때 자동 저장된 값도 되돌린다. Excel 표·두 단·Plan 표와 평가 값의 취소 경로도 확인했다. 할 일 목록과 날짜의 실행 기록을 구분했다. 작업 이름과 다시 실행을 알리고 다른 날에 함께 바꾼 제목 수와 되돌리기를 표시한다.
+- 펼친 부모 아래에 새 줄을 넣는다. 빈 줄 입력으로 불릿·할 일·번호 줄을 만들고 연결된 줄에서는 이슈를 연다. 월 단축키, 주간 열 너비와 날짜를 누른 직후의 입력, 복원 탭 이름·아이콘, 툴팁·알림 위치와 표 간격을 수정했다.
+- 변경 파일은 `plugin/src/actions.ts`, `plugin/src/contract.ts`, `plugin/src/host.ts`, `plugin/src/core/journal/sync.ts`, `plugin/src/core/markdown/lines.ts`, `plugin/src/data/`, `plugin/src/editor/`, `plugin/src/ui/notice.ts`, 일지·할 일·팔레트·평가·구조 뷰와 `plugin/styles/`의 편집기·일지·알림 스타일이다. `plugin/test/eval-080.test.ts` 등 단위·Chromium 검사, `qa/eval-080.spec.ts`, `qa/journal-apple.spec.ts`와 [화면 명세](ux.md), [O-58](decisions.md)을 갱신했다.
+- `plugin/`에서 `npx tsc --noEmit`과 `npm run build`가 통과했다. `MI_PRODUCT_BROWSER_TEST=1`로 `npm test` 최종 632건 통과, 실패·건너뜀 0건. 첫 검사에서 빠진 일지 모의 함수를 보완했다. 창 크기 변경 시 탐색기 포커스 검사가 간헐적으로 실패해 수정 전 `f84c06ff`에서도 재현했다. 탐색기는 변경하지 않았다. `npx playwright test eval-080 --list`로 5건을 수집했다.
+- 실제 Obsidian 1.13.7에서 `eval-080` 5건을 세 번씩 돌려 통과했다. 이때 앱이 준비되기 전에 누른 `Ctrl+K`가 날짜 단추에 포커스가 있으면 버려지는 문제를 찾아 `host.ts`에서 고쳤다. 화면에 보이는 날을 되돌릴 때는 알림을 띄우지 않는다. 이슈 링크가 있는 줄에는 글을 덮는 단추를 넣지 않는다. 화면은 `qa/screens/WP-66/`에 있다.
+- Obsidian은 `keymap.pushScope`를 전역 `activeWindow`의 창에 등록한다. 설정 창이 닫히는 동안 일지에 포커스가 오면 단축키가 닫힌 창에 등록됐다. `util/keyScope.ts`의 `pushScope`가 화면이 있는 창에 등록하고, 여섯 곳이 모두 이 함수를 쓴다.
+- 노트 목록이나 기본 탐색기에서 누른 되돌리기는 일지로 한정하지 않고 작업 공간 전체를 대상으로 한다. 포커스가 없으면 마지막으로 누른 창 영역을 기준으로 한다(`host.ts`의 `pressedPane`).
+- 실제 앱 시험 173건 중 실패한 것은 고치고 다시 돌려 통과했다. `note-tree` C6(폴더 노트 이름 변경 뒤 링크)은 시험 세 묶음을 함께 돌릴 때 두 번 실패했고 단독으로는 8번 모두 통과했다. 원인은 확인하지 못했다.
+- 미실행: 실제 한글 입력기, 팝아웃 창, 윈도우 배율 125%·150%.
+
 ## 2026-12-28 · WP-65 · 고급 애니메이션
 
 - 첫 설치 때 사용 여부를 고른다. 이미 설치했고 답이 없으면 작업을 막지 않는 질문을 한 번 표시한다. 저장한 선택은 열린 MI 창과 새 창에 적용한다.

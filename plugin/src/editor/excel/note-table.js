@@ -391,7 +391,8 @@ export function mountTable(block, table, host) {
     commitEdit();
     mode = "edit";
     editField = field;
-    editBase = { source: writeNoteTable(table), value: field.value, saved: selection() };
+    // Input and compositionend may arrive without keydown, after the DOM has changed.
+    editBase = { source: writeNoteTable(table), saved: selection() };
     field.closest(".note-table-cellbox").dataset.editing = "1";
     if (atEnd) field.setSelectionRange(field.value.length, field.value.length);
     announce("편집 중 · Enter 확정 · Esc 취소");
@@ -418,8 +419,9 @@ export function mountTable(block, table, host) {
     if (mode !== "edit") return;
     const field = editField;
     const [row, column] = position(field);
-    field.value = editBase.value;
-    setTableCell(table, row, column, field.value);
+    table = parseNoteTable(editBase.source);
+    field.value = cellText(table.rows[row].cells[column]);
+    if (row === 0) paintTools();
     save();
     endEdit();
     field.select();

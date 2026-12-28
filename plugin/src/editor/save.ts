@@ -1,8 +1,8 @@
-import type { Data, Write } from '../contract';
+import type { Data, HistoryDetail, Write } from '../contract';
 
 export type TableReplay = 'undo' | 'redo';
 export interface EditorData extends Data {
-  commit(label: string, writes: Write[], replay?: TableReplay): Promise<void>;
+  commit(label: string, writes: Write[], replay?: TableReplay | HistoryDetail): Promise<void>;
 }
 type FileText = string | null;
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'failed' | 'conflict';

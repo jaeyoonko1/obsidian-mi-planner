@@ -1,4 +1,5 @@
 
+import { pushScope } from '../util/keyScope';
 import * as obsidian from 'obsidian';
 import type { RecordFields, Render, Step } from '../contract';
 import { dDay, isDateKey } from '../core/dates';
@@ -807,7 +808,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
     };
     grid.addEventListener('focus', () => queueMicrotask(() => {
       if (!signal.aborted && !pushed && doc.activeElement === grid) {
-        app.keymap.pushScope(scope);
+        pushScope(app, scope, grid);
         pushed = true;
       }
     }), { signal });

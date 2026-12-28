@@ -1,4 +1,3 @@
-import { Scope, type App } from 'obsidian';
 import type { Issue } from '../contract';
 import { addDays, isoWeek } from '../core/dates';
 import { journalPath } from '../core/journal/link';
@@ -365,30 +364,6 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
     else panel.open(date, 'edit');
   }, { signal });
 
-  // Obsidian's rename command can run before window listeners.
-  const app = (win as Window & { app?: App }).app;
-  if (app) {
-    const scope = new Scope(app.scope);
-    let pushed = false;
-    scope.register([], 'F2', event => {
-      const cell = eventTarget(event, '[data-day]');
-      if (!cell || !grid.contains(cell)) return;
-      if (!typing(event)) panel.open(cell.dataset.day!, 'edit');
-      return false;
-    });
-    const pop = () => {
-      if (pushed) app.keymap.popScope(scope);
-      pushed = false;
-    };
-    grid.addEventListener('focusin', () => queueMicrotask(() => {
-      if (!signal.aborted && !pushed && grid.contains(doc.activeElement)) {
-        app.keymap.pushScope(scope);
-        pushed = true;
-      }
-    }), { signal });
-    grid.addEventListener('focusout', pop, { signal });
-    signal.addEventListener('abort', pop, { once: true });
-  }
   const root = view.closest('.mi-root');
   win.addEventListener('keydown', event => {
     if (view.dataset.view !== 'month' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||

@@ -38,7 +38,7 @@ test('Enter splits formatting and retains list depth, while new rows have no tas
   assert.equal(split.text, '  - [x] **앞** [[T-0002]]\n  - **뒤**\n');
   assert.deepEqual(split.range, caret(1));
   assert.deepEqual(run('- 제목\n  - 하위', 'enter', caret(0, 2)),
-    { text: '- 제목\n  - 하위', range: caret(1) });
+    { text: '- 제목\n  - \n  - 하위', range: caret(1) });
   assert.equal(run('- 제목\n  - 하위', 'enter', caret(0)).text, '\n- 제목\n  - 하위');
   assert.equal(run('  - \n', 'enter', caret(0)).text, '- \n');
   assert.equal(run('- \n', 'enter', caret(0)).text, '\n');

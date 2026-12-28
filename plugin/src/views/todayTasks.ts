@@ -47,7 +47,7 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
   row.dataset.bucket = bucket;
   row.dataset.planned = issue.planned;
   row.draggable = true;
-  row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-a="toggle" tabindex="-1" aria-label="${done?'완료 해제':'완료'}">${ring(done ? 'done' : issue.status, tone)}</button></span>
+  row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-tooltip-position="left" data-a="toggle" tabindex="-1" aria-label="${done?'완료 해제':'완료'}">${ring(done ? 'done' : issue.status, tone)}</button></span>
     <span class="today-text" role="gridcell"><span class="today-name"><span class="today-title">${esc(issue.title)}</span>
       ${mark ? `<span class="today-mark ${issue.mark}" role="img" aria-label="${mark}" title="${mark}">${issue.mark === 'star' ? '★' : '!'}</span>` : ''}</span>
       ${meta ? `<small>${esc(meta)}</small>` : ''}</span>

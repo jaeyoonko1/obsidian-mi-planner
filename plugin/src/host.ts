@@ -1,3 +1,4 @@
+import { pushScope } from './util/keyScope';
 import { miNotice } from './ui/notice';
 import { remote, shell, webUtils } from 'electron';
 import { openExternalLink } from './editor/links';
@@ -11,6 +12,7 @@ import { actions, afterActions } from './actions';
 import { FindController, findShortcut } from './editor/findBar';
 import type { Cleanup, Context, Data, Kind, Render, Selection } from './contract';
 import { isDateKey, todayInSeoul } from './core/dates';
+import { journalPath } from './core/journal/link';
 import { formatJournalRef, parseJournalRef } from './core/journal/view';
 import { openImport } from './import/importModal';
 import { openPack } from './pack/packModal';
@@ -342,6 +344,21 @@ class MiFileView extends TextFileView {
 }
 
 const htmlFileType = 'mi-html-file';
+
+// Obsidian replays unknown panes after registerView with the old ghost metadata.
+// DeferredView reads the outer state before the registered view is constructed.
+type TabState = ViewState & {title?: string; icon?: string};
+export function restoredTab(state: TabState): TabState {
+  if (!state.type?.startsWith('mi-') || (state.icon && !state.icon.endsWith('ghost') && state.title && state.title !== state.type)) return state;
+  const kind = kinds.find(kind => viewType(kind) === state.type);
+  const html = state.type === htmlFileType;
+  if (!kind && !html) return state;
+  const file = state.state?.file;
+  const name = typeof file === 'string' && (html || kind && isFileView(kind))
+    ? file.split('/').pop()?.replace(/\.(html?|md)$/i,'') : '';
+  const {label,icon} = kind ? views[kind] : {label:'HTML',icon:'code'};
+  return { ...state, title: name || label, icon };
+}
 class HtmlFileView extends FileView {
   private request = 0;
   private cleanup?:()=>void;
@@ -426,6 +443,7 @@ export class NativeHost {
   private saveFailed = false;
   private disposed = false;
   private pendingPalette = false;
+  private pressedPane: Element | null = null;
   private lastJournal?: { ref: string; on: string };
 
   constructor(private readonly plugin: Plugin, private readonly options: HostOptions) {
@@ -507,10 +525,13 @@ export class NativeHost {
         (this.ready && blank());
       if (needed === pushed) return;
       pushed = needed;
-      if (pushed) app.keymap.pushScope(workspaceScope);
+      if (pushed) pushScope(app, workspaceScope, doc);
       else app.keymap.popScope(workspaceScope);
     };
     plugin.registerDomEvent(doc, 'focusin', syncWorkspaceScope);
+    plugin.registerDomEvent(doc, 'pointerdown', event => {
+      this.pressedPane = (event.target as Element).closest('.workspace-leaf');
+    }, true);
     // A redraw while another window had focus left the scope unregistered.
     plugin.registerDomEvent(doc.defaultView!, 'focus', syncWorkspaceScope);
     // A theme can move the status bar without resizing it.
@@ -534,6 +555,21 @@ export class NativeHost {
     scheme.addEventListener('change', applySystem);
     plugin.register(() => scheme.removeEventListener('change', applySystem));
     app.workspace.onLayoutReady(() => { if (!this.disposed) this.applyAppearance(); });
+    try {
+      plugin.register(around(WorkspaceLeaf.prototype, 'setViewState', original => {
+        const host = this;
+        return async function (this: WorkspaceLeaf, state, ...args) {
+          const redirected = host.redirect(this, state);
+          if (redirected === state) return original.call(this, restoredTab(state), ...args);
+          try { await original.call(this, redirected, ...args); }
+          catch (error) {
+            console.warn('MI Planner fell back to the native Markdown editor.', error);
+            await original.call(this, state, ...args);
+            host.banner(this);
+          }
+        };
+      }));
+    } catch (error) { console.warn('MI Planner could not intercept native Markdown opens.', error); }
     // Obsidian calls getViewType in its base constructor, before parameter properties exist.
     for (const kind of kinds) {
       const type = viewType(kind);
@@ -561,21 +597,6 @@ export class NativeHost {
     plugin.addRibbonIcon('search', 'MI 찾기', () => this.action('palette'));
     plugin.addRibbonIcon('calendar', 'MI 일지', () => this.run(this.open('today')));
     plugin.addRibbonIcon('circle-help', 'MI 단축키 도움말', () => this.action('help'));
-    try {
-      plugin.register(around(WorkspaceLeaf.prototype, 'setViewState', original => {
-        const host = this;
-        return async function (this: WorkspaceLeaf, state, ...args) {
-          const redirected = host.redirect(this, state);
-          if (redirected === state) return original.call(this, state, ...args);
-          try { await original.call(this, redirected, ...args); }
-          catch (error) {
-            console.warn('MI Planner fell back to the native Markdown editor.', error);
-            await original.call(this, state, ...args);
-            host.banner(this);
-          }
-        };
-      }));
-    } catch (error) { console.warn('MI Planner could not intercept native Markdown opens.', error); }
     plugin.registerEvent(app.workspace.on('layout-change', () => {
       refreshStatusInset(doc);
       this.checkPeek();
@@ -653,7 +674,7 @@ export class NativeHost {
           return this.track(data.tree!.trashBranch(...args));
         },
         apply: (moves, writes) => record(data.tree!.apply(moves,writes), '노트 트리 편집') },
-      commit: (label,writes) => record(data.commit(label,writes),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
+      commit: (label,writes,detail) => record(data.commit(label,writes,detail),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
       undo: path => { dismissUndo(this.context); return this.track(data.undo(path)); },
       redo: path => { dismissUndo(this.context); return this.track(data.redo(path)); },
     };
@@ -733,7 +754,7 @@ export class NativeHost {
       const leaf = workspace.activeLeaf;
       if (!workspaceBlocked(doc) && leaf?.getRoot() === workspace.rootSplit &&
           (leaf.view instanceof MiView || leaf.view instanceof MiFileView) &&
-          (doc.activeElement === doc.body || doc.activeElement?.matches('.mi-host-content > .mi-root'))) this.action('palette');
+          (doc.activeElement === doc.body || (doc.activeElement?.closest('.mi-host-content > .mi-root') && !isEditing(doc.activeElement)))) this.action('palette');
     }
   }
 
@@ -971,7 +992,7 @@ export class NativeHost {
     // Let editors, popovers and dialogs handle Escape before the surrounding surface.
     scrim.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
-          panel.querySelector('dialog[open], :popover-open, [data-inline-editor]')) return;
+          panel.querySelector('dialog[open], :popover-open:not(.toast), [data-inline-editor]')) return;
       event.preventDefault();
       event.stopPropagation();
       this.closePeek();
@@ -1158,8 +1179,21 @@ export class NativeHost {
         this.run(this.options.update({ density: densities[(densities.indexOf(this.density) + 1) % densities.length] }));
         break;
       }
-      case 'undo': this.run(afterActions(ctx.data, () => ctx.data.undo()).then(() => ctx.refresh())); break;
-      case 'redo': this.run(afterActions(ctx.data, () => ctx.data.redo()).then(() => ctx.refresh())); break;
+      case 'undo':
+      case 'redo': {
+        const workspace = this.app.workspace;
+        const leaf = workspace.getMostRecentLeaf(workspace.rootSplit);
+        // From the note tree or another dock, undo covers the whole workspace, such as a moved note.
+        // A drop in the native explorer leaves nothing focused, so fall back to the pane last pressed.
+        const pane = workspace.containerEl.ownerDocument.activeElement?.closest('.workspace-leaf') ?? this.pressedPane;
+        const inside = !pane || pane.contains(leaf?.view.containerEl ?? null);
+        const page = inside ? leaf?.view.containerEl.querySelector<HTMLElement>('.mi-jr:not(.mi-ghost)') : undefined;
+        const place = parseJournalRef(page?.dataset.ref ?? '');
+        const list = (inside && leaf?.getViewState().type === 'mi-tasks') || page?.dataset.history === 'list';
+        const scope = list ? {list:true} as const : place ? journalPath(place.date) : undefined;
+        this.run(afterActions(ctx.data, () => ctx.data[name](scope)).then(() => ctx.refresh()));
+        break;
+      }
       case 'help': this.help(); break;
       case 'theme': {
         const dark = this.app.workspace.containerEl.ownerDocument.body.classList.contains('theme-dark');
@@ -1303,7 +1337,16 @@ export class NativeHost {
     root.addEventListener('keydown', palette, capture);
     // Closing a native menu can leave the pane focused before its scope is active.
     if (isJournal(kind)) root.addEventListener('keydown', event => {
-      if (event.defaultPrevented || event.target !== root || root.ownerDocument.activeElement !== root) return;
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      // Some keyboard layouts report Shift+Slash separately from the '?' binding.
+      if (!isEditing(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey &&
+          (event.key === '?' || (event.shiftKey && event.code === 'Slash' && event.key === '/'))) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.action('help');
+        return;
+      }
+      if (event.target !== root || root.ownerDocument.activeElement !== root) return;
       const action = bodyShortcut(event);
       if (action !== 'undo' && action !== 'redo') return;
       event.preventDefault();
@@ -1312,6 +1355,12 @@ export class NativeHost {
     }, capture);
     scope.register([], 'F2', event => {
       if (event.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLElement)) return;
+      // Keep F2 in the pane scope. A second app.scope would mask every other MI binding.
+      const date = event.target.closest('.mog [data-day]');
+      if (date && root.contains(date) && !isEditing(event.target)) {
+        date.querySelector<HTMLButtonElement>('[data-mini-edit]')?.click();
+        return false;
+      }
       const cell = event.target instanceof HTMLButtonElement && event.target.matches('[data-inline-field]')
         ? event.target : kind === 'tasks' && event.target.id === 'tl2'
           ? event.target.querySelector<HTMLButtonElement>('.ir.sel [data-inline-field=title]') : null;
@@ -1330,7 +1379,14 @@ export class NativeHost {
       return false;
     });
     let pushed = false;
-    const enter = () => { if (!pushed) { pushed = true; this.app.keymap.pushScope(scope); } };
+    const enter = (event: FocusEvent) => {
+      if (isJournal(kind) && event.target instanceof HTMLElement) {
+        // A completed row can disappear, leaving BODY focused for the next Ctrl+Z.
+        const page = event.target.closest<HTMLElement>('.mi-jr');
+        if (page) page.dataset.history = event.target.closest('.jr-pane, .jr-day-tasks') ? 'list' : 'day';
+      }
+      if (!pushed) { pushed = true; pushScope(this.app, scope, root); }
+    };
     const leave = () => { if (pushed) { pushed = false; this.app.keymap.popScope(scope); } };
     root.addEventListener('focusin', enter, {signal: abort.signal});
     root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget as Node | null)) leave(); }, {signal: abort.signal});

@@ -192,7 +192,7 @@ test('찾기의 기록 결과에서 Enter로 해당 날짜 이동', async ({}, i
     await editor.focus();
     await expect(editor).toBeFocused();
     await p.keyboard.press('Control+k');
-    const input = p.locator('.mi-palette input[aria-label="찾기"]');
+    const input = p.locator('.mi-palette input[type="search"]');
     await expect(input).toBeFocused();
     await input.fill('300020 Pad Height 첫 Lot 도착');
     await expect(p.locator('.mi-palette .pg').filter({hasText:'기록'})).toBeVisible();

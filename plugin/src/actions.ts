@@ -150,7 +150,7 @@ async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<
   return { path: prev.path, fields, expected: sha256(bytes) };
 }
 
-async function writePatch(ctx: Context, id: string, change: Partial<Issue>, source?: {path:string;text:string}): Promise<void> {
+async function writePatch(ctx: Context, id: string, change: Partial<Issue>, source?: {path:string;text:string}, list = false): Promise<void> {
   const { data } = ctx;
   const prev = data.issues.get(id);
   if (!prev) throw new Error('이슈를 찾을 수 없어요. 목록을 다시 여세요.');
@@ -193,7 +193,12 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
     }
     writes.push(...journalWrites(entries.values()));
   }
-  await data.commit(`${id} 수정`, writes);
+  const listAction = !list ? undefined : change.status === 'done' ? '할 일 완료' :
+    change.status !== undefined ? (prev.status === 'done' ? '할 일 완료 해제' : '할 일 상태 변경') :
+    change.planned !== undefined || change.due !== undefined ? '할 일 날짜 변경' :
+    change.order !== undefined ? '할 일 순서 변경' : change.title !== undefined ? '할 일 제목 변경' :
+    change.mark !== undefined ? '할 일 표시 변경' : '할 일 수정';
+  await data.commit(`${id} 수정`, writes, listAction ? {listAction} : undefined);
 }
 
 export type Change = Partial<Pick<Issue, 'status' | 'assignee' | 'priority' | 'due' | 'labels' | 'mark'>>;
@@ -297,7 +302,7 @@ export function quickAdd(ctx: Context, text: string, defaultMark: '' | 'star' = 
     const product = tokens.product ?? '';
     const fields = tokenFields(ctx, tokens);
     const { issue, writes } = await issueWithJournal(ctx, { ...fields, mark: fields.mark || defaultMark, planned, due: tokens.due ?? due });
-    await ctx.data.commit(`${issue.id} 빠른 추가`, writes);
+    await ctx.data.commit(`${issue.id} 빠른 추가`, writes, {listAction:'할 일 추가'});
     if (remember && product && product !== defaults.product) {
       await ctx.data.remember('quickAddDefaults', { product }).catch(() => ctx.notify('빠른 추가 기본값을 저장하지 못했어요. 설정을 확인하세요.'));
     }
@@ -377,18 +382,19 @@ export async function commitJournal(ctx: Context, path: string, before: string |
       }
     }
     const writes = [textWrite(path, before, joinDocument(doc))];
+    let otherTitles = 0;
     if (changed.size) {
       const entries = await journals(data);
       entries.delete(path);
       for (const { prev, next, fields } of changed.values()) {
         writes.push(await issueWrite(data, prev, next, fields));
         for (const entry of entries.values()) {
-          if (fields.title || fields.status !== undefined || fields.mark !== undefined) rewriteLinks(entry.doc, next, prev.title);
+          if (fields.title || fields.status !== undefined || fields.mark !== undefined) otherTitles += rewriteLinks(entry.doc, next, prev.title);
         }
       }
       writes.push(...journalWrites(entries.values()));
     }
-    await data.commit('일지 편집', writes);
+    await data.commit('일지 편집', writes, otherTitles ? {otherTitles} : undefined);
   });
 }
 
@@ -452,12 +458,24 @@ export function actions(ctx: Context): Pick<Context, 'levels' | 'createIssue' | 
   ctx.data.subscribe(path => { if (path === DEFINITIONS_PATH) void readLevels().catch(report); });
   return {
     levels: () => configured?.length ? configured : ctx.data.state('levels', DEFAULT_LEVELS),
+    ...issueActions(ctx),
+    newNote: (title, issue = '', folder = '', page) => createIssuePage(ctx, title, folder, issue, page),
+  };
+}
+
+// Bind the origin at dispatch, before asynchronous saves and focus changes.
+export function listContext(ctx: Context): Context {
+  return Object.assign(Object.create(ctx), issueActions(ctx, true));
+}
+
+function issueActions(ctx: Context, list = false): Pick<Context, 'createIssue' | 'patchIssue' | 'trashIssue'> {
+  return {
     createIssue: fields => serial(ctx.data, async () => {
       const { issue, writes } = await issueWithJournal(ctx, fields);
-      await ctx.data.commit(`${issue.id} 추가`, writes);
+      await ctx.data.commit(`${issue.id} 추가`, writes, list ? {listAction:'할 일 추가'} : undefined);
       return issue;
     }),
-    patchIssue: (id, fields, source) => serial(ctx.data, () => writePatch(ctx, id, fields, source)),
+    patchIssue: (id, fields, source) => serial(ctx.data, () => writePatch(ctx, id, fields, source, list)),
     trashIssue: id => serial(ctx.data, async () => {
       const issue = ctx.data.issues.get(id);
       if (!issue) return;
@@ -465,8 +483,7 @@ export function actions(ctx: Context): Pick<Context, 'levels' | 'createIssue' | 
       if (bytes === null) return;
       const entries = await journals(ctx.data, issue.planned);
       for (const entry of entries.values()) rewriteLinks(entry.doc, issue, issue.title, true);
-      await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(entries.values())]);
+      await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(entries.values())], list ? {listAction:'할 일 삭제'} : undefined);
     }),
-    newNote: (title, issue = '', folder = '', page) => createIssuePage(ctx, title, folder, issue, page),
   };
 }

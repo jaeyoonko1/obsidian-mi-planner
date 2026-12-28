@@ -5,7 +5,7 @@ import { frontmatter, repo } from '../tools/vault-fixtures.mjs';
 import { closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const path = 'MI/노트/합성 기록.md';
-const input = (p: Page) => p.locator('.mi-palette input[aria-label="찾기"]');
+const input = (p: Page) => p.locator('.mi-palette input[type=search]');
 const selected = (p: Page) => p.locator('.mi-palette .pi.on');
 const note = (id:string, body:string) => frontmatter({mi_type:'note',mi_id:id,mi_order:0,tags:['mi']},body);
 

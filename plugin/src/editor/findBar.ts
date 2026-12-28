@@ -1,3 +1,4 @@
+import { pushScope } from '../util/keyScope';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { clearFlash, flash } from '../ui/flash';
 import { M, play } from '../ui/spring';
@@ -104,7 +105,7 @@ export class FindController {
       const leave = () => { if (pushed) plugin.app.keymap.popScope(scope); pushed=false; };
       win.addEventListener('focusin',()=>{
         if (this.bars.get(doc)?.root.contains(doc.activeElement) && !pushed) {
-          plugin.app.keymap.pushScope(scope); pushed=true;
+          pushScope(plugin.app, scope, doc); pushed=true;
         }
       },capture);
       win.addEventListener('focusout',leave,capture);

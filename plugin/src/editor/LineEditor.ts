@@ -1,3 +1,4 @@
+import { pushScope } from '../util/keyScope';
 import { hideWithMotion, openWithMotion } from '../ui/motion';
 import { findShortcut } from './findBar';
 import { editorsFor, lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
@@ -10,8 +11,8 @@ import { journalPath, newJournal } from '../core/journal/link';
 import { addDays } from '../core/dates';
 import { issueTone, loadTones } from '../ui/tones';
 import { isPresentation } from '../core/noteTree';
-import { plainText, serializeInline, sliceInline, styledChars, emptyStyle } from '../core/markdown/inline';
-import { adoptTaskLink, parseLine } from '../core/markdown/lines';
+import { escapePlain, plainText, serializeInline, sliceInline, styledChars, emptyStyle } from '../core/markdown/inline';
+import { adoptTaskLink, lineIssue, parseLine } from '../core/markdown/lines';
 import { escapeHtml } from '../core/markdown/sanitize';
 import { makeRow, readDocument, rowSource, writeDocument, type EditableRow, type RawRow } from '../core/markdown/serialize';
 import { excelEditor } from './excelEditor';
@@ -313,11 +314,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const row = model.rows[index];
       if (text && editable(row)) {
         text.innerHTML = (math.inBlock(index) ? escapeHtml(row.text) : richText(row,ctx)) || '<br>';
-        if (date && !row.link && (row.kind === 'b' || row.mark)) {
+        if (date && !row.link) {
           const marker = text.previousElementSibling!;
-          const control = marker.querySelector('.le-promote');
-          if (!control) marker.insertAdjacentHTML('beforeend',promoteButton(row));
-          else if (!text.textContent?.trim()) control.remove();
+          marker.querySelector('.le-promote')?.remove();
+          marker.insertAdjacentHTML('beforeend',promoteButton(row));
         }
         math.changed(index, row.text);
         if (row.kind.startsWith('h')) updateOutline();
@@ -497,6 +497,43 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     changed(caret(rowIndex, completed.offset), true);
   }
 
+  // Only a contiguous sequence typed on a blank paragraph can start a list.
+  // The dash has already become a bullet by the time the user finishes "- [ ] ".
+  let prefix: { row: EditableRow; typed: string } | undefined;
+  function typedList(selection: EditorSelection, input: string): boolean {
+    const { index, offset } = selection.start;
+    const row = model.rows[index];
+    const prior = prefix;
+    prefix = undefined;
+    if (!editable(row) || !samePoint(selection.start, selection.end) || row.mark || row.link ||
+        math.inBlock(index) || input.length > 6) return false;
+    let typed = '';
+    if (row.text || row.kind !== 'p') {
+      if (prior?.row !== row) return false;
+      typed = prior.typed;
+      const visible = row.kind === 'b' ? typed.slice(2) : typed;
+      if (offset !== visible.length || row.text !== escapePlain(visible)) return false;
+    }
+    typed += input;
+    const markers = ['- ', '* ', '- [ ] ', '1. '];
+    if (!markers.some(value => value.startsWith(typed))) return false;
+    if (!markers.includes(typed)) {
+      prefix = { row, typed };
+      return false;
+    }
+    row.kind = 'p';
+    row.text = escapePlain(typed);
+    save.edit(writeDocument(model));
+    save.checkpoint();
+    row.kind = typed === '1. ' ? 'n' : 'b';
+    row.number = 1;
+    row.mark = typed === '- [ ] ' ? ' ' : '';
+    row.text = '';
+    if (typed === '- ') prefix = { row, typed };
+    changed(caret(index));
+    return true;
+  }
+
   function insertText(selection: EditorSelection, text: string): void {
     const mathCaret = math.replace(selection, text);
     if (mathCaret) {
@@ -629,7 +666,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const targets = promotionTargets(model.rows,shown,selection);
     const row = targets[0] ?? model.rows[selection.start.index];
     if (!editable(row) || (clicked && (!targets.length || !(row.kind === 'b' || row.mark)))) return;
-    if (row.link) { ctx.notify('이미 ' + row.link + '에 연결된 줄이에요.'); return; }
+    const issue = lineIssue(row);
+    if (issue) { ctx.select({issue}); await ctx.open('inspector',issue); return; }
     if (!plainText(row.text).trim()) { ctx.notify('할 일 제목을 먼저 입력하세요.'); return; }
     if (!targets.length && selection.start.index !== selection.end.index) return;
     busy = true;
@@ -852,7 +890,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     // Wait until the containing view has pushed its own scope on focusin.
     root.addEventListener('focusin', () => queueMicrotask(() => {
       if (!closed && !pushed && root.contains(document.activeElement)) {
-        app.keymap.pushScope(scope);
+        pushScope(app, scope, root);
         pushed = true;
       }
     }), bind);
@@ -872,6 +910,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     const selection = getSelection();
     if (!selection) return;
+    if (event.inputType === 'insertText' && event.data && typedList(selection, event.data)) return;
+    if (event.inputType !== 'insertText') prefix = undefined;
     if (event.inputType === 'insertText' || event.inputType === 'insertReplacementText') {
       if (event.data !== null) insertText(selection, event.data);
     } else if (event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak') {
@@ -882,6 +922,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }, bind);
   root.addEventListener('compositionstart', event => {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    prefix = undefined;
     composition = enabled() ? getSelection() : null;
     composing = true;
     if (date) root.classList.add('le-composing');
@@ -908,6 +949,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     });
   }, bind);
   root.addEventListener('blur', () => {
+    prefix = undefined;
     hideCompletion();
     if (!composing) math.sync(null);
     if (!composing) void save.flush();

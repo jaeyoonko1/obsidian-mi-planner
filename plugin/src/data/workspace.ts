@@ -3,7 +3,7 @@ import { coldIndex, readPool, startupRead } from './coldIndex';
 import type { App, FileSystemAdapter, Plugin, TFile } from 'obsidian';
 import { copyWithPowerPoint } from '../office/source/powerpoint';
 import { isZip } from '../office/source/signature';
-import type { Data, Issue, Note, Plan, RecentFile, RecordFields } from '../contract';
+import type { Data, HistoryNotice, Issue, Note, Plan, RecentFile, RecordFields } from '../contract';
 import { sha256 } from '../core/hash';
 import { isDateKey } from '../core/dates';
 import { issueMetadata, issueFromFrontmatter, noteFromFrontmatter, planFromFrontmatter } from '../core/model';
@@ -47,7 +47,7 @@ function snapshotEntry(value: unknown): value is SnapshotEntry {
   return object(value) && Number.isFinite(value.mtime) && Number.isFinite(value.size) && object(value.fields);
 }
 
-export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, historyNotice?: (message: string) => void): Promise<Data> {
+export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, historyNotice?: HistoryNotice): Promise<Data> {
   const issues = new Map<string, Issue>();
   const notes = new Map<string, Note>();
   const files = new Set<string>(), folders = new Set<string>();
@@ -573,15 +573,15 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     read: path => store.read(path),
     steps: id => planStore.steps(id),
     writeSteps: (id, rows) => planStore.write(id, rows),
-    commit: (label, writes) => {
-      if (!writes.some(write => write.path.startsWith('MI/.mi/boards/'))) return store.commit(label, writes);
+    commit: (label, writes, detail) => {
+      if (!writes.some(write => write.path.startsWith('MI/.mi/boards/'))) return store.commit(label, writes, detail);
       const submitted = structuredClone(writes);
       return store.enqueue(async () => {
         const latest = await store.loadInternal<RecordFields>(STATE, {});
         if (!object(latest) || !isDeepStrictEqual(latest.structureBoards, savedBoardState)) {
           throw new Conflict(STATE, null, null);
         }
-        await store.commitQueued(label, submitted);
+        await store.commitQueued(label, submitted, undefined, undefined, detail);
       });
     },
     reviewBoardViews: () => store.enqueue(async () => {

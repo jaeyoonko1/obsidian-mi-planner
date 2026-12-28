@@ -188,19 +188,23 @@
   font-variant-numeric: tabular-nums;
 }
 /* The journal grid menu owns these controls. Keep the live status in the document. */
+.mi-root .mi-jr .mi-editor .le .note-table { position: relative; padding-bottom: 1.2em; }
 .mi-root .mi-jr .le .note-table-tools { padding: 0; }
+.mi-root .mi-jr .le .note-table-status {
+  position: absolute; bottom: 0; right: 0; z-index: 1; pointer-events: none;
+  font-size: var(--mi-t-xs); line-height: 1;
+  background: var(--mi-bg-elev); padding-inline: var(--mi-px-4);
+}
 .mi-root .mi-jr .le .note-table-tools > :not(.note-table-status) { display: none; }
 .mi-root .mi-jr .le .note-table-grid :is(th,td) {
   min-width: 0;
-  border: 0;
-  border-bottom: 1px solid var(--mi-line);
+  border: var(--mi-px-1) solid var(--mi-line);
 }
-.mi-root .mi-jr .le .note-table-grid tbody tr:last-child td { border-bottom: 0; }
 .mi-root .mi-jr .le .note-table-grid th:not([data-selected]) { background: transparent; color: var(--mi-muted); }
 .mi-root .mi-jr .le .note-table-grid th { font-size: .92em; font-weight: 400; }
 .mi-root .mi-jr .le .note-table-grid :is(.note-table-cell,.note-table-view) {
   min-height: 0;
-  padding: .4em 0;
+  padding: var(--mi-px-4) var(--mi-px-6);
   line-height: 1.5;
 }
 

@@ -39,7 +39,7 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
         }
       },
       setIcon(){}, Modal: class {}, todayPlan:()=>[], issueTone:()=>0, loadTones:async()=>{},
-      mountJournalList:()=>({refresh(){}}), editorBookmark(){}, flushEditor:async host=>{
+      listContext:ctx=>ctx, mountJournalList:()=>({refresh(){}}), editorBookmark(){}, flushEditor:async host=>{
         if (host.dataset.committed !== undefined) window.flushed = host.dataset.committed;
         return true;
       },
