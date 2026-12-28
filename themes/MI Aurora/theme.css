@@ -290,8 +290,6 @@ body:not(.is-mobile) .workspace .workspace-tabs:not(.mod-stacked) > .workspace-t
   height: var(--mi-tab-height);
   padding-block: 0;
   border-radius: var(--tab-radius);
-  transition: background-color var(--mi-duration) var(--ease), color var(--mi-duration) var(--ease),
-    box-shadow var(--mi-duration) var(--ease);
 }
 /* On Windows the right dock shares its strip with the native window controls. */
 .workspace :is(.mod-left-split, .mod-right-split) .workspace-tab-header-container .workspace-tab-header {
@@ -329,7 +327,6 @@ body:not(.is-mobile) .workspace .workspace-tabs:not(.mod-stacked) > .workspace-t
   height: var(--mi-tab-height);
   width: var(--mi-tab-height);
   border-radius: var(--mi-round);
-  transition: color var(--mi-duration) var(--ease), background-color var(--mi-duration) var(--ease);
 }
 .workspace-ribbon .side-dock-ribbon-action:is(.is-active, [aria-pressed="true"]) {
   color: var(--blue);
@@ -352,7 +349,6 @@ body:not(.is-mobile) .workspace .workspace-tabs:not(.mod-stacked) > .workspace-t
   border-radius: var(--nav-item-radius);
   font-size: var(--nav-item-size);
   align-items: center;
-  transition: background-color var(--mi-duration) var(--ease), color var(--mi-duration) var(--ease);
 }
 .nav-files-container :is(.nav-file-title, .nav-folder-title):is(.is-active, .mi-folder-note-active):not(.mi-explorer-drop-in) {
   background: var(--nav-on);
@@ -369,7 +365,7 @@ body:not(.is-mobile) .workspace .workspace-tabs:not(.mod-stacked) > .workspace-t
   vertical-align: middle;
   background: var(--cyan);
 }
-.nav-files-container .collapse-icon svg {
+body:not(.mi-motion-off) .nav-files-container .collapse-icon svg {
   transition: transform 200ms var(--ease);
 }
 
@@ -407,8 +403,15 @@ body :is(.clickable-icon, .nav-file-title, .nav-folder-title, .workspace-tab-hea
   from { opacity: 0; transform: translateY(calc(-1 * var(--size-4-1))) scale(.98); }
   to { opacity: 1; transform: none; }
 }
-body :is(.menu, .prompt, .suggestion-container) {
+body:not(.mi-motion-off) :is(.menu, .prompt, .suggestion-container) {
   animation: mi-aurora-open 160ms var(--ease);
+}
+
+body.mi-motion-off {
+  --mi-blur-side: none;
+  --mi-blur-bar: none;
+  --mi-blur-rail: none;
+  --vib: var(--vib-2);
 }
 
 @media (prefers-reduced-motion: reduce) {
