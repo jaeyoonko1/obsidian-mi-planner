@@ -203,7 +203,7 @@ test('shared journal bar keeps selection, targets the active day and fits the mo
     const rect = (s:string)=>el.querySelector(s)!.getBoundingClientRect();
     return [rect('.le-t').left-rect('.le-l').left,rect('.le-l').height,rect('.mi-ring').width,
       Number(getComputedStyle(el.querySelector('b')!).fontWeight)].map(Math.round);
-  }),[28,32,18,650]);
+  }),[28,24,18,650]);
   await lines.evaluate(el=>el.style.width='calc(var(--jr-u) * 160)');
   assert.deepEqual(await lines.evaluate(el=>{
     const box = el.getBoundingClientRect();

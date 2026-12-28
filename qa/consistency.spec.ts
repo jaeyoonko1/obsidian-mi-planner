@@ -29,9 +29,9 @@ async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
       if (cs.visibility !== 'visible' || cs.opacity === '0') continue;
       const control = input || el.matches('button, kbd, [role=button], .btn, .chip, .badge, .pill, .tag, .ct, .id, .idl, .mono, .kbd');
       const sidebar = !!el.closest('#side');
-      const unitHeight = el.matches('#side :is(.nv,.tr,.find)') ? 32 :
+      const unitHeight = el.matches('#side .find') ? 32 : el.matches('#side :is(.nv,.tr)') ? 24 :
         el.matches('.jr-seg button') ? 28 : el.matches('.jr-top button,.jr-head button,.jr-list-head button') ? 30 :
-        el.matches('.jr-list :is(.today-row,.today-more,#qa)') ? 36 :
+        el.matches('.jr-list :is(.today-row,.today-more,#qa)') ? 28 :
         el.matches('.jr-list :is(.today-section button,.stall-more)') ? 24 :
         el.matches('.mog [data-issues-expand]') ? 21 :
         el.matches('[data-layout=day] .jr-day-head button') ? 25 : undefined;
@@ -175,10 +175,9 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
         const side = nav(p).locator('#side');
         const find = (await side.locator('.find').boundingBox())!;
         expect(find.height).toBeCloseTo(32 * scale, 1);
-        expect(await side.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--mi-nav')))).toBeCloseTo(find.height, 2);
         const menu = await side.locator('.tr:visible, .nv:visible').evaluateAll(els => els.map(el => el.getBoundingClientRect().height));
         expect(menu.length).toBeGreaterThan(0);
-        for (const height of menu) expect(height).toBeCloseTo(find.height, 2);
+        for (const height of menu) expect(height).toBeCloseTo(24 * scale, 1);
       }
     }, theme, density);
   });

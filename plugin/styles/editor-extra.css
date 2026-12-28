@@ -81,35 +81,41 @@
 
 /* The day, week column and month panel set the editor's type size. */
 .mi-root .mi-jr .mi-editor .le {
-  padding: 0;
+  /* A chip on the last line can be taller than a tight pitch. */
+  padding: 0 0 .3em;
   line-height: 1.5;
   letter-spacing: -.006em;
 }
 .mi-root .mi-jr .le .le-l:not(.blk) {
   --jr-indent: 1.7em;
+  /* The setting is a pitch at 16px text. Smaller panes keep the same proportion. */
+  --jr-pitch: calc(var(--mi-journal-line, 24) / 16 * 1em);
+  --jr-text-line: min(1.5em, var(--jr-pitch));
+  --jr-gap: max(0em, (var(--jr-pitch) - 1.5em) / 2);
   gap: .62em;
   min-height: 0;
-  padding: .24em 0 .24em calc(var(--mi-d, 0) * var(--jr-indent));
+  padding: var(--jr-gap) 0 var(--jr-gap) calc(var(--mi-d, 0) * var(--jr-indent));
   border-radius: calc(var(--jr-u) * 7);
 }
 .mi-root .mi-jr .le .le-l::before { content: none; }
 .mi-root .mi-jr .le .le-l .le-f {
   left: calc(var(--mi-d, 0) * var(--jr-indent, 1.7em) - 1em);
-  top: .24em;
+  top: var(--jr-gap);
   width: 1em;
-  height: 1.5em;
+  height: var(--jr-text-line, 1.5em);
   font-size: inherit;
 }
-.mi-root .mi-jr .le .le-m { width: 1.13em; height: 1.5em; }
+.mi-root .mi-jr .le .le-m { width: 1.13em; height: var(--jr-text-line, 1.5em); }
 .mi-root .mi-jr .le .bul { width: .34em; height: .34em; color: var(--mi-muted); }
 .mi-root .mi-jr .le .bul.b1 { border: 0; box-shadow: inset 0 0 0 1.2px currentColor; }
 .mi-root .mi-jr .le .le-l > .le-t {
-  min-height: 1.5em;
+  min-height: var(--jr-text-line, 1.5em);
   padding: 0;
-  line-height: 1.5;
+  line-height: var(--jr-text-line, 1.5);
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+.mi-root .mi-jr .le :is(.k-h1,.k-h2,.k-h3) > .le-t { line-height: 1.35; }
 .mi-root .mi-jr .le .k-h1 > .le-t { font-size: 1.5em; }
 .mi-root .mi-jr .le .k-h2 > .le-t { font-size: 1.25em; }
 .mi-root .mi-jr .le .k-h3 > .le-t { font-size: 1.1em; }
@@ -161,8 +167,8 @@
 }
 .mi-root .mi-jr .le .le-l:hover .tchip, .mi-root .mi-jr .le .le-l .tchip:focus-visible { opacity: 1; }
 .mi-root .mi-jr .le .le-l .le-promote {
-  top: .3em;
-  height: 1.9em;
+  top: var(--jr-gap, 0);
+  height: min(1.9em, 100%);
   font-size: .78em;
   color: var(--mi-muted);
   background: var(--mi-bg);

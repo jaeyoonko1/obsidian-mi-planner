@@ -6,6 +6,7 @@
 .mi-root > #side:has(> #lbody) {
   --mi-fade: 120ms;
   --mi-appear: 120ms;
+  --mi-nav: calc(var(--jr-u) * var(--mi-list-line, 24));
   --mi-nav-icon: calc(var(--jr-u) * 16);
   --mi-nav-pad: calc(var(--jr-u) * 9);
   --mi-nav-radius: calc(var(--jr-u) * 7);
@@ -149,3 +150,11 @@
 /* The dock keeps its own pixel width, so larger type on wide windows needs a wider floor. */
 @media (min-width: 2400px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 340px; } }
 @media (min-width: 3300px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 440px; } }
+
+/* Every transparent accessory was its own compositing effect. A clear ink costs no layer in a long list. */
+.mi-root #side #lbody .mi-tree-line :is(.mi-tree-add, .tr[aria-expanded] .tw) {
+  opacity: 1;
+  color: transparent;
+  transition: none;
+}
+.mi-root #side #lbody .mi-tree-line:is(:hover, :focus-within) :is(.mi-tree-add, .tr[aria-expanded] .tw) { color: var(--mi-muted); }

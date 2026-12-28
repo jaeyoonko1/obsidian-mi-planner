@@ -1,5 +1,11 @@
 # 작업 기록
 
+## 2026-12-28 · WP-64 · 0.8.2 하이라이트 지연과 줄 높이
+
+- 하이라이트의 `background-color` 전환과 찾기 목록 막대의 160ms 이동을 없앴다. 배경색 전환은 합성만으로 처리되지 않아 매 프레임 다시 그린다. 노트 트리의 숨은 버튼은 `opacity: 0` 대신 투명한 글자색을 써서 합성 층을 줄였다. 노트와 메뉴는 선택을 먼저 그린 뒤 연다(`navigator.ts`의 `choose`).
+- `listLine`, `journalLine`(18~48, 기본 24)을 `--mi-list-line`, `--mi-journal-line`으로 넘긴다. 일지 값은 16px 글자 기준 비율이라 주간과 옆 날짜도 같은 비율로 바뀐다. [결정 O-56](decisions.md)
+- 측정(격리 Obsidian 1.13.7, 노트 130개, 1920): 하이라이트가 다 칠해질 때까지 노트 목록 113 → 0ms, `Ctrl+Space` 65~98 → 0ms. 노트를 누른 뒤 선택 표시 22~59 → 6~9ms. CPU를 4배 느리게 하면 최대 446 → 44ms. 0.8.1과 같은 PC, 같은 스크립트로 쟀다.
+
 ## 2026-12-28 · WP-63 · 0.8.1 HTML 끌어 넣기와 전체 보기
 
 - 끌어 넣기는 `views/fileDrop.ts`(창)와 `data/treeDrop.ts`(복사, 대조, 휴지통, 되돌리기)에 있다. 자리는 기존 노트 끌기 계산을 쓴다. HTML은 `views/htmlFrame.ts`(이중 sandbox, 저장소 대체, 단축키 전달), `views/htmlPage.ts`(보기, 수정, F11), `data/html.ts`(저장값과 인코딩)로 나눴다. [계획](superpowers/plans/2026-12-28-html-drop-view.md) · [결정 O-55](decisions.md)

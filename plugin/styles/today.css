@@ -3,7 +3,7 @@
   --mi-fade: 120ms;
   --mi-appear: 120ms;
   --mi-today-small: calc(var(--jr-u) * 12.5);
-  --mi-today-row: calc(var(--jr-u) * 36);
+  --mi-today-row: calc(var(--jr-u) * (var(--mi-journal-line, 24) + 4));
   min-width: 0;
   color: var(--mi-text);
   font-size: calc(var(--jr-u) * 14);

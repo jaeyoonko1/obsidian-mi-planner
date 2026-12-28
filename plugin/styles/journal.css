@@ -101,7 +101,7 @@
   font-size: var(--mi-fs); color: var(--mi-text); background: var(--mi-bg);
 }
 .mi-root .mi-jr .jr-days { overflow-anchor: none; }
-.mi-root .mi-jr .jr-editor .le { padding: 0; font-size: inherit; max-width: none; line-height: 1.5; overflow-wrap: anywhere; outline: none !important; }
+.mi-root .mi-jr .jr-editor .le { padding: 0 0 .3em; font-size: inherit; max-width: none; line-height: 1.5; overflow-wrap: anywhere; outline: none !important; }
 
 .mi-root .mi-jr .jr-days[data-layout=day] {
   display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr;

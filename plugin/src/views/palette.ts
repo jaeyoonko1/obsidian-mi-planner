@@ -163,7 +163,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   let active = 0;
   let current: Entry[] = [];
   let alive = true;
-  let size: Animation | undefined, slide: Animation | undefined;
+  let size: Animation | undefined;
   const unsubscribe = ctx.data.subscribe(path=>{
     if (!alive) return;
     if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) loadIndex();
@@ -324,13 +324,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     row.classList.add('on');
     row.setAttribute('aria-selected','true');
     input.setAttribute('aria-activedescendant',row.id);
-    const target = 'translateY('+row.offsetTop+'px)';
-    if (bar.style.transform!==target) {
-      const from = win.getComputedStyle(bar).transform;
-      slide?.cancel();
-      bar.style.transform = target;
-      if (!bar.hidden) slide = play(bar,[{transform:from},{transform:target}],{...M.size,duration:160});
-    }
+    // The highlight is input feedback, so it never animates behind a held arrow key.
+    bar.style.transform = 'translateY('+row.offsetTop+'px)';
     bar.hidden = false;
     if (reveal) row.scrollIntoView({block:'nearest'});
   }

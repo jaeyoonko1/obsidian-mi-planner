@@ -12,6 +12,8 @@ export interface MiSettings {
   start: Start;
   density: Density;
   lineSpacing: LineSpacing;
+  listLine: number;
+  journalLine: number;
   appearance?: 'system' | 'dark' | 'light';
   editorShortcuts: boolean;
   quickAddRemember: boolean;
@@ -33,6 +35,10 @@ export const DENSITIES: Record<Density, string> = { compact: '촘촘', normal: '
 const LINE_SPACINGS: Record<LineSpacing, string> = { compact: '촘촘', normal: '보통', cozy: '넓게' };
 export const STARTS: Record<Start, string> = { today: '오늘', plan: '제품' };
 
+/** Row pitch in px at the normal text size. Density and wide screens scale it. */
+export const LINE = { min: 18, max: 48, normal: 24 };
+const linePitch = (value: unknown) => typeof value === 'number' && value >= LINE.min && value <= LINE.max ? value : LINE.normal;
+
 export function readSettings(value: unknown): MiSettings {
   const data = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
   return {
@@ -42,6 +48,8 @@ export function readSettings(value: unknown): MiSettings {
     start: data.start === 'plan' ? 'plan' : 'today',
     density: data.density === 'normal' || data.density === 'cozy' ? data.density : 'compact',
     lineSpacing: data.lineSpacing === 'normal' || data.lineSpacing === 'cozy' ? data.lineSpacing : 'compact',
+    listLine: linePitch(data.listLine),
+    journalLine: linePitch(data.journalLine),
     appearance: data.appearance === 'system' || data.appearance === 'light' || data.appearance === 'dark' ? data.appearance : undefined,
     editorShortcuts: data.editorShortcuts !== false,
     quickAddRemember: data.quickAddRemember !== false,
@@ -119,6 +127,24 @@ export class MiSettingTab extends PluginSettingTab {
     segment('모양',{system:'시스템',light:'라이트',dark:'다크'},current.appearance ?? 'system',appearance => actions.update({appearance}));
     segment('밀도',DENSITIES,current.density,density => actions.update({density}));
     segment('줄 간격',LINE_SPACINGS,current.lineSpacing,lineSpacing => actions.update({lineSpacing}));
+    const pitch = (name: string, key: 'listLine' | 'journalLine') => new Setting(containerEl).setName(name)
+      .setDesc(`${LINE.min}~${LINE.max} 사이 숫자. 작을수록 촘촘하고 기본값은 ${LINE.normal}입니다.`)
+      .addText(text => {
+        const input = text.inputEl;
+        Object.assign(input, { type: 'number', min: String(LINE.min), max: String(LINE.max), step: '1' });
+        input.setAttribute('aria-label', name);
+        text.setValue(String(current[key])).onChange(value => {
+          // A half-typed number is out of range. Keep the last good one on screen until it is complete.
+          if (value !== '' && linePitch(+value) === +value) update({ [key]: +value });
+        });
+        input.addEventListener('blur', () => {
+          const value = input.value === '' ? LINE.normal : Math.min(LINE.max, Math.max(LINE.min, +input.value));
+          text.setValue(String(value));
+          if (value !== actions.settings()[key]) update({ [key]: value });
+        });
+      });
+    pitch('노트 목록 줄 높이', 'listLine');
+    pitch('일지 줄 높이', 'journalLine');
     segment('시작 화면',STARTS,current.start,start => actions.update({start}));
     new Setting(containerEl).setName('전체화면 최근 노트').setDesc('화면 아래에 포인터를 두면 최근 노트를 표시합니다.')
       .addToggle(toggle => toggle.setValue(current.recentShelf).onChange(recentShelf => update({ recentShelf })));

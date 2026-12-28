@@ -204,6 +204,9 @@ class Mount {
     if (!this.root) return;
     this.root.dataset.density = this.host.density;
     this.root.dataset.lineSpacing = this.host.lineSpacing;
+    const { listLine, journalLine } = this.host.linePitch;
+    this.root.style.setProperty('--mi-list-line', String(listLine));
+    this.root.style.setProperty('--mi-journal-line', String(journalLine));
   }
   redraw(rebuilt = false): void {
     const page = !rebuilt && isJournal(this.kind) && this.slot?.querySelector('.mi-jr');
@@ -453,6 +456,7 @@ export class NativeHost {
   private get app(): NativeApp { return this.plugin.app; }
   get ready(): boolean { return !!this.data && !this.disposed; }
   get density(): Density { return this.options.settings().density; }
+  get linePitch(): Pick<MiSettings, 'listLine' | 'journalLine'> { return this.options.settings(); }
   get lineSpacing(): MiSettings['lineSpacing'] { return this.options.settings().lineSpacing; }
 
   register(): void {

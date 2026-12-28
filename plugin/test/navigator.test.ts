@@ -119,10 +119,9 @@ test('navigator keeps menu order, product colours and virtual note positions acr
     const row = el.getBoundingClientRect();
     return [row.x - side.x, row.y - side.y, row.width, row.height];
   }), [10, 10, 207, 32]);
-  for (const [width, pitch] of [[1440, 32], [2400, 40], [3300, 51.2], [1366, 32]]) {
+  for (const [width, pitch] of [[1440, 24], [2400, 30], [3300, 38.4], [1366, 24]]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.waitForFunction(h => Math.abs(parseFloat(getComputedStyle(document.querySelector('#lbody')!)
-      .getPropertyValue('--mi-nav')) - h) < .02, pitch);
+    await page.waitForFunction(h => Math.abs(document.querySelector('[data-node]')!.getBoundingClientRect().height - h) < .02, pitch);
     const rows = page.locator('[data-node]');
     assert.ok(await rows.count() < 100);
     await rows.first().press('End');

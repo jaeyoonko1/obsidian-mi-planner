@@ -299,7 +299,7 @@ test('12 일·주 할 일 목록 x·폭·압축 밀도 행 높이과 연말 겹�
       nodes.map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top).map(r => [r.top, r.bottom]));
     expect(rows.length).toBeGreaterThan(1);
     for (const [index, [top, bottom]] of rows.entries()) {
-      near(bottom - top, 36 * unit);
+      near(bottom - top, 28 * unit);
       if (index) expect(top).toBeGreaterThanOrEqual(rows[index - 1][1] - 1);
     }
   }

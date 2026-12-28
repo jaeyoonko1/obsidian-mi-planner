@@ -142,7 +142,7 @@ The editor cannot open legacy `.ppt` files or files protected by a password or D
 - **Note editor** — Manage child notes, images, formatting, and links. The `[[` link suggestions and **Ctrl+F** results update during Korean IME composition.
 - **[PowerPoint editing](#open-and-edit-powerpoint-files)** — Open a presentation from a note, edit slides, and export to PDF or PNG.
 - **Search palette** — Press **Ctrl+K** or **Ctrl+Space** to find issues, notes, and steps.
-- **Appearance** — Adjust text and control size with density and choose compact, normal, or wide line spacing. Views share one font and use macOS-style hover effects and transitions.
+- **Appearance** — Adjust text and control size with density and choose compact, normal, or wide line spacing. Set the row height of the note list and journal as a number. Views share one font and use macOS-style hover effects and transitions.
 - **New version notices** — Git installs show updates in the status bar and apply them with the **업데이트** (Update) button in plugin settings.
 
 ## Screenshots

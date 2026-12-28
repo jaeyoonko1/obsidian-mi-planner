@@ -9,7 +9,8 @@
              .mi-hit, .mi-hit-row, .chip, .rb, .pi, .cnt, .mog .c, .eb-stage li[data-id],
              td[data-id], .mi-board-choices label):not(.lk, .wl, .idl, a) {
   cursor: default !important;
-  transition: background-color var(--mi-fade) ease-out;
+  /* A highlight that fades trails the pointer. It must be complete in the next frame. */
+  transition: none;
 }
 .mi-root :is(.lk, .wl, .idl, a) {
   cursor: pointer !important;
@@ -41,16 +42,12 @@
     border-radius: var(--mi-r-ctl, var(--mi-px-6));
     pointer-events: none;
     z-index: -1;
-    transition: background-color var(--mi-fade) ease-out;
   }
   &:is(.on, .sel, [aria-selected=true]) {
     background: transparent !important;
     box-shadow: none !important;
-    &::before { background-color: var(--mi-sel); transition-duration: 0ms; }
+    &::before { background-color: var(--mi-sel); }
   }
-}
-.mi-root :is(.str, .grr, .mi-structure-group, tbody > tr) {
-  transition: background-color var(--mi-fade) ease-out;
 }
 .mi-root :is(.on, .sel, [aria-selected=true], [aria-pressed=true]) {
   transition-duration: 0ms !important;
@@ -60,7 +57,7 @@
 .mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
-  transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
+  transition: opacity var(--mi-fade) ease-out;
 }
 .mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
   :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
@@ -77,9 +74,9 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
           .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
           .str *, .grr *, tbody > tr *, .mi-icon-colors button
         ) {
-    &:hover { background-color: var(--mi-hover) !important; transition-duration: var(--mi-appear); }
+    &:hover { background-color: var(--mi-hover) !important; }
     /* Press must win over the enclosing row's accessory reveal. */
-    &:active { background-color: var(--mi-press) !important; transition-duration: 0ms !important; }
+    &:active { background-color: var(--mi-press) !important; }
     &.btn.pri:hover { background-color: color-mix(in srgb, var(--mi-primary-bg) 92%, white) !important; }
     &.btn.pri:active { background-color: color-mix(in srgb, var(--mi-primary-bg) 88%, black) !important; }
   }
@@ -87,15 +84,15 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
       :disabled, [aria-disabled=true], .sel, .on, [aria-selected=true],
       :has(:is(input, textarea, [contenteditable], .le, :disabled):hover)
     ) {
-    &:hover::before { background-color: var(--mi-hover); transition-duration: var(--mi-appear); }
-    &:active::before { background-color: var(--mi-press); transition-duration: 0ms; }
+    &:hover::before { background-color: var(--mi-hover); }
+    &:active::before { background-color: var(--mi-press); }
   }
   & :is(.str, .grr, .mi-structure-group, tbody > tr):not(
       .sel, [aria-selected=true], [aria-disabled=true],
       :has(:is(input, textarea, [contenteditable=true], :disabled):hover, [data-editing])
     ) {
-    &:hover { background-color: var(--mi-row-hover) !important; transition-duration: var(--mi-appear); }
-    &:active { background-color: var(--mi-press) !important; transition-duration: 0ms; }
+    &:hover { background-color: var(--mi-row-hover) !important; }
+    &:active { background-color: var(--mi-press) !important; }
   }
   & :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
     :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {

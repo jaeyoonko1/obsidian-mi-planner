@@ -117,16 +117,15 @@
   grid-template-rows: var(--mi-px-16) var(--mi-h-tag) var(--mi-h-tag);
   min-width: 0;
   line-height: var(--mi-lh);
-  transition: background-color var(--mi-fade) ease-out;
 }
-.mi-root .kb-card:hover { background-color: var(--mi-hover); transition-duration: var(--mi-appear); }
+.mi-root .kb-card:hover { background-color: var(--mi-hover); }
 .mi-root .kb-card:focus-within { box-shadow: inset 0 0 0 var(--mi-px-1) var(--mi-sel-bd); }
 .mi-root .kb-card [data-kb-grip] {
   flex: none;
   width: var(--mi-h-tag);
   height: var(--mi-h-tag);
   opacity: 0;
-  transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
+  transition: opacity var(--mi-fade) ease-out;
 }
 .mi-root .kb-card:is(:hover, :focus-within) [data-kb-grip] {
   opacity: 1;

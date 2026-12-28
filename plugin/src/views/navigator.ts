@@ -405,11 +405,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     findRow(focusPath)?.focus();
   };
 
-  // The find button follows density and --mi-wide independently of the virtual stride.
-  const find = body.querySelector<HTMLElement>('.find')!;
+  // This row shares --mi-nav with the notes and stays mounted while the list is virtual.
+  const sample = body.querySelector<HTMLElement>('.nv')!;
   function measureRow() {
-    height = find.getBoundingClientRect().height || parseFloat(getComputedStyle(find).height);
-    if (height) host.style.setProperty('--mi-nav', height + 'px');
+    height = sample.getBoundingClientRect().height || parseFloat(getComputedStyle(sample).height);
     virtual = visible.length > 240 && height > 0;
     previous = -1;
   }
@@ -418,7 +417,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     preservePosition(measureRow);
   });
   resize.observe(body);
-  resize.observe(find);
+  resize.observe(sample);
   body.addEventListener('scroll',paintNotes,{passive:true});
 
   function toggle(id: string) {
@@ -436,6 +435,13 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       console.error('MI Planner could not save navigator state.', error);
       ctx.notify('사이드바 상태를 저장하지 못했어요.');
     });
+  }
+
+  /** Opening a page can hold the main thread for several frames. Paint the choice first. */
+  function choose(button: HTMLElement, group: string, open: () => void) {
+    for (const row of body.querySelectorAll(group + '.on')) row.classList.remove('on');
+    button.classList.add('on');
+    requestAnimationFrame(() => setTimeout(open));
   }
 
   function click(event: MouseEvent) {
@@ -458,7 +464,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (d.action === 'newpage') { showNewPage(ctx); return; }
     if (d.root === workRoot) { showNewPage(ctx,workRoot); return; }
     if (d.action) ctx.action(d.action);
-    if (d.nav) ctx.open(d.nav as Kind);
+    if (d.nav) choose(button, '.nv[data-nav]', () => ctx.open(d.nav as Kind));
     if (d.plan) ctx.open('plan', d.plan);
     if (d.date) ctx.open('day', d.date);
     if (d.toggle) toggle(d.toggle);
@@ -467,7 +473,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       const node = nodes.get(d.node);
       if (node && isBranch(node) && (event.target as Element).closest('.tw')) toggle(d.node);
       else if (node?.file) ctx.openFile(node.file);
-      else if (node?.note) ctx.open('note', node.note.id);
+      else if (node?.note) choose(button, '.tr[data-node]', () => ctx.open('note', node.note!.id));
       else toggle(d.node);
     }
   }
