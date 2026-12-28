@@ -22,6 +22,40 @@ async function fixture(t: TestContext, entry: string) {
   return page;
 }
 
+test('Explorer files share the tree zones, restrictions, dialog and keyboard focus', async t => {
+  const page = await fixture(t, 'src/views/navigator.ts');
+  const zones = await page.evaluate(async () => {
+    const path = 'MI/노트/가.md';
+    const notices:string[] = [];
+    const data = { notes:new Map([['N-1',{id:'N-1',title:'가',path,order:1}]]),
+      tree:{files:new Set(['MI/노트/나.pdf']),folders:new Set()}, plans:new Map(), issues:new Map(),
+      journals:new Map(), read:async()=>'', state:(_:string,v:unknown)=>v, listBoardIds:async()=>[] };
+    await (window as any).ui.renderNavigator(document.querySelector('#side'), {
+      selection:{}, data, filePath:(file:File)=>file.name, notify:(text:string)=>notices.push(text)
+    }, 'today');
+    const [note,pdf] = document.querySelectorAll<HTMLElement>('[data-node]');
+    const transfer = new DataTransfer();
+    for (const name of ['가.htm','제외.txt','제외.zip']) transfer.items.add(new File(['test'],name));
+    function drag(row:HTMLElement,fraction:number,type='dragover') {
+      const rect = row.getBoundingClientRect();
+      row.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:transfer,
+        clientY:rect.top+rect.height*fraction}));
+      return [...row.classList].find(value=>value.startsWith('drop-'));
+    }
+    return [drag(note,.1),drag(note,.5),drag(note,.9),drag(pdf,.5),drag(note,.5,'drop'),notices];
+  });
+  assert.deepEqual(zones.slice(0,5), ['drop-b','drop-in','drop-a','drop-a',undefined]);
+  assert.equal(zones[5].length,1);
+  assert.match(zones[5][0],/제외.txt.*제외.zip/);
+  const dialog = page.getByRole('dialog',{name:'파일 넣기'});
+  assert.match(await dialog.innerText(),/‹가› 아래에 넣어요/);
+  assert.equal(await dialog.locator(':focus').innerText(),'옮기기');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.mi-file-drop',{state:'detached'});
+  await page.waitForSelector('[data-node]:focus');
+  assert.equal(await page.locator('[data-node].on').count(),0);
+});
+
 test('page motion snapshots only visible rows, accepts input immediately and retires interrupted pictures', async t => {
   const page = await fixture(t, 'src/ui/pageMotion.ts');
   await page.setContent('<main><div class="view" style="height:40px;overflow:auto">' +

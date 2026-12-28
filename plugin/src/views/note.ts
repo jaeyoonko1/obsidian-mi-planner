@@ -21,6 +21,12 @@ export const renderNote: Render = async (host, ctx, ref) => {
     return;
   }
   const path = record.path;
+  if (note?.page === 'html') {
+    host.classList.add('mi-note');
+    const wrapper = host.ownerDocument.createElement('div');
+    host.replaceChildren(wrapper);
+    return mountHtml(wrapper,ctx,path,note.id);
+  }
   const folders = logicalPath(path).split('/').slice(1, -1);
   const crumb = folders.map((name, i) => i === folders.length - 1 ? '<b>' + escapeHtml(name) + '</b>' : escapeHtml(name)).join(' › ');
   const title = escapeHtml(record.title);
@@ -28,13 +34,13 @@ export const renderNote: Render = async (host, ctx, ref) => {
     escapeHtml(record.step) + '</button>';
   host.innerHTML = '<div class="view mi-note"><div class="vh"><div class="mi-note-info"><div class="crumb">' + crumb + '</div>' +
     (note ? '<div class="mi-note-heading"><button type="button" class="ib" data-choose-icon aria-label="노트 아이콘 변경" title="노트 아이콘 변경" aria-haspopup="dialog">' +
-      noteGlyph(note.id, note.page === 'html' ? 'code' : note.page === 'table' ? 'table' : 'file') + '</button>' : '') +
+      noteGlyph(note.id, note.page === 'table' ? 'table' : 'file') + '</button>' : '') +
     '<input class="ititle" data-note-title aria-label="' + (note ? '노트 제목' : '이슈 제목') + '" value="' + title +
     '">' + (note ? '</div>' : '') + '<div class="tb">' + (step || '') +
     (note?.issue ? '<button type="button" class="chip" data-page-issue title="이슈 상세">이슈 ' + escapeHtml(note.issue) + '</button>' : '') +
     (issue ? '<button type="button" class="chip" data-expand-issue>페이지로 확장</button>' : '') +
     '<span class="meta" data-note-meta></span>' +
-    (note?.page === 'html' ? '' : '<span class="meta"><kbd>Ctrl</kbd>+클릭으로 링크 열기</span>') + '</div></div>' +
+    '<span class="meta"><kbd>Ctrl</kbd>+클릭으로 링크 열기</span>' + '</div></div>' +
     '<div class="seg" role="group" aria-label="보기"><button type="button" data-editor="edit" class="on" aria-pressed="true">MI 편집</button>' +
     '<button type="button" data-editor="raw" aria-pressed="false">원본</button></div></div>' +
     '<div class="pscroll" data-editor-host></div></div>';
@@ -53,13 +59,10 @@ export const renderNote: Render = async (host, ctx, ref) => {
   shell.querySelector('[data-expand-issue]')?.addEventListener('click', () => showIssuePage(ctx, issue), { signal: abort.signal });
   input.disabled = true;
   let cleanup = () => {};
-  let flush = () => note ? flushColumnEditor(editor) : flushEditor(editor);
+  const flush = () => note ? flushColumnEditor(editor) : flushEditor(editor);
   async function mount(current:string) {
     if (!note) return mountEditor(editor, ctx, current);
-    if (note.page !== 'html') return mountColumnEditor(editor, ctx, current);
-    const html = await mountHtml(editor,ctx,current,note.id);
-    flush = html.save;
-    return html.dispose;
+    return mountColumnEditor(editor, ctx, current);
   }
   input.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229) return;
@@ -107,7 +110,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   cleanup = await mount(savedPath);
   input.disabled = false;
   const observer = new MutationObserver(updateMeta);
-  if (status && note?.page !== 'html') observer.observe(status, { childList: true });
+  if (status) observer.observe(status, { childList: true });
   const unsubscribe = ctx.data.subscribe(changed => { if (changed === savedPath && meta.isConnected) updateMeta(); });
   updateMeta();
   const unwatch = note && watchNote(ctx.data, {path:()=>savedPath, flush:()=>flush()});

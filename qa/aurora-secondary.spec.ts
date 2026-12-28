@@ -195,10 +195,11 @@ for (const mode of ['dark', 'light']) test('Aurora secondary visual · ' + mode 
       const note = main.locator('.mi-note');
       await expect(note.frameLocator('iframe').frameLocator('iframe').locator('h2')).toContainText('TSV Reveal');
       await shot('htmlPage');
-      await note.locator('[data-html="원본"]').click();
-      await expect(note.locator('[data-html="원본"]')).toHaveAttribute('aria-pressed', 'true');
-      await note.locator('[data-html="보기"]').click();
-      await expect(note.locator('[data-html="보기"]')).toHaveAttribute('aria-pressed', 'true');
+      await nav.locator('[data-node="' + html + '"]').click({button:'right'});
+      await page.getByRole('menuitem',{name:'수정',exact:true}).click();
+      await expect(note.getByLabel('HTML 원본')).toBeVisible();
+      await note.getByRole('button',{name:'완료',exact:true}).click();
+      await expect(note.locator('iframe')).toBeVisible();
 
       const product = nav.locator('[data-toggle][aria-expanded=false]').filter({ hasText: 'DEMO-HBM12' });
       if (await product.count()) await product.first().click();

@@ -5,6 +5,7 @@ import { dirname, extension, isBranch, noteBranchPaths, nodeKey, sameNoteDisplay
 import { boardPath, parseBoard, type BoardScope } from '../core/structure/boards';
 import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry } from '../data/folderNotes';
+import { showFileDrop } from './fileDrop';
 import { showPageMenu, showNewPage } from './pageMenu';
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from '../ui/icons';
 import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
@@ -142,6 +143,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   const planCounts = new Map<string, { count: number; ready: number }>();
   let active = true;
   let dragging: Node | undefined;
+  let dropped = '';
+  let expandTimer: ReturnType<typeof setTimeout> | undefined;
   let highlighted: {row: HTMLElement; zone: Zone} | undefined;
   const remembered = data.state<BoardSelection>('structureBoards', {});
   let boardScope: BoardScope = remembered.scope === 'department' ? 'department' : 'personal';
@@ -350,7 +353,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const row = treeRow(depth, glyph,
       titles[node.path] || node.name, `data-node="${esc(node.path)}"${folder && (node.note || node.file) ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
       folder, open.has(node.path), esc(tag), node.note?.id);
-    return '<div class="mi-tree-line">' + (node.note && ctx.selection.note === node.note.id ? row.replace('class="tr"', 'class="tr on"') : row) + (node.file === node.path ? '' : childTool(node.path)) + '</div>';
+    const selected = dropped ? dropped === node.path : node.note && ctx.selection.note === node.note.id;
+    return '<div class="mi-tree-line">' + (selected ? row.replace('class="tr"', 'class="tr on"') : row) + (node.file === node.path ? '' : childTool(node.path)) + '</div>';
   };
 
   function paintNotes() {
@@ -459,6 +463,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (d.date) ctx.open('day', d.date);
     if (d.toggle) toggle(d.toggle);
     if (d.node) {
+      if (dropped) { dropped = ''; previous = -1; paintNotes(); }
       const node = nodes.get(d.node);
       if (node && isBranch(node) && (event.target as Element).closest('.tw')) toggle(d.node);
       else if (node?.file) ctx.openFile(node.file);
@@ -499,9 +504,25 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     }
   }
   function clear() {
+    clearTimeout(expandTimer);
     if (!highlighted) return;
     highlighted.row.classList.remove(`drop-${highlighted.zone}`);
     highlighted = undefined;
+  }
+  const external = (event:DragEvent) => !dragging && event.dataTransfer?.types.includes('Files');
+  function leave(event:DragEvent) {
+    if (!highlighted?.row.contains(event.relatedTarget as HTMLElement | null)) clear();
+  }
+  function focusDrop(path:string) {
+    if (!active) return;
+    rebuild();
+    if (!nodes.has(path)) return;
+    const note = nodes.get(path)?.note;
+    if (note) ctx.select({note:note.id});
+    dropped = note ? '' : path;
+    previous = -1;
+    paintNotes();
+    focusAt('',path);
   }
   function hit(event:DragEvent, row:HTMLElement) {
     const rect = row.getBoundingClientRect();
@@ -511,19 +532,43 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   function over(event: DragEvent) {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
-    if (!row || !dragging || !target || target === dragging) return clear();
+    if (!row || !target || target === dragging || (!dragging && !external(event))) return clear();
     event.preventDefault();
+    if (external(event)) {
+      event.stopPropagation();
+      event.dataTransfer!.dropEffect = 'copy';
+    }
+    const bounds = body.getBoundingClientRect();
+    if (event.clientY < bounds.top + height) body.scrollTop -= height;
+    else if (event.clientY > bounds.bottom - height) body.scrollTop += height;
     const zone = hit(event, row);
     if (highlighted?.row === row && highlighted.zone === zone) return;
     clear();
     row.classList.add(`drop-${zone}`);
     highlighted = {row, zone};
+    if (zone === 'in' && isBranch(target) && !open.has(target.path)) {
+      expandTimer = setTimeout(()=>{ if (!open.has(target.path)) toggle(target.path); },600);
+    }
   }
   function drop(event: DragEvent) {
     clear();
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
-    if (!row || !target || !dragging) return;
+    if (!row || !target) return;
+    if (external(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const place = hit(event,row);
+      const siblings = nodes.get(dirname(target.path))!.children;
+      const prior = place === 'b' ? siblings[siblings.indexOf(target)-1] : undefined;
+      const label = prior ?? target;
+      const where = place === 'in' ? ' 아래에' : place === 'b' && !prior ? ' 앞에' : ' 다음에';
+      row.focus({preventScroll:true});
+      showFileDrop(host,ctx,event.dataTransfer!,target.path,place,
+        '‹'+(titles[label.path] || label.name)+'›'+where+' 넣어요.',focusDrop);
+      return;
+    }
+    if (!dragging) return;
     const source = dragging;
     dragging = undefined;
     event.preventDefault();
@@ -636,6 +681,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   host.addEventListener('keydown', key);
   host.addEventListener('contextmenu', menu);
   host.addEventListener('dragover', over);
+  host.addEventListener('dragleave', leave);
   host.addEventListener('drop', drop);
   host.addEventListener('dragend', end);
   return () => {
@@ -651,6 +697,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     host.removeEventListener('keydown', key);
     host.removeEventListener('contextmenu', menu);
     host.removeEventListener('dragover', over);
+    host.removeEventListener('dragleave', leave);
+    clear();
     host.removeEventListener('drop', drop);
     host.removeEventListener('dragend', end);
   };

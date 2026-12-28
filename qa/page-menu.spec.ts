@@ -106,7 +106,8 @@ test('page dialog · preview, cancel, note, HTML and editable table', async ({},
       await button(p,kind).click();
       await button(p,'만들기').click();
       await expect(dialog(p)).toHaveCount(0);
-      await expect(note(p).locator('[data-note-title]')).toHaveValue(title);
+      if (kind==='HTML') await expect(note(p).locator('iframe')).toBeVisible();
+      else await expect(note(p).locator('[data-note-title]')).toHaveValue(title);
     };
     await nav(p).locator('[data-action=newpage]').click();
     await button(p,'폴더 지정').click();
@@ -123,8 +124,8 @@ test('page dialog · preview, cancel, note, HTML and editable table', async ({},
     await right(p,'새 묶음.md');
     await command(p,'새 하위 페이지').click();
     await create('내부 화면','HTML');
-    await expect(note(p)).toContainText('아직 내용이 없는 HTML 페이지예요.');
-    await note(p).getByRole('button',{name:'원본',exact:true}).click();
+    await right(p,'새 묶음/내부 화면.md');
+    await command(p,'수정').click();
     await expect(note(p).getByLabel('HTML 원본')).toBeVisible();
     expect(await readFile(join(vault,root,'새 묶음/내부 화면.md'),'utf8')).toContain('mi_page: "html"');
     await right(p,'새 묶음');

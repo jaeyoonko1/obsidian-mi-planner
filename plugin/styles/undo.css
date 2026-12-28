@@ -8,8 +8,8 @@ body > .mi-root.mi-notices {
   height: auto;
   max-height: 50vh;
   overflow: auto;
-  padding: 1em;
-  margin-bottom: -1em;
+  padding: 3em;
+  margin-bottom: -3em;
   align-items: center;
   gap: calc(var(--jr-u) * 8);
   background: transparent;

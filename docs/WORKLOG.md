@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-28 · WP-63 · 0.8.1 HTML 끌어 넣기와 전체 보기
+
+- 끌어 넣기는 `views/fileDrop.ts`(창)와 `data/treeDrop.ts`(복사, 대조, 휴지통, 되돌리기)에 있다. 자리는 기존 노트 끌기 계산을 쓴다. HTML은 `views/htmlFrame.ts`(이중 sandbox, 저장소 대체, 단축키 전달), `views/htmlPage.ts`(보기, 수정, F11), `data/html.ts`(저장값과 인코딩)로 나눴다. [계획](superpowers/plans/2026-12-28-html-drop-view.md) · [결정 O-55](decisions.md)
+- Windows에서는 렌더러의 `shell.trashItem`이 실패한다. `electron.remote`로 메인 프로세스에서 부른다.
+- Obsidian의 `vault.read()`는 BOM을 떼고 `process()`는 붙여서 준다. 저장 비교는 BOM을 빼고 하고 파일의 BOM은 남긴다.
+- 검증: 타입 검사와 단위·Chromium 596건 통과. 격리 Obsidian 1.13.7에서 `tree-drop`, `html-view`, `ppt-drop`과 영향받는 기존 시험 43건 통과. 합성 파일로 실제 휴지통 이동과 되돌리기를 확인했다. 탐색기에서 손으로 끄는 동작, 팝아웃 창, 300MB 파일, 네트워크 드라이브는 미실행이다.
+
 ## 2026-12-28 · WP-62 · 0.8.0 일지 한 화면
 
 - 일지는 `views/journal.ts`(막대, 보기 전환), `journalDays.ts`(일·주), `month.ts`, `todayTasks.ts`가 맡는다. 움직임은 `ui/spring.ts`, `ui/pageMotion.ts`, `views/journalMotion.ts`에 있다. [설계](superpowers/specs/2026-12-27-journal-apple.md) · [계획](superpowers/plans/2026-12-27-journal-apple.md) · [결정 O-54](decisions.md)

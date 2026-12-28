@@ -69,7 +69,8 @@ export function noteTree(notes: Iterable<Note>, order: FolderOrder, tree?: {file
       node.note = note;
       node.order = order[node.path] ?? note.order;
     } else {
-      const node = { path: note.path, name: note.title, note, children: [], order: note.order };
+      // A raw Markdown import can acquire metadata after the binary write.
+      const node = { path: note.path, name: note.title, note, children: [], order: order[note.path] ?? note.order };
       folder(dirname(note.path)).children.push(node);
       nodes.set(note.path, node);
     }

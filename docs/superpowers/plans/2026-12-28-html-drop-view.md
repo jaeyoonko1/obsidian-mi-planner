@@ -19,5 +19,5 @@
 5. EUC-KR 또는 BOM이 있는 HTML을 보고 수정해도 원본이 깨지지 않는다.
 
 ## 작업
-- [ ] M: 트리로 끌어 넣기 (`views/navigator.ts`, 새 `views/fileDrop.ts`, 단위 시험, `qa/tree-drop.spec.ts`)
-- [ ] N: HTML 보기, 수정, F11, 저장소 (`views/htmlPage.ts`, `host.ts`의 `HtmlFileView`, `views/pageMenu.ts`, 단위 시험, `qa/html-view.spec.ts`)
+- [x] M: 트리로 끌어 넣기 (`views/navigator.ts`, 새 `views/fileDrop.ts`, 단위 시험, `qa/tree-drop.spec.ts`)
+- [x] N: HTML 보기, 수정, F11, 저장소 (`views/htmlPage.ts`, `host.ts`의 `HtmlFileView`, `views/pageMenu.ts`, 단위 시험, `qa/html-view.spec.ts`)

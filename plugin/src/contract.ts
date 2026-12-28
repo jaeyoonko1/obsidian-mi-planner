@@ -15,8 +15,12 @@ export interface Step { [key:string]:string; id:string; code:string; name:string
 export interface Level { key:string; name:string; icon:string; color:string; rank:number }
 export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
 export type Write = {path:string; text:string; expected:string|null} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
-export interface TreeMove { from:string; to:string; create?:string }
+export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
+export interface DropResult { path:string; warning?:string; undo():Promise<void> }
+export type TreeDrop = (ctx:Context,source:{name:string;path:string},target:string,
+  zone:import('./core/noteTree').Zone,copy:boolean)=>Promise<DropResult>;
 interface TreeFiles {
+ drop:TreeDrop;
  files:ReadonlySet<string>;
  folders:ReadonlySet<string>;
  setPresentationGuard(flush:(path:string)=>Promise<void>):void;
@@ -33,6 +37,12 @@ export interface RecentFile {
  id:string; path:string; kind:RecentKind; title:string; recent:number; mtime:number;
 }
 export interface Data {
+ html: {
+   get(key:string):Promise<Record<string,string>>;
+   set(key:string,values:unknown):void;
+   flush(key?:string):Promise<void>;
+ };
+ readHtml(path:string):Promise<Uint8Array>;
  recentFiles(limit:number, kind?:RecentKind):RecentFile[];
  listBoardIds():Promise<string[]>;
  reviewBoardViews():Promise<boolean>;
@@ -55,6 +65,7 @@ export interface Data {
 export interface Context {
  readonly officeEnabled?:boolean;
  filePath?(file:File):string;
+ trashItem?(path:string):Promise<void>;
  office?: {
    open(path:string):Promise<void>;
    create(folder:string,title?:string,template?:string):Promise<string>;
@@ -64,6 +75,9 @@ export interface Context {
  data:Data; today:string; me:string; selection:Selection;
  open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;
  openFile(path:string,external?:boolean):void;
+ htmlAction(path:string,action:'edit'|'reload'):void;
+ activeHtml(host:HTMLElement):boolean;
+ htmlTab(previous:boolean):void;
  refresh():void; notify(message:string):void; action(name:string,ref?:string):void;
  levels():Level[];
  createIssue(fields:Partial<Issue>):Promise<Issue>;

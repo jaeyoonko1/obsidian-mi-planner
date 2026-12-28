@@ -136,6 +136,7 @@ The editor cannot open legacy `.ppt` files or files protected by a password or D
 - **Kanban** — Status columns, work-in-progress (WIP) warnings, swimlanes, quick filters, and drag or keyboard moves.
 - **Inline issue creation** — Use **+ 이슈 만들기** (Create issue) in lists, on boards, and in details, or **이슈 추가** (Add issue) in Structure. Create child issues in details and organize issues with assignees and labels.
 - **Day, week, and month journal** — Switch views on one page. Turn a journal line into a task and manage planned dates and deadlines separately.
+- **HTML and file drop** — Drop HTML, PPT, or PDF files from Windows Explorer anywhere in the note tree. HTML fills the tab and keeps the values it saves.
 - **Structure** — View the same issues on multiple boards using hierarchies, groupings, or manual placement.
 - **Product Plans and Steps** — Preview and import Excel data, edit steps in a table, and see their linked issues.
 - **Note editor** — Manage child notes, images, formatting, and links. The `[[` link suggestions and **Ctrl+F** results update during Korean IME composition.

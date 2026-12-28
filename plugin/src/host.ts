@@ -1,9 +1,9 @@
 import { miNotice } from './ui/notice';
-import { shell, webUtils } from 'electron';
+import { remote, shell, webUtils } from 'electron';
 import { openExternalLink } from './editor/links';
 import { selectedImageAction } from './editor/LineEditor';
 import { bodyShortcut, canRouteBodyKey, emptyWorkspace, routePaletteKey, trackComposition, workspaceBlocked } from './editor/keys';
-import { FileView, Modal, Scope, ItemView, TextFileView, WorkspaceLeaf, type FileSystemAdapter, type Modifier, type Plugin, type TFile, type ViewState, type ViewStateResult } from 'obsidian';
+import { FileView, Modal, Scope, ItemView, TextFileView, WorkspaceLeaf, type FileSystemAdapter, type Menu, type Modifier, type Plugin, type TFile, type ViewState, type ViewStateResult } from 'obsidian';
 import { dismissUndo, undoToast } from './ui/undoToast';
 import { closeWithMotion, openWithMotion } from './ui/motion';
 import { pageMotion } from './ui/pageMotion';
@@ -27,7 +27,7 @@ import { renderJournal } from './views/journal';
 import { journalPlace, restoredJournal } from './views/journalDays';
 import { showIssuePage } from './views/pageMenu';
 import { renderNavigator, updateNavigator } from './views/navigator';
-import { htmlFrame } from './views/htmlPage';
+import { mountHtml, htmlCommand } from './views/htmlPage';
 import { inNoteTree, isPresentation } from './core/noteTree';
 import { noteIcon, noteIconChanged, paintNoteIcon } from './ui/icons';
 import { renderNote } from './views/note';
@@ -276,6 +276,11 @@ class MiView extends ItemView {
   }
 }
 
+function htmlMenu(menu:Menu,content:HTMLElement,path:string) {
+  menu.addItem(item=>item.setTitle('수정').setIcon('pencil').onClick(()=>htmlCommand(content,path,'edit')));
+  menu.addItem(item=>item.setTitle('새로고침').setIcon('refresh-cw').onClick(()=>htmlCommand(content,path,'reload')));
+}
+
 class MiFileView extends TextFileView {
   private ref = '';
   private document = '';
@@ -315,6 +320,11 @@ class MiFileView extends TextFileView {
     this.mount.show(this.currentRef());
     this.syncTab();
   }
+  override onPaneMenu(menu:Menu,source:string) {
+    super.onPaneMenu(menu,source);
+    const note = this.kind==='note' && this.host.ready && this.host.context.data.notes.get(this.currentRef());
+    if (note && note.page==='html') htmlMenu(menu,this.contentEl,note.path);
+  }
   getViewData(): string { return this.document; }
   setViewData(data: string): void { this.document = data; }
   clear(): void { this.document = ''; }
@@ -327,29 +337,42 @@ class MiFileView extends TextFileView {
 const htmlFileType = 'mi-html-file';
 class HtmlFileView extends FileView {
   private request = 0;
+  private cleanup?:()=>void;
   constructor(leaf:WorkspaceLeaf, private readonly host:NativeHost) {
     super(leaf);
-    this.contentEl.addClass('mi-root');
+    this.contentEl.addClass('mi-root','mi-host-content');
   }
   getViewType() { return htmlFileType; }
   getIcon() { return 'code'; }
   canAcceptExtension(ext:string) { return /^html?$/i.test(ext); }
+  override onPaneMenu(menu:Menu,source:string) {
+    super.onPaneMenu(menu,source);
+    if(this.file)htmlMenu(menu,this.contentEl,this.file.path);
+  }
   async onLoadFile(file:TFile) {
     const request = ++this.request, path = file.path;
     if (!this.host.ready) return;
     try {
       if (!inNoteTree(path) || !this.canAcceptExtension(file.extension)) throw Error('HTML 파일 위치를 확인하세요.');
-      const source = await this.host.context.data.read(path);
-      if (request !== this.request || file.path !== path) return;
-      if (source === null) throw Error('HTML 파일을 찾을 수 없어요.');
-      this.contentEl.replaceChildren(htmlFrame(this.contentEl.ownerDocument,path,source,true));
+      this.cleanup?.();
+      this.cleanup=undefined;
+      const wrapper=this.contentEl.ownerDocument.createElement('div');
+      this.contentEl.replaceChildren(wrapper);
+      const dispose=await mountHtml(wrapper,this.host.context,path,undefined,file);
+      if(request!==this.request)dispose();
+      else this.cleanup=dispose;
     } catch (error) {
       if (request !== this.request) return;
       console.error('MI Planner could not load the HTML file.', error);
       this.contentEl.textContent = 'HTML을 읽지 못했어요. 파일 위치와 읽기 권한을 확인하세요.';
     }
   }
-  async onUnloadFile() { this.request++; this.contentEl.empty(); }
+  async onUnloadFile() {
+    this.request++;
+    this.cleanup?.();
+    this.cleanup=undefined;
+    this.contentEl.empty();
+  }
 }
 
 type Hotkey = { modifiers: Modifier[]; key: string };
@@ -407,10 +430,15 @@ export class NativeHost {
       },
       get officeEnabled() { return options.settings().officeEnabled; },
       filePath: file => webUtils?.getPathForFile?.(file) || (file as File & {path?:string}).path || '',
+      // The renderer's own shell.trashItem fails on Windows (no COM there).
+      trashItem: remote && (path => remote!.shell.trashItem(path)),
       get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
       open: (kind: Kind, ref?: string): ReturnType<Context['open']> => host.run(host.open(kind, ref)),
       source: (path: string) => void host.run(host.source(path)),
       openFile: (path:string,external?:boolean) => void host.run(host.openFile(path,external)),
+      htmlAction: (path,action) => void host.run(host.htmlAction(path,action)),
+      activeHtml: root => !!host.app.workspace.activeLeaf?.view.containerEl.contains(root),
+      htmlTab: previous => { host.app.commands?.executeCommandById(previous?'workspace:previous-tab':'workspace:next-tab'); },
       select: (selection: Selection) => host.select(selection),
       refresh: () => host.refresh(),
       notify: (message: string) => { miNotice(message); },
@@ -631,7 +659,9 @@ export class NativeHost {
     });
     // A rebuilt index has new subscriptions. Ordinary date refreshes keep the editors alive.
     for (const mount of this.mounts) mount.redraw(true);
-    this.refreshHtmlFiles();
+    for (const {view} of this.app.workspace.getLeavesOfType(htmlFileType)) {
+      if (view instanceof HtmlFileView && view.file) void view.onLoadFile(view.file);
+    }
     this.paintStatus();
   }
 
@@ -760,9 +790,25 @@ export class NativeHost {
     await data.remember('lastView',{kind,ref:isBoardRequest(kind, ref) ? '' : ref, journal: this.lastJournal});
   }
 
-  private refreshHtmlFiles(paths?:ReadonlySet<string>) {
-    for (const {view} of this.app.workspace.getLeavesOfType(htmlFileType)) {
-      if (view instanceof HtmlFileView && view.file && (!paths || paths.has(view.file.path))) void view.onLoadFile(view.file);
+  private async htmlAction(path:string,action:'edit'|'reload') {
+    const {workspace}=this.app;
+    const type=/\.html?$/i.test(path)?htmlFileType:viewType('note');
+    const find=()=>{
+      const leaves=workspace.getLeavesOfType(type).filter(leaf=>leaf.getViewState().state?.file===path);
+      const recent=workspace.getMostRecentLeaf();
+      return recent && leaves.includes(recent) ? recent : leaves[0];
+    };
+    let leaf=find();
+    if(leaf){
+      await workspace.revealLeaf(leaf);
+      workspace.setActiveLeaf(leaf,{focus:true});
+    }else{
+      if(type===htmlFileType)await this.openFile(path);
+      else await this.open('note',this.refForPath('note',path));
+      leaf=find();
+    }
+    if(leaf?.getViewState().state?.file===path && (leaf.view instanceof MiFileView || leaf.view instanceof HtmlFileView)) {
+      htmlCommand(leaf.view.contentEl,path,action);
     }
   }
 
@@ -995,7 +1041,6 @@ export class NativeHost {
       const paths = this.pendingPaths;
       this.pendingPaths = new Set();
       for (const mount of this.mounts) mount.refreshNavigator(paths);
-      this.refreshHtmlFiles(paths);
       this.paintStatus();
       for (const mount of this.mounts) mount.followMovedNote();
       if (this.selection.note) this.refresh('inspector');
@@ -1283,6 +1328,7 @@ export class NativeHost {
   }
 
   dispose(): void {
+    if(this.ready)void this.context.data.html.flush();
     this.disposed = true;
     this.closePeek(false);
     dismissUndo(this.context);

@@ -187,7 +187,7 @@
       padding: 0;
     }
   }
-  .mi-root .mi-day [data-editor-host] .le, .mi-root .mi-html :is(iframe, textarea) {
+  .mi-root .mi-day [data-editor-host] .le {
     border: var(--mi-inset-border);
     border-radius: var(--mi-r-surface);
   }
@@ -201,13 +201,7 @@
     margin: var(--mi-px-10) var(--mi-pad);
     background: var(--mi-inset-panel);
   }
-  .mi-root .mi-html { padding-inline: var(--mi-pad); }
-  .mi-root .mi-note .mi-note-info .tb [data-html="status"] { margin-inline-end: auto; }
-  .mi-root .mi-note .mi-note-info .tb button[data-html][aria-pressed="true"] {
-    background: var(--mi-seg-fill);
-    color: var(--mi-seg-ink);
-    box-shadow: var(--mi-segment-shadow);
-  }
+
 
 
   body dialog.mi-root.mi-product-dialog {

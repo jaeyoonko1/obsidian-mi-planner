@@ -12,6 +12,9 @@ import { replaceFrontmatter, splitDocument } from '../src/data/document';
 import { BodySearch, saveReplacement } from '../src/editor/findDocuments';
 import { PLAN_COLUMNS } from '../src/core/plan/table';
 import { sha256 } from '../src/core/hash';
+import { fileDrop } from '../src/data/treeDrop';
+import { Store } from '../src/data/store';
+import { resolve } from 'node:path';
 
 const yaml = { parse: JSON.parse, stringify: JSON.stringify };
 const issuePath = 'MI/이슈/T-0001.md';
@@ -61,6 +64,10 @@ function fixture(initial: Record<string, string> = {}) {
       files.set(path, result);
       return result;
     },
+    rename: async (from:string,to:string) => {
+      requireInternal(from); requireInternal(to);
+      assert.ok(!files.has(to)); files.set(to,read(from)); files.delete(from);
+    },
     trashSystem: async () => false,
     trashLocal: async (path: string) => { requireInternal(path); removed.set(path, read(path)); files.delete(path); },
   };
@@ -82,7 +89,9 @@ function fixture(initial: Record<string, string> = {}) {
         folders.delete(path);
       },
       getMarkdownFiles: () => [...files.keys()].filter(path => !hide(path) && path.endsWith('.md')).map(abstract),
-      read: async ({ path }: { path: string }) => (requireVisible(path), read(path)),
+      // Obsidian drops a BOM here but not in process().
+      read: async ({ path }: { path: string }) => (requireVisible(path), read(path).replace(/^\ufeff/, '')),
+      readBinary: async ({path}:{path:string})=>new TextEncoder().encode(read(path)).buffer,
       createFolder: async (path: string) => { requireVisible(path); folders.add(path); return {path,children:[]}; },
       create: async (path: string, text: string) => {
         requireVisible(path);
@@ -245,6 +254,17 @@ test('Hidden adapter-only state persists, merges external keys and supports boar
   assert.equal((await setup.setup()).state('old', false), true);
 });
 
+test('Saving and undoing a file with a BOM keeps the BOM', async t => {
+  const original = '\ufeff첫 줄\r\n';
+  const setup = fixture({ [journalPath]: original });
+  const data = await setup.setup();
+  t.after(setup.close);
+  await data.commit('일지 편집', [{ path: journalPath, text: '고친 줄\r\n', expected: sha256('첫 줄\r\n') }]);
+  assert.equal(setup.files.get(journalPath), '\ufeff고친 줄\r\n');
+  await data.undo();
+  assert.equal(setup.files.get(journalPath), original);
+});
+
 test('Grouped writes roll back and retain the draft when an external write wins the CAS', async t => {
   const original = document(issueFields, '원문');
   const setup = fixture({ [issuePath]: original, [journalPath]: '일지' });
@@ -396,6 +416,146 @@ test('O-27 center and boundaries, body identity, collision names and cycles', ()
 const prefix = 'MI/노트/';
 const text = (id:string,order:number) => document({mi_type:'note',mi_id:id,mi_order:order},id+' body');
 const pair = {[prefix+'A.md']:text('N-0001',1), [prefix+'B.md']:text('N-0002',2), [treePath]:'{}'};
+
+async function dropFixture(t:import('node:test').TestContext, failure='') {
+  const original = Buffer.from([208,207,17,224,0,255]);
+  const name = '자료.pptx', path = resolve('outside',name), base = resolve('vault');
+  const fx = fixture({...pair,[prefix+name]:'11',['기타/'+name]:'22',['MI/첨부/'+name]:'33'});
+  t.after(fx.close);
+  const data = await fx.setup();
+  const disk = new Map([[path,original]]);
+  const calls:string[] = [];
+  const check = (stage:string) => {
+    calls.push(stage);
+    if (stage===failure) throw Error(stage);
+  };
+  const ctx = {data,refresh(){},notify(){},trashItem:async (p:string)=>{
+    check('trash'); assert.equal(p,path); disk.delete(p);
+  }} as unknown as Context;
+  const vault = fx.app.vault;
+  Object.assign(vault.adapter,{getBasePath:()=>base,exists:async (p:string)=>fx.files.has(p)||fx.folders.has(p)});
+  const ids = new Map();
+  Object.assign(vault,{
+    getFileByPath:(path:string)=>{
+      if (!fx.files.has(path)) return null;
+      if (!ids.has(path)) ids.set(path,{path,stat:{size:0,mtime:1}});
+      return ids.get(path);
+    },
+    createBinary:async (p:string,bytes:ArrayBuffer)=>{
+      check('create'); assert.ok(!fx.files.has(p));
+      fx.files.set(p,Buffer.from(bytes).toString('hex')); fx.vaultEvents.emit('create',vault.getFileByPath(p));
+      return vault.getFileByPath(p);
+    },
+    readBinary:async ({path:p}:{path:string})=>{
+      check('readback');
+      const bytes = Buffer.from(fx.files.get(p)!,'hex');
+      if (failure==='hash') bytes[0]++;
+      return Uint8Array.from(failure==='size'?bytes.subarray(1):bytes).buffer;
+    },
+  });
+  if (failure==='order') fx.app.vault.adapter.process = async ()=>{throw Error('order')};
+  const drop = fileDrop(fx.app,new Store(fx.app,()=>{},yaml),{
+    realpath:async p=>{check('resolve');return p},
+    lstat:async ()=>({isFile:()=>failure!=='folder',size:original.length,mtimeMs:1,ino:1,mode:failure==='readonly'?0o444:0o644}),
+    readFile:async p=>{
+      check(!calls.includes('read')?'read':disk.has(p)&&!calls.includes('restore')?'recheck':'verify');
+      if (failure==='changed' && calls.includes('recheck')) disk.set(p,Buffer.alloc(original.length));
+      if (failure==='destination' && calls.includes('recheck')) fx.files.set(prefix+'자료 (2).pptx','00');
+      return Buffer.from(disk.get(p)!);
+    },
+    writeFile:async (p,bytes,options)=>{
+      check('restore'); assert.equal(options.flag,'wx');
+      if (disk.has(p)) throw Error('occupied');
+      disk.set(p,Buffer.from(bytes));
+    },
+  });
+  const put = (copy=false,from=path,target=prefix+'A.md',zone:'a'|'in'='a') =>
+    drop(ctx,{path:from,name},target,zone,copy);
+  const children = () => noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)!),data.tree)
+    .get('MI/노트')!.children.map(n=>n.path);
+  return {fx,disk,calls,put,base,path,name,original,children,ids};
+}
+
+for (const stage of ['resolve','folder','read','create','readback','size','hash','order','recheck','changed','trash','readonly','destination']) {
+  test('tree drop keeps the source on '+stage,async t=>{
+    const f=await dropFixture(t,stage);
+    if (['recheck','changed','trash','readonly','destination'].includes(stage)) {
+      const result=await f.put();
+      assert.ok(result.warning);
+      assert.equal(f.fx.files.get(result.path),stage==='destination'?'00':f.original.toString('hex'));
+    } else await assert.rejects(f.put());
+    assert.equal(f.calls.includes('trash'),stage==='trash');
+    assert.deepEqual(f.disk.get(f.path),stage==='changed'?Buffer.alloc(f.original.length):f.original);
+  });
+}
+test('tree drop same vault undo refuses a replaced file',async t=>{
+  const f=await dropFixture(t);
+  const result=await f.put(false,resolve(f.base,'기타',f.name));
+  f.ids.delete(result.path);
+  f.fx.files.set(result.path,'ff');
+  await assert.rejects(result.undo());
+  assert.equal(f.fx.files.get(result.path),'ff');
+});
+test('tree drop Windows resolves case before deciding whether to rename', {skip:process.platform!=='win32'},async t=>{
+  const f=await dropFixture(t);
+  const result=await f.put(false,resolve(f.base.toUpperCase(),'mi','노트',f.name),prefix+'A.md','in');
+  assert.ok(!f.fx.files.has(prefix+f.name));
+  assert.ok(!f.calls.includes('trash'));
+  await result.undo();
+  assert.equal(f.fx.files.get(prefix+f.name),'11');
+});
+test('tree drop same vault copy leaves the source and undo refuses failed vault trash',async t=>{
+  const f=await dropFixture(t);
+  const from=resolve(f.base,prefix+f.name);
+  f.disk.set(from,f.original);
+  const result=await f.put(true,from);
+  f.fx.app.vault.trash=async()=>{throw Error('trash failed')};
+  await assert.rejects(result.undo());
+  assert.equal(f.fx.files.get(result.path),f.original.toString('hex'));
+  assert.equal(f.fx.files.get(prefix+f.name),'11');
+  assert.ok(!f.calls.includes('trash'));
+});
+test('tree drop raw bytes, numbered names, persisted order and copy undo',async t=>{
+  const f=await dropFixture(t);
+  const first=await f.put(true), second=await f.put(true,f.path,first.path);
+  assert.equal(first.path,prefix+'자료 (2).pptx');
+  assert.equal(f.fx.files.get(prefix+f.name),'11');
+  assert.deepEqual(f.children().slice(0,4),[prefix+'A.md',first.path,second.path,prefix+'B.md']);
+  await second.undo();
+  assert.ok(!f.fx.files.has(second.path));
+  f.fx.files.set(first.path,'ff');
+  await assert.rejects(first.undo());
+  assert.equal(f.fx.files.get(first.path),'ff');
+  assert.ok(!f.calls.includes('trash'));
+});
+for (const stage of ['','occupied','restore','verify','edited']) test('tree drop move undo '+stage,async t=>{
+  const f=await dropFixture(t,stage);
+  const result=await f.put(false,f.path,prefix+'A.md','in');
+  assert.equal(result.path,prefix+'A/'+f.name);
+  assert.ok(!f.disk.has(f.path));
+  if (stage==='occupied') f.disk.set(f.path,Buffer.from('other'));
+  if (stage==='edited') f.fx.files.set(result.path,'ab');
+  if (stage) {
+    await assert.rejects(result.undo());
+    assert.ok(f.fx.files.has(result.path));
+    if (stage==='occupied') assert.equal(f.disk.get(f.path)?.toString(),'other');
+  } else {
+    await result.undo();
+    assert.deepEqual(f.disk.get(f.path),f.original);
+    assert.ok(!f.fx.files.has(result.path));
+    assert.ok(f.fx.files.has(prefix+'A.md'));
+  }
+});
+for (const dir of [prefix,'기타/','MI/첨부/']) test('tree drop same vault rename and undo '+dir,async t=>{
+  const f=await dropFixture(t);
+  const from=dir+f.name;
+  const result=await f.put(false,resolve(f.base,from),prefix+'A.md','in');
+  assert.ok(!f.fx.files.has(from));
+  assert.ok(f.fx.files.has(result.path));
+  await result.undo();
+  assert.ok(f.fx.files.has(from));
+  assert.ok(!f.calls.some(stage=>['create','trash','read'].includes(stage)));
+});
 
 for (const folder of [false,true]) test('WP-41 moving a '+(folder?'folder':'note')+' only writes its order and tree.json',async t=>{
   const source=prefix+(folder?'C':'C.md');
@@ -933,4 +1093,40 @@ test('scoped undo cannot trash a day created by a multi-file move from a differe
   await data.undo(dest);
   assert.equal(await data.read(dest),null);
   assert.equal(await data.read(journalPath),'기존');
+});
+
+test('HTML · adapter storage, draft and legacy state follow tree, undo and native folder rename',async t=>{
+  const path=prefix+'자료/합성.html', initial='\ufeff<p>시작</p>\r\n';
+  const fx=fixture({[path]:initial});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const key=(p:string)=>'MI/.mi/html/'+sha256(p)+'.json';
+  const draft={value:'초안',expected:sha256(initial)};
+  await data.remember('html.draft.'+path,draft);
+  await data.remember('html.state.'+path,{score:1});
+  data.html.set(path,{x:'저장'});
+  await data.html.flush();
+  assert.ok(fx.files.has(key(path)));
+  assert.equal(data.tree!.files.has(key(path)),false);
+  const renamed=await renameEntry(ctx,path,'이동');
+  assert.deepEqual(await data.html.get(renamed),{x:'저장'});
+  assert.deepEqual(data.state('html.draft.'+renamed,null),draft);
+  assert.equal(data.state('html.draft.'+path,null),null);
+  await data.undo();
+  assert.deepEqual(await data.html.get(path),{x:'저장'});
+  const next=prefix+'폴더/합성.html';
+  fx.files.delete(path);fx.files.set(next,initial);
+  fx.vaultEvents.emit('rename',{path:prefix+'폴더',children:[]},prefix+'자료');
+  fx.vaultEvents.emit('rename',{path:next},path);
+  assert.deepEqual(await data.html.get(next),{x:'저장'});
+  assert.deepEqual(data.state('html.state.'+next,null),{score:1});
+  assert.deepEqual(data.state('html.draft.'+next,null),draft);
+  assert.equal(fx.files.has(key(path)),false);
+  assert.equal(fx.files.has(key(renamed)),false);
+  assert.equal(sha256(await data.readHtml(next)),sha256(initial));
+  await data.commit('HTML 원본 편집',[{path:next,text:initial.slice(1)+'변경',expected:sha256(initial.slice(1))}]);
+  assert.ok([...fx.files].some(([file,value])=>file.startsWith('MI/보관/')&&file.endsWith('/'+next)&&value===initial.slice(1)));
+  await assert.rejects(data.commit('HTML 원본 편집',[{path:next,text:'충돌',expected:sha256(initial.slice(1))}]),Conflict);
+  assert.equal(fx.files.get(next),initial+'변경');
 });

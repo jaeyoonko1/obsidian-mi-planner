@@ -70,7 +70,8 @@ function convert(data:Data, from:string, moves:TreeMove[], order:FolderOrder) {
   moves.push({from, to:plan.body, create:plan.created ? plan.folder : undefined});
   if (managed(from)) {
     const note = [...data.notes.values()].find(n => n.path === from);
-    order[plan.folder] = note?.order ?? order[plan.folder] ?? 0;
+    order[plan.folder] = order[from] ?? note?.order ?? order[plan.folder] ?? 0;
+    delete order[from];
   }
   return plan.folder;
 }
@@ -102,36 +103,51 @@ async function noteOrder(data:Data, path:string, order:number):Promise<Write> {
   return {path, fields:{mi_order:order}, expected:sha256(text)};
 }
 
-export async function moveEntry(ctx:Context, source:string, target:string, zone:Zone):Promise<string> {
+interface FilePlacement {
+  create?:(path:string)=>Promise<void>;
+  exists:(path:string)=>Promise<boolean>;
+  apply:NonNullable<Data['tree']>['apply'];
+}
+
+export async function moveEntry(ctx:Context, source:string, target:string, zone:Zone, drop?:FilePlacement):Promise<string> {
   const data = ctx.data, tree = files(data);
-  if (isBody(source) && tree.kind(source) === 'file') source = nodePath(source);
+  if (!drop?.create && (!drop || managed(source)) && isBody(source) && tree.kind(source) === 'file') source = nodePath(source);
   if (isBody(target) && tree.kind(target) === 'file') target = nodePath(target);
   assertMove(source, target);
   await saveOpenNotes(data,source,target);
   const {order, nodes, write} = await snapshot(data);
   const moves:TreeMove[] = [];
-  const file = tree.kind(source) === 'file';
-  if (!tree.kind(source) || !tree.kind(target)) throw new Error('옮길 항목과 대상 경로를 확인하세요.');
+  const file = !!drop?.create || tree.kind(source) === 'file';
+  if ((!drop?.create && !tree.kind(source)) || !tree.kind(target) || (drop && !nodes.has(target)))
+    throw new Error('옮길 항목과 대상 경로를 확인하세요.');
   if (zone === 'in' && tree.kind(target) === 'file' && managed(target) && !nodes.get(target)?.note) zone = 'a';
   const convertTarget = zone === 'in' && tree.kind(target) === 'file';
   const parent = zone !== 'in' ? dirname(target) : convertTarget ? convert(data,target,moves,order) : target;
   assertMove(source, parent);
   const desired = join(parent, basename(source));
-  const path = available(desired, p => (p !== source && !!tree.kind(p)) || moves.some(move => move.to === p)
+  const occupied = new Set<string>();
+  const free = () => available(desired, p => (p !== source && !!tree.kind(p)) || moves.some(move => move.to === p)
+    || occupied.has(p) || (!!drop && file && isBody(p))
     || (!file && !!tree.kind(folderBody(source)) && basename(source) !== basename(p) && !!tree.kind(join(source, basename(p)+'.md'))), file);
-  addMove(data, moves, source, path);
+  let path = free();
+  while (drop && path !== source && await drop.exists(path)) {
+    occupied.add(path);
+    path = free();
+  }
+  if (!drop?.create) addMove(data, moves, source, path);
   const siblings = (nodes.get(parent)?.children ?? []).filter(n => n.path !== source);
   const offset = zone === 'in' ? siblings.length : siblings.findIndex(n=>n.path === target) + Number(zone === 'a');
-  const next = remap(order, source, path);
+  const next = drop?.create ? order : remap(order, source, path);
   const src = nodes.get(source);
   // A reorder has no native rename step to run the store's save guard.
   if (path === source && file && isPresentation(source)) await ctx.office?.flush(source);
-  const markdown = file && !!src?.note;
-  const children = siblings.map(n => ({path:n.path, markdown:n.note?.path === n.path, order:n.order}));
+  const markdown = file && !!src?.note && order[source] === undefined;
+  const children = siblings.map(n => ({path:n.path, markdown:n.note?.path === n.path && order[n.path] === undefined, order:n.order}));
   children.splice(offset, 0, {path, markdown, order:src?.order ?? -1});
   const value = offset >= 0
     ? between(children[offset-1]?.order, children[offset+1]?.order) : undefined;
-  await tree.apply(moves, async () => {
+  await (drop?.apply ?? tree.apply)(moves, async () => {
+    await drop?.create?.(path);
     const writes:Write[] = [];
     if (managed(source) && !managed(path)) for (const key of Object.keys(next)) {
       if (key === path || key.startsWith(path+'/')) delete next[key];

@@ -137,6 +137,10 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
     const items: Item[] = [
       { title: '열기', glyph: 'file', hint: 'Enter', run: async () => (await liveRow()).click() },
     ];
+    const html = note?.page==='html' ? note.path : file && /\.html?$/i.test(file) ? file : undefined;
+    if (html) items.push(
+      {title:'수정',glyph:'pen',run:()=>ctx.htmlAction(html,'edit')},
+      {title:'새로고침',glyph:'undo',run:()=>ctx.htmlAction(html,'reload')});
     if (file) items.push({ title: '기본 앱으로 열기', glyph: 'open', run: () => ctx.openFile(file,true) });
     if (!leaf) items.push(
       { title: '새 하위 노트', glyph: 'plus', run: () => newChild(ctx, path) },

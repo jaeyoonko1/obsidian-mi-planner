@@ -10,7 +10,9 @@ import { issueMetadata, issueFromFrontmatter, noteFromFrontmatter, planFromFront
 import { assertVaultPath, Conflict } from './conflict';
 import { splitDocument, type Yaml } from './document';
 import { Plans } from './plans';
+import { HtmlStorage } from './html';
 import { Store } from './store';
+import { fileDrop } from './treeDrop';
 import { inNoteTree, isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
 
 const STATE = 'MI/.mi/state.json';
@@ -111,6 +113,24 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     if (indexable(path) && !disposed) scheduleSnapshot();
     notify(path);
   }, yaml, historyNotice);
+  const html = new HtmlStorage(store,historyNotice,(from,to)=>store.enqueueState(async()=>{
+    const prefixes=['html.draft.','html.state.'];
+    if (!prefixes.some(prefix=>prefix+from in state || prefix+to in state)) return;
+    const move=(record:RecordFields)=>{
+      for (const prefix of prefixes) {
+        if (prefix+from in record) record[prefix+to]=record[prefix+from];
+        else delete record[prefix+to];
+        delete record[prefix+from];
+      }
+      return record;
+    };
+    await store.updateInternal(STATE,latest=>{
+      if (!object(latest)) throw Error('저장된 설정의 형식을 확인하세요.');
+      return move(latest);
+    });
+    move(state);
+  }));
+  if (app.workspace) plugin.registerEvent(app.workspace.on('quit',tasks=>tasks.add(()=>html.flush())));
   const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
   const main = app.workspace?.containerEl?.ownerDocument.defaultView ?? undefined;
 
@@ -364,6 +384,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }));
   plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
     const folder = 'children' in file;
+    // Obsidian can also emit a child event after reindexing the renamed folder.
+    if (folder || files.has(oldPath)) void html.rename(oldPath,file.path,folder ? files : undefined);
     if (folder) indexTree();
     else {
       decks.delete(oldPath);
@@ -423,6 +445,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     disposed = true;
     listeners.clear();
     clearTimeout(cacheTimer);
+    void html.flush();
     planStore.flushAll();
   });
 
@@ -482,7 +505,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   workspaceYaml.set(issues, yaml);
   const pendingCopies = new Set<string>();
   return {
-    issues, notes, plans, journals,
+    issues, notes, plans, journals, html,
+    readHtml: path => store.enqueue(()=>store.readHtml(path)),
     presentationPaths: () => decks.keys(),
     recentFiles(limit, filter) {
       const top: RecentFile[] = [];
@@ -527,6 +551,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     },
     tree: {
       files, folders,
+      drop: fileDrop(app,store),
       setPresentationGuard: flush => { store.flushPresentations = flush; },
       trashBranch: (path, files, order) => store.trashBranch(path, files, order),
       kind: path => app.vault.getFolderByPath(path) ? 'folder' : app.vault.getFileByPath(path) ? 'file' : undefined,

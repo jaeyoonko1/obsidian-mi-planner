@@ -54,6 +54,8 @@ function hidden(path: string): boolean {
   return path.split('/').some(part => part.startsWith('.'));
 }
 
+const bare = <T extends string | null>(text: T) => (text?.startsWith('\ufeff') ? text.slice(1) : text) as T;
+
 export class Store {
   private queue = Promise.resolve();
   flushPresentations?: (path:string) => Promise<void>;
@@ -119,6 +121,23 @@ export class Store {
         }
       }
     }
+  }
+
+  async moveInternal(from:string,to:string):Promise<void> {
+    const {adapter} = this.app.vault;
+    if (!hidden(from) || !hidden(to)) throw Error('내부 저장 경로를 확인하세요.');
+    assertVaultPath(from);
+    assertVaultPath(to);
+    // A removed document can leave a stale snapshot at the destination.
+    if (await adapter.exists(to)) await adapter.trashLocal(to);
+    if (await adapter.exists(from)) await adapter.rename(from,to);
+  }
+
+  async readHtml(path:string) {
+    assertVaultPath(path);
+    const file = this.app.vault.getFileByPath(path);
+    if (!file || !inNoteTree(path)) throw Error('HTML 파일을 찾을 수 없어요. 트리에서 다시 여세요.');
+    return new Uint8Array(await this.app.vault.readBinary(file));
   }
 
   async saveInternal(path: string, value: unknown): Promise<void> {
@@ -210,9 +229,10 @@ export class Store {
       // Some desktop builds resolve without a boolean even after moving the file.
       if (!removed && (this.app.vault.getFileByPath(path) || await this.app.vault.adapter.exists(path))) throw new Error(`휴지통 이동을 확인하세요. (${path})`);
     } else {
+      // Obsidian's read() drops a leading BOM but process() passes it through.
       await this.app.vault.process(file, current => {
-        assertExact(path, before, current);
-        return after;
+        assertExact(path, bare(before), bare(current));
+        return current.startsWith('\ufeff') ? '\ufeff' + bare(after) : after;
       });
     }
   }
@@ -253,12 +273,12 @@ export class Store {
       }
     };
     if (write.expected !== undefined) {
-      return this.app.vault.process(file, current => {
-        assertExact(write.path, before, current);
+      return bare(await this.app.vault.process(file, current => {
+        assertExact(write.path, bare(before), bare(current));
         const fields = { ...snapshot };
         patch(fields);
         return replaceFrontmatter(current, fields, this.yaml);
-      });
+      }));
     }
     assertExact(write.path, before, await this.app.vault.read(file));
     await this.app.fileManager.processFrontMatter(file, (fields: Record<string, unknown>) => {
@@ -391,8 +411,10 @@ export class Store {
       const {from, to, create} = move;
       const src = reverse ? to : from, dst = reverse ? from : to;
       for (const path of [src, dst, ...(create ? [create] : [])]) {
+        const attachment = move.importAttachment && path === from && from.startsWith('MI/첨부/') &&
+          inNoteTree(to) && vault.getFileByPath(src);
         if (path.split('/').some(part => !part || part.startsWith('.')) || /[\\:\x00-\x1f]/.test(path)
-          || /^MI\/(보관|첨부)\//.test(path)) throw new Error('노트 경로를 확인하세요.');
+          || (!attachment && /^MI\/(보관|첨부)\//.test(path))) throw new Error('노트 경로를 확인하세요.');
       }
       await this.flushPresentations?.(src);
       const file = vault.getAbstractFileByPath(src);
@@ -431,9 +453,11 @@ export class Store {
     } finally { this.relocating = false; }
   }
 
-  treeCommit(moves: TreeMove[], writes: () => Promise<Write[]>): Promise<void> {
+  treeCommit(moves: TreeMove[], writes: () => Promise<Write[]>, capture?:(undo:()=>Promise<void>)=>void): Promise<void> {
     return this.enqueue(() => this.relocate(moves, false, async () => {
+      const prior = this.past.at(-1);
       await this.commitQueued('노트 트리 편집', await writes(), moves);
+      if (capture && prior !== this.past.at(-1)) capture(this.captureUndo()!.run);
     }));
   }
 
