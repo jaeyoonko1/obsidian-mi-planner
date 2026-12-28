@@ -874,19 +874,23 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
   font-variant-numeric: tabular-nums;
 }
 /* The journal grid menu owns these controls. Keep the live status in the document. */
+.mi-root .mi-jr .mi-editor .le .note-table { position: relative; padding-bottom: 1.2em; }
 .mi-root .mi-jr .le .note-table-tools { padding: 0; }
+.mi-root .mi-jr .le .note-table-status {
+  position: absolute; bottom: 0; right: 0; z-index: 1; pointer-events: none;
+  font-size: var(--mi-t-xs); line-height: 1;
+  background: var(--mi-bg-elev); padding-inline: var(--mi-px-4);
+}
 .mi-root .mi-jr .le .note-table-tools > :not(.note-table-status) { display: none; }
 .mi-root .mi-jr .le .note-table-grid :is(th,td) {
   min-width: 0;
-  border: 0;
-  border-bottom: 1px solid var(--mi-line);
+  border: var(--mi-px-1) solid var(--mi-line);
 }
-.mi-root .mi-jr .le .note-table-grid tbody tr:last-child td { border-bottom: 0; }
 .mi-root .mi-jr .le .note-table-grid th:not([data-selected]) { background: transparent; color: var(--mi-muted); }
 .mi-root .mi-jr .le .note-table-grid th { font-size: .92em; font-weight: 400; }
 .mi-root .mi-jr .le .note-table-grid :is(.note-table-cell,.note-table-view) {
   min-height: 0;
-  padding: .4em 0;
+  padding: var(--mi-px-4) var(--mi-px-6);
   line-height: 1.5;
 }
 
@@ -2604,9 +2608,8 @@ body .mi-root.mi-palette-panel {
   position: relative; flex: 1 1 0; min-width: max(var(--mi-px-110), calc(var(--jr-u) * 110)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
   border-radius: calc(var(--jr-u) * 14); font-size: calc(var(--jr-u) * 13.5);
 }
-.mi-root .mi-jr [data-layout=week] .jr-day.empty-day { flex-grow: .62; }
 .mi-root .mi-jr [data-layout=week] .jr-day.selected {
-  flex-grow: 2.35; background: color-mix(in srgb, var(--mi-text) 6%, var(--mi-bg)); font-size: calc(var(--jr-u) * 15); padding-inline: calc(var(--jr-u) * 22) calc(var(--jr-u) * 20);
+  flex-grow: 1.08; font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day:not(.selected):hover { background: color-mix(in srgb, var(--mi-hover) 45%, transparent); }
 .mi-root .mi-jr [data-layout=week] .jr-day:not([hidden], .selected) + .jr-day:not(.selected)::before {
@@ -2645,10 +2648,6 @@ body .mi-root.mi-palette-panel {
   .mi-root .mi-jr:not(.jr-overlay) .jr-pane { width: clamp(calc(var(--jr-u) * 200), 100% - var(--jr-u) * 840, calc(var(--jr-u) * 264)); }
   .mi-root .mi-jr .jr-days[data-layout=day] { column-gap: calc(var(--jr-u) * 36); }
   .mi-root .mi-jr [data-layout=week] .jr-day { padding-left: calc(var(--jr-u) * 10); }
-  .mi-root .mi-jr [data-layout=week] .jr-day.selected { padding-inline: calc(var(--jr-u) * 16); }
-}
-@container jr-main (width < calc(1050em / 14)) {
-  .mi-root .mi-jr [data-layout=week] .jr-day.selected { flex-grow: 1.55; }
 }
 @container jr-main (width < calc(720em / 14)) {
   .mi-root .mi-jr .jr-days[data-layout=day] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
@@ -6088,6 +6087,9 @@ button:hover > .mi-ring:not([data-status=done]) { background: color-mix(in srgb,
   margin-inline: calc(var(--jr-u) * 10); color: var(--mi-muted); font-size: var(--mi-today-small);
 }
 
+.mi-root .toast[popover] {
+  margin: 0; top: auto; right: auto; border: none; color: var(--mi-text);
+}
 body > .mi-root.mi-notices {
   position: fixed;
   z-index: var(--layer-notice, 1000);
