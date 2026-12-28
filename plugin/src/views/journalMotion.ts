@@ -1,6 +1,6 @@
 import { isoWeek } from '../core/dates';
 import type { JournalPlace } from '../core/journal/view';
-import { leave, M, picture, play, still } from '../ui/spring';
+import { leave, M, motionOff, picture, play, still } from '../ui/spring';
 
 type Kind = 'slide' | number;
 
@@ -18,11 +18,25 @@ function cancel(el: HTMLElement) {
 
 export function slideThumb(thumb: HTMLElement, transform: string) {
   if (thumb.style.transform === transform) return;
-  const from = getComputedStyle(thumb).transform;
-  const animate = !!thumb.style.transform && thumb.offsetWidth;
+  const from = thumb.style.transform && getComputedStyle(thumb).transform;
   cancel(thumb);
   thumb.style.transform = transform;
-  if (animate) play(thumb, [{ transform: from }, { transform }], M.move);
+  if (from) play(thumb, [{ transform: from }, { transform }], M.move);
+}
+
+/** Swap widths in one layout pass. Translate neighbours only, never scale the text. */
+export function selectWeekColumn(host: HTMLElement, date: string) {
+  const columns = [...host.querySelectorAll<HTMLElement>(':scope > .jr-day:not([hidden])')];
+  const move = !motionOff(host) && !still(host);
+  const before = move ? columns.map(col => col.getBoundingClientRect().left) : [];
+  if (move) columns.flatMap(col => col.getAnimations()).forEach(animation => animation.cancel());
+  for (const col of columns) col.classList.toggle('selected', col.dataset.day === date);
+  if (!move) return;
+  const after = columns.map(col => col.getBoundingClientRect().left);
+  columns.forEach((col, i) => {
+    const x = before[i] - after[i];
+    if (x && col.dataset.day !== date) play(col, [{ transform: `translateX(${x}px)` }, { transform: 'none' }], M.move);
+  });
 }
 
 export function journalMotion(main: HTMLElement) {
@@ -45,20 +59,21 @@ export function journalMotion(main: HTMLElement) {
 
   function before(kind: Kind, dir: number, { date, view }: JournalPlace) {
     const page = sheet();
-    if (!page) return;
+    if (!page || motionOff(page)) return;
     const { transform, opacity, transformOrigin } = getComputedStyle(page);
+    const at = kind === 'slide' ? undefined : box(page, date);
+    const live = page.classList.contains('jr-month') !== (view === 'month');
+    const scroll = live ? [] : [...page.querySelectorAll('.jr-day-body')].map(col => col.scrollTop);
     const old = ghosts();
     for (const ghost of old) {
       if (kind !== 'slide' || ghost.dataset.slide !== String(dir) || ghost !== old[old.length - 1]) ghost.remove();
     }
-    const at = kind === 'slide' ? undefined : box(page, date);
     // Month and days are two live sheets. Only a sheet that shows both sides needs a picture.
-    const live = page.classList.contains('jr-month') !== (view === 'month');
     const ghost = live ? page : picture(page, main);
     if (!live) {
       ghost.style.transformOrigin = transformOrigin;
       const columns = ghost.querySelectorAll('.jr-day-body');
-      page.querySelectorAll('.jr-day-body').forEach((col, i) => { columns[i].scrollTop = col.scrollTop; });
+      scroll.forEach((top, i) => { columns[i].scrollTop = top; });
       if (kind === 'slide') ghost.dataset.slide = String(dir);
       cancel(page);
     }
@@ -72,12 +87,12 @@ export function journalMotion(main: HTMLElement) {
         page.classList.add('jr-leaving');
         page.inert = true;
       }
-      const width = next.offsetWidth;
       const quiet = still(next);
       const incoming = [{ opacity: 0 }, { opacity: .8 }, { opacity: 1 }];
       const exit = { ...M.fade, duration: M.size.duration };
       const outgoing = [{ opacity: Math.max(.6, Number(opacity)) }, { opacity: .6 }, { opacity: 0 }];
       if (kind === 'slide') {
+        const width = next.offsetWidth;
         const x = transform === 'none' ? 0 : new DOMMatrix(transform).m41;
         play(next, [{ transform: `translateX(${x + dir * width}px)`, opacity: quiet ? 0 : 1 },
           { transform: 'translateX(0)', opacity: 1 }], M.page);

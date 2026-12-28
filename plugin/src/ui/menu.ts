@@ -8,6 +8,13 @@ export function command(menu: Menu, title: string | DocumentFragment, run: () =>
   });
 }
 
+/** Native OS menus have no DOM surface. Only mark menus inserted by this call. */
+export function showOwnedMenu(doc: Document, show: () => void) {
+  const existing = new Set(doc.querySelectorAll('.menu'));
+  show();
+  for (const el of doc.querySelectorAll('.menu')) if (!existing.has(el)) el.classList.add('mi-overlay');
+}
+
 export function showMenu(menu: Menu, anchor: HTMLElement, event?: MouseEvent, restoreSelection?: () => void): void {
   const doc = anchor.ownerDocument;
   const rect = anchor.getBoundingClientRect();
@@ -32,8 +39,10 @@ export function showMenu(menu: Menu, anchor: HTMLElement, event?: MouseEvent, re
     }
     restoreSelection?.();
   });
-  if (event?.button === 2) menu.showAtMouseEvent(event);
-  else menu.showAtPosition({ x: rect.left, y: rect.bottom }, doc);
+  showOwnedMenu(doc, () => {
+    if (event?.button === 2) menu.showAtMouseEvent(event);
+    else menu.showAtPosition({ x: rect.left, y: rect.bottom }, doc);
+  });
 }
 
 export function submenu(menu: Menu, title: string, anchor: HTMLElement, fill: (sub: Menu) => void, disabled = false): void {

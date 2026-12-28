@@ -127,7 +127,7 @@
 .mi-root .mi-jr .jr-days[data-layout=week] { display: flex; padding: 0 calc(var(--jr-u) * 14) calc(var(--jr-u) * 14); }
 .mi-root .mi-jr [data-layout=week] .jr-day {
   position: relative; flex: 1 1 0; min-width: max(var(--mi-px-110), calc(var(--jr-u) * 110)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
-  border-radius: calc(var(--jr-u) * 14); font-size: calc(var(--jr-u) * 13.5); transition: flex-grow 460ms cubic-bezier(.22,1,.36,1), background-color 120ms;
+  border-radius: calc(var(--jr-u) * 14); font-size: calc(var(--jr-u) * 13.5);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day.empty-day { flex-grow: .62; }
 .mi-root .mi-jr [data-layout=week] .jr-day.selected {
@@ -204,8 +204,5 @@
 @container jr (width < calc(420em / 14)) {
   .mi-root .mi-jr .jr-top { --jr-segment: calc(var(--jr-u) * 36); }
   .mi-root .mi-jr :is(.jr-left button, [data-jr-more]) { width: calc(var(--jr-u) * 26); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mi-root .mi-jr [data-layout=week] .jr-day { transition: none; }
 }
 .mi-root .mi-jr .jr-day.drop-in { background: var(--mi-hover); border-radius: calc(var(--jr-u) * 12); box-shadow: inset 0 0 0 1.5px var(--mi-accent); }

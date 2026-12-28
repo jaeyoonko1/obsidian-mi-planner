@@ -283,7 +283,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     return !!control && (cell.inline.busy() || cell.list.contains(doc.activeElement));
   }
   function visibleRange({ list, rows }: Cell) {
-    if (rows.length <= 200) return { start: 0, end: rows.length };
+    if (rows.length <= 40) return { start: 0, end: rows.length };
     const height = stride();
     const top = Math.min(list.scrollTop / height, Math.max(0, rows.length - list.clientHeight / height));
     return { start: Math.max(0, Math.floor(top) - 6), end: Math.min(rows.length, Math.ceil(top + list.clientHeight / height) + 6) };

@@ -5,7 +5,6 @@ import { invalidateBodies, loadPaletteBodies, norm, orderedGroups, PalettePage, 
 import { editorsFor } from '../editor/findDocuments';
 import { searchKey } from '../editor/keys';
 import { clearFlash, flash } from '../ui/flash';
-import { M, play } from '../ui/spring';
 import { ring } from '../ui/ring';
 import { issueTone, loadTones } from '../ui/tones';
 import { findBody, type BodyHit } from '../core/markdown/bodyFind';
@@ -163,7 +162,6 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   let active = 0;
   let current: Entry[] = [];
   let alive = true;
-  let size: Animation | undefined;
   const unsubscribe = ctx.data.subscribe(path=>{
     if (!alive) return;
     if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) loadIndex();
@@ -285,8 +283,6 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     }
     active = Math.max(0, Math.min(active, current.length - 1));
     let group = '';
-    const height = rows.hasChildNodes() ? list.offsetHeight : 0;
-    size?.cancel();
     rows.innerHTML = current.map((entry, index) => {
       const label = group === entry.group ? '' : `<div class="pg">${entry.group}</div>`;
       group = entry.group;
@@ -305,9 +301,6 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     drawNoteIcons(rows, ctx.data);
     if (preserve) list.scrollTop = scroll;
     select(active,!preserve);
-    const next = list.offsetHeight;
-    if (height && height!==next)
-      size = play(list,[{height:height+'px'},{height:next+'px'}],M.size);
   }
 
   function select(index:number, reveal:boolean) {

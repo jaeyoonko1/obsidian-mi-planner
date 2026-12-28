@@ -21,6 +21,7 @@ export interface MiSettings {
   explorerDrag: boolean;
   explorerAutoCreate: boolean;
   firstRunDone: boolean;
+  advancedMotion?: boolean;
   updateCheck: boolean;
   skipVersion: string;
   tocHidden: boolean;
@@ -57,6 +58,7 @@ export function readSettings(value: unknown): MiSettings {
     explorerDrag: data.explorerDrag !== false,
     explorerAutoCreate: data.explorerAutoCreate !== false,
     firstRunDone: data.firstRunDone === true || data.setupComplete === true,
+    advancedMotion: typeof data.advancedMotion === 'boolean' ? data.advancedMotion : undefined,
     updateCheck: data.updateCheck !== false,
     skipVersion: typeof data.skipVersion === 'string' ? data.skipVersion : '',
     tocHidden: data.tocHidden === true,
@@ -146,6 +148,9 @@ export class MiSettingTab extends PluginSettingTab {
     pitch('노트 목록 줄 높이', 'listLine');
     pitch('일지 줄 높이', 'journalLine');
     segment('시작 화면',STARTS,current.start,start => actions.update({start}));
+    new Setting(containerEl).setName('고급 애니메이션')
+      .setDesc('화면과 창이 부드럽게 움직이고 배경이 흐려집니다. 끄면 바로 바뀝니다.')
+      .addToggle(toggle => toggle.setValue(current.advancedMotion !== false).onChange(advancedMotion => update({ advancedMotion })));
     new Setting(containerEl).setName('전체화면 최근 노트').setDesc('화면 아래에 포인터를 두면 최근 노트를 표시합니다.')
       .addToggle(toggle => toggle.setValue(current.recentShelf).onChange(recentShelf => update({ recentShelf })));
     const count = new Setting(containerEl).setName('최근 노트 카드 수').setDesc(current.recentShelfCount + '장');
@@ -202,6 +207,7 @@ export class MiSettingTab extends PluginSettingTab {
     link.onclick = event => {
       event.preventDefault();
       const modal = new Modal(this.app);
+      modal.containerEl.classList.add('mi-overlay');
       modal.setTitle('README · MI_Planner에서 옮기기');
       const body = modal.contentEl;
       body.createEl('p', {text:'1. 원본을 백업하고 MI_Planner와 Obsidian을 종료하세요.'});

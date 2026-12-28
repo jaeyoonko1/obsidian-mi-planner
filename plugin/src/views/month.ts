@@ -12,7 +12,7 @@ import { ISSUE_STATUS_LABELS } from '../core/model';
 import { byIssueId, dayName, escapeHTML, eventTarget, icon, icons, inspect, shortDate, typing } from './today';
 import { ring } from '../ui/ring';
 import { issueTone } from '../ui/tones';
-import { M, play } from '../ui/spring';
+import { M, motionOff, play } from '../ui/spring';
 import { bindCalendarDrop } from './week';
 import type { JournalMonth, JournalMonthOptions } from './journalContract';
 import { monthPanel } from './monthPanel';
@@ -130,11 +130,10 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
   }
 
   function changeAxis() {
-    const items = [...cells.values()];
+    const items = cells.size <= 42 && !motionOff(grid) ? [...cells.values()] : [];
     const before = items.map(cell => cell.getBoundingClientRect());
-    for (const cell of items) {
-      for (const animation of cell.getAnimations()) if (animation.id === 'mi-month-axis') animation.cancel();
-    }
+    const moves = items.flatMap(cell => cell.getAnimations()).filter(a => a.id === 'mi-month-axis');
+    for (const animation of moves) animation.cancel();
     axis = axis === 'across' ? 'down' : 'across';
     showAxis();
     measure();

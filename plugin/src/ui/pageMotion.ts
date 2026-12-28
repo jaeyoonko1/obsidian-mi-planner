@@ -1,5 +1,5 @@
 import type { Kind } from '../contract';
-import { leave, M, picture, play } from './spring';
+import { leave, M, motionOff, picture, play } from './spring';
 
 const order: Kind[] = ['today', 'tasks', 'issues', 'kanban', 'structure', 'note'];
 const entrance = 'mi-page-in';
@@ -51,7 +51,7 @@ function snapshot(view: HTMLElement) {
 }
 
 export function pageMotion(source: HTMLElement | null, from: Kind | '', to: Kind) {
-  if (!source || !from || from === to || !order.includes(from) || !order.includes(to)) return;
+  if (!source || !from || from === to || !order.includes(from) || !order.includes(to) || motionOff(source)) return;
   const direction = Math.sign(order.indexOf(to) - order.indexOf(from));
   const fade = snapshot(source);
   return (target: HTMLElement | null) => {

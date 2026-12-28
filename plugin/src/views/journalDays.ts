@@ -4,7 +4,7 @@ import { journalPath } from '../core/journal/link';
 import { formatJournalRef, parseJournalRef, type JournalPlace } from '../core/journal/view';
 import { editorBookmark, flushEditor, mountEditor } from '../editor/LineEditor';
 import { drawDayTasks, journalRecord } from './journalDayTasks';
-import { slideThumb } from './journalMotion';
+import { selectWeekColumn } from './journalMotion';
 import type { JournalBar } from './journalContract';
 import { dayName, eventTarget } from './today';
 
@@ -87,7 +87,7 @@ export function mountJournalDays(options: {
   function choose(date: string) {
     if (current.view !== 'week' || current.date === date) return;
     current = { ...current, date };
-    for (const [key, day] of mounted) day.section.classList.toggle('selected', key === date);
+    selectWeekColumn(host, date);
     select(date);
   }
   host.addEventListener('focusout', remember, { signal });
@@ -192,7 +192,7 @@ export function mountJournalDays(options: {
       button.ariaPressed = String(key === date);
       button.classList.toggle('now', key === ctx.today);
       button.innerHTML = `<small>${dayName(key)}</small><b>${+key.slice(8)}</b><i></i>`;
-      if (key === date) slideThumb(thumb, `translateX(calc(var(--jr-u) * ${i * 40}))`);
+      if (key === date) thumb.style.transform = `translateX(calc(var(--jr-u) * ${i * 40}))`;
       void record(key).then(info => {
         if (!signal.aborted && button.dataset.jrOpen === key) button.classList.toggle('written', info.hasText);
       }).catch(report);

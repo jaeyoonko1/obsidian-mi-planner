@@ -1,3 +1,4 @@
+import { showOwnedMenu } from '../../ui/menu';
 import { miNotice } from '../../ui/notice';
 import { readClipboard, sameBytes, type PasteData } from "../clipboard/system";
 import { paste, pictureOf, type PasteMode } from "../clipboard/paste";
@@ -657,7 +658,7 @@ export class PptxView extends FileView {
 				.setDisabled(!canDeleteSlide(ctx))
 				.onClick(() => this.run(deleteCurrentSlide)),
 		);
-		menu.showAtMouseEvent(event);
+		showOwnedMenu(this.contentEl.ownerDocument, () => menu.showAtMouseEvent(event));
 	}
 
 	/**
@@ -1014,7 +1015,7 @@ export class PptxView extends FileView {
 					.onClick(() => this.run(deleteCurrentSlide)),
 			);
 		}
-		menu.showAtMouseEvent(event);
+		showOwnedMenu(this.contentEl.ownerDocument, () => menu.showAtMouseEvent(event));
 	}
 
 	// ----------------------------------------------------------- shortcuts

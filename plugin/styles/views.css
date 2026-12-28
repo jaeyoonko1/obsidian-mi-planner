@@ -27,7 +27,7 @@
   padding:0 var(--mi-px-5); border:0; border-radius:var(--mi-px-4); box-shadow:none;
   color:var(--mi-meta-fg); background:var(--mi-hover);
 }
-.mi-root ::selection{background:var(--mi-sel)}
+.mi-root{--text-selection:var(--mi-sel)}
 .mi-root ::-webkit-scrollbar{width:var(--mi-px-10);height:var(--mi-px-10)}.mi-root ::-webkit-scrollbar-thumb{background:var(--mi-line-2);border-radius:var(--mi-r-ctl);border:var(--mi-px-3) solid transparent;background-clip:content-box}
 .mi-root :is(.nv,.tr,.ir,.str,.grr,.irow,.mi-panel-row){line-height:var(--mi-lh)}
 .mi-root .tnum{font-variant-numeric:tabular-nums}
@@ -275,7 +275,7 @@
 .mi-root .dt th, .mi-root .dt td{text-align:left;padding:var(--mi-px-5) var(--mi-px-8);border-bottom:var(--mi-px-1) solid var(--mi-line);white-space:nowrap}
 .mi-root .dt th{color:var(--mi-meta-fg);font-weight:var(--mi-w-medium)}
 .mi-root .del{color:var(--mi-meta-fg);text-decoration:line-through}.mi-root .add{color:var(--mi-success-fg)}
-.mi-root .toast{position:fixed;left:var(--mi-pct-50);bottom:var(--mi-px-22);transform:translateX(-50%) translateY(var(--mi-px-14));opacity:0;background:var(--mi-bg-elev);box-shadow:var(--mi-shadow);border-radius:var(--mi-r-ctl);padding:var(--mi-px-6) var(--mi-px-6) var(--mi-px-6) var(--mi-px-14);display:flex;align-items:center;gap:var(--mi-px-12);font-size:var(--mi-t-sm);transition:var(--mi-motion) var(--mi-ease);z-index:60;pointer-events:none;min-height:var(--mi-px-36)}
+.mi-root .toast{position:fixed;left:var(--mi-pct-50);bottom:var(--mi-px-22);transform:translateX(-50%) translateY(var(--mi-px-14));opacity:0;background:var(--mi-bg-elev);box-shadow:var(--mi-shadow);border-radius:var(--mi-r-ctl);padding:var(--mi-px-6) var(--mi-px-6) var(--mi-px-6) var(--mi-px-14);display:flex;align-items:center;gap:var(--mi-px-12);font-size:var(--mi-t-sm);transition:transform var(--mi-motion) var(--mi-ease),opacity var(--mi-motion) var(--mi-ease);z-index:60;pointer-events:none;min-height:var(--mi-px-36)}
 .mi-root .toast.show{opacity:1;transform:translateX(-50%);pointer-events:auto}
 .mi-root .toast .btn{height:var(--mi-h-sm)}
 .mi-root .pop{position:fixed;z-index:48;width:var(--mi-px-300);background:var(--mi-bg-elev);box-shadow:var(--mi-shadow);border-radius:var(--mi-r-ctl);padding:var(--mi-px-10) var(--mi-px-12);font-size:var(--mi-t-sm);line-height:1.55}
@@ -293,9 +293,6 @@
   box-shadow:inset 0 0 0 var(--mi-px-1) var(--mi-accent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after {transition:none; animation:none}
-}
 
 .mi-root [hidden]{display:none!important}
 .mi-root #insp .fr .v{min-width:0;overflow-wrap:anywhere}

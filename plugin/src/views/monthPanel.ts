@@ -3,7 +3,7 @@ import { journalPath } from '../core/journal/link';
 import type { JournalPreview } from '../core/journal/month';
 import { flushEditor, mountEditor } from '../editor/LineEditor';
 import { ring } from '../ui/ring';
-import { M, leave, picture, play } from '../ui/spring';
+import { M, leave, motionOff, picture, play } from '../ui/spring';
 import { issueTone } from '../ui/tones';
 import type { JournalMonthOptions } from './journalContract';
 import { addRow, bindInline, editCell } from './issueInline';
@@ -96,11 +96,12 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     active = undefined;
     observer.disconnect();
     const { panel } = current;
-    if (animate) {
+    if (animate && !motionOff(panel)) {
       const { transform, opacity } = win.getComputedStyle(panel);
+      const scroll = panel.querySelector('.mi-month-body')!.scrollTop;
       const ghost = picture(panel, host);
       ghost.removeAttribute('data-day-panel');
-      ghost.querySelector('.mi-month-body')!.scrollTop = panel.querySelector('.mi-month-body')!.scrollTop;
+      if (scroll) ghost.querySelector('.mi-month-body')!.scrollTop = scroll;
       leave(ghost, [{ transform, opacity }, { transform: 'scale(.9)', opacity: 0 }], M.out);
     }
     current.controller.abort();
@@ -199,7 +200,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
         ctx.notify('이슈 입력을 마친 뒤 날짜를 바꾸세요.');
         return;
       }
-      from = previous.panel.getBoundingClientRect();
+      if (!motionOff(previous.panel)) from = previous.panel.getBoundingClientRect();
       dispose(previous);
     }
     if (!active) {

@@ -20,6 +20,7 @@ export class ImagePickerModal extends FuzzySuggestModal<TFile> {
 		private readonly onPick: (file: TFile) => void,
 	) {
 		super(app);
+		this.containerEl.classList.add("mi-overlay");
 		this.setPlaceholder(t("modal.pickImage"));
 	}
 
@@ -46,6 +47,7 @@ export class LayoutPickerModal extends SuggestModal<{ path: string; name: string
 		private readonly onPick: (layout: { path: string; name: string }) => void,
 	) {
 		super(app);
+		this.containerEl.classList.add("mi-overlay");
 		this.setPlaceholder(t("modal.pickLayout"));
 	}
 
@@ -74,6 +76,7 @@ export class TableSizeModal extends Modal {
 		private readonly onSubmit: (rows: number, columns: number) => void,
 	) {
 		super(app);
+		this.containerEl.classList.add("mi-overlay");
 	}
 
 	onOpen(): void {
@@ -124,6 +127,7 @@ export class PromptModal extends Modal {
 		private readonly onSubmit: (value: string) => void,
 	) {
 		super(app);
+		this.containerEl.classList.add("mi-overlay");
 		this.value = initial;
 	}
 
@@ -190,6 +194,7 @@ export class FindReplaceModal extends Modal {
 		private readonly host: FindReplaceHost,
 	) {
 		super(app);
+		this.containerEl.classList.add("mi-overlay");
 	}
 
 	onOpen(): void {

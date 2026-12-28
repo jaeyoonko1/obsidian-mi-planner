@@ -1,3 +1,4 @@
+import { showOwnedMenu } from '../../ui/menu';
 import { Menu, setIcon, setTooltip } from "obsidian";
 import { t } from "../i18n";
 
@@ -283,7 +284,7 @@ export class Ribbon {
 					const menu = new Menu();
 					item.build(menu);
 					const rect = el.getBoundingClientRect();
-					menu.showAtPosition({ x: rect.left, y: rect.bottom });
+					showOwnedMenu(el.ownerDocument, () => menu.showAtPosition({ x: rect.left, y: rect.bottom }));
 				});
 				this.refreshers.push(() => {
 					el.disabled = item.isEnabled ? !item.isEnabled() : false;

@@ -59,7 +59,7 @@
   box-shadow: var(--mi-shadow); background-color: var(--mi-shelf-paper);
   text-align: left; white-space: normal; overflow-wrap: anywhere;
   -webkit-box-reflect: below var(--mi-px-4) linear-gradient(transparent 70%, var(--mi-shelf-reflection));
-  transition: transform 300ms cubic-bezier(.2,.8,.2,1), background-color var(--mi-appear) ease-out !important;
+  transition: transform 300ms cubic-bezier(.2,.8,.2,1) !important;
 }
 .mi-shelf-card::after {
   content: ""; position: absolute; inset: 0; background: var(--mi-shelf-ink);
@@ -97,9 +97,6 @@
 @media (prefers-reduced-motion: no-preference) {
   body .mi-shelf.mi-motion { animation: mi-shelf-enter 200ms var(--mi-ease) backwards !important; }
   body .mi-shelf.mi-motion.mi-closing { animation: mi-shelf-exit 120ms ease-in forwards !important; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mi-root.mi-shelf button.mi-shelf-card { transition: none !important; }
 }
 @media (max-width: 480px) {
   .mi-shelf header { flex-wrap: wrap; }

@@ -1,5 +1,5 @@
 /* Aurora only. Keep the virtual row heights in sync with the view renderers. */
-@container style(--mi-aurora: 1) {
+:where(html.mi-aurora) {
   .mi-root {
     --mi-inset-panel: color-mix(in srgb, var(--mi-bg-elev) 92%, transparent);
     --mi-inset-border: var(--mi-px-1) solid var(--mi-line);

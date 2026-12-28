@@ -1,5 +1,5 @@
 import { ignoreRendererError } from './rendererErrors';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as playwright from '../plugin/node_modules/@playwright/test/index.mjs';
 import type { Browser, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
@@ -245,6 +245,18 @@ export async function withIsolatedVault(
   try {
     diagnostics?.mark('vault:populate');
     await populate(vault);
+    // Older specs provide their own completed setup. Keep first-install fixtures untouched.
+    const settings = join(vault, '.obsidian/plugins/mi-planner/data.json');
+    const raw = await readFile(settings, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return '';
+    });
+    if (raw) {
+      const prefs = JSON.parse(raw);
+      if ((prefs.firstRunDone || prefs.setupComplete) && !('advancedMotion' in prefs)) {
+        await writeFile(settings, JSON.stringify({ ...prefs, advancedMotion: true }));
+      }
+    }
     diagnostics?.mark('host:launch');
     run = await launchObsidian(vault);
     browser = await chromium.connectOverCDP(run.endpoint);

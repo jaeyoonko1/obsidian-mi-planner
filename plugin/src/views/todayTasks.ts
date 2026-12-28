@@ -7,7 +7,7 @@ import { ISSUE_MARK_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { todayBucket, todayGroups, type TodayBucket } from '../core/today';
 import { ring } from '../ui/ring';
 import { issueTone } from '../ui/tones';
-import { M, play } from '../ui/spring';
+import { M, motionOff, play } from '../ui/spring';
 import { addRow, bindInline, editCell, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, dayName, shortDate } from './today';
@@ -31,8 +31,6 @@ function when({due,planned}: Issue, bucket: TodayBucket, today: string): string 
 function pop(row: HTMLElement) {
   const circle = row.querySelector('.mi-ring')!;
   play(circle, [{transform:'scale(.55)'}, {transform:'scale(1)'}], M.pop);
-  const check = row.querySelector('.mi-ring[data-status=done] path');
-  if (check) play(check, [{strokeDasharray:10,strokeDashoffset:10}, {strokeDasharray:10,strokeDashoffset:0}], M.size);
 }
 
 function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context, step: string, done: boolean, tone: number) {
@@ -123,8 +121,9 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const active = doc.activeElement?.closest<HTMLElement>('[data-iss]');
     const focused = active && list.contains(active) ? active : null;
     const before = rows();
-    const origin = list.getBoundingClientRect().top;
-    const positions = new Map(before.map(row => [row, { top:row.offsetTop, y:row.getBoundingClientRect().top - origin }]));
+    const animate = mounted && before.length <= 30 && !motionOff(list);
+    const origin = animate ? list.getBoundingClientRect().top : 0;
+    const positions = new Map((animate ? before : []).map(row => [row, { top:row.offsetTop, y:row.getBoundingClientRect().top - origin }]));
     const hits: HTMLElement[] = [];
     const editing = list.querySelector('[data-inline-editor]')?.closest<HTMLElement>('[data-iss]');
     const all = [...ctx.data.issues.values()];
@@ -187,7 +186,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
         const tone = issueTone(ctx.data,issue);
         const stamp = JSON.stringify([key,tone,ctx.today,issue.title,issue.status,issue.mark,issue.assignee,issue.requester,step,issue.due,issue.planned,done]);
         if (stamps.get(id) !== stamp) {
-          if (mounted && (!stamps.has(id) || row.classList.contains('done') !== done || row.dataset.planned !== issue.planned)) hits.push(row);
+          if (animate && (!stamps.has(id) || row.classList.contains('done') !== done || row.dataset.planned !== issue.planned)) hits.push(row);
           paint(row, issue, key, ctx, step, done, tone);
           stamps.set(id,stamp);
         }
@@ -223,12 +222,13 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       if (next) select(next, next === focused);
       else scopeButton.focus({preventScroll:true});
     }
-    if (mounted && list.getClientRects().length) {
-      const targets = rows().map(row => ({row, top:row.offsetTop}));
-      for (const {row,top} of targets) {
-        const old = positions.get(row);
-        if (old?.top === top) continue;
-        for (const animation of row.getAnimations()) if (animation.id === 'task-move') animation.cancel();
+    const after = animate ? rows() : [];
+    if (after.length && after.length <= 30 && list.getClientRects().length) {
+      const targets = after.map(row => ({row, top:row.offsetTop, old:positions.get(row)}))
+        .filter(({top,old}) => old?.top !== top);
+      const moves = targets.flatMap(({row}) => row.getAnimations()).filter(a => a.id === 'task-move');
+      for (const animation of moves) animation.cancel();
+      for (const {row,top,old} of targets) {
         const from = old ? {transform:`translateY(${old.y - top}px)`} :
           {transform:'translateY(calc(var(--jr-u) * -10))',opacity:0};
         play(row, [from, {transform:'none',opacity:1}], M.move, 'task-move');

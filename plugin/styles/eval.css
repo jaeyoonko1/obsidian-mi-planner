@@ -156,8 +156,7 @@
 .eb-band .eb-hbtn { display: inline-block; }
 .eb-cell.sel { background: color-mix(in srgb, var(--mi-stage, var(--mi-accent)) 24%, var(--mi-bg)); box-shadow: inset var(--mi-px-3) 0 0 var(--mi-stage, transparent), inset 0 0 0 var(--mi-px-2) var(--mi-accent-strong); }
 .eb-cell.sel.st-n { box-shadow: inset var(--mi-px-3) 0 0 var(--mi-line-2), inset 0 0 0 var(--mi-px-2) var(--mi-accent-strong); }
-.eb-cell.sel::after { content: ""; position: absolute; top: 50%; right: var(--mi-px-8); width: var(--mi-px-14); height: var(--mi-px-14); margin-top: calc(-1 * var(--mi-px-7)); border-radius: 50%; background: var(--mi-accent-strong) ; animation: mi-eb-pop .16s var(--mi-ease); }
-@keyframes mi-eb-pop { from { transform: scale(.5); opacity: 0; } to { transform: none; opacity: 1; } }
+.eb-cell.sel::after { content: ""; position: absolute; top: 50%; right: var(--mi-px-8); width: var(--mi-px-14); height: var(--mi-px-14); margin-top: calc(-1 * var(--mi-px-7)); border-radius: 50%; background: var(--mi-accent-strong) ; }
 .eb-cell.sel .eb-t { padding-right: var(--mi-px-28); }
 .eb-cell.ex.sel { box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent-strong); }
 .eb-cell.ex.sel::after { display: none; }
@@ -228,7 +227,6 @@
   .eb-panel { position: fixed; right: var(--mi-px-16); top: var(--mi-px-64); bottom: var(--mi-px-16); width: min(var(--mi-px-316), calc(var(--mi-vw-100) - var(--mi-px-32))); max-height: none; z-index: 40; }
   .eb.has-panel .eb-scroll { scroll-padding-right: var(--mi-px-336); }
 }
-@media (prefers-reduced-motion: reduce) { .eb-panel, .eb-cell.sel::after { animation: none; } }
 .eb-panel .eb-next:disabled { background: var(--mi-bg-side); border-color: var(--mi-line); color: var(--mi-dim); filter: none; }
 
 /* --mi--- P4-06: wait time + warnings. Level is never color alone: icon (clock / alert), time text, line style. --mi--- */
@@ -437,7 +435,6 @@
   .mos-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mos-maprow { grid-template-columns: var(--mi-px-84) minmax(0, 1fr) var(--mi-px-96); gap: var(--mi-px-8); }
 }
-@media (prefers-reduced-motion: reduce) { .mos-map summary::before { transition: none; } }
 .stall-more { display: none; margin: 0 var(--mi-pad) var(--mi-px-14); }
 @container (max-width: 1100px) {
   .stall:not(.open) .stall-list li:nth-child(n+6) { display: none; }
@@ -483,8 +480,7 @@ button.eb-state.hold { background: var(--mi-warn-bg); color: var(--mi-warning-fg
 .eb-excluded .eb-include { margin-top: var(--mi-px-10); }
 
 .eb-pop { position: fixed; z-index: 60; width: var(--mi-px-308); max-width: calc(var(--mi-vw-100) - var(--mi-px-24)); box-sizing: border-box; display: grid; gap: var(--mi-px-2); padding: var(--mi-px-14) var(--mi-px-16) var(--mi-px-10);
-  background: var(--mi-bg); border: var(--mi-px-1) solid var(--mi-line-2); border-radius: var(--mi-r-surface); box-shadow: var(--mi-shadow); animation: eb-pop-in .16s var(--mi-ease); }
-@keyframes mi-eb-pop-in { from { opacity: 0; transform: translateY(calc(-1 * var(--mi-px-4))) scale(.98); } to { opacity: 1; transform: none; } }
+  background: var(--mi-bg); border: var(--mi-px-1) solid var(--mi-line-2); border-radius: var(--mi-r-surface); box-shadow: var(--mi-shadow); }
 .eb-pop-head { display: flex; align-items: center; gap: var(--mi-px-8); }
 .eb-pop-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--mi-px-8); }
 .eb-pop-title b { font-size: var(--mi-t-lg); font-weight: var(--mi-w-bold); letter-spacing: var(--mi-tracking-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -495,7 +491,6 @@ button.eb-state.hold { background: var(--mi-warn-bg); color: var(--mi-warning-fg
 .eb-pop-keys { margin: var(--mi-px-4) 0 0; font-size: var(--mi-t-xs); color: var(--mi-dim); }
 .eb-pop .eb-pstatus { position: static; padding: var(--mi-px-6) 0 0; min-height: var(--mi-h-sm); border: 0; background: none; }
 .eb-pop .eb-pstatus:empty::before { content: ""; }
-@media (prefers-reduced-motion: reduce) { .eb-pop, .eb-stbtn { animation: none; transition: none; } }
 .eb-pop { width: var(--mi-px-328); }
 .eb-pop .eb-schips { flex-wrap: nowrap; gap: var(--mi-px-5); }
 .eb-pop .eb-schip { flex: 1 1 0; justify-content: center; gap: var(--mi-px-4); padding: 0 var(--mi-px-6); min-width: 0; }

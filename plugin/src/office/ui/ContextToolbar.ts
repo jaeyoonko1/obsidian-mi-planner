@@ -1,3 +1,4 @@
+import { showOwnedMenu } from '../../ui/menu';
 import { Menu, setIcon, setTooltip } from "obsidian";
 import type { CommandContext } from "../edit/commands";
 import {
@@ -253,7 +254,7 @@ export class ContextToolbar {
 			const menu = new Menu();
 			build(menu);
 			const rect = el.getBoundingClientRect();
-			menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+			showOwnedMenu(el.ownerDocument, () => menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 }));
 		});
 		el.addClass("has-menu");
 	}

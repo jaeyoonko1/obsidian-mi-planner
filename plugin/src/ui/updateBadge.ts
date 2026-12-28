@@ -1,3 +1,4 @@
+import { showOwnedMenu } from './menu';
 import { miNotice } from './notice';
 import { Menu, type Plugin } from 'obsidian';
 import { applyUpdate, checkUpdate, gitRunner, isGitInstall, type UpdateState } from '../setup/update';
@@ -68,7 +69,7 @@ export class UpdateBadge {
       }
     }));
     const rect = this.button.getBoundingClientRect();
-    menu.showAtPosition({ x: rect.left, y: rect.top }, this.button.ownerDocument);
+    showOwnedMenu(this.button.ownerDocument, () => menu.showAtPosition({ x: rect.left, y: rect.top }, this.button.ownerDocument));
   }
 
   private render(): void {

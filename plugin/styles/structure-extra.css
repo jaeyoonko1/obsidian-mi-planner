@@ -132,5 +132,5 @@
   padding: var(--mi-px-4) var(--mi-px-6);
 }
 
-.mi-root .mi-structure .st { contain: strict; overflow-anchor: none; will-change: scroll-position; }
+.mi-root .mi-structure .st { contain: strict; overflow-anchor: none; }
 .mi-root .mi-structure .str { contain: layout paint style; }

@@ -1,6 +1,7 @@
 /* The Appearance picker swaps theme stylesheets without changing the body classes.
    The inherited marker keeps Aurora overrides out of Graphite and other themes. */
-@container style(--mi-aurora: 1) {
+/* The class mirrors --mi-aurora. A style container query is evaluated again for every element. */
+:where(html.mi-aurora) {
   body:is(.theme-dark, .theme-light) .mi-root {
     --mi-bg: var(--bg);
     --mi-bg-side: var(--vib-2);
@@ -118,23 +119,10 @@
     background: var(--seg-on);
     box-shadow: var(--mi-segment-shadow);
   }
-  body .mi-root :is(.seg, .rseg) > button:is(.on, [aria-pressed="true"], [aria-selected="true"]) {
-    animation: mi-aurora-segment 180ms var(--mi-ease);
-  }
-  body .mi-root :is(.seg, .rseg) > button:first-child {
-    --mi-segment-inset: var(--mi-px-2);
-  }
   body .mi-root .seg .n:not(.warn) {
     color: inherit;
   }
 
-  body .mi-root .mi-ribbon .rtab[aria-selected="true"]::after {
-    animation: mi-aurora-underline 180ms var(--mi-ease);
-  }
-  body .mi-root .mi-ribbon .rbody {
-    transition: max-height 220ms var(--mi-ease), opacity 160ms var(--mi-ease),
-      padding-block 220ms var(--mi-ease);
-  }
   body .mi-root :is(.pop, .mi-popover, [popover]:popover-open) {
     animation: mi-aurora-open 160ms var(--mi-ease);
   }
@@ -174,17 +162,8 @@
   }
 }
 
-@keyframes mi-aurora-underline {
-  from { scale: .4 1; opacity: 0; }
-  to { scale: 1 1; opacity: 1; }
-}
-@keyframes mi-aurora-segment {
-  from { translate: var(--mi-segment-inset, calc(-1 * var(--mi-px-2))) 0; }
-  to { translate: none; }
-}
-
 /* New controls can use the mockup vocabulary even when the user selects Graphite. */
-@container not style(--mi-aurora: 1) {
+:where(html:not(.mi-aurora)) {
   .mi-root {
     --bg: var(--mi-bg);
     --bg-2: var(--mi-bg-grp);
@@ -232,14 +211,6 @@
     --row: var(--mi-nav);
     --pad: var(--mi-pad);
     --rb: var(--mi-ctl);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after {
-    transition: none !important;
-    animation: none !important;
-    scroll-behavior: auto !important;
   }
 }
 

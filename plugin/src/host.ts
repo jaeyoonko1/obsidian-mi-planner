@@ -121,7 +121,11 @@ class Mount {
     const { slot } = this;
     if (!slot || !this.host.ready) return;
     if (this.kind === 'inspector') this.detailSelection = this.host.context.selection;
-    if (isJournal(this.kind) && this.host.welcome && this.root) this.root.prepend(this.host.welcome);
+    const welcome = this.host.welcome;
+    if (welcome && this.root && !isDock(this.kind) &&
+        (isJournal(this.kind) || welcome.classList.contains('mi-motion-question') && !welcome.isConnected)) {
+      this.root.prepend(welcome);
+    }
     if (this.kind === 'navigator') {
       if (this.navigatorData === this.host.context.data) {
         updateNavigator(slot, new Set(['']));
@@ -1167,6 +1171,7 @@ export class NativeHost {
 
   private newNote(folder?: string, page?: 'html', plain = false): void {
     const modal = new Modal(this.app);
+    modal.containerEl.classList.add('mi-overlay');
     modal.setTitle(page ? '새 HTML 페이지' : '새 노트');
     const form = modal.contentEl.createEl('form');
     const input = form.createEl('input', { attr: { 'aria-label': '노트 제목', placeholder: '노트 제목', required: 'required' } });
@@ -1200,6 +1205,7 @@ export class NativeHost {
 
   private help(): void {
     const modal = new Modal(this.app);
+    modal.containerEl.classList.add('mi-overlay');
     modal.setTitle('MI 단축키');
     const list = modal.contentEl.createEl('ul');
     for (const [key, , label] of shortcuts) list.createEl('li', { text: `${hotkeyLabel(key)} · ${label}` });

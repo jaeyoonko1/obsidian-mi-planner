@@ -1,4 +1,4 @@
-import { leave, M, picture, play } from './spring';
+import { leave, M, motionOff, picture, play } from './spring';
 
 const pending = new WeakMap<HTMLElement, () => void>();
 const opening = new WeakMap<HTMLElement, Animation>();
@@ -30,14 +30,20 @@ export function openWithMotion(el: HTMLElement): void {
 
 export function closeWithMotion(el: HTMLElement, remove = () => el.remove()): void {
   if (pending.has(el)) return;
+  if (motionOff(el)) {
+    opening.get(el)?.cancel();
+    el.classList.remove('mi-motion', 'mi-closing');
+    remove();
+    return;
+  }
   if (!el.isConnected && !el.matches('.mi-palette-panel')) { remove(); return; }
   const from = el.isConnected ? position(el) : {transform:'none',opacity:1};
   opening.get(el)?.cancel();
   const frames = [from, { transform: transform(el, true), opacity: 0 }];
   if (el.matches('.mi-palette-panel, .mi-find')) {
+    const scroll = el.querySelector('.pl, .find-results')?.scrollTop;
     const copy = picture(el, el.ownerDocument.body);
-    const list = el.querySelector('.pl, .find-results');
-    if (list) copy.querySelector('.pl, .find-results')!.scrollTop = list.scrollTop;
+    if (scroll) copy.querySelector('.pl, .find-results')!.scrollTop = scroll;
     copy.classList.add('mi-closing');
     leave(copy, frames, M.out);
     remove();

@@ -1,5 +1,18 @@
 # 작업 기록
 
+## 2026-12-28 · WP-65 · 고급 애니메이션
+
+- 첫 설치 때 사용 여부를 고른다. 이미 설치했고 답이 없으면 작업을 막지 않는 질문을 한 번 표시한다. 저장한 선택은 열린 MI 창과 새 창에 적용한다.
+- 변경 파일은 `plugin/src/main.ts`, `plugin/src/host.ts`, `plugin/src/settings.ts`, `plugin/src/setup/wizard.ts`, 창·일지·Office 코드와 스타일, Aurora 테마, `plugin/test/motion-setting.test.ts`, `qa/harness.ts`, `qa/auroraHarness.ts`, `qa/motion-setting.spec.ts`다. [파일별 검토표](review/WP-65-motion.md) · [화면 명세](ux.md) · [결정 O-57](decisions.md)
+- 검증은 `plugin/`에서 `npx tsc --noEmit`, `npm run build`, `MI_PRODUCT_BROWSER_TEST=1`을 지정한 `npm test`가 통과했다. 609건 통과, 실패·건너뜀 0건. `npx playwright test motion-setting --list`에서 실제 앱 검사 3건을 확인했다.
+- 미실행은 실제 Obsidian, 팝아웃, 그래픽 장치별 성능 측정, 1440×900 다크·라이트 화면 비교다. 감독자가 실제 앱 검사를 실행한다. 버전 변경, 커밋과 푸시는 하지 않았다.
+
+## 2026-12-28 · WP-65 · 0.8.3 고급 애니메이션 설정과 성능
+
+- 설정 `advancedMotion`은 창마다 `body.mi-motion-off`를 붙인다. 재생은 `ui/spring.ts` 한곳에서 멈춘다. 애니메이션 목록과 바꾼 이유는 [WP-65 검토](review/WP-65-motion.md)에 있다. [결정 O-57](decisions.md)
+- 화면을 열 때 멈춘 주된 원인은 애니메이션이 아니라 스타일 계산이었다. 비싼 것은 `@container style()`(요소마다 다시 평가), `::selection`, `:hover`를 긴 목록 뒤에 검사하던 규칙이다. 테마 표시는 `util/themeClass.ts`가 `html.mi-aurora` 클래스로 옮긴다. 칸반은 열마다 40장을 넘으면 보이는 카드만 그린다.
+- 측정(격리 Obsidian 1.13.7, 이슈 341개, 1920, 세 번의 중간값, 가장 긴 멈춤): 칸반 열기 283 → 142ms, 이슈 125 → 75ms, 월 넘기기 133 → 100ms, 주 넘기기 58 → 17ms, 찾기 창 닫기 100 → 58ms. 구조는 다섯 번 반복해 약 110ms로 0.8.2의 92ms보다 줄지 않았다. 몇 항목은 한 화면(8ms) 단위로 오르내린다.
+
 ## 2026-12-28 · WP-64 · 0.8.2 하이라이트 지연과 줄 높이
 
 - 하이라이트의 `background-color` 전환과 찾기 목록 막대의 160ms 이동을 없앴다. 배경색 전환은 합성만으로 처리되지 않아 매 프레임 다시 그린다. 노트 트리의 숨은 버튼은 `opacity: 0` 대신 투명한 글자색을 써서 합성 층을 줄였다. 노트와 메뉴는 선택을 먼저 그린 뒤 연다(`navigator.ts`의 `choose`).

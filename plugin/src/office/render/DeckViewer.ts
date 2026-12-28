@@ -489,8 +489,6 @@ export class DeckViewer {
 		const el = this.slideElement(index);
 		this.canvasEl.empty();
 		if (el) this.canvasEl.appendChild(el);
-		// The slide element's own transform belongs to the zoom, so the entry
-		// animation moves the canvas around it rather than overwriting it.
 		this.canvasEl.removeClass("is-enter-forward");
 		this.canvasEl.removeClass("is-enter-back");
 		if (this.navigationDirection && el) {

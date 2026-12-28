@@ -53,18 +53,17 @@
   transition-duration: 0ms !important;
 }
 
-/* Only the accessory fades. Keep its layout slot and keyboard target. */
+/* Preserve the layout slot and keyboard target while the accessory is hidden. */
 .mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
-  transition: opacity var(--mi-fade) ease-out;
 }
 .mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
   :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
   opacity: 1;
-  transition-duration: var(--mi-appear);
 }
 
+/* Test :hover first. Otherwise every element pays for the long lists before it can be rejected. */
 /* Suppress transient paint without invalidating body on every drop target change. */
 body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
   & :is(button, [role=button], summary, .chip, .rb, .cnt, .mi-hit, .mog .c,
@@ -74,9 +73,9 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
           .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
           .str *, .grr *, tbody > tr *, .mi-icon-colors button
         ) {
-    &:hover { background-color: var(--mi-hover) !important; }
+    :hover& { background-color: var(--mi-hover) !important; }
     /* Press must win over the enclosing row's accessory reveal. */
-    &:active { background-color: var(--mi-press) !important; }
+    :active& { background-color: var(--mi-press) !important; }
     &.btn.pri:hover { background-color: color-mix(in srgb, var(--mi-primary-bg) 92%, white) !important; }
     &.btn.pri:active { background-color: color-mix(in srgb, var(--mi-primary-bg) 88%, black) !important; }
   }
@@ -84,20 +83,19 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
       :disabled, [aria-disabled=true], .sel, .on, [aria-selected=true],
       :has(:is(input, textarea, [contenteditable], .le, :disabled):hover)
     ) {
-    &:hover::before { background-color: var(--mi-hover); }
-    &:active::before { background-color: var(--mi-press); }
+    :hover&::before { background-color: var(--mi-hover); }
+    :active&::before { background-color: var(--mi-press); }
   }
   & :is(.str, .grr, .mi-structure-group, tbody > tr):not(
       .sel, [aria-selected=true], [aria-disabled=true],
       :has(:is(input, textarea, [contenteditable=true], :disabled):hover, [data-editing])
     ) {
-    &:hover { background-color: var(--mi-row-hover) !important; }
-    &:active { background-color: var(--mi-press) !important; }
+    :hover& { background-color: var(--mi-row-hover) !important; }
+    :active& { background-color: var(--mi-press) !important; }
   }
   & :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
     :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
     opacity: 1;
-    transition-duration: var(--mi-appear);
   }
 }
 
@@ -153,14 +151,35 @@ dialog.mi-motion.mi-closing::backdrop {
 .mi-peek-close span { font-size: var(--mi-px-18); }
 .mi-peek.mi-root .mi-peek-close:hover { background: var(--mi-active); color: var(--mi-text); }
 
+/* Written flat on purpose. Nested, the browser cannot skip these by the missing class and tests every element. */
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map),
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map)::before,
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map)::after,
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) *,
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) *::before,
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) *::after,
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map)::backdrop,
+.mi-motion-off :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
 @media (prefers-reduced-motion: reduce) {
-  .mi-peek-scrim, .mi-peek-scrim.mi-closing { animation: none; }
-  body .mi-motion, body .mi-motion.mi-closing, dialog.mi-motion::backdrop {
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map),
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map)::before,
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map)::after,
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) *,
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) *::before,
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) *::after,
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map)::backdrop,
+  body :is(.mi-root, .mi-motion, .mi-palette, .mi-overlay, .mi-peek-scrim, .mi-shelf.mi-motion.mi-closing, .mi-office, .mi-office-card, .pptx-viewer, .pptx-presenter, .pptx-context-toolbar, .pptx-caret, .pptx-color-popup, .pptx-find-results, .mi-setting-segment, .eb-panel, .mos-map) dialog::backdrop {
     animation: none !important;
-    transition-duration: 0ms !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
-  .mi-root, .mi-root *, .mi-root *::before, .mi-root *::after {
-    transition-duration: 0ms !important;
-    animation-duration: 0ms !important;
-  }
+}
+
+body.mi-motion-off :is(.mi-root.mi-shelf, .mi-root.mi-find, .mi-root.mi-palette-panel, .mi-overlay > .modal, .menu.mi-overlay) {
+  backdrop-filter: none !important;
+  background-color: var(--mi-bg-elev, var(--background-primary)) !important;
 }

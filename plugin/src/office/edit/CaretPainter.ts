@@ -21,25 +21,28 @@ export class CaretPainter {
 		this.box = box;
 		box.addClass("pptx-caret-host");
 
-		const el = createDiv();
+		const el = box.ownerDocument.createElement("div");
 		el.className = "pptx-caret";
-		document.body.appendChild(el);
+		box.ownerDocument.body.appendChild(el);
 		this.el = el;
 
-		document.addEventListener("selectionchange", this.schedule);
+		box.ownerDocument.addEventListener("visibilitychange", this.visibility);
+		this.visibility();
+		box.ownerDocument.addEventListener("selectionchange", this.schedule);
 		// Capture, because the pane the slide sits in is what actually scrolls.
-		window.addEventListener("scroll", this.schedule, true);
-		window.addEventListener("resize", this.schedule);
+		box.ownerDocument.defaultView!.addEventListener("scroll", this.schedule, true);
+		box.ownerDocument.defaultView!.addEventListener("resize", this.schedule);
 		box.addEventListener("input", this.schedule);
 		this.update();
 	}
 
 	stop(): void {
-		if (this.frame) window.cancelAnimationFrame(this.frame);
+		if (this.frame) this.box?.ownerDocument.defaultView?.cancelAnimationFrame(this.frame);
 		this.frame = 0;
-		document.removeEventListener("selectionchange", this.schedule);
-		window.removeEventListener("scroll", this.schedule, true);
-		window.removeEventListener("resize", this.schedule);
+		this.box?.ownerDocument.removeEventListener("visibilitychange", this.visibility);
+		this.box?.ownerDocument.removeEventListener("selectionchange", this.schedule);
+		this.box?.ownerDocument.defaultView?.removeEventListener("scroll", this.schedule, true);
+		this.box?.ownerDocument.defaultView?.removeEventListener("resize", this.schedule);
 		this.box?.removeEventListener("input", this.schedule);
 		this.box?.removeClass("pptx-caret-host");
 		this.box = null;
@@ -47,9 +50,13 @@ export class CaretPainter {
 		this.el = null;
 	}
 
+	private visibility = (): void => {
+		if (this.el) this.el.style.animationPlayState = this.el.ownerDocument.hidden ? "paused" : "running";
+	};
+
 	private schedule = (): void => {
-		if (this.frame) return;
-		this.frame = window.requestAnimationFrame(() => {
+		if (this.frame || !this.box) return;
+		this.frame = this.box.ownerDocument.defaultView!.requestAnimationFrame(() => {
 			this.frame = 0;
 			this.update();
 		});
@@ -64,6 +71,7 @@ export class CaretPainter {
 			el.addClass("is-hidden");
 			return;
 		}
+		const blink = el.getAnimations()[0];
 		el.removeClass("is-hidden");
 		el.setCssStyles({
 			left: `${rect.left}px`,
@@ -72,13 +80,11 @@ export class CaretPainter {
 		});
 		// Restart the blink, so the caret is solid the instant it moves rather
 		// than invisible for the rest of the off half of the cycle.
-		el.addClass("is-restarting");
-		void el.offsetWidth;
-		el.removeClass("is-restarting");
+		if (blink) blink.currentTime = 0;
 	}
 
 	private caretRect(box: HTMLElement): { left: number; top: number; height: number } | null {
-		const selection = window.getSelection();
+		const selection = box.ownerDocument.getSelection();
 		if (!selection || selection.rangeCount === 0) return null;
 		const range = selection.getRangeAt(0);
 		// A highlighted range draws itself; a caret on top of it says nothing.
@@ -95,7 +101,7 @@ export class CaretPainter {
 		const host = node.instanceOf(Element) ? node : node.parentElement;
 		const line = host?.getBoundingClientRect();
 		if (!host || !line || line.height === 0) return null;
-		const align = window.getComputedStyle(host).textAlign;
+		const align = box.ownerDocument.defaultView!.getComputedStyle(host).textAlign;
 		const left =
 			align === "center"
 				? line.left + line.width / 2

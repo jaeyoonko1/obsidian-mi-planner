@@ -163,7 +163,6 @@
   font-variant-numeric: tabular-nums;
   color: var(--mi-muted);
   opacity: 0;
-  transition: opacity 150ms;
 }
 .mi-root .mi-jr .le .le-l:hover .tchip, .mi-root .mi-jr .le .le-l .tchip:focus-visible { opacity: 1; }
 .mi-root .mi-jr .le .le-l .le-promote {
@@ -216,7 +215,4 @@
   .mi-root .mi-jr .le .le-l .tchip { position: absolute; right: 0; background: var(--mi-bg); }
   .mi-root .mi-jr .le .le-l:not(:hover, :active) .tchip { pointer-events: none; }
   .mi-root .mi-jr .mi-editor .le .mi-excel { padding-left: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mi-root .mi-jr .le .le-l .tchip { transition: none; }
 }

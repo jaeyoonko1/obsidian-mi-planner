@@ -126,6 +126,3 @@
 .mi-root .jr-list :is(.stall-more,.stall-empty,.panel-foot,[data-a=settings]) {
   margin-inline: calc(var(--jr-u) * 10); color: var(--mi-muted); font-size: var(--mi-today-small);
 }
-@media (prefers-reduced-motion: reduce) {
-  .mi-root :is(.jr-list-head,.jr-list) * { transition: none !important; animation: none !important; }
-}

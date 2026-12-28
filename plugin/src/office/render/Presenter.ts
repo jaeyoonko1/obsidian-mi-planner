@@ -1,3 +1,4 @@
+import { motionOff } from '../../ui/spring';
 import { miNotice } from '../../ui/notice';
 import { setIcon } from "obsidian";
 import { t } from "../i18n";
@@ -185,13 +186,13 @@ export class Presenter {
 		const leaving = this.layer;
 		this.layer = incoming;
 		const transition = index === null ? null : this.options.deck.slides[index].transition;
-		const plan = forward && leaving ? transitionPlan(transition, { reducedMotion: this.reducedMotion }) : null;
+		const plan = forward && leaving && !motionOff(this.element) ? transitionPlan(transition, { reducedMotion: this.reducedMotion }) : null;
 
 		if (!plan || !leaving || typeof incoming.animate !== "function") {
 			leaving?.detach();
 		} else {
 			if (plan.outgoingOnTop) this.frame.insertBefore(incoming, leaving);
-			const timing: KeyframeAnimationOptions = { duration: plan.duration, easing: plan.easing, fill: "both" };
+			const timing: KeyframeAnimationOptions = { id: "mi-slide", duration: plan.duration, easing: plan.easing, fill: "both" };
 			const animations: Animation[] = [];
 			if (plan.incoming.length > 0) animations.push(incoming.animate(plan.incoming, timing));
 			if (plan.outgoing) animations.push(leaving.animate(plan.outgoing, timing));

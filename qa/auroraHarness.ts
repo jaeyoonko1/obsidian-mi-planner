@@ -26,7 +26,7 @@ async function setup(vault:string,theme:string,density:string){
   await cp(join(repo,'theme/MI Aurora'),join(config,'themes/MI Aurora'),{recursive:true});
   await writeFile(join(config,'appearance.json'),JSON.stringify({cssTheme:'MI Aurora',theme:theme==='light'?'moonstone':'obsidian'}));
   await copyBuiltPlugin(vault);
-  await writeFile(join(config,'plugins/mi-planner/data.json'),JSON.stringify({name:'나',density,firstRunDone:true,start:'today'}));
+  await writeFile(join(config,'plugins/mi-planner/data.json'),JSON.stringify({name:'나',density,firstRunDone:true,advancedMotion:true,start:'today'}));
   const text=(await readFile(join(vault,note),'utf8')).replace(/\r\n/g,'\n');
   await writeFile(join(vault,note),text.replace('mi_order: 0','mi_order: 0\nmi_issue: "T-0509"').replace(/!\[\[MI\/첨부\/w03-edge-compare.png.*?\n/,'')
     .replace('## 결과','<!-- row -->\n## 결과').replace('```mi-excel-table','<!-- column -->\n```mi-excel-table').replace('## 다음','<!-- row -->\n## 다음'));

@@ -235,7 +235,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
         formatRow.hidden = !open;
         formatButton.ariaExpanded = String(open);
         formatButton.title = formatButton.ariaLabel = open ? '서식 접기' : '서식 펼치기';
-        if (open && formatRow.offsetWidth) play(formatRow,
+        if (open) play(formatRow,
           [{transform:'translateX(calc(var(--jr-u) * 8))',opacity:0},{transform:'none',opacity:1}],M.fade);
       }
     }

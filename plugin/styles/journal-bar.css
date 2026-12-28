@@ -44,7 +44,6 @@
   box-shadow: none;
   color: var(--mi-text-2);
   font: 600 calc(var(--jr-u) * 14)/1.5 var(--mi-font);
-  transition: background 120ms;
 }
 .mi-root :is(.jr-ribbon,.jr-idle) > button[data-jr-format] { font-size: calc(var(--jr-u) * 16); }
 .mi-root .jr-ribbon .jr-fmt > button[data-cmd=color] { color: var(--mi-swatch); }
@@ -94,7 +93,4 @@
 @container (width < 49em) {
   .mi-root .mi-ribbon.jr-ribbon .jr-fmt { display: none; }
   .mi-root .jr-ribbon [data-jr-format] { --jr-menu-only: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mi-root :is(.jr-ribbon,.jr-idle,.jr-fmt) > button { transition: none; }
 }

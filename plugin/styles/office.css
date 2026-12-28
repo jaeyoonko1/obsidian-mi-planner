@@ -320,11 +320,6 @@
 	display: none;
 }
 
-/* Taken away for a moment so the blink starts over when the caret moves. */
-.pptx-caret.is-restarting {
-	animation: none;
-}
-
 /* The box being typed in, whose own caret the painted one stands in for. */
 .pptx-caret-host {
 	caret-color: transparent;
@@ -775,7 +770,6 @@
 	flex: 0 0 var(--mi-px-5);
 	cursor: col-resize;
 	background: transparent;
-	transition: background 100ms ease-out;
 }
 
 .pptx-side-resizer:hover,
@@ -824,7 +818,6 @@
 	flex: 0 0 var(--mi-px-5);
 	cursor: row-resize;
 	background: transparent;
-	transition: background 100ms ease-out;
 }
 
 .pptx-pane-splitter:hover,
@@ -1274,26 +1267,14 @@
  * slide was added, that a toolbar belongs to the thing under it. Anything that
  * fires while typing or dragging is deliberately left alone.
  */
-.pptx-canvas.is-enter-forward > .pptx-slide {
-	animation: pptx-slide-in-forward 100ms ease-out;
-}
-
+.pptx-canvas.is-enter-forward > .pptx-slide,
 .pptx-canvas.is-enter-back > .pptx-slide {
-	animation: pptx-slide-in-back 100ms ease-out;
+	animation: pptx-slide-in 100ms ease-out;
 }
 
-@keyframes pptx-slide-in-forward {
-	from {
-		opacity: 0.9;
-		translate: 0 var(--mi-px-10);
-	}
-}
-
-@keyframes pptx-slide-in-back {
-	from {
-		opacity: 0.9;
-		translate: 0 calc(-1 * var(--mi-px-10));
-	}
+/* The slide transform belongs to zoom. */
+@keyframes pptx-slide-in {
+	from { opacity: 0.9; }
 }
 
 .pptx-thumb.is-new .pptx-thumb-frame {
@@ -1305,14 +1286,6 @@
 		opacity: 0;
 		transform: scale(0.9);
 	}
-	60% {
-		outline: var(--mi-px-2) solid var(--mi-accent-strong);
-		outline-offset: var(--mi-px-1);
-	}
-}
-
-.pptx-thumb {
-	transition: background 120ms ease-out;
 }
 
 .pptx-context-toolbar {
@@ -1328,35 +1301,6 @@
 }
 
 .pptx-ribbon.is-collapsed .pptx-ribbon-body { display: none; }
-
-.pptx-ribbon-btn,
-.pptx-ctx-btn,
-.pptx-ribbon-tab {
-	transition:
-		background 100ms ease-out,
-		color 100ms ease-out;
-}
-
-/* Someone who has asked for less motion gets none of it. */
-@media (prefers-reduced-motion: reduce) {
-	.pptx-canvas.is-enter-forward > .pptx-slide,
-	.pptx-canvas.is-enter-back > .pptx-slide,
-	.pptx-thumb.is-new .pptx-thumb-frame,
-	/* A caret that does not blink is still a caret; it just sits there. */
-	.pptx-caret {
-		animation: none;
-	}
-
-	.pptx-context-toolbar,
-	.pptx-presenter-controls,
-	.pptx-ribbon-body,
-	.pptx-thumb,
-	.pptx-ribbon-btn,
-	.pptx-ctx-btn,
-	.pptx-ribbon-tab {
-		transition: none;
-	}
-}
 
 .mi-office.pptx-view { contain: layout paint style; padding: 0; font: var(--mi-t-md)/1.4 var(--mi-font); color: var(--mi-text); }
 .mi-office .pptx-ribbon :is(button, select, input) {
