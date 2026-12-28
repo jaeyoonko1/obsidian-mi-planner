@@ -796,35 +796,41 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 
 /* The day, week column and month panel set the editor's type size. */
 .mi-root .mi-jr .mi-editor .le {
-  padding: 0;
+  /* A chip on the last line can be taller than a tight pitch. */
+  padding: 0 0 .3em;
   line-height: 1.5;
   letter-spacing: -.006em;
 }
 .mi-root .mi-jr .le .le-l:not(.blk) {
   --jr-indent: 1.7em;
+  /* The setting is a pitch at 16px text. Smaller panes keep the same proportion. */
+  --jr-pitch: calc(var(--mi-journal-line, 24) / 16 * 1em);
+  --jr-text-line: min(1.5em, var(--jr-pitch));
+  --jr-gap: max(0em, (var(--jr-pitch) - 1.5em) / 2);
   gap: .62em;
   min-height: 0;
-  padding: .24em 0 .24em calc(var(--mi-d, 0) * var(--jr-indent));
+  padding: var(--jr-gap) 0 var(--jr-gap) calc(var(--mi-d, 0) * var(--jr-indent));
   border-radius: calc(var(--jr-u) * 7);
 }
 .mi-root .mi-jr .le .le-l::before { content: none; }
 .mi-root .mi-jr .le .le-l .le-f {
   left: calc(var(--mi-d, 0) * var(--jr-indent, 1.7em) - 1em);
-  top: .24em;
+  top: var(--jr-gap);
   width: 1em;
-  height: 1.5em;
+  height: var(--jr-text-line, 1.5em);
   font-size: inherit;
 }
-.mi-root .mi-jr .le .le-m { width: 1.13em; height: 1.5em; }
+.mi-root .mi-jr .le .le-m { width: 1.13em; height: var(--jr-text-line, 1.5em); }
 .mi-root .mi-jr .le .bul { width: .34em; height: .34em; color: var(--mi-muted); }
 .mi-root .mi-jr .le .bul.b1 { border: 0; box-shadow: inset 0 0 0 1.2px currentColor; }
 .mi-root .mi-jr .le .le-l > .le-t {
-  min-height: 1.5em;
+  min-height: var(--jr-text-line, 1.5em);
   padding: 0;
-  line-height: 1.5;
+  line-height: var(--jr-text-line, 1.5);
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+.mi-root .mi-jr .le :is(.k-h1,.k-h2,.k-h3) > .le-t { line-height: 1.35; }
 .mi-root .mi-jr .le .k-h1 > .le-t { font-size: 1.5em; }
 .mi-root .mi-jr .le .k-h2 > .le-t { font-size: 1.25em; }
 .mi-root .mi-jr .le .k-h3 > .le-t { font-size: 1.1em; }
@@ -876,8 +882,8 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 }
 .mi-root .mi-jr .le .le-l:hover .tchip, .mi-root .mi-jr .le .le-l .tchip:focus-visible { opacity: 1; }
 .mi-root .mi-jr .le .le-l .le-promote {
-  top: .3em;
-  height: 1.9em;
+  top: var(--jr-gap, 0);
+  height: min(1.9em, 100%);
   font-size: .78em;
   color: var(--mi-muted);
   background: var(--mi-bg);
@@ -2612,7 +2618,7 @@ body .mi-root.mi-palette-panel {
   font-size: var(--mi-fs); color: var(--mi-text); background: var(--mi-bg);
 }
 .mi-root .mi-jr .jr-days { overflow-anchor: none; }
-.mi-root .mi-jr .jr-editor .le { padding: 0; font-size: inherit; max-width: none; line-height: 1.5; overflow-wrap: anywhere; outline: none !important; }
+.mi-root .mi-jr .jr-editor .le { padding: 0 0 .3em; font-size: inherit; max-width: none; line-height: 1.5; overflow-wrap: anywhere; outline: none !important; }
 
 .mi-root .mi-jr .jr-days[data-layout=day] {
   display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr;
@@ -2840,16 +2846,15 @@ body .mi-root.mi-palette-panel {
   grid-template-rows: var(--mi-px-16) var(--mi-h-tag) var(--mi-h-tag);
   min-width: 0;
   line-height: var(--mi-lh);
-  transition: background-color var(--mi-fade) ease-out;
 }
-.mi-root .kb-card:hover { background-color: var(--mi-hover); transition-duration: var(--mi-appear); }
+.mi-root .kb-card:hover { background-color: var(--mi-hover); }
 .mi-root .kb-card:focus-within { box-shadow: inset 0 0 0 var(--mi-px-1) var(--mi-sel-bd); }
 .mi-root .kb-card [data-kb-grip] {
   flex: none;
   width: var(--mi-h-tag);
   height: var(--mi-h-tag);
   opacity: 0;
-  transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
+  transition: opacity var(--mi-fade) ease-out;
 }
 .mi-root .kb-card:is(:hover, :focus-within) [data-kb-grip] {
   opacity: 1;
@@ -3207,6 +3212,7 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 .mi-root > #side:has(> #lbody) {
   --mi-fade: 120ms;
   --mi-appear: 120ms;
+  --mi-nav: calc(var(--jr-u) * var(--mi-list-line, 24));
   --mi-nav-icon: calc(var(--jr-u) * 16);
   --mi-nav-pad: calc(var(--jr-u) * 9);
   --mi-nav-radius: calc(var(--jr-u) * 7);
@@ -3350,6 +3356,14 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 /* The dock keeps its own pixel width, so larger type on wide windows needs a wider floor. */
 @media (min-width: 2400px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 340px; } }
 @media (min-width: 3300px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 440px; } }
+
+/* Every transparent accessory was its own compositing effect. A clear ink costs no layer in a long list. */
+.mi-root #side #lbody .mi-tree-line :is(.mi-tree-add, .tr[aria-expanded] .tw) {
+  opacity: 1;
+  color: transparent;
+  transition: none;
+}
+.mi-root #side #lbody .mi-tree-line:is(:hover, :focus-within) :is(.mi-tree-add, .tr[aria-expanded] .tw) { color: var(--mi-muted); }
 
 /* ---------------------------------------------------------------- layout */
 
@@ -6061,7 +6075,7 @@ button:hover > .mi-ring:not([data-status=done]) { background: color-mix(in srgb,
   --mi-fade: 120ms;
   --mi-appear: 120ms;
   --mi-today-small: calc(var(--jr-u) * 12.5);
-  --mi-today-row: calc(var(--jr-u) * 36);
+  --mi-today-row: calc(var(--jr-u) * (var(--mi-journal-line, 24) + 4));
   min-width: 0;
   color: var(--mi-text);
   font-size: calc(var(--jr-u) * 14);
@@ -6614,7 +6628,8 @@ body .mi-notices .notice button {
              .mi-hit, .mi-hit-row, .chip, .rb, .pi, .cnt, .mog .c, .eb-stage li[data-id],
              td[data-id], .mi-board-choices label):not(.lk, .wl, .idl, a) {
   cursor: default !important;
-  transition: background-color var(--mi-fade) ease-out;
+  /* A highlight that fades trails the pointer. It must be complete in the next frame. */
+  transition: none;
 }
 .mi-root :is(.lk, .wl, .idl, a) {
   cursor: pointer !important;
@@ -6646,16 +6661,12 @@ body .mi-notices .notice button {
     border-radius: var(--mi-r-ctl, var(--mi-px-6));
     pointer-events: none;
     z-index: -1;
-    transition: background-color var(--mi-fade) ease-out;
   }
   &:is(.on, .sel, [aria-selected=true]) {
     background: transparent !important;
     box-shadow: none !important;
-    &::before { background-color: var(--mi-sel); transition-duration: 0ms; }
+    &::before { background-color: var(--mi-sel); }
   }
-}
-.mi-root :is(.str, .grr, .mi-structure-group, tbody > tr) {
-  transition: background-color var(--mi-fade) ease-out;
 }
 .mi-root :is(.on, .sel, [aria-selected=true], [aria-pressed=true]) {
   transition-duration: 0ms !important;
@@ -6665,7 +6676,7 @@ body .mi-notices .notice button {
 .mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
-  transition: opacity var(--mi-fade) ease-out, background-color var(--mi-fade) ease-out;
+  transition: opacity var(--mi-fade) ease-out;
 }
 .mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
   :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
@@ -6682,9 +6693,9 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
           .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
           .str *, .grr *, tbody > tr *, .mi-icon-colors button
         ) {
-    &:hover { background-color: var(--mi-hover) !important; transition-duration: var(--mi-appear); }
+    &:hover { background-color: var(--mi-hover) !important; }
     /* Press must win over the enclosing row's accessory reveal. */
-    &:active { background-color: var(--mi-press) !important; transition-duration: 0ms !important; }
+    &:active { background-color: var(--mi-press) !important; }
     &.btn.pri:hover { background-color: color-mix(in srgb, var(--mi-primary-bg) 92%, white) !important; }
     &.btn.pri:active { background-color: color-mix(in srgb, var(--mi-primary-bg) 88%, black) !important; }
   }
@@ -6692,15 +6703,15 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
       :disabled, [aria-disabled=true], .sel, .on, [aria-selected=true],
       :has(:is(input, textarea, [contenteditable], .le, :disabled):hover)
     ) {
-    &:hover::before { background-color: var(--mi-hover); transition-duration: var(--mi-appear); }
-    &:active::before { background-color: var(--mi-press); transition-duration: 0ms; }
+    &:hover::before { background-color: var(--mi-hover); }
+    &:active::before { background-color: var(--mi-press); }
   }
   & :is(.str, .grr, .mi-structure-group, tbody > tr):not(
       .sel, [aria-selected=true], [aria-disabled=true],
       :has(:is(input, textarea, [contenteditable=true], :disabled):hover, [data-editing])
     ) {
-    &:hover { background-color: var(--mi-row-hover) !important; transition-duration: var(--mi-appear); }
-    &:active { background-color: var(--mi-press) !important; transition-duration: 0ms; }
+    &:hover { background-color: var(--mi-row-hover) !important; }
+    &:active { background-color: var(--mi-press) !important; }
   }
   & :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
     :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
