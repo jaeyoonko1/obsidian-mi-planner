@@ -34,12 +34,23 @@ addEventListener("keydown",e=>{
     }
   }else if(e.ctrlKey!==e.metaKey){
     if(!e.shiftKey&&(e.code==="KeyK"||e.key.toLowerCase()==="k"||(e.ctrlKey&&e.code==="Space")))action="palette";
+    if(e.ctrlKey&&!e.shiftKey&&(e.code==="Digit0"||e.code==="Numpad0"))action="zoom-reset";
     if(e.ctrlKey&&e.key==="Tab")action=e.shiftKey?"previous":"next";
   }
   if(!action)return;
   e.preventDefault();e.stopImmediatePropagation();
   if(!e.repeat)parent.postMessage({miPlanner:action},"*");
-},true);`;
+},true);
+let turned=0,turnedAt=0;
+addEventListener("wheel",e=>{
+  if(!e.isTrusted||!e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented)return;
+  e.preventDefault();
+  const d=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?100:1);
+  if(e.timeStamp-turnedAt>300||d*turned<0)turned=0;
+  turnedAt=e.timeStamp;turned+=d;
+  if(Math.abs(turned)<60)return;
+  parent.postMessage({miPlanner:"zoom",step:turned<0?1:-1},"*");turned=0;
+},{passive:false});`;
 
 function bootstrap(values:Values) {
   // Parse quoted JSON so "__proto__" remains an ordinary storage key.
@@ -87,7 +98,7 @@ export function documentFrame(source:string, values:Values|boolean = {}) {
     + '<iframe title="HTML 본문" sandbox="allow-scripts" srcdoc="' + escapeHtml(inner) + '"></iframe>'
     + '<script>' + keys + `
       const child=document.querySelector("iframe").contentWindow;
-      const allowed=new Set(["storage","state-get","state-set","fullscreen","exit","palette","next","previous"]);
+      const allowed=new Set(["storage","state-get","state-set","fullscreen","exit","palette","next","previous","zoom","zoom-reset"]);
       let start=0,count=0,latest,timer;
       function sendLatest(){
         if(latest)parent.postMessage(latest,"*");

@@ -43,7 +43,12 @@ for (const theme of ['dark', 'light']) test('WP69 이 노트를 언급한 곳 ·
     await expect(rows).toHaveCount(0);
     const left = await view.locator('.le-l').first().evaluate(el => el.getBoundingClientRect().left);
     expect(Math.abs((await box.boundingBox())!.x - left)).toBeLessThanOrEqual(1);
+    const low = () => box.evaluate(el => el.closest('.pscroll')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+    expect(Math.abs(await low())).toBeLessThanOrEqual(1);
+    await expect(head.locator('small')).toBeHidden();
     await shot('closed');
+    await head.hover();
+    await expect(head.locator('small')).toBeVisible();
     await head.click();
     await expect(rows).toHaveCount(4);
     const at = (path: string) => box.locator('[data-path="' + path + '"]');

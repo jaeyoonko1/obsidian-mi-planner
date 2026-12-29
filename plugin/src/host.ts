@@ -1,6 +1,6 @@
 import { pushScope } from './util/keyScope';
 import { miNotice } from './ui/notice';
-import { remote, shell, webUtils } from 'electron';
+import { remote, shell, webFrame, webUtils } from 'electron';
 import { openExternalLink } from './editor/links';
 import { selectedImageAction } from './editor/LineEditor';
 import { bodyShortcut, canRouteBodyKey, emptyWorkspace, routePaletteKey, trackComposition, workspaceBlocked } from './editor/keys';
@@ -36,6 +36,7 @@ import { renderNote } from './views/note';
 import { GUIDE, SCHEMA } from './core/vaultGuide';
 import { getStepIndex, invalidatePalette, openPalette, type PaletteCommand } from './views/palette';
 import { renderEvaluation } from './views/evaluation';
+import { resetKey, wheelZoom, zoomScreen } from './util/wheelZoom';
 import { renderPlan } from './views/plan';
 import { renderStatusbar } from './views/statusbar';
 import { renderStructure } from './views/structure';
@@ -531,6 +532,12 @@ export class NativeHost {
       else app.keymap.popScope(workspaceScope);
     };
     plugin.registerDomEvent(doc, 'focusin', syncWorkspaceScope);
+    plugin.registerDomEvent(doc, 'wheel', wheelZoom(step => this.action('zoom', String(step))), { passive: false });
+    plugin.registerDomEvent(doc, 'keydown', event => {
+      if (!resetKey(event)) return;
+      event.preventDefault();
+      this.action('zoom-reset');
+    });
     plugin.registerDomEvent(doc, 'pointerdown', event => {
       this.pressedPane = (event.target as Element).closest('.workspace-leaf');
     }, true);
@@ -1287,6 +1294,8 @@ export class NativeHost {
         break;
       }
       case 'help': this.help(); break;
+      case 'zoom': zoomScreen(this.app, webFrame.getZoomLevel(), Number(ref)); break;
+      case 'zoom-reset': this.app.commands?.executeCommandById('window:reset-zoom'); break;
       case 'theme': {
         const dark = this.app.workspace.containerEl.ownerDocument.body.classList.contains('theme-dark');
         this.run(this.options.update({appearance: dark ? 'light' : 'dark'}));
@@ -1335,7 +1344,7 @@ export class NativeHost {
     modal.setTitle('MI 단축키');
     const list = modal.contentEl.createEl('ul');
     for (const [key, , label] of shortcuts) list.createEl('li', { text: `${hotkeyLabel(key)} · ${label}` });
-    for (const text of ['Alt+2 / Alt+3 · 주 / 월 보기', 'Alt+PageUp / Alt+PageDown · 이전 / 다음', 'Alt+Home · 오늘']) {
+    for (const text of ['Alt+2 / Alt+3 · 주 / 월 보기', 'Alt+PageUp / Alt+PageDown · 이전 / 다음', 'Alt+Home · 오늘', 'Ctrl+마우스 휠 · 화면 확대 / 축소 (Ctrl+0 · 원래 크기)']) {
       list.createEl('li', { text });
     }
     modal.open();

@@ -164,10 +164,14 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
     const now=win.performance.now();
     if(now-since>=300){since=now;count=0;}
     if(++count>12)return;
-    if(['fullscreen','exit','palette','next','previous'].includes(msg.miPlanner)){
+    if(msg.miPlanner==='zoom'){
+      if((msg.step===1||msg.step===-1)&&ctx.activeHtml(host))ctx.action('zoom',String(msg.step));
+      return;
+    }
+    if(['fullscreen','exit','palette','next','previous','zoom-reset'].includes(msg.miPlanner)){
       if(!ctx.activeHtml(host)||doc.activeElement!==frame)return;
       if(msg.miPlanner!=='exit'&&!win.navigator.userActivation.isActive)return;
-      if(msg.miPlanner==='palette')ctx.action('palette');
+      if(msg.miPlanner==='palette'||msg.miPlanner==='zoom-reset')ctx.action(msg.miPlanner);
       else if(msg.miPlanner==='next'||msg.miPlanner==='previous')ctx.htmlTab(msg.miPlanner==='previous');
       else void toggle(msg.miPlanner==='exit').catch(fail);
       return;

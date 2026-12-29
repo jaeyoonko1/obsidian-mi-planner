@@ -62,10 +62,12 @@
 }
 .menu .mi-menu-swatch::before { content: "■\00a0"; }
 
-/* Mentions under a note. */
+/* Mentions under a note. They sit at the very bottom of the pane and stay faint until pointed at or opened. */
+.mi-root .mi-note > .pscroll { display: flex; flex-direction: column; }
+.mi-root .mi-note > .pscroll > * { flex: none; }
 .mi-root .mi-mentions {
-  container-type: inline-size; max-width: calc(var(--jr-u) * 960); margin: var(--mi-px-28) var(--mi-px-28) 0; padding: var(--mi-px-6) 0 var(--mi-px-36);
-  border-top: var(--mi-px-1) solid var(--mi-line); color: var(--mi-text); font-size: var(--mi-t-md);
+  container-type: inline-size; max-width: calc(var(--jr-u) * 960); width: calc(100% - var(--mi-px-28) * 2); margin: auto var(--mi-px-28) 0; padding: var(--mi-px-28) 0 var(--mi-px-4);
+  color: var(--mi-text); font-size: var(--mi-t-md);
 }
 /* The rule starts where the note's lines start. */
 .mi-root .col-root:not([data-columns="1"]) ~ .mi-mentions { margin-left: var(--mi-px-34); }
@@ -75,17 +77,18 @@
   width: var(--mi-pct-100); min-height: var(--mi-row); height: auto; border: 0; border-radius: var(--mi-r-ctl);
   background: transparent; box-shadow: none; color: inherit; font-size: inherit; text-align: left; line-height: var(--mi-lh);
 }
-.mi-root .mi-mentions [data-host-icon] { color: var(--mi-muted); }
+.mi-root .mn-list [data-host-icon] { color: var(--mi-muted); }
 .mi-root .mi-mentions .mn-head {
   display: flex; align-items: center; justify-content: flex-start; gap: var(--mi-px-7);
-  padding: 0 var(--mi-px-8) 0 var(--mi-px-4); font-weight: var(--mi-w-bold);
+  padding: 0 var(--mi-px-8) 0 var(--mi-px-4); font-size: var(--mi-t-sm); font-weight: var(--mi-w-regular); color: var(--mi-dim);
 }
+.mi-root .mi-mentions .mn-head:is(:hover, :focus-visible, [aria-expanded=true]) { color: var(--mi-text-2); }
 .mi-root .mn-head [data-host-icon] { display: flex; transition: transform var(--mi-motion) var(--mi-ease); }
 .mi-root .mn-head[aria-expanded=true] [data-host-icon] { transform: rotate(90deg); }
-.mi-root .mn-head b { font-weight: var(--mi-w-medium); color: var(--mi-muted); font-variant-numeric: tabular-nums; }
+.mi-root .mn-head b { font-weight: inherit; color: inherit; font-variant-numeric: tabular-nums; }
 .mi-root .mi-mentions small { font-size: var(--mi-t-sm); font-weight: var(--mi-w-regular); color: var(--mi-muted); flex: none; }
 .mi-root .mn-head small { margin-left: auto; }
-.mi-root .mn-head[aria-expanded=true] small { visibility: hidden; }
+.mi-root .mn-head:is(:not(:hover, :focus-visible), [aria-expanded=true]) small { visibility: hidden; }
 .mi-root .mi-mentions .mn-row {
   display: grid; grid-template-columns: var(--mi-px-16) minmax(0, calc(var(--jr-u) * 190)) minmax(0, 1fr) auto; align-items: center;
   column-gap: var(--mi-px-9); padding: 0 var(--mi-px-8) 0 var(--mi-px-24);

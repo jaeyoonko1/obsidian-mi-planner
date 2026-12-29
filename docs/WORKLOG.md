@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-30 · WP-71 · 0.8.9 Ctrl+휠 확대와 언급한 곳 위치
+
+- `util/wheelZoom.ts`가 MI 화면의 Ctrl+휠을 Obsidian의 `window:zoom-in`·`window:zoom-out`으로 보낸다. HTML 페이지는 `htmlFrame.ts`가 전달한다. Obsidian에 원래 크기 단축키가 없어 `Ctrl+0`을 더했다. PPT 뷰어는 건드리지 않는다.
+- 언급한 곳은 본문이 짧아도 화면 맨 아래에 붙고, 가리키거나 펼치기 전에는 흐리다.
+- 검증: 단위 657 통과, 실제 Obsidian 138 통과. 클립보드를 쓰는 7개(editor011 WP25-7, office WP-48, ppt-caret, text-menu)는 PC 화면이 잠겨 클립보드가 비어 실패했고 확인하지 못했다.
+- 미실행: 분리한 창, 터치패드 실기.
+
 ## 2026-12-30 · WP-70A · 0.8.8 PPT 편집기의 커서
 
 - 원인: `.pptx-caret`이 토큰 범위 밖에 있어 두께가 0이었다. 움직임을 끄면 깜빡임도 꺼졌다. 한 번 클릭은 편집을 시작하지 않았다. `styles/tokens.css`, `styles/interaction.css`, `edit/ShapeEditor.ts`, `edit/EditController.ts`를 고쳤다.
