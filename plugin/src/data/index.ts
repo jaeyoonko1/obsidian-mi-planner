@@ -3,7 +3,7 @@ import { historyNotice } from '../ui/notice';
 import type { Data } from '../contract';
 import { createWorkspaceData } from './workspace';
 
-export { issueBacklinks, stepBacklinks } from './backlinks';
+export { stepBacklinks } from './backlinks';
 export { Conflict } from './conflict';
 export { loadRows, loadFilters, saveFilters } from './issueQuery';
 export { searchIndex } from './workspace';

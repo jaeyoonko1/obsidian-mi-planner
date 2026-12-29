@@ -110,7 +110,7 @@ for (const theme of ['light','dark']) test('WP-43 노트 목차와 / 명령 · '
     await screenshot('slash');
     await p.keyboard.press('Enter');
     await expect(pane.locator('[data-excel-slot] table').first()).toBeVisible();
-    await expect.poll(async () => JSON.parse(await readFile(settings,'utf8')).slashRecent?.[0]).toBe('table');
+    await expect.poll(async () => { try { return JSON.parse(await readFile(settings,'utf8')).slashRecent?.[0]; } catch { return null; } }).toBe('table');
     await type('다음 명령','/');
     await expect(menu.locator('.mi-slash-group').first()).toHaveText('최근');
     await expect(menu.getByRole('option').first()).toHaveAttribute('data-command','table');

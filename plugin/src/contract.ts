@@ -40,7 +40,12 @@ export type RecentKind = 'note' | 'journal' | 'issue';
 export interface RecentFile {
  id:string; path:string; kind:RecentKind; title:string; recent:number; mtime:number;
 }
+/** A file that links to a note. `date` is the journal's day, or the day the file was last changed. */
+export interface Mention { path:string; kind:RecentKind; title:string; date:string }
+/** `line` is 1-based. `find` is the link as the editor shows it, `lines` how many lines mention the note. */
+export interface MentionText { before:string; label:string; find:string; after:string; line:number; lines:number }
 export interface Data {
+ mentions?:{ find(path:string):Mention[]; text(source:string,path:string):Promise<MentionText|undefined>; watch(fn:()=>void):()=>void };
  agents?:import('./data/agents').AgentFiles;
  html: {
    get(key:string):Promise<Record<string,string>>;

@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import type { App, Plugin } from 'obsidian';
 import { createWorkspaceData, searchIndex } from '../src/data/workspace';
-import { issueBacklinks, stepBacklinks } from '../src/data/backlinks';
+import { backlinks, stepBacklinks } from '../src/data/backlinks';
 import { Conflict } from '../src/data/conflict';
 import { replaceFrontmatter, splitDocument } from '../src/data/document';
 import { BodySearch, saveReplacement } from '../src/editor/findDocuments';
@@ -323,7 +323,7 @@ test('Index handles create, metadata change, rename and trash while excluding ba
   t.after(setup.close);
   assert.deepEqual([...data.issues.keys()], ['T-0001']);
   assert.equal(searchIndex(data, 'bsp')[0]?.id, 'T-0001');
-  assert.deepEqual(issueBacklinks(setup.app, issuePath), [journalPath]);
+  assert.deepEqual(backlinks(setup.app, issuePath), [journalPath, '외부.md']);
   assert.deepEqual((await stepBacklinks(data, 'S-000001', '2026-12-15')).journals, [journalPath]);
   await data.commit('노트 생성', [{ path: notePath, expected: null, text: document({ mi_type: 'note', mi_id: 'N-0001' }) }]);
   assert.equal(data.notes.get('N-0001')?.path, notePath);

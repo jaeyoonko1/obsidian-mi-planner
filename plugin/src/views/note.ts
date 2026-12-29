@@ -11,6 +11,7 @@ import { mountEditor, flushEditor } from '../editor/LineEditor';
 import { renameEntry, watchNote } from '../data/folderNotes';
 import { pageName, systemRoot } from './pageModel';
 import { showIssuePage } from './pageDialog';
+import { mountMentions } from './mentions';
 
 export const renderNote: Render = async (host, ctx, ref) => {
   const issue = ctx.data.issues.get(ref);
@@ -62,7 +63,10 @@ export const renderNote: Render = async (host, ctx, ref) => {
   const flush = () => note ? flushColumnEditor(editor) : flushEditor(editor);
   async function mount(current:string) {
     if (!note) return mountEditor(editor, ctx, current);
-    return mountColumnEditor(editor, ctx, current);
+    const close = await mountColumnEditor(editor, ctx, current);
+    // The editor replaces everything in its host.
+    if (!abort.signal.aborted) { editor.append(mentions!.root); mentions!.refresh(); }
+    return close;
   }
   input.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229) return;
@@ -71,6 +75,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   }, { signal: abort.signal });
   let savedTitle = record.title;
   let savedPath = path;
+  const mentions = note && mountMentions(ctx, host.ownerDocument, note.id, () => savedPath);
   const meta = shell.querySelector<HTMLElement>('[data-note-meta]')!;
   const status = host.ownerDocument.querySelector('.mi-status');
   const modified = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' });
@@ -114,7 +119,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   const unsubscribe = ctx.data.subscribe(changed => { if (changed === savedPath && meta.isConnected) updateMeta(); });
   updateMeta();
   const unwatch = note && watchNote(ctx.data, {path:()=>savedPath, flush:()=>flush()});
-  return () => { unsubscribe(); observer.disconnect(); unwatch?.(); abort.abort(); cleanup(); };
+  return () => { unsubscribe(); observer.disconnect(); unwatch?.(); mentions?.close(); abort.abort(); cleanup(); };
 };
 
 function availableGroups() {

@@ -3,9 +3,10 @@ import { coldIndex, readPool, startupRead } from './coldIndex';
 import type { App, FileSystemAdapter, Plugin, TFile } from 'obsidian';
 import { copyWithPowerPoint } from '../office/source/powerpoint';
 import { isZip } from '../office/source/signature';
-import type { Data, HistoryNotice, Issue, Note, Plan, RecentFile, RecordFields } from '../contract';
+import type { Data, HistoryNotice, Issue, Note, Plan, RecentFile, RecentKind, RecordFields } from '../contract';
 import { sha256 } from '../core/hash';
-import { isDateKey } from '../core/dates';
+import { isDateKey, todayInSeoul } from '../core/dates';
+import { backlinks, mentionText } from './backlinks';
 import { issueMetadata, issueFromFrontmatter, noteFromFrontmatter, planFromFrontmatter } from '../core/model';
 import { assertVaultPath, Conflict } from './conflict';
 import { splitDocument, type Yaml } from './document';
@@ -575,6 +576,27 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     },
     readHtml: path => store.enqueue(()=>store.readHtml(path)),
     presentationPaths: () => decks.keys(),
+    mentions: {
+      find: path => backlinks(app, path, indexed.get(path)?.id).flatMap(source => {
+        const file = app.vault.getFileByPath(source);
+        if (!file) return [];
+        const record = indexed.get(source);
+        const kind: RecentKind = record?.kind === 'journal' || record?.kind === 'issue' ? record.kind : 'note';
+        const title = kind === 'issue' ? issues.get(record!.id)?.title : kind === 'note' ? record?.title : record!.id;
+        return [{ path: source, kind, title: title || titleOf(source), mtime: file.stat.mtime,
+          date: kind === 'journal' ? record!.id : todayInSeoul(file.stat.mtime) }];
+      }).sort((a, b) => b.date.localeCompare(a.date) || b.mtime - a.mtime).map(({ mtime, ...item }) => item),
+      async text(source, path) {
+        const file = app.vault.getFileByPath(source);
+        // The store reads only MI/ files. A mention can be anywhere in the vault.
+        const text = source.startsWith('MI/') || !file ? await store.read(source) : await app.vault.cachedRead(file);
+        return text === null ? undefined : mentionText(app, source, text, path, indexed.get(path)?.id);
+      },
+      watch(listener) {
+        const ref = app.metadataCache.on('resolved', listener);
+        return () => app.metadataCache.offref(ref);
+      },
+    },
     recentFiles(limit, filter) {
       const top: RecentFile[] = [];
       if (!Number.isInteger(limit) || limit <= 0) return top;

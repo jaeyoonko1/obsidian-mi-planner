@@ -67,3 +67,10 @@ export function isoWeek(date: string): { year: number; week: number; monday: str
     sunday: fromDayNumber(monday + 6),
   };
 }
+
+export function mentionDay(date: string, today: string): string {
+  if (date === today) return '오늘';
+  if (date === addDays(today, -1)) return '어제';
+  const [year, month, day] = date.split('-').map(Number);
+  return (date.slice(0, 4) === today.slice(0, 4) ? '' : year + '. ') + month + '. ' + day + '.';
+}
