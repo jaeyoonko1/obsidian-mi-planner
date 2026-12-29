@@ -2,7 +2,6 @@ import { textBodyRegistry } from "../render/renderSlide";
 import { CaretPainter } from "./CaretPainter";
 import { caretParagraphIndex } from "./textSelection";
 import type { DeckEditor } from "./DeckEditor";
-import type { PartsPatch } from "./History";
 import { commitTextBody } from "./textEdit";
 
 export interface EditControllerOptions {
@@ -11,8 +10,7 @@ export interface EditControllerOptions {
 	/** Text edits are recorded here so undo covers them alongside every other edit. */
 	editor: DeckEditor;
 	/**
-	 * Called when a session ends without a change. Editing mutates the live DOM,
-	 * so the slide is re-rendered to rebuild the element-to-model registries.
+	 * A modified DOM was discarded. Rebuild the element-to-model registries.
 	 */
 	onCancelled: () => void;
 	/** Tab and Shift+Tab, once the pending text has been committed. */
@@ -38,16 +36,21 @@ export interface EditControllerOptions {
 export class EditController {
 	get box(): HTMLElement | null { return this.activeBox; }
 	private activeBox: HTMLElement | null = null;
-	private originalNodes: Node[] = [];
+	private mutations: MutationObserver | null = null;
+	private changed = false;
+	private emptyLine: HTMLElement | null = null;
+	private collapsedParagraphs: HTMLElement[] = [];
 	private composing = false;
 	private readonly caret = new CaretPainter();
-	/** The slide part as it was before this edit session began. */
-	private before: PartsPatch | null = null;
 
 	constructor(private readonly options: EditControllerOptions) {}
 
 	get isEditing(): boolean {
 		return this.activeBox !== null;
+	}
+
+	get hasInput(): boolean {
+		return this.changed;
 	}
 
 	/** Wire up a freshly rendered slide element. */
@@ -65,14 +68,19 @@ export class EditController {
 		if (!isHtmlElement(target)) return;
 		const box = target.closest<HTMLElement>('[data-editable="1"]') ??
 			target.closest("td[data-cell-row]")?.querySelector<HTMLElement>('[data-editable="1"]');
-		if (!box) return;
+		// Leave native word and paragraph selection alone in an open editor.
+		if (!box || box === this.activeBox) return;
 		event.preventDefault();
 		event.stopPropagation();
-		if (box === this.activeBox) return;
 		this.commit();
 		this.begin(box, box.contains(target) ? event : null);
 		if (!box.contains(target) && box.textContent) this.selectAllText(box, true);
 	};
+
+	beginAtPoint(box: HTMLElement, event: PointerEvent): void {
+		if (!this.options.isEnabled() || this.activeBox || !box.isConnected) return;
+		this.begin(box, event);
+	}
 
 	/**
 	 * Start editing without a click, for Enter and F2. The caret goes to the end
@@ -103,13 +111,13 @@ export class EditController {
 		runs.replaceChildren(span);
 		span.textContent = initial;
 		this.selectAllText(span, true);
-		this.options.onInput?.();
+		this.onInput();
 	}
 
 	private selectAllText(box: HTMLElement, collapseToEnd: boolean): void {
-		const selection = window.getSelection();
+		const selection = box.ownerDocument.getSelection();
 		if (!selection) return;
-		const range = document.createRange();
+		const range = box.ownerDocument.createRange();
 		range.selectNodeContents(box);
 		if (collapseToEnd) range.collapse(false);
 		selection.removeAllRanges();
@@ -118,19 +126,19 @@ export class EditController {
 
 	private begin(box: HTMLElement, event: MouseEvent | null): void {
 		this.activeBox = box;
-		this.originalNodes = Array.from(box.childNodes).map((node) => node.cloneNode(true));
-		const part = textBodyRegistry.get(box)?.sourcePart;
-		this.before = part ? this.options.editor.capture([part]) : null;
 		box.contentEditable = "true";
 		box.spellcheck = false;
 		box.addClass("is-editing");
 		// Chromium copies attributes, but not WeakMap entries, when it splits a run.
 		box.querySelectorAll(".pptx-para").forEach((para, index) => {
 			for (const span of para.querySelectorAll<HTMLElement>("[data-run]")) span.dataset.paraIndex = String(index);
-			if (para.instanceOf(HTMLElement) && para.style.lineHeight === "0") para.style.removeProperty("line-height");
+			if (para.instanceOf(HTMLElement) && parseFloat(para.style.lineHeight) === 0) {
+				this.collapsedParagraphs.push(para);
+				para.style.removeProperty("line-height");
+			}
 		});
 
-		if (this.options.onInput) box.addEventListener("input", this.options.onInput);
+		box.addEventListener("input", this.onInput);
 		box.addEventListener("keydown", this.onKeyDown);
 		box.addEventListener("focusout", this.onFocusOut);
 		this.options.onModeChange?.(true);
@@ -139,26 +147,34 @@ export class EditController {
 
 		const empty = !box.textContent && !box.querySelector(".pptx-math");
 		const line = box.querySelector<HTMLElement>(".pptx-runs") ?? box;
-		if (empty) line.appendChild(box.ownerDocument.createElement("br"));
+		if (empty) this.emptyLine = line.appendChild(box.ownerDocument.createElement("br"));
+		// Equation insertion and other programmatic edits need not fire input.
+		// Observe only content, after installing the temporary empty-line marker.
+		this.mutations = new MutationObserver(this.onInput);
+		this.mutations.observe(box, { childList: true, characterData: true, subtree: true });
 		box.focus({ preventScroll: true });
 		if (empty) box.ownerDocument.getSelection()?.collapse(line, 0);
 		else if (event) this.placeCaret(event);
 		this.caret.start(box);
 	}
 
-	/** Put the caret where the user double-clicked rather than at the start. */
+	private onInput = (): void => {
+		if (this.changed) return;
+		this.changed = true;
+		this.mutations?.disconnect();
+		this.options.onInput?.();
+	};
+
+	/** A click on cell padding may resolve outside its editable text. */
 	private placeCaret(event: MouseEvent): void {
-		const doc = document as Document & {
+		const box = this.activeBox!;
+		const doc = box.ownerDocument as Document & {
 			caretPositionFromPoint?: (x: number, y: number) => BrowserCaretPosition | null;
 		};
-		const range = rangeFromCaretPosition(
-			doc.caretPositionFromPoint?.(event.clientX, event.clientY),
-		);
-		if (!range || !this.activeBox?.contains(range.startContainer)) return;
-		const selection = window.getSelection();
-		if (!selection) return;
-		selection.removeAllRanges();
-		selection.addRange(range);
+		const position = doc.caretPositionFromPoint?.(event.clientX, event.clientY);
+		if (position && box.contains(position.offsetNode)) {
+			doc.getSelection()?.collapse(position.offsetNode, position.offset);
+		} else this.selectAllText(box, true);
 	}
 
 	private onCompositionStart = (): void => {
@@ -212,8 +228,16 @@ export class EditController {
 	commit(): boolean {
 		const box = this.activeBox;
 		if (!box) return false;
-		const before = this.before;
+		const changed = this.changed || !!this.mutations?.takeRecords().length;
+		if (!changed) {
+			this.emptyLine?.remove();
+			for (const para of this.collapsedParagraphs) para.style.lineHeight = "0";
+		}
 		this.teardown(box);
+		if (!changed) return false;
+		// Only the DOM has changed so far. Snapshot the XML just before writing it.
+		const part = textBodyRegistry.get(box)?.sourcePart;
+		const before = part ? this.options.editor.capture([part]) : null;
 		const result = commitTextBody(box);
 		if (result.changed && result.part && before) {
 			this.options.editor.recordApplied("Edit text", before, true);
@@ -227,26 +251,29 @@ export class EditController {
 	cancel(): void {
 		const box = this.activeBox;
 		if (!box) return;
-		box.empty();
-		box.append(...this.originalNodes.map((node) => node.cloneNode(true)));
 		this.teardown(box);
 		this.options.onCancelled();
 	}
 
 	private teardown(box: HTMLElement): void {
+		this.mutations?.disconnect();
+		this.mutations = null;
+		this.changed = false;
+		this.emptyLine = null;
+		this.collapsedParagraphs = [];
 		this.caret.stop();
 		box.contentEditable = "false";
 		box.removeClass("is-editing");
-		if (this.options.onInput) box.removeEventListener("input", this.options.onInput);
+		const selection = box.ownerDocument.getSelection();
+		if (selection && box.contains(selection.anchorNode)) selection.removeAllRanges();
+		box.removeEventListener("input", this.onInput);
 		box.removeEventListener("keydown", this.onKeyDown);
 		box.removeEventListener("focusout", this.onFocusOut);
 		box.removeEventListener("compositionstart", this.onCompositionStart);
 		box.removeEventListener("compositionend", this.onCompositionEnd);
 		this.options.onModeChange?.(false);
 		this.activeBox = null;
-		this.originalNodes = [];
 		this.composing = false;
-		this.before = null;
 	}
 }
 
@@ -254,14 +281,6 @@ type BrowserCaretPosition = {
 	offsetNode: Node;
 	offset: number;
 };
-
-function rangeFromCaretPosition(position: BrowserCaretPosition | null | undefined): Range | null {
-	if (!position) return null;
-	const range = document.createRange();
-	range.setStart(position.offsetNode, position.offset);
-	range.collapse(true);
-	return range;
-}
 
 /** The id of the shape a text box belongs to, read from its p:cNvPr. */
 function ownerShapeId(box: HTMLElement): string | null {

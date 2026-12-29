@@ -83,7 +83,7 @@ for (const theme of ['light','dark']) test('WP-57 · PPT 생성, 편집과 트�
     expect((await stat(join(vault,root,original))).size).toBeGreaterThan(0);
     expect(await readFile(join(vault,root,'초안/초안.md'),'utf8')).toContain('합성 본문');
     await expect(row(p,original).locator('.rt')).toHaveText('PPT');
-    await expect(row(p,original).locator('[data-host-icon=presentation]')).toHaveCount(1);
+    await expect(row(p,original).locator('[data-fallback=presentation]')).toHaveCount(1);
     await expect(nav(p).locator('[data-add-page="'+root+original+'"]')).toHaveCount(0);
     await row(p,'초안').click();
     await expect(p.locator('.mod-root .mi-note:visible')).toBeVisible();

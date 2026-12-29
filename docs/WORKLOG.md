@@ -1,5 +1,11 @@
 # 작업 기록
 
+## 2026-12-30 · WP-70A · 0.8.8 PPT 편집기의 커서
+
+- 원인: `.pptx-caret`이 토큰 범위 밖에 있어 두께가 0이었다. 움직임을 끄면 깜빡임도 꺼졌다. 한 번 클릭은 편집을 시작하지 않았다. `styles/tokens.css`, `styles/interaction.css`, `edit/ShapeEditor.ts`, `edit/EditController.ts`를 고쳤다.
+- 검증: 단위 시험, 실제 옵시디언에서 `ppt-caret`(클립보드 단계 제외), `ppt-safety`, `ppt-keys`. 도형 502개 슬라이드에서 클릭부터 커서까지 34ms(다른 작업과 겹치면 124ms). 화면은 `qa/screens/WP-70A`.
+- 미실행: PC가 잠겨 클립보드를 쓸 수 없어 `ppt-caret`의 복사 단계와 `office` 시험의 붙여넣기 이후. 실제 한글 입력기.
+
 ## 2026-12-30 · WP-69 · 0.8.7 이 노트를 언급한 곳
 
 - 오너가 승인한 시안대로 노트 아래에 접힌 한 줄을 두었다. `data/backlinks.ts`의 `backlinks`와 `mentionText`가 Obsidian의 링크 정보로 찾고, `views/mentions.ts`가 그린다. 노트 파일에는 아무것도 쓰지 않는다.

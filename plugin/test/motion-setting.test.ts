@@ -75,19 +75,22 @@ test('MI motion settings and compositor budget', async t => {
       const host = document.querySelector('#native')!.animate([{opacity:0},{opacity:1}], 5000);
       const active = mi.play(document.querySelector('main'), [{opacity:0},{opacity:1}], mi.M.page);
       mi.applyMotion(document, false);
-      const result = [...document.querySelectorAll('.toast, .mi-shelf, .mi-shelf-card, .pptx-caret, .mi-overlay')]
+      const result = [...document.querySelectorAll('.toast, .mi-shelf, .mi-shelf-card, .mi-overlay')]
         .map(el => {
           const s = getComputedStyle(el);
           return [s.animationName, s.transitionProperty, s.backdropFilter, s.scrollBehavior];
         });
+      const caret = getComputedStyle(document.querySelector('.pptx-caret')!);
+      const blink = [caret.animationName, caret.animationDuration, caret.animationIterationCount];
       const states = [host.playState, active.playState];
       host.cancel();
       mi.applyMotion(document, true);
       const restored = getComputedStyle(document.querySelector('.pptx-caret')!).animationName;
       document.body.replaceChildren();
-      return { result, states, restored };
+      return { result, states, restored, blink };
     });
-    assert.deepEqual(state.result, Array(5).fill(['none','none','none','auto']));
+    assert.deepEqual(state.result, Array(4).fill(['none','none','none','auto']));
+    assert.deepEqual(state.blink, ['pptx-caret-blink', '1.06s', 'infinite']);
     assert.deepEqual(state.states, ['running', 'finished']);
     assert.equal(state.restored, 'pptx-caret-blink');
   });
@@ -108,7 +111,7 @@ test('MI motion settings and compositor budget', async t => {
       return [...before, after];
     });
     await p.emulateMedia({ reducedMotion: 'no-preference' });
-    assert.deepEqual(result, ['none', 120, false, 'finished']);
+    assert.deepEqual(result, ['pptx-caret-blink', 120, false, 'finished']);
   });
 
   await t.test('week columns change width once and slide neighbours without scaling', async () => {

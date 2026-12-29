@@ -34,6 +34,7 @@ export interface ShapeEditorOptions {
 	onContextMenu: (event: MouseEvent) => void;
 	/** Enter or F2 on a shape that holds text. */
 	onEditText?: (shapeId: string) => void;
+	onTextClick?: (box: HTMLElement, event: PointerEvent) => void;
 	/**
 	 * A printable key pressed on a selected shape, which retypes its text.
 	 * Returns false when the shape holds no editable text, so the key can fall
@@ -64,6 +65,18 @@ interface DragBase {
 	before: PartsPatch;
 	moved: boolean;
 	frames: Map<string, Frame>;
+}
+
+interface ShapePress {
+	kind: "press";
+	pointerId: number;
+	originX: number;
+	originY: number;
+	moved: boolean;
+	shape: Shape;
+	box: HTMLElement | null;
+	cell: HTMLElement | null;
+	selectOnly: boolean;
 }
 
 interface MoveDrag extends DragBase {
@@ -99,7 +112,7 @@ interface MarqueeDrag {
 	moved: boolean;
 }
 
-type Drag = MoveDrag | ResizeDrag | RotateDrag | MarqueeDrag;
+type Drag = ShapePress | MoveDrag | ResizeDrag | RotateDrag | MarqueeDrag;
 
 /**
  * Direct manipulation on the slide: select, multi-select, move, resize, rotate.
@@ -193,10 +206,7 @@ export class ShapeEditor {
 
 	private elementFor(id: string): HTMLElement | null {
 		if (!this.slideEl) return null;
-		for (const el of Array.from(this.slideEl.querySelectorAll<HTMLElement>("[data-shape-id]"))) {
-			if (el.dataset.shapeId === id) return el;
-		}
-		return null;
+		return this.slideEl.querySelector<HTMLElement>(`[data-shape-id="${CSS.escape(id)}"]`);
 	}
 
 	private selectedItems(): { shape: Shape; el: HTMLElement }[] {
@@ -235,9 +245,7 @@ export class ShapeEditor {
 	 * the box being edited, and away from its border. The band is measured in
 	 * screen pixels because it is a grip for the pointer, not part of the slide.
 	 */
-	private isTextPress(event: PointerEvent, target: HTMLElement): boolean {
-		const box = target.closest<HTMLElement>('[data-editable="1"].is-editing');
-		if (!box) return false;
+	private insideBox(event: PointerEvent, box: HTMLElement): boolean {
 		const rect = box.getBoundingClientRect();
 		const edge = 6;
 		return !(
@@ -263,13 +271,19 @@ export class ShapeEditor {
 			| undefined;
 		const shapeId = target.closest<HTMLElement>('[data-selectable="1"]')?.dataset.shapeId;
 		const cellEl = target.closest<HTMLElement>("[data-cell-row]");
+		const box = target.closest<HTMLElement>('[data-editable="1"]');
+		const inside = box && (cellEl || this.insideBox(event, box));
+		// Runs are inline fragments. The paragraph and runs containers also span
+		// the empty space to either side of each rendered line.
+		const hitText = inside && (target.closest("[data-run]:not(.pptx-math)") ||
+			(box.parentElement?.hasAttribute("data-placeholder") && !box.textContent && !box.querySelector(".pptx-math")));
 
 		if (this.editing) {
 			// While the caret is in a box there are two gestures on it: the text
 			// takes presses in its middle, and the box itself takes everything else
 			// — its border, its handles, and any other shape on the slide. Leaving
 			// the text first is what turns the press back into a plain grab.
-			if (!onRotate && !handleId && this.isTextPress(event, target)) return;
+			if (!onRotate && !handleId && inside && box.classList.contains("is-editing")) return;
 			event.preventDefault();
 			this.options.onLeaveText?.();
 		} else if (!this.options.isEnabled()) {
@@ -294,26 +308,41 @@ export class ShapeEditor {
 			return;
 		}
 
-		if (additive) {
+		const multi = this.options.selection.size > 1;
+		const cellPress = cellEl && !event.ctrlKey && !event.metaKey && !event.altKey;
+		if (additive && !cellPress) {
 			this.options.selection.toggle(this.slideIndex, shapeId);
 			if (!this.options.selection.has(shapeId)) return;
 		} else if (!this.options.selection.has(shapeId)) {
 			this.options.selection.set(this.slideIndex, [shapeId]);
 		}
 
-		// A click inside a table tells the table editor which cell was hit.
 		const shapeEl = this.elementFor(shapeId);
 		const shape = shapeEl ? shapeRegistry.get(shapeEl) : undefined;
-		if (shape?.kind === "table" && cellEl && this.options.onCellPointerDown) {
-			this.options.onCellPointerDown(
-				shape,
-				Number(cellEl.dataset.cellRow),
-				Number(cellEl.dataset.cellCol),
-				event.shiftKey,
-			);
+		if (!shape || !shapeEl) return;
+		if (event.altKey || (additive && !cellPress)) {
+			this.beginMove(event);
+			return;
 		}
 
-		this.beginMove(event);
+		// Committing the previous box may have replaced the slide under the press.
+		let cell: HTMLElement | null = null;
+		let editBox: HTMLElement | null = null;
+		if (!multi && shape.kind === "table" && cellEl) {
+			const row = Number(cellEl.dataset.cellRow);
+			const col = Number(cellEl.dataset.cellCol);
+			cell = shapeEl.querySelector(`[data-cell-row="${row}"][data-cell-col="${col}"]`);
+			this.options.onCellPointerDown?.(shape, row, col, event.shiftKey);
+			if (!event.shiftKey && cell) editBox = cell.querySelector('[data-editable="1"]');
+		} else if (!multi && hitText) {
+			editBox = box.isConnected ? box : shapeEl.querySelector('[data-editable="1"]');
+		}
+		this.drag = {
+			kind: "press", pointerId: event.pointerId, originX: event.clientX, originY: event.clientY,
+			moved: false, shape, cell, box: editBox, selectOnly: multi,
+		};
+		event.stopPropagation();
+		this.listen();
 	};
 
 	private listen(): void {
@@ -343,13 +372,18 @@ export class ShapeEditor {
 			if (ctx && duplicateSelection(ctx)) duplicated = true;
 		}
 
+		this.drag = this.moveDrag(event.pointerId, event.clientX, event.clientY, duplicated);
+		if (!this.drag) return;
+		event.stopPropagation();
+		this.listen();
+	}
+
+	private moveDrag(pointerId: number, originX: number, originY: number, duplicated: boolean): MoveDrag | null {
 		const items = this.dragItems();
-		if (items.length === 0) return;
-		this.drag = {
+		if (items.length === 0) return null;
+		return {
 			kind: "move",
-			pointerId: event.pointerId,
-			originX: event.clientX,
-			originY: event.clientY,
+			pointerId, originX, originY,
 			items,
 			before: this.options.editor.capture([items[0].shape.sourcePart]),
 			guides: this.collectGuides(new Set(items.map((i) => i.shape.id))),
@@ -357,8 +391,6 @@ export class ShapeEditor {
 			frames: new Map(),
 			duplicated,
 		};
-		event.stopPropagation();
-		this.listen();
 	}
 
 	private beginResize(event: PointerEvent, handle: HandleId): void {
@@ -425,11 +457,27 @@ export class ShapeEditor {
 	}
 
 	private onPointerMove = (event: PointerEvent): void => {
-		const drag = this.drag;
+		let drag = this.drag;
 		if (!drag || event.pointerId !== drag.pointerId) return;
 		const dxScreen = event.clientX - drag.originX;
 		const dyScreen = event.clientY - drag.originY;
 		if (!drag.moved && Math.hypot(dxScreen, dyScreen) < DRAG_THRESHOLD) return;
+		if (drag.kind === "press") {
+			if (drag.cell) {
+				drag.moved = true;
+				const cell = drag.cell.ownerDocument.elementFromPoint(event.clientX, event.clientY)
+					?.closest<HTMLElement>("[data-cell-row]");
+				if (cell && cell !== drag.cell && cell.closest("[data-shape-id]") === drag.cell.closest("[data-shape-id]")) {
+					drag.cell = cell;
+					this.options.onCellPointerDown?.(drag.shape, Number(cell.dataset.cellRow), Number(cell.dataset.cellCol), true);
+				}
+				return;
+			}
+			// A click needs neither a serialized slide snapshot nor snapping guides.
+			drag = this.moveDrag(drag.pointerId, drag.originX, drag.originY, false);
+			if (!drag) return;
+			this.drag = drag;
+		}
 		drag.moved = true;
 
 		const scale = Math.max(this.options.getScale(), 0.05);
@@ -455,6 +503,17 @@ export class ShapeEditor {
 		this.unlisten();
 		this.drag = null;
 		this.overlay.endGesture();
+
+		if (drag.kind === "press") {
+			if (drag.moved || event.type !== "pointerup" || event.button !== 0 ||
+				Math.hypot(event.clientX - drag.originX, event.clientY - drag.originY) >= DRAG_THRESHOLD ||
+				!this.options.isEnabled() || !this.options.selection.has(drag.shape.id)) return;
+			if (drag.selectOnly) this.options.selection.set(this.slideIndex, [drag.shape.id]);
+			else if (drag.box && this.slideEl?.contains(drag.box) && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+				this.options.onTextClick?.(drag.box, event);
+			}
+			return;
+		}
 
 		if (!drag.moved || drag.kind === "marquee") {
 			this.syncOverlay();

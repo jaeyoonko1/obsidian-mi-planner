@@ -294,7 +294,10 @@ export class PptxView extends FileView {
 		this.editController = new EditController({
 			isEnabled: () => true,
 			editor: this.deckEditor,
-			onInput: () => this.viewer?.setDirty(true),
+			onInput: () => {
+				this.viewer?.setDirty(true);
+				this.scheduleUi();
+			},
 			onCancelled: () => {
 				this.viewer?.setDirty(this.hasUnsavedChanges);
 				this.viewer?.invalidate();
@@ -340,6 +343,9 @@ export class PptxView extends FileView {
 			getContext: () => this.context(),
 			onContextMenu: (event) => this.showContextMenu(event),
 			onEditText: (shapeId) => this.editTextOf(shapeId),
+			onTextClick: (box, event) => {
+				if (this.loaded?.policy.edit && !this.crop?.active) this.editController?.beginAtPoint(box, event);
+			},
 			onTypeText: (shapeId, text) => this.replaceTextOf(shapeId, text),
 			// The border, the handles and the other shapes all belong to the box
 			// rather than to its text, so a press on one ends the text edit first.
@@ -814,7 +820,7 @@ export class PptxView extends FileView {
 			clearGuides: () => this.guides?.clearAll(),
 			hasGuides: () => (this.guides?.all.length ?? 0) > 0,
 			save: () => void this.save(),
-			isDirty: () => this.hasUnsavedChanges || !!this.editController?.isEditing,
+			isDirty: () => this.hasUnsavedChanges || !!this.editController?.hasInput,
 			undo: () => this.undo(),
 			redo: () => this.redo(),
 			canUndo: () => this.deckEditor?.canUndo ?? false,
@@ -1291,7 +1297,7 @@ export class PptxView extends FileView {
 			const undo = await loaded.save(bytes);
 			this.savedPosition = position;
 			if (version === loaded.pkg.version) loaded.pkg.clearDirty();
-			this.viewer?.setDirty(this.hasUnsavedChanges || !!this.editController?.isEditing);
+			this.viewer?.setDirty(this.hasUnsavedChanges || !!this.editController?.hasInput);
 			this.scheduleUi();
 			if (closing && undo) this.notifySaved(undo);
 			else miNotice(t("notice.saved"));

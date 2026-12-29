@@ -53,7 +53,7 @@ function safety(label: string, run: (page: Page, root: string) => Promise<void>)
 }
 
 safety('Enter와 조합 중 바깥 클릭 뒤 XML에 두 줄을 남긴다', async (page,root) => {
-  await title(page).dblclick();
+  await title(page).locator('[data-run]').first().click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
@@ -110,7 +110,7 @@ safety('격리 앱을 종료한 뒤 마지막 입력을 파일에서 확인한�
 });
 
 safety('도형에 바로 입력, 저장 상태와 색 변경 취소', async (page,root) => {
-  await title(page).click();
+  await title(page).click({position:{x:2,y:10}});
   await page.keyboard.type('ABC');
   await expect(page.locator('.pptx-statusbar:visible')).toContainText('저장하지');
   await page.keyboard.press('Escape');
@@ -120,7 +120,7 @@ safety('도형에 바로 입력, 저장 상태와 색 변경 취소', async (pag
   await expect(page.locator('.notice').filter({hasText:'저장했어요.'}).last()).toBeVisible();
   expect(await xml(root,'합성.pptx')).toContain('<a:t>ABC</a:t>');
   const saved = await readFile(join(root,'합성.pptx'));
-  await title(page).click();
+  await title(page).click({position:{x:2,y:10}});
   const color = () => title(page).locator('[data-run]').first().evaluate(el => getComputedStyle(el).color);
   const before = await color();
   await page.locator('.pptx-ribbon-tab').filter({hasText:'홈'}).click();
@@ -141,12 +141,14 @@ safety('표의 선택 칸, 병합 칸과 새 표의 빈 칸', async (page,root) 
   for (const [i,key] of ['Enter','F2'].entries()) {
     const target = cell(0,i+1);
     await target.click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press(key);
     await expect(target.locator('[contenteditable=true]')).toHaveCount(1);
     await page.keyboard.type('z');
     await page.keyboard.press('Escape');
   }
   await cell(1,0).click();
+  await page.keyboard.press('Escape');
   await page.keyboard.type('merged');
   await page.keyboard.press('Control+s');
   await expect(page.locator('.pptx-statusbar:visible')).not.toContainText('저장하지');

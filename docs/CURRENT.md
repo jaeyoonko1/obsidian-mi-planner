@@ -1,5 +1,11 @@
 # 현재 상태
 
+## 2026-12-30 · WP-70A · 0.8.8 PPT 편집기의 커서
+
+커서가 보이지 않던 문제를 고쳤다. [작업 기록](WORKLOG.md) · [릴리스 노트](RELEASE-NOTES.md)
+
+다음: PowerPoint와의 차이 보고서(`review/WP-70-ppt-gap.md`)를 바탕으로 우선순위대로 개발한다.
+
 ## 2026-12-30 · WP-69 · 0.8.7 이 노트를 언급한 곳
 
 세컨드 브레인 계획 1~5번을 모두 넣었다. [작업 기록](WORKLOG.md) · [릴리스 노트](RELEASE-NOTES.md) · [O-61](decisions.md)

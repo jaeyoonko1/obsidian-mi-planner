@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeZip as store } from '../src/import/zip';
 import { openZip } from '../src/office/ooxml/zip';
+import { caretFixture, measureCaretClick } from './office/caretFixture';
 
 const local = createRequire(resolve('package.json'));
 async function officeBundle() {
@@ -285,8 +286,132 @@ test('WP-54 · Chromium 편집과 닫기', async t => {
       await page.locator('.pptx-viewer').focus();
       await run();
     });
+    await check('WP-70A · 한 번 누른 글자에 커서를 놓고 Esc로 나와도 슬라이드와 이력을 유지한다',async ()=>{
+      const run = title.locator('[data-run]').first();
+      const original = await run.elementHandle();
+      const point = await run.evaluate(el=>{
+        const range = document.createRange();
+        range.setStart(el.firstChild!,1);
+        range.setEnd(el.firstChild!,2);
+        const r = range.getBoundingClientRect();
+        return {x:r.left+r.width/4,y:r.top+r.height/2};
+      });
+      await page.mouse.click(point.x,point.y);
+      assert.equal(await title.getAttribute('contenteditable'),'true');
+      assert.deepEqual(await run.evaluate(el=>{
+        const s = getSelection()!;
+        return [s.isCollapsed,s.anchorNode===el.firstChild,s.anchorOffset];
+      }),[true,true,1]);
+      assert.equal(await page.locator('.pptx-caret:visible').count(),1);
+      await key('Control+Home');
+      await page.keyboard.down('Shift');
+      await page.mouse.click(point.x,point.y);
+      await page.keyboard.up('Shift');
+      assert.equal(await page.evaluate(()=>getSelection()!.toString()),'a');
+      await key('Escape');
+      assert.equal(await original.evaluate(el=>el.isConnected),true);
+      assert.deepEqual(await page.evaluate(()=>{
+        const view = window.officeView;
+        return [view.selection.size,view.deckEditor.history.canUndo,view.loaded.pkg.isDirty,view.hasUnsavedChanges];
+      }),[1,false,false,false]);
+      await page.mouse.dblclick(point.x,point.y);
+      assert.equal(await page.evaluate(()=>getSelection()!.toString()),'abcdef');
+      await key('Escape');
+      await page.mouse.click(point.x,point.y,{clickCount:3});
+      assert.equal(await page.evaluate(()=>getSelection()!.toString().trim()),'abcdef');
+    });
+    await check('WP-70A · 글자 끌기는 이동하고 복수 선택 뒤 클릭은 한 도형만 고른다',async ()=>{
+      const run = title.locator('[data-run]').first();
+      const r = await run.boundingBox();
+      const x = r.x+r.width/2, y = r.y+r.height/2;
+      const bounds = await title.boundingBox();
+      await page.mouse.click(bounds.x+bounds.width-30,y);
+      assert.equal(await slide.locator('.is-editing').count(),0);
+      assert.equal(await page.evaluate(()=>window.officeView.selection.size),1);
+      await key('Control+a');
+      assert.ok(await page.evaluate(()=>window.officeView.selection.size)>1);
+      await page.mouse.click(x,y);
+      assert.equal(await page.evaluate(()=>window.officeView.selection.size),1);
+      assert.equal(await slide.locator('.is-editing').count(),0);
+      await page.mouse.move(x,y); await page.mouse.down();
+      await page.mouse.move(x+40,y+25); await page.mouse.up();
+      assert.equal(await slide.locator('.is-editing').count(),0);
+      assert.ok((await run.boundingBox()).x>r.x+20);
+    });
+    await check('WP-70A · 셀 클릭, Shift 범위와 끌기',async ()=>{
+      await page.locator('.pptx-thumb').nth(3).click();
+      const cell = (i:number)=>slide.locator('[data-cell-row="0"][data-cell-col="'+i+'"]');
+      await cell(0).click();
+      assert.equal(await cell(0).locator('[contenteditable=true]').count(),1);
+      await cell(2).click({modifiers:['Shift']});
+      assert.equal(await slide.locator('.pptx-cell-selected').count(),3);
+      assert.equal(await slide.locator('.is-editing').count(),0);
+      await cell(2).dragTo(cell(1));
+      assert.equal(await slide.locator('.pptx-cell-selected').count(),2);
+      assert.equal(await page.evaluate(()=>window.officeView.deckEditor.history.canUndo),false);
+    });
+    await check('WP-70A · 큰 슬라이드에서 빈 개체 틀과 표의 빈 칸을 그대로 닫는다',async ()=>{
+      const fixture = caretFixture(readFileSync('test/fixtures/office/basic.pptx'));
+      const zip = openZip(fixture);
+      const bytes = store(new Map(zip.names().map(name=>[name,zip.read(name)!])));
+      await page.evaluate(data=>window.officeTest.restore(data),Buffer.from(bytes).toString('base64'));
+      await page.waitForSelector('.pptx-ribbon');
+      assert.equal(await slide.locator('[data-selectable]').count(),502);
+      const body = slide.locator('[data-placeholder=body] .pptx-text');
+      assert.equal(await body.textContent(),'');
+      const before = await body.elementHandle();
+      await body.click({position:{x:40,y:60}});
+      assert.equal(await page.locator('.pptx-caret:visible').count(),1);
+      await key('Escape');
+      assert.equal(await before.evaluate(el=>el.isConnected && !el.querySelector('br')),true);
+      const run = title.locator('[data-run]').first();
+      await run.evaluate(measureCaretClick);
+      await run.click();
+      await page.waitForFunction(()=>performance.getEntriesByName('wp70a:caret').length);
+      const ms = await page.evaluate(()=>(performance.getEntriesByName('wp70a:caret')[0] as PerformanceMark).detail);
+      console.log('WP-70A · 502 shapes (ms)',ms);
+      assert.ok(ms<=100);
+      await key('Control+a');
+      assert.equal(await page.evaluate(()=>getSelection()!.toString().trim()),'Alpha Bravo Charlie');
+      await key('Escape');
+      assert.equal(await page.evaluate(()=>getSelection()!.toString()),'');
+      await run.dblclick();
+      assert.equal(await page.evaluate(()=>getSelection()!.toString().trim()),'Bravo');
+      await key('Escape');
+      await run.click({clickCount:3});
+      assert.equal(await page.evaluate(()=>getSelection()!.toString().trim()),'Alpha Bravo Charlie');
+      await key('Escape');
+      await page.locator('.pptx-thumb').nth(3).click();
+      const cell = slide.locator('[data-cell-row="0"][data-cell-col="1"]');
+      assert.equal(await cell.textContent(),'');
+      await cell.click();
+      assert.equal(await page.locator('.pptx-caret:visible').count(),1);
+      await key('Escape');
+      assert.equal(await page.evaluate(()=>window.officeView.deckEditor.history.canUndo || window.officeView.loaded.pkg.isDirty),false);
+    });
+    await check('WP-70A · 편집에서 다른 글자로 한 번에 이동하고 Esc 다음 도형 이동과 삭제를 처리한다',async ()=>{
+      await title.locator('[data-run]').first().click();
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await cdp.send('Input.imeSetComposition',{text:'하',selectionStart:1,selectionEnd:1});
+        await title.evaluate(box=>box.dispatchEvent(new KeyboardEvent('keydown',
+          {key:'Escape',isComposing:true,keyCode:229,bubbles:true})));
+        assert.equal(await title.getAttribute('contenteditable'),'true');
+        await cdp.send('Input.insertText',{text:'한'});
+      } finally { await cdp.detach(); }
+      const list = slide.locator('[data-editable="1"]').nth(1);
+      await list.locator('[data-run]').first().click();
+      assert.equal(await list.getAttribute('contenteditable'),'true');
+      assert.ok((await title.textContent()).includes('한'));
+      await key('Escape');
+      const x = (await list.boundingBox()).x;
+      await key('ArrowRight');
+      assert.ok((await list.boundingBox()).x>x);
+      await key('Delete');
+      assert.equal(await list.count(),0);
+    });
     await check('바로 입력은 첫 문단과 첫 서식을 유지한다',async ()=>{
-      await title.click();
+      await title.click({position:{x:2,y:10}});
       await page.keyboard.type('XYZ');
       await key('Control+s');
       assert.deepEqual(await lines(),['XYZ']);
@@ -353,11 +478,12 @@ test('WP-54 · Chromium 편집과 닫기', async t => {
       await page.locator('.pptx-thumb').nth(3).click();
       const cell = slide.locator('[data-cell-row="0"][data-cell-col="2"]');
       for (const k of ['F2','Enter']) {
-        await cell.click(); await key(k);
+        await cell.click(); await key('Escape'); await key(k);
         assert.equal(await cell.locator('[contenteditable=true]').count(),1);
         await key('z'); await key('Escape');
       }
       await slide.locator('td[rowspan="2"]').click();
+      await key('Escape');
       await page.keyboard.type('merged');
       await key('Control+s');
       const xml = await saved(4);
@@ -433,7 +559,7 @@ test('WP-54 · Chromium 편집과 닫기', async t => {
       assert.match(result.message,/저장하지 못/);
     });
     await check('색 선택 직후 실행 취소하면 수정 전 상태이며 닫아도 쓰지 않는다',async ()=>{
-      await title.click();
+      await title.click({position:{x:2,y:10}});
       const color = () => title.locator('[data-run]').first().evaluate(el=>getComputedStyle(el).color);
       const before = await color();
       await page.locator('.pptx-ribbon-tab').filter({hasText:'홈'}).click();

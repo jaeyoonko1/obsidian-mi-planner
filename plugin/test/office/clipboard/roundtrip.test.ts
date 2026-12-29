@@ -182,7 +182,8 @@ test('offline clipboard round trips', async t => {
   });
   await t.test('copy materializes inherited title geometry and text on the clone',async ()=>{
     await reset();
-    await title.click();
+    await title.locator('[data-run]').first().click();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Control+c');
     const encoded=await page.evaluate(f=>window.officeTest.base64(window.clip.readBuffer(f)),GVML_FORMAT);
     const xml=readGvml(Buffer.from(encoded,'base64')).shapes[0];
@@ -192,7 +193,7 @@ test('offline clipboard round trips', async t => {
   await t.test('toolbar follows its view and selection',async ()=>{
     await reset();
     await page.locator('.pptx-view').evaluate(el=>el.style.marginLeft='120px');
-    await title.click();
+    await title.click({position:{x:2,y:10}});
     const bar=page.locator('.pptx-context-toolbar:not(.is-hidden)');
     await bar.waitFor();
     assert.equal(await bar.evaluate(el=>!!el.closest('.pptx-view')),true);
@@ -209,7 +210,7 @@ test('offline clipboard round trips', async t => {
   if (process.env.MI_OFFICE_SCREENS === '1') {
     await reset();
     await page.locator('.pptx-view').evaluate(el=>el.style.marginLeft='');
-    await title.click();
+    await title.click({position:{x:2,y:10}});
     await page.locator('.pptx-context-toolbar:not(.is-hidden)').waitFor();
     for (const theme of ['light','dark']) {
       await page.evaluate(theme=>document.body.className='theme-'+theme,theme);
