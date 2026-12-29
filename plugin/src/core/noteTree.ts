@@ -1,4 +1,4 @@
-import type { Note } from '../contract';
+import type { Data, Note } from '../contract';
 
 export const notesRoot = 'MI/노트';
 export const treePath = 'MI/.mi/tree.json';
@@ -120,4 +120,19 @@ export function readNoteIcon(value: unknown): NoteIcon | null {
   const {shape, color} = value as NoteIcon;
   return shapes.has(shape) && typeof color === 'string' && Object.prototype.hasOwnProperty.call(noteIconColors, color)
     ? {shape, color} : null;
+}
+
+export const iconStatePath = 'MI/.mi/state.json';
+
+export function ownNoteIcon(data: Data, id: string) {
+  return readNoteIcon(data.state(noteIconKey(id), null));
+}
+
+// The workspace already indexes files by path. Only visit the ancestor chain.
+export function ancestorColor(data: Data, path: string): NoteIcon['color'] | undefined {
+  for (let dir = dirname(nodePath(path)); dir.startsWith(notesRoot + '/'); dir = dirname(dir)) {
+    const id = data.noteIdAt?.(folderBody(dir));
+    const icon = id && ownNoteIcon(data, id);
+    if (icon) return icon.color;
+  }
 }

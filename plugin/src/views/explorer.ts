@@ -1,4 +1,4 @@
-import { noteIcon, noteIconChanged, paintNoteIcon } from '../ui/icons';
+import { fileGlyph, noteIcon, noteIconChanged, paintNoteIcon } from '../ui/icons';
 import type { Plugin } from 'obsidian';
 import type { Context } from '../contract';
 import { explorerNotes } from '../data/explorerNotes';
@@ -65,7 +65,7 @@ export function installExplorer(plugin: Plugin, ctx: Context, settings: () => Mi
         const isFile = row.matches(fileRow);
         const file = isFile ? undefined : notes.body(path);
         const filePath = isFile ? path : file?.path;
-        const id = filePath && notes.noteId(filePath);
+        const id = filePath && (notes.noteId(filePath) ?? (fileGlyph(filePath) && filePath));
         const choice = id && noteIcon(ctx.data, id);
         let marker = row.querySelector<HTMLElement>(':scope > .mi-explorer-icon');
         if (choice) {

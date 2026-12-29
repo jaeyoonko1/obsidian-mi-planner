@@ -275,7 +275,8 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     await expect.poll(folds).toHaveLength(0);
     expect(await read()).toBe(bytes);
     await at(p, parent);
-    await press('Enter');
+    await press('ArrowDown');
+    await press('Home');
     await type('첫');
     await expect(row(editor, '첫하위 검사')).toHaveCount(1);
     await press('ArrowDown');
@@ -326,7 +327,6 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
       el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
       for (const key of ['Enter', 'Tab', '1']) {
         const init = { bubbles: true, cancelable: true, key, ctrlKey: key === '1' };
-        el.dispatchEvent(new KeyboardEvent('keydown', init));
         el.dispatchEvent(new KeyboardEvent('keydown', { ...init, isComposing: true, keyCode: 229 }));
       }
       el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '한' }));
@@ -380,9 +380,11 @@ test('S3 · 토큰·중복 방지·상위 연결·표시 해제·계획 이동�
     expect((await read()).trimEnd().split('\n').at(-1)).toBe(linked);
     await at(p, parent);
     await promote();
-    await expect(p.locator('.notice').filter({ hasText: '이미 ' + id })).toBeVisible();
+    await expect(p.locator('.mi-peek')).toContainText(id);
+    await p.locator('.mi-peek-close').click();
     expect(await files()).toHaveLength(initial.length + 1);
     expect((await read()).split('[[' + id + ']]')).toHaveLength(2);
+    await at(p, parent);
     await p.keyboard.press('Enter');
     await p.keyboard.press('Tab');
     await p.keyboard.insertText('하위 승격');

@@ -13,9 +13,8 @@ import { Plans } from './plans';
 import { HtmlStorage } from './html';
 import { Store } from './store';
 import { fileDrop } from './treeDrop';
-import { inNoteTree, isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
+import { iconStatePath as STATE, inNoteTree, isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
 
-const STATE = 'MI/.mi/state.json';
 const INDEX = 'MI/.mi/cache/index.json';
 
 function indexable(path: string): boolean {
@@ -99,7 +98,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   let startupReads: Set<string> | undefined = new Set();
   let cacheTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
-  const store = new Store(app, (path, text) => {
+  const store = new Store(app, (path, text, iconKey) => {
+    if (iconKey && text) state[iconKey] = JSON.parse(text)[iconKey];
     if (text === null) seenContent.delete(path);
     else if (indexable(path)) seenContent.set(path, sha256(text));
     const file = app.vault.getFileByPath(path);
@@ -506,6 +506,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const pendingCopies = new Set<string>();
   return {
     issues, notes, plans, journals, html,
+    noteIdAt(path) {
+      const record = indexed.get(path);
+      return record?.kind === 'note' && notes.get(record.id)?.path === path ? record.id : undefined;
+    },
     readHtml: path => store.enqueue(()=>store.readHtml(path)),
     presentationPaths: () => decks.keys(),
     recentFiles(limit, filter) {

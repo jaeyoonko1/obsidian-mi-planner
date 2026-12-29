@@ -17,7 +17,7 @@ export interface Selection { note?:string; issue?:string; step?:string; plan?:st
 export type HistoryScope = string | { list: true };
 export interface HistoryDetail { listAction?: string; otherTitles?: number }
 export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
-export type Write = {path:string; text:string; expected:string|null} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
+export type Write = {path:string; text:string; expected:string|null; iconKey?:string} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
 export interface DropResult { path:string; warning?:string; undo():Promise<void> }
 export type TreeDrop = (ctx:Context,source:{name:string;path:string},target:string,
@@ -53,6 +53,7 @@ export interface Data {
  presentationPaths?():Iterable<string>;
  captureUndo?(createdPath?: string): { label: string; run(): Promise<void> } | undefined;
  issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
+ noteIdAt?(path:string):string|undefined;
  linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
  read(path:string):Promise<string|null>;
  steps(planId:string):Promise<Step[]>;
@@ -79,6 +80,7 @@ export interface Context {
  open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;
  openFile(path:string,external?:boolean):void;
  htmlAction(path:string,action:'edit'|'reload'):void;
+ activeTreeItem?():string;
  activeHtml(host:HTMLElement):boolean;
  htmlTab(previous:boolean):void;
  refresh():void; notify(message:string):void; action(name:string,ref?:string):void;

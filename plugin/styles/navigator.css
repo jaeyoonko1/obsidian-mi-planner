@@ -77,6 +77,10 @@
 .mi-root #side #lbody :is(.nv, .tr).on:not(.drop-a, .drop-b, .drop-in)::before {
   background-color: var(--mi-press);
 }
+.mi-root #side #lbody button.tr[aria-current=page]:not(.drop-a, .drop-b, .drop-in)::before {
+  background-color: color-mix(in srgb, var(--mi-sel) 75%, transparent);
+}
+.mi-root #side #lbody button.tr[aria-current=page]:hover::before { background-color: var(--mi-hover); }
 .mi-root #side #lbody button.tr.drop-in { background: var(--mi-sel); }
 .mi-root #side :is(.nv, .tr) > :is([data-nav-icon], [data-host-icon], [data-note-icon]) {
   flex: none;

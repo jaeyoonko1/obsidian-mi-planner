@@ -1,6 +1,6 @@
 import type { Context } from '../contract';
 import { folderBody, notesRoot } from '../core/noteTree';
-import { ensureFolderNote } from '../data/folderNotes';
+import { ensureFolderNote, pendingChild } from '../data/folderNotes';
 import { showPptDrop } from '../views/pptDrop';
 import type { EditorSelection } from './keys';
 import { attachNoteFiles, inspectPpt } from './paste';
@@ -55,10 +55,10 @@ export async function offerPpt(root:HTMLElement,ctx:Context,selection:EditorSele
   const check = () => {
     if (!host.isConnected || target.current() !== before) throw Error('본문이 바뀌었어요. 위치를 확인하고 다시 넣으세요.');
   };
-  showPptDrop(host,decks,async copy=>{
+  showPptDrop(host,decks,origin.path.startsWith(notesRoot+'/'),async mode=>{
     check();
     let folder:string|undefined;
-    if (copy) {
+    if (mode !== 'link') {
       folder = 'MI/첨부';
       if (target.path.startsWith(notesRoot+'/')) {
         if (ctx.data.tree?.kind(target.path) !== 'file') throw Error('노트 위치를 확인하고 다시 넣으세요.');
@@ -68,7 +68,14 @@ export async function offerPpt(root:HTMLElement,ctx:Context,selection:EditorSele
         check();
       }
     }
-    const md = await attachNoteFiles(ctx.data,files,{decks,folder});
+    let child = '';
+    const md = await attachNoteFiles(ctx.data,files,{decks,folder,
+      onChild: mode === 'child' ? path => { child = path; } : undefined});
+    if (child) {
+      pendingChild.set(ctx.data,child);
+      ctx.refresh();
+    }
+    if (!md) return () => {};
     check();
     // The modal must release focus before the editor can restore the caret.
     return () => {

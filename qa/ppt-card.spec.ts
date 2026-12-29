@@ -145,8 +145,8 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
       const names = [kind+'1.pptx',kind+'2.pptx'];
       await transfer(row(position),kind,names);
       await expect(dialog).toContainText('2개');
-      await expect(dialog.getByRole('button',{name:'링크만 넣기'})).toBeDisabled();
-      await dialog.getByRole('button',{name:'복사본 만들기'}).click();
+      await expect(dialog.getByRole('button',{name:'원본에 링크만 연결'})).toBeDisabled();
+      await dialog.getByRole('button',{name:'노트에 복사하고 링크 연결'}).click();
       await expect(dialog).toBeHidden();
       current = folder+'/'+note.split('/').pop();
       await expect.poll(read).toContain(position+'\n'+names.map(name=>'![['+folder+'/'+name+']]').join('\n'));
@@ -168,7 +168,7 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
       };
     });
     await transfer(row('복사 위치'),'paste',['앞.pptx','실패.pptx']);
-    await dialog.getByRole('button',{name:'복사본 만들기'}).click();
+    await dialog.getByRole('button',{name:'노트에 복사하고 링크 연결'}).click();
     await expect(dialog.getByRole('alert')).toContainText('합성 쓰기 실패');
     await dialog.getByRole('button',{name:'취소'}).click();
     await expect(card(folder+'/앞.pptx')).toHaveCount(0);

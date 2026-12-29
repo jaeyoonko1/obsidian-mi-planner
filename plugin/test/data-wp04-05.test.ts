@@ -675,6 +675,48 @@ test('WP25-4 접기 대상은 모델 전체의 일반 폴더와 폴더 노트뿐
 const iconStatePath = 'MI/.mi/state.json';
 const noteIconKey = 'noteIcon:N-0012';
 const microscope = {shape:'microscope',color:'teal'};
+test('Task Q · inherited destination colour applies only on a parent change',async t=>{
+  const key='noteIcon:N-0002', own={shape:'star',color:'pink'};
+  const parent=prefix+'부모', nested=parent+'/중간', other=prefix+'무색';
+  const fx=fixture({...pair,[folderBody(parent)]:text('N-0003',3),[folderBody(nested)]:text('N-0004',4),
+    [folderBody(other)]:text('N-0005',5),[iconStatePath]:JSON.stringify({'noteIcon:N-0003':microscope,[key]:own})});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const inside=await moveEntry(ctx,prefix+'B.md',nested,'in');
+  const inherited={...own,color:'teal'};
+  assert.deepEqual(data.state(key,null),inherited);
+  await data.remember(key,own,{expected:inherited});
+  await moveEntry(ctx,inside,nested,'in');
+  assert.deepEqual(data.state(key,null),own);
+  const top=await moveEntry(ctx,inside,parent,'a');
+  assert.deepEqual(data.state(key,null),own);
+  await moveEntry(ctx,top,other,'in');
+  assert.deepEqual(data.state(key,null),own);
+});
+
+test('Task Q · move and icon share guarded undo and redo without reverting other settings',async t=>{
+  const key='noteIcon:N-0002', own={shape:'star',color:'pink'}, moved={...own,color:'teal'};
+  const fx=fixture({...pair,[iconStatePath]:JSON.stringify({'noteIcon:N-0001':microscope,[key]:own})});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const path=await moveEntry(ctx,prefix+'B.md',prefix+'A.md','in');
+  assert.deepEqual(data.state(key,null),moved);
+  await data.remember('unrelated',42);
+  await data.undo();
+  assert.ok(fx.files.has(prefix+'B.md'));
+  assert.deepEqual(data.state(key,null),own);
+  await data.redo();
+  assert.ok(fx.files.has(path));
+  assert.deepEqual(data.state(key,null),moved);
+  assert.equal(JSON.parse(fx.files.get(iconStatePath)!).unrelated,42);
+  await data.remember(key,own,{expected:moved});
+  await assert.rejects(data.undo());
+  assert.ok(fx.files.has(path));
+  assert.deepEqual(data.state(key,null),own);
+});
+
 const iconNotes = {
   [notePath]: document({mi_type:'note',mi_id:'N-0012'}),
   ['MI/노트/다른.md']: document({mi_type:'note',mi_id:'N-0013'}),

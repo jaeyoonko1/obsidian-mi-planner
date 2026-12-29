@@ -1,10 +1,11 @@
 import type { Context, Data, TreeMove, Write } from '../contract';
 import { sha256 } from '../core/hash';
 import {
-  assertMove, available, basename, conversion, dirname, extension, folderBody, isBody, isPresentation, join, nodePath,
+  ancestorColor, iconStatePath, noteIconKey, ownNoteIcon, readNoteIcon, assertMove, available, basename, conversion, dirname, extension, folderBody, isBody, isPresentation, join, nodePath,
   notesRoot, noteTree, remap, treePath, type FolderOrder, type Zone,
 } from '../core/noteTree';
 
+export const pendingChild = new WeakMap<Data, string>();
 export const expanded = new WeakMap<Data, Set<string>>();
 export const isTreeMoving = (data:Data) => data.tree?.moving() ?? false;
 type OpenNote = { path: () => string; flush: () => Promise<boolean> };
@@ -139,6 +140,11 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   const offset = zone === 'in' ? siblings.length : siblings.findIndex(n=>n.path === target) + Number(zone === 'a');
   const next = drop?.create ? order : remap(order, source, path);
   const src = nodes.get(source);
+  const id = src?.note?.id;
+  const own = id && dirname(source) !== parent && managed(parent) && ownNoteIcon(data,id);
+  const parentNote = nodes.get(convertTarget ? target : parent)?.note;
+  const color = own && ((parentNote && ownNoteIcon(data,parentNote.id)?.color) ??
+    ancestorColor(data,convertTarget ? target : parent));
   // A reorder has no native rename step to run the store's save guard.
   if (path === source && file && isPresentation(source)) await ctx.office?.flush(source);
   const markdown = file && !!src?.note && order[source] === undefined;
@@ -162,6 +168,16 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
       }
     }
     if (managed(source) || managed(path)) writes.push(write(next));
+    if (id && own && color && own.color !== color) {
+      const iconKey = noteIconKey(id);
+      const expected = await data.read(iconStatePath);
+      const state = JSON.parse(expected ?? '{}');
+      const current = readNoteIcon(state?.[iconKey]);
+      if (current?.shape !== own.shape || current.color !== own.color)
+        throw Error('다른 창에서 아이콘을 바꿨어요. 다시 열어 확인하세요.');
+      state[iconKey] = {...own,color};
+      writes.push({path:iconStatePath,expected,text:JSON.stringify(state),iconKey});
+    }
     return writes;
   });
   if (desired !== path || (convertTarget && parent !== target.slice(0,-3))) {

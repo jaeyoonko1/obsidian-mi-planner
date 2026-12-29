@@ -105,6 +105,28 @@ test('journal release regressions in Chromium',async t=>{
     });
     assert.equal(await p.locator('.le-t').last().textContent(),'- ');
   });
+  await t.test('a composition without its end neither breaks Enter nor loses text',async()=>{
+    const cdp=await p.context().newCDPSession(p);
+    const compose=(text:string)=>cdp.send('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
+    const state=()=>p.evaluate(`flush().then(()=>({bytes,rows:[...document.querySelectorAll('.le > *')].map(el=>el.querySelectorAll('.le-t').length+':'+el.querySelector('.le-t')?.textContent)}))`);
+    // Committed as plain text, with no compositionend.
+    await p.evaluate("editor('- 앞\\n- 뒤')");
+    await line.click(); await p.keyboard.press('End');
+    await compose('가'); await p.keyboard.insertText('각');
+    await p.keyboard.press('Enter'); await p.keyboard.type('x');
+    assert.deepEqual(await state(),{bytes:'- 앞각\n- x\n- 뒤',rows:['1:앞각','1:x','1:뒤']});
+    // Enter arrives while the composition is still open.
+    await p.evaluate("editor('- 앞\\n- 뒤')");
+    await line.click(); await p.keyboard.press('End');
+    await compose('다'); await p.keyboard.press('Enter'); await p.keyboard.type('y');
+    assert.deepEqual(await state(),{bytes:'- 앞다\n- y\n- 뒤',rows:['1:앞다','1:y','1:뒤']});
+    // A normal composition, then leaving the editor.
+    await p.evaluate("document.querySelector('.mi-jr').insertAdjacentHTML('beforeend','<input id=other>')");
+    await compose('라'); await p.locator('#other').click();
+    assert.equal((await state() as {bytes:string}).bytes,'- 앞다\n- y라\n- 뒤');
+    assert.equal(await p.evaluate("document.activeElement.id==='other'"),true);
+    await cdp.detach();
+  });
   await t.test('8 inline issue without a checkbox opens from the menu and the shortcut',async()=>{
     await p.evaluate("editor('- 합성 [[T-1111]]')");
     await line.click({button:'right'});

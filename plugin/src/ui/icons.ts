@@ -1,6 +1,6 @@
 import { getIconIds, setIcon } from "obsidian";
 import type { Data } from "../contract";
-import { noteIconKey, readNoteIcon, type NoteIcon } from "../core/noteTree";
+import { ancestorColor, inNoteTree, isPresentation, ownNoteIcon, type NoteIcon } from "../core/noteTree";
 
 export const MI_ICONS = {
   sun: "sun",
@@ -79,9 +79,23 @@ export function hasShape(shape: string): boolean {
   return installed.has('lucide-' + shape);
 }
 
+export function fileGlyph(path: string): MiIcon | undefined {
+  if (isPresentation(path) || /\.(ppt|potx)$/i.test(path)) return 'presentation';
+  if (/\.html?$/i.test(path)) return 'code';
+  if (/\.(xlsx?|csv|tsv|ods)$/i.test(path)) return 'table';
+}
+
 export function noteIcon(data: Data, id: string): NoteIcon | null {
-  const choice = readNoteIcon(data.state(noteIconKey(id), null));
-  return choice && hasShape(choice.shape) ? choice : null;
+  const note = data.notes.get(id);
+  const path = note?.path ?? id;
+  if (note) {
+    const choice = ownNoteIcon(data, id);
+    if (choice && hasShape(choice.shape)) return choice;
+  }
+  if (!inNoteTree(path)) return null;
+  const glyph = note ? note.page === 'html' ? 'code' : note.page === 'table' ? 'table' : 'file' : fileGlyph(path);
+  const color = glyph && ancestorColor(data,path);
+  return color ? {shape:MI_ICONS[glyph],color} : null;
 }
 
 export function paintNoteIcon(el: HTMLElement, choice: NoteIcon | null, fallback: MiIcon = 'file') {
@@ -109,7 +123,7 @@ export function drawNoteIcons(root: HTMLElement, data: Data, id?: string) {
 }
 
 export function watchNoteIcons(root: HTMLElement, data: Data) {
-  const update = (event: Event) => drawNoteIcons(root, data, (event as CustomEvent<{noteId: string}>).detail.noteId);
+  const update = () => drawNoteIcons(root, data);
   const doc = root.ownerDocument;
   doc.addEventListener(noteIconChanged, update);
   return () => doc.removeEventListener(noteIconChanged, update);

@@ -4,7 +4,7 @@ import type { NativeHost } from '../host';
 import type { MiSettings } from '../settings';
 import { getStepIndex, rememberFocus } from '../views/palette';
 import { esc } from '../util/dom';
-import { noteIcon, paintNoteIcon, setMiIcon } from './icons';
+import { drawNoteIcons, noteIconChanged, noteIcon, paintNoteIcon, setMiIcon } from './icons';
 import { closeWithMotion, openWithMotion } from './motion';
 import { coverTransform, shelfPreview, type ShelfFilter } from './recentShelfFlow';
 
@@ -61,6 +61,9 @@ export class RecentShelf {
       <div class="mi-shelf-flow"></div><footer aria-live="polite"><strong></strong><span></span></footer>`;
     setMiIcon(panel.querySelector('[data-close]')!, 'x');
     const { signal } = this.lifecycle;
+    document.addEventListener(noteIconChanged, () => {
+      if (panel.isConnected) drawNoteIcons(panel, host.context.data);
+    }, { signal });
     window.addEventListener('resize', () => this.sync(), { signal });
     this.observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('pointerdown', e => {
@@ -195,8 +198,13 @@ export class RecentShelf {
     this.cards.forEach((card, i) => {
       const { kind, id } = this.items[i];
       const page = kind === 'note' && data.notes.get(id)?.page;
-      paintNoteIcon(card.querySelector('.mi-shelf-icon')!, kind === 'note' ? noteIcon(data, id) : null,
-        kind === 'journal' ? 'cal' : kind === 'issue' ? 'diamond' : page === 'html' ? 'code' : page === 'table' ? 'table' : 'file');
+      const marker = card.querySelector<HTMLElement>('.mi-shelf-icon')!;
+      const glyph = kind === 'journal' ? 'cal' : kind === 'issue' ? 'diamond' : page === 'html' ? 'code' : page === 'table' ? 'table' : 'file';
+      if (kind === 'note') {
+        marker.dataset.noteIcon = id;
+        marker.dataset.fallback = glyph;
+      }
+      paintNoteIcon(marker, kind === 'note' ? noteIcon(data, id) : null, glyph);
       this.visible.observe(card);
     });
     if (!this.cards.length) panel.querySelector<HTMLButtonElement>('[aria-pressed=true]')!.focus();

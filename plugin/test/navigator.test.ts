@@ -17,10 +17,57 @@ async function fixture(t: TestContext, entry: string) {
   page.on('pageerror', error => { throw error; });
   await page.setContent('<main class="mi-root" style="width:228px;height:800px"><aside id="side"></aside></main>');
   await page.addScriptTag({ content: `
-    function require() { return { realpath: {}, promisify: fn => fn, Modal: class {}, Menu: class {}, setIcon(el) { el.innerHTML = '<svg></svg>'; } }; }
+    function require() { return { realpath: {}, promisify: fn => fn, Modal: class {}, Menu: class {}, getIconIds: () => ['lucide-star'], setIcon(el) { el.innerHTML = '<svg></svg>'; } }; }
     ${bundle.outputFiles[0].text}` });
   return page;
 }
+
+test('Task Q · hidden virtual navigator follows files, respects collapse and repaints inherited icons', async t => {
+  const page = await fixture(t, 'src/views/navigator.ts');
+  for (const name of ['tokens','navigator','views','interaction']) await page.addStyleTag({path:'styles/'+name+'.css'});
+  await page.addStyleTag({path:'src/util/host.css'});
+  await page.evaluate(async () => {
+    const win = window as any, side = document.querySelector<HTMLElement>('#side')!;
+    const folder = 'MI/노트/부모', path = folder+'/부모.md';
+    const files = Array.from({length:350},(_,i)=>'MI/노트/'+i+'.pdf');
+    files.push(folder+'/하위/자료.pptx','MI/노트/별도/가.md');
+    win.current=folder+'/하위/자료.pptx';
+    win.color='teal';
+    win.saved=[];
+    side.style.display='none';
+    document.body.appendChild(document.createElement('input')).focus();
+    const data = {notes:new Map([['P',{id:'P',title:'부모',path,order:Number.MAX_SAFE_INTEGER}]]),
+      noteIdAt:(file:string)=>file===path?'P':undefined, tree:{files,folders:[]},
+      plans:new Map(),issues:new Map(),journals:new Map([['2026-12-15','journal']]),
+      state:(key:string,v:unknown)=>key==='navigationOpen'?[]:key==='noteIcon:P'?{shape:'star',color:win.color}:v,
+      remember:async (_:string,v:unknown)=>win.saved.push(v), read:async()=>'',listBoardIds:async()=>[]};
+    win.sync=()=>win.ui.updateNavigator(side,new Set());
+    await win.ui.renderNavigator(side,{selection:{},data,activeTreeItem:()=>win.current},'');
+    side.style.display='';
+  });
+  const current = page.locator('.tr[aria-current=page]');
+  await page.waitForFunction(()=> {
+    const box=document.querySelector('.tr[aria-current=page]')?.getBoundingClientRect();
+    return box && box.height && box.bottom <= document.querySelector('#lbody')!.getBoundingClientRect().bottom+1;
+  });
+  assert.equal(await current.getAttribute('data-node'),'MI/노트/부모/하위/자료.pptx');
+  assert.equal(await current.locator('[data-color=teal][data-shape=presentation]').count(),1);
+  assert.equal(await page.locator('input:focus').count(),1);
+  assert.deepEqual(await page.evaluate(()=>(window as any).saved),[]);
+  await page.evaluate(()=>{
+    (window as any).color='pink';
+    document.dispatchEvent(new CustomEvent('mi-note-icon-changed',{detail:{noteId:'P'}}));
+  });
+  assert.equal(await current.locator('[data-color=pink]').count(),1);
+  await page.locator('[data-node="MI/노트/부모/하위"] .tw').click();
+  await page.evaluate(()=>(window as any).sync());
+  assert.equal(await current.getAttribute('data-node'),'MI/노트/부모/하위');
+  assert.deepEqual(await page.evaluate(()=>(window as any).saved),[[]]);
+  await page.evaluate(()=>{const w=window as any;w.current='2026-12-15';w.sync();});
+  assert.equal(await current.count(),0);
+  await page.locator('[data-toggle=journals]').click();
+  assert.equal(await current.getAttribute('data-date'),'2026-12-15');
+});
 
 test('Explorer files share the tree zones, restrictions, dialog and keyboard focus', async t => {
   const page = await fixture(t, 'src/views/navigator.ts');
@@ -130,4 +177,31 @@ test('navigator keeps menu order, product colours and virtual note positions acr
     await rows.last().press('Home');
     assert.equal(await page.locator('[data-node]:focus .lb').textContent(), '0');
   }
+});
+
+test('Task Q · PPT choices follow keyboard order and exclude children in a journal',async t=>{
+  const page = await fixture(t,'src/views/pptDrop.ts');
+  for (const name of ['tokens','structure-extra','views','interaction']) await page.addStyleTag({path:'styles/'+name+'.css'});
+  const open = (note:boolean) => page.evaluate(note=>{
+    const win = window as any;
+    const file = new File(['test'],'발표.pptx');
+    win.ui.showPptDrop(document.querySelector('main'),[{file,url:'original'}],note,
+      async (mode:string)=>()=>{win.result=mode;});
+  },note);
+  await open(true);
+  const dialog = page.getByRole('dialog',{name:'PPT 넣기'});
+  const choices = dialog.locator('[type=submit]');
+  assert.deepEqual(await choices.evaluateAll(all=>all.map(b=>b.getAttribute('aria-label'))),
+    ['원본에 링크만 연결','노트에 복사하고 링크 연결','노트에 복사하고 하위 PPT로 만들기']);
+  assert.equal(await choices.locator('small').count(),3);
+  assert.equal(await choices.first().evaluate(b=>b.matches(':focus')),true);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.equal(await choices.last().evaluate(b=>b.matches(':focus')),true);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>(window as any).result==='child');
+  await open(false);
+  assert.equal(await choices.count(),2);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>(window as any).result==='link');
 });

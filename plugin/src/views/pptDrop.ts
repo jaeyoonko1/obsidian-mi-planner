@@ -2,7 +2,9 @@ import { escapeHtml } from '../core/markdown/sanitize';
 import type { DroppedPpt } from '../editor/paste';
 import { showDialog } from './structure/dialogs';
 
-export function showPptDrop(host:HTMLElement, decks:DroppedPpt[], save:(copy:boolean)=>Promise<()=>void>) {
+type Mode = 'link' | 'copy' | 'child';
+
+export function showPptDrop(host:HTMLElement, decks:DroppedPpt[], note:boolean, save:(mode:Mode)=>Promise<()=>void>) {
   const protectedFile = decks.some(deck=>deck.protected);
   const missing = decks.some(deck=>!deck.url);
   const denied = decks.some(deck=>deck.denied);
@@ -16,30 +18,43 @@ export function showPptDrop(host:HTMLElement, decks:DroppedPpt[], save:(copy:boo
     '<p role="status" hidden></p>';
   let finish:(()=>void)|undefined;
   const dialog = showDialog(host,'PPT 넣기',body,async (form,submitter) => {
-    const copying = submitter === copy;
+    const mode = submitter === copy ? 'copy' : child && submitter === child ? 'child' : 'link';
+    const copying = mode !== 'link';
     const active = [...form.querySelectorAll<HTMLButtonElement>('button:enabled')];
     for (const button of active) button.disabled = true;
     status.hidden = false;
     status.textContent = copying && protectedFile ? 'PowerPoint로 복사하는 중이에요.' : '넣는 중이에요.';
     try {
-      finish = await save(copying);
+      finish = await save(mode);
     } catch (error) {
       status.hidden = true;
       for (const button of active) button.disabled = false;
-      if (copying && protectedFile) copy.disabled = true;
+      if (copying && protectedFile) {
+        copy.disabled = true;
+        if (child) child.disabled = true;
+      }
       throw error;
     }
-  },'링크만 넣기');
+  },'원본에 링크만 연결');
   dialog.classList.add('mi-ppt-drop');
   const status = dialog.querySelector<HTMLElement>('[role=status]')!;
   const link = dialog.querySelector<HTMLButtonElement>('[type=submit]')!;
-  link.disabled = missing;
-  const copy = host.ownerDocument.createElement('button');
-  copy.type = 'submit';
-  copy.className = 'btn';
-  copy.textContent = protectedFile ? 'PowerPoint로 복사본 만들기' : '복사본 만들기';
-  copy.disabled = denied || unsupported || decks.some(deck=>deck.protected && !deck.url);
-  link.before(copy);
-  if (!missing) link.focus();
+  const blocked = denied || unsupported || decks.some(deck=>deck.protected && !deck.url);
+  function option(button:HTMLButtonElement, label:string, hint:string, disabled:boolean) {
+    button.type = 'submit';
+    button.className = 'btn mi-ppt-option';
+    button.setAttribute('aria-label',label);
+    button.setAttribute('aria-description',hint);
+    button.innerHTML = '<strong>'+label+'</strong><small>'+hint+'</small>';
+    button.disabled = disabled;
+    status.before(button);
+    return button;
+  }
+  option(link,'원본에 링크만 연결','파일을 복사하지 않고 본문에 원본 링크를 넣어요.',missing);
+  const copy = option(host.ownerDocument.createElement('button'),'노트에 복사하고 링크 연결',
+    '본문에 복사한 PPT를 넣어요.',blocked);
+  const child = note && option(host.ownerDocument.createElement('button'),'노트에 복사하고 하위 PPT로 만들기',
+    '본문은 그대로 두고 노트 아래에 PPT를 추가해요.',blocked);
+  (missing ? copy : link).focus();
   dialog.addEventListener('close',()=>finish?.(),{once:true});
 }

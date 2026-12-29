@@ -89,6 +89,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let composition: EditorSelection | null = null;
   let composing = false;
   let composingRelease = false;
+  let composed = '';
+  let quiet = false;
   let lastSelection: EditorSelection | null = null;
   let markedLine: HTMLElement | null = null;
   let plainRow = -1;
@@ -273,7 +275,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     updateOutline();
     excel.mount();
     math.sync(selection ?? null, true);
-    if (selection) placeSelection(root, model.rows, selection);
+    if (selection && !quiet) placeSelection(root, model.rows, selection);
   }
 
   function writeActiveRow(index: number): string {
@@ -321,7 +323,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         }
         math.changed(index, row.text);
         if (row.kind.startsWith('h')) updateOutline();
-        placeSelection(root, model.rows, selection);
+        if (!quiet) placeSelection(root, model.rows, selection);
         refreshCompletion(selection);
         return;
       }
@@ -725,6 +727,31 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     })();
   }
 
+  // An input method can stop without compositionend. Left waiting, the browser would edit the page itself:
+  // Enter splits the row's own markup and nothing typed is saved. Take over what is on screen instead.
+  function settle(): void {
+    const at = composition;
+    const text = at && enabled() ? composedText(at) : '';
+    composing = false;
+    composition = null;
+    root.classList.remove('le-composing');
+    if (!at || !enabled()) return;
+    if (text) insertText(at, text);
+    draw(text ? lastSelection ?? at : at);
+  }
+
+  function composedText({ start, end }: EditorSelection): string {
+    const row = model.rows[start.index];
+    const el = rowText(root, model.rows, start.index)?.cloneNode(true) as HTMLElement | undefined;
+    if (start.index !== end.index || !editable(row) || !el) return composed;
+    el.querySelectorAll('.mi-math-preview').forEach(preview => preview.remove());
+    const shown = (el.textContent ?? '').replace(/\u00a0/g, ' ');
+    const before = plainText(row.text).replace(/\u00a0/g, ' ');
+    const tail = before.slice(end.offset);
+    return shown.length >= start.offset + tail.length && shown.startsWith(before.slice(0, start.offset)) && shown.endsWith(tail)
+      ? shown.slice(start.offset, shown.length - tail.length) : composed;
+  }
+
   function breakLine(selection: EditorSelection): void {
     const mathCaret = math.replace(selection, '\n');
     if (mathCaret) { changed(mathCaret); return; }
@@ -737,7 +764,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   function onKey(event: KeyboardEvent): void {
     if (excel.key(event) || dndFix(event)?.closest('.mi-editor') !== shell) return;
-    if (!enabled() || composing || event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    if (composing) settle();
+    if (!enabled()) return;
     const target = dndFix(event);
     if (target?.matches('[data-toc-select]') && (event.key === 'Delete' || event.key === 'Backspace')) {
       event.preventDefault();
@@ -901,7 +930,17 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   root.addEventListener('keyup', event => { if (event.key === imageKey) imageKey = ''; }, bind);
   root.addEventListener('beforeinput', event => {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
-    if (composing || composingRelease || event.isComposing) return;
+    if (composing || composingRelease || event.isComposing) {
+      if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return;
+      // Never let the browser split a row. Finish the composition first, then break the line.
+      event.preventDefault();
+      if (composing) settle();
+      queueMicrotask(() => {
+        const selection = enabled() && !composing ? getSelection() : null;
+        if (selection) breakLine(selection);
+      });
+      return;
+    }
     event.preventDefault();
     if (!enabled()) return;
     if ((selectedImage || deletingImage) && (event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward')) {
@@ -920,19 +959,25 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       deletion(event.inputType.endsWith('Forward') ? 'delete' : 'backspace', selection, event.inputType.includes('Word'));
     } else if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') history(event.inputType === 'historyUndo');
   }, bind);
+  root.addEventListener('input', event => {
+    // The browser already applied this edit because a composition looked active, but it was not part of one.
+    if (composing && !(event as InputEvent).isComposing && dndFix(event)?.closest('.mi-editor') === shell) settle();
+  }, bind);
   root.addEventListener('compositionstart', event => {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
     prefix = undefined;
     composition = enabled() ? getSelection() : null;
     composing = true;
+    composed = '';
     if (date) root.classList.add('le-composing');
   }, bind);
   root.addEventListener('compositionupdate', event => {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    composed = event.data ?? '';
     if (composition && samePoint(composition.start, composition.end)) refreshCompletion(composition, event.data ?? '');
   }, bind);
   root.addEventListener('compositionend', event => {
-    if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    if (!composing || dndFix(event)?.closest('[data-excel-slot]')) return;
     composing = false;
     composingRelease = true;
     const selection = composition;
@@ -951,8 +996,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   root.addEventListener('blur', () => {
     prefix = undefined;
     hideCompletion();
-    if (!composing) math.sync(null);
-    if (!composing) void save.flush();
+    if (composing) {
+      // Do not pull focus back while it is leaving.
+      quiet = true;
+      try { settle(); } finally { quiet = false; }
+    }
+    math.sync(null);
+    void save.flush();
   }, { ...bind, capture: false });
 
   registerPptTarget(root,{

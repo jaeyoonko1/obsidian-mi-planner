@@ -505,7 +505,7 @@ test('C6 · 기본 탐색기 노트 가운데 놓기 후 폴더는 선택되고 
     await item(p, 'A').locator('.collapse-icon').click();
     await expect(item(p, 'A/A.md')).toBeHidden();
     await expect(item(p, 'A/B.md')).toBeVisible();
-    expect(await read(vault, 'A/B.md')).toContain('B 본문');
+    await expect.poll(() => read(vault, 'A/B.md')).toContain('B 본문');
   });
 });
 
@@ -790,6 +790,11 @@ test('WP25-4 전체 접기 복원', async ({}, info) => {
     await expect(editor(p)).toContainText('모음/기록 본문');
     expect((await viewState(vault)).navigationOpen.sort()).toEqual(['P1', 'journals']);
     await restartPlanner(p);
+    // The restored tab opens its own path without storing it.
+    await expect(node(p, '모음/기록.md')).toHaveAttribute('aria-current', 'page');
+    await expect(node(p, '일반')).toHaveAttribute('aria-expanded', 'false');
+    await toggle('전체 접기').click();
+    await expect(toggle('전체 펼치기')).not.toHaveAttribute('aria-busy','true');
     await toggle('전체 펼치기').click();
     await expect(toggle('전체 접기')).not.toHaveAttribute('aria-busy','true');
     expect((await viewState(vault)).navigationOpen.sort()).toEqual(['P1', 'journals', ...paths].sort());

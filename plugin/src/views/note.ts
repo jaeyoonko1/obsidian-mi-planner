@@ -5,7 +5,7 @@ import type { Context, Render } from '../contract';
 import { setIcon } from 'obsidian';
 import { drawIcons, icon, noteGlyph } from '../util/dom';
 import { MI_ICONS, drawNoteIcons, hasShape, noteIcon, paintNoteIcon, watchNoteIcons } from '../ui/icons';
-import { folderBody, logicalPath, nodePath, noteIconColors, noteIconGroups, noteIconKey, type NoteIcon } from '../core/noteTree';
+import { ancestorColor, folderBody, logicalPath, nodePath, noteIconColors, noteIconGroups, noteIconKey, ownNoteIcon, type NoteIcon } from '../core/noteTree';
 import { escapeHtml } from '../core/markdown/sanitize';
 import { mountEditor, flushEditor } from '../editor/LineEditor';
 import { renameEntry, watchNote } from '../data/folderNotes';
@@ -134,7 +134,8 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
   const key = noteIconKey(noteId);
   const original = data.state<unknown>(key, null);
   const initial = noteIcon(data, noteId);
-  let choice = initial;
+  let choice = ownNoteIcon(data,noteId);
+  const inherited = ancestorColor(data,note.path);
   const fallback = note.page === 'html' ? 'code' : note.page === 'table' ? 'table' : 'file';
   const dialog = doc.createElement('div');
   dialog.className = 'mi-icon-picker';
@@ -164,7 +165,7 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
       const selected = button.dataset.shape ? button.dataset.shape === choice?.shape : button.dataset.color === choice?.color;
       button.setAttribute('aria-pressed', String(selected));
     }
-    paintNoteIcon(preview, choice, fallback);
+    paintNoteIcon(preview, choice ?? (inherited ? {shape:MI_ICONS[fallback],color:inherited} : null), fallback);
   }
   function filter() {
     const query = normalize(input.value);
@@ -214,7 +215,7 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
     if (d.cancel !== undefined) return close();
     if (d.apply !== undefined) { void save(); return; }
     if (d.reset !== undefined) choice = null;
-    if (d.shape) choice = {shape:d.shape, color:choice?.color ?? 'blue'};
+    if (d.shape) choice = {shape:d.shape, color:choice?.color ?? initial?.color ?? 'blue'};
     if (d.color) choice = {shape:choice?.shape ?? MI_ICONS[fallback], color:d.color as NoteIcon['color']};
     select();
   });

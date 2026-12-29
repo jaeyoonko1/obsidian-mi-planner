@@ -65,8 +65,8 @@ test('WP-59 · 취소, 원본 링크, 폴더 전환, 일지와 보호 파일 실
     const editor = page.locator('.mod-root [data-type=mi-note]:visible .le').first();
     const row = (text:string)=>editor.locator('.le-t').filter({hasText:text});
     const dialog = page.getByRole('dialog',{name:'PPT 넣기'});
-    const link = dialog.getByRole('button',{name:'링크만 넣기'});
-    const copy = dialog.getByRole('button',{name:'복사본 만들기',exact:true});
+    const link = dialog.getByRole('button',{name:'원본에 링크만 연결'});
+    const copy = dialog.getByRole('button',{name:'노트에 복사하고 링크 연결',exact:true});
     const read = (file:string)=>readFile(join(vault,file),'utf8');
     await dropFile(row('링크 위치'),source);
     await expect(dialog).toContainText(basename(source));
@@ -109,7 +109,7 @@ test('WP-59 · 취소, 원본 링크, 폴더 전환, 일지와 보호 파일 실
     await dropFile(line,protectedSource);
     await expect(link).toBeFocused();
     await expect(dialog).toContainText('회사 규정에서 허용할 때만 만드세요.');
-    const powerPoint = dialog.getByRole('button',{name:'PowerPoint로 복사본 만들기'});
+    const powerPoint = dialog.getByRole('button',{name:'노트에 복사하고 링크 연결'});
     for (const theme of ['light','dark']) {
       await page.evaluate(async theme=>{
         document.body.classList.toggle('theme-dark',theme==='dark');
@@ -177,8 +177,8 @@ test('WP-59 · 실제 PowerPoint로 보호 파일 흉내 복사',async ({},info)
     const editor = page.locator('.mod-root [data-type=mi-note]:visible .le').first();
     const row = (text:string)=>editor.locator('.le-t').filter({hasText:text});
     const dialog = page.getByRole('dialog',{name:'PPT 넣기'});
-    const link = dialog.getByRole('button',{name:'링크만 넣기'});
-    const copy = dialog.getByRole('button',{name:'복사본 만들기',exact:true});
+    const link = dialog.getByRole('button',{name:'원본에 링크만 연결'});
+    const copy = dialog.getByRole('button',{name:'노트에 복사하고 링크 연결',exact:true});
     const read = (file:string)=>readFile(join(vault,file),'utf8');
     // Company DRM shows ciphertext to Obsidian and the real deck to PowerPoint.
     await page.evaluate(()=>{
@@ -188,7 +188,7 @@ test('WP-59 · 실제 PowerPoint로 보호 파일 흉내 복사',async ({},info)
       };
     });
     await dropFile(row('링크 위치'),source);
-    await dialog.getByRole('button',{name:'PowerPoint로 복사본 만들기'}).click();
+    await dialog.getByRole('button',{name:'노트에 복사하고 링크 연결'}).click();
     await expect(dialog).toBeHidden({timeout:90_000});
     await expect(editor.locator('.mi-office-card canvas')).toBeVisible({timeout:15_000});
     await expect.poll(()=>read(moved)).toContain('링크 위치\n![['+folder+'/발표 자료 (1)_50%.pptx]]\n');

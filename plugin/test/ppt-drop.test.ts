@@ -40,6 +40,24 @@ test('Reject ambiguous paths, executable suffixes, device paths and alternate st
 });
 
 const zip = Uint8Array.of(80,75,3,4,1,2);
+test('Task Q · child decks use both copy paths and insert only accompanying images',async()=>{
+  const files = [new File([zip],'가.pptx'),new File(['protected'],'나.pptx')];
+  const decks = await inspectPpt(files,file=>join(tmpdir(),file.name));
+  const folder = 'MI/노트/부모';
+  const calls:unknown[] = [];
+  const data = {async attach(_:Blob,name:string,options?:{folder:string;powerPointSource?:string}) {
+    calls.push(options);
+    return (options?.folder ?? 'MI/첨부')+'/'+name;
+  }};
+  const children:string[] = [];
+  const choice = {decks,folder,onChild:(path:string)=>children.push(path)};
+  assert.equal(await attachNoteFiles(data,files,choice),'');
+  assert.deepEqual(children,[folder+'/가.pptx',folder+'/나.pptx']);
+  assert.deepEqual(calls,[{folder,powerPointSource:undefined},{folder,powerPointSource:decks[1].path}]);
+  const image = new File(['image'],'그림.png',{type:'image/png'});
+  assert.equal(await attachNoteFiles(data,[...files,image],choice),await attachNoteFiles(data,[image],{decks:[]}));
+});
+
 test('A single choice covers the whole batch and linking never invokes the attachment writer', async () => {
   const files = [new File([zip],'일반 (1).pptx'),new File(['protected'],'보호#%.pptx')];
   const dir = 'D:\\합성\\';

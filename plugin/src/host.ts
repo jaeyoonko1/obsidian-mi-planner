@@ -30,8 +30,8 @@ import { journalPlace, restoredJournal } from './views/journalDays';
 import { showIssuePage } from './views/pageMenu';
 import { renderNavigator, updateNavigator } from './views/navigator';
 import { mountHtml, htmlCommand } from './views/htmlPage';
-import { inNoteTree, isPresentation } from './core/noteTree';
-import { noteIcon, noteIconChanged, paintNoteIcon } from './ui/icons';
+import { iconStatePath, inNoteTree, isPresentation, treePath } from './core/noteTree';
+import { fileGlyph, noteIcon, noteIconChanged, paintNoteIcon } from './ui/icons';
 import { renderNote } from './views/note';
 import { GUIDE, SCHEMA } from './core/vaultGuide';
 import { getStepIndex, invalidatePalette, openPalette, type PaletteCommand } from './views/palette';
@@ -198,6 +198,7 @@ class Mount {
 
   updateActive(kind: Kind | ''): void {
     if (this.kind !== 'navigator') return;
+    this.refreshNavigator(new Set());
     for (const item of this.root?.querySelectorAll<HTMLElement>('[data-nav]') ?? []) {
       const selected = item.dataset.nav === kind;
       item.classList.toggle('on', selected);
@@ -304,10 +305,9 @@ class MiFileView extends TextFileView {
   getIcon(): string {
     return this.kind === 'note' && this.host.ready && noteIcon(this.host.context.data, this.currentRef())?.shape || views[this.kind].icon;
   }
-  syncTab(changed?: string, clear = false) {
+  syncTab(clear = false) {
     if (this.kind !== 'note') return;
     const id = this.currentRef();
-    if (changed && changed !== id) return;
     // WorkspaceLeaf has no public tab colour API. Never resolve tabs by display text.
     const header = (this.leaf as WorkspaceLeaf & {tabHeaderEl?: unknown}).tabHeaderEl;
     if (!header || typeof header !== 'object' || !('querySelector' in header) || typeof header.querySelector !== 'function') return;
@@ -340,7 +340,7 @@ class MiFileView extends TextFileView {
   override async save(clear?: boolean): Promise<void> { if (clear) this.clear(); }
   private currentRef(): string { return this.file && this.host.refForPath(this.kind, this.file.path) || this.ref; }
   async onOpen(): Promise<void> { this.mount.attach(); this.mount.show(this.currentRef()); }
-  async onClose(): Promise<void> { this.syncTab(undefined, true); this.mount.close(); }
+  async onClose(): Promise<void> { this.syncTab(true); this.mount.close(); }
 }
 
 const htmlFileType = 'mi-html-file';
@@ -462,6 +462,7 @@ export class NativeHost {
       source: (path: string) => void host.run(host.source(path)),
       openFile: (path:string,external?:boolean) => void host.run(host.openFile(path,external)),
       htmlAction: (path,action) => void host.run(host.htmlAction(path,action)),
+      activeTreeItem: () => host.activeTreeItem(),
       activeHtml: root => !!host.app.workspace.activeLeaf?.view.containerEl.contains(root),
       htmlTab: previous => { host.app.commands?.executeCommandById(previous?'workspace:previous-tab':'workspace:next-tab'); },
       select: (selection: Selection) => host.select(selection),
@@ -600,14 +601,16 @@ export class NativeHost {
     plugin.registerEvent(app.workspace.on('layout-change', () => {
       refreshStatusInset(doc);
       this.checkPeek();
-      if (this.ready) for (const leaf of app.workspace.getLeavesOfType('mi-note')) {
-        if (leaf.view instanceof MiFileView) leaf.view.syncTab();
-      }
+      if (this.ready) this.syncTabs();
     }));
     plugin.registerEvent(app.workspace.on('file-open', () => {
       this.checkPeek();
       const leaf = app.workspace.getMostRecentLeaf(app.workspace.rootSplit);
       if (leaf) this.banner(leaf);
+      if (this.ready) {
+        const kind = this.activeKind();
+        for (const mount of this.mounts) mount.updateActive(kind);
+      }
     }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', leaf => {
       this.checkPeek();
@@ -705,6 +708,7 @@ export class NativeHost {
     const active = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view;
     if (!(active instanceof MiView) || active.mount !== mount) return;
     this.lastJournal = { ref, on: this.context.today };
+    for (const view of this.mounts) view.refreshNavigator(new Set());
     this.app.workspace.requestSaveLayout();
     this.run(this.context.data.remember('lastView', { kind: 'today', ref, journal: this.lastJournal }));
   }
@@ -924,6 +928,43 @@ export class NativeHost {
     });
   }
 
+  private activeTreeItem(): string {
+    const ws = this.app.workspace;
+    const tab = ws.getMostRecentLeaf(ws.rootSplit)?.getViewState();
+    if (!tab) return '';
+    const ref = readRef(tab.state ?? {});
+    if (tab.type === 'mi-day') return ref;
+    if (['mi-today','mi-week','mi-month'].includes(tab.type)) {
+      const place = parseJournalRef(ref);
+      return place?.view === 'day' ? place.date : '';
+    }
+    const path = tab.type === 'mi-note' ? this.data?.notes.get(ref)?.path ?? tab.state?.file : tab.state?.file;
+    return typeof path === 'string' && inNoteTree(path) ? path : '';
+  }
+
+  private syncTabs(changed?: string) {
+    const docs = new Set<Document>([this.app.workspace.containerEl.ownerDocument]);
+    this.app.workspace.iterateAllLeaves(leaf => {
+      if (changed !== undefined) docs.add(leaf.view.containerEl.ownerDocument);
+      if (leaf.view instanceof MiFileView) return leaf.view.syncTab();
+      if (!(leaf.view instanceof FileView)) return;
+      const path = leaf.view.file?.path;
+      const glyph = path && fileGlyph(path);
+      if (!glyph) return;
+      const header = (leaf as WorkspaceLeaf & {tabHeaderEl?: HTMLElement}).tabHeaderEl;
+      const el = header?.querySelector<HTMLElement>('.workspace-tab-header-inner-icon');
+      if (!el) return;
+      const choice = noteIcon(this.context.data,path);
+      if (choice || el.dataset.noteIcon) {
+        if (choice) el.dataset.noteIcon = path;
+        else delete el.dataset.noteIcon;
+        paintNoteIcon(el,choice,glyph);
+      }
+    });
+    if (changed !== undefined) for (const doc of docs)
+      doc.dispatchEvent(new CustomEvent(noteIconChanged, {detail:{noteId:changed}}));
+  }
+
   activeKind(): Kind | '' {
     const active = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.getViewState().type;
     const kind = kinds.find(kind => viewType(kind) === active) ?? '';
@@ -1070,6 +1111,7 @@ export class NativeHost {
       const paths = this.pendingPaths;
       this.pendingPaths = new Set();
       for (const mount of this.mounts) mount.refreshNavigator(paths);
+      if (paths.has(iconStatePath) || paths.has(treePath)) this.syncTabs('');
       this.paintStatus();
       for (const mount of this.mounts) mount.followMovedNote();
       if (this.selection.note) this.refresh('inspector');
@@ -1122,12 +1164,7 @@ export class NativeHost {
         break;
       case 'note-icon-changed': {
         if (!ref) return;
-        const docs = new Set<Document>([this.app.workspace.containerEl.ownerDocument]);
-        this.app.workspace.iterateAllLeaves(leaf => {
-          docs.add(leaf.view.containerEl.ownerDocument);
-          if (leaf.view instanceof MiFileView) leaf.view.syncTab(ref);
-        });
-        for (const doc of docs) doc.dispatchEvent(new CustomEvent(noteIconChanged, {detail: {noteId: ref}}));
+        this.syncTabs(ref);
         break;
       }
       case 'back': this.selection = this.history.pop() ?? {}; this.refresh('inspector'); break;

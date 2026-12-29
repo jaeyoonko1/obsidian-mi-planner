@@ -8,7 +8,7 @@ import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 
-type Change = { path: string; before: string | null; after: string | null };
+type Change = { path: string; iconKey?: string; before: string | null; after: string | null };
 type HistoryEntry = HistoryDetail & { label: string; changes: Change[]; moves?: TreeMove[] };
 
 function historyPaths(entry: HistoryEntry): string[] {
@@ -64,7 +64,7 @@ export class Store {
 
   constructor(
     private readonly app: App,
-    private readonly changed: (path: string, text: string | null) => void,
+    private readonly changed: (path: string, text: string | null, iconKey?: string) => void,
     private readonly yaml: Yaml,
     private readonly historyNotice?: HistoryNotice,
   ) {}
@@ -357,7 +357,8 @@ export class Store {
       for (const [index, write] of writes.entries()) {
         const before = snapshots[index];
         const after = await this.apply(write, before);
-        if (before !== after) changes.push({ path: write.path, before, after });
+        if (before !== after) changes.push({ path: write.path, before, after,
+          iconKey: 'text' in write ? write.iconKey : undefined });
       }
       await trash?.();
     } catch (error) {
@@ -370,7 +371,7 @@ export class Store {
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
       this.future.length = 0;
     }
-    for (const change of changes) this.changed(change.path, change.after);
+    for (const change of changes) this.changed(change.path, change.after, change.iconKey);
     await this.clearRecovery(id);
     if (changes.length && detail?.otherTitles) {
       const undo = this.captureUndo()!;
@@ -391,7 +392,7 @@ export class Store {
     for (const change of [...changes].reverse()) {
       try {
         await this.replace(change.path, change.after, change.before);
-        this.changed(change.path, change.before);
+        this.changed(change.path, change.before, change.iconKey);
       } catch (error) {
         errors.push(error);
       }
@@ -486,12 +487,24 @@ export class Store {
         return;
       }
       const id = randomUUID();
-      const desired = backwards
-        ? [...entry.changes].reverse().map(({ path, before, after }) => ({ path, before: after, after: before }))
-        : entry.changes;
+      const desired = entry.changes.map(change => backwards
+        ? {...change, before:change.after, after:change.before} : {...change});
+      if (backwards) desired.reverse();
       const applied: Change[] = [];
       const replayWrites = async () => {
-        for (const change of desired) assertExact(change.path, change.before, await this.read(change.path));
+        for (const change of desired) {
+          const current = await this.read(change.path);
+          const key = change.iconKey;
+          // Navigation and other preferences may have changed since the move.
+          if (key && current && change.before && change.after) {
+            const state = JSON.parse(current);
+            if (!isDeepStrictEqual(state?.[key],JSON.parse(change.before)[key]))
+              throw new Conflict(change.path,change.before,current);
+            state[key] = JSON.parse(change.after)[key];
+            change.before = current;
+            change.after = JSON.stringify(state);
+          } else assertExact(change.path, change.before, current);
+        }
         await this.recordRecovery(id, { label: entry.label, changes: desired });
         try {
           for (const change of desired) {
@@ -514,7 +527,7 @@ export class Store {
         if (backwards && entry.moves) for (const move of [...entry.moves].reverse()) {
           if (path === move.to || path.startsWith(move.to + '/')) path = move.from + path.slice(move.to.length);
         }
-        this.changed(path, change.after);
+        this.changed(path, change.after, change.iconKey);
       }
       await this.clearRecovery(id);
       // A replay scoped to one file is the page on screen, where the change itself is visible.

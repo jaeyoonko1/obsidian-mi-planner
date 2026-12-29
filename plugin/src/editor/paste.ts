@@ -169,7 +169,7 @@ export async function inspectPpt(files:File[], filePath?:(file:File)=>string):Pr
 }
 
 export async function attachNoteFiles(data: Pick<Data,'attach'>, files: File[],
-  choice:{decks:DroppedPpt[]; folder?:string}): Promise<string> {
+  choice:{decks:DroppedPpt[]; folder?:string; onChild?:(path:string)=>void}): Promise<string> {
   const lines: string[] = [];
   if (choice.folder && choice.decks.some(deck=>deck.denied)) throw Error('파일을 읽을 권한이 없어요. 링크로 넣으세요.');
   const decks = new Map(choice.decks.map(deck=>[deck.file,deck]));
@@ -185,7 +185,9 @@ export async function attachNoteFiles(data: Pick<Data,'attach'>, files: File[],
       lines.push('['+label+']('+deck.url+')');
     } else {
       const options = {folder:choice.folder, powerPointSource:deck.protected ? deck.path : undefined};
-      lines.push('![[' + await data.attach(file,file.name,options) + ']]');
+      const path = await data.attach(file,file.name,options);
+      if (choice.onChild) choice.onChild(path);
+      else lines.push('![[' + path + ']]');
     }
   }
   return lines.join('\n');

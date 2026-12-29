@@ -1,13 +1,13 @@
 import { setIcon } from 'obsidian';
 import type { Data, Kind, Note, Plan, Render } from '../contract';
 import { productTone } from '../ui/ring';
-import { dirname, extension, isBranch, noteBranchPaths, nodeKey, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
+import { dirname, extension, isBranch, noteBranchPaths, nodeKey, nodePath, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
 import { boardPath, parseBoard, type BoardScope } from '../core/structure/boards';
 import type { Board } from '../core/structure/tree';
-import { expanded, moveEntry } from '../data/folderNotes';
+import { expanded, moveEntry, pendingChild } from '../data/folderNotes';
 import { showFileDrop } from './fileDrop';
 import { showPageMenu, showNewPage } from './pageMenu';
-import { drawNoteIcons, watchNoteIcons, type MiIcon } from '../ui/icons';
+import { drawNoteIcons, fileGlyph, watchNoteIcons, type MiIcon } from '../ui/icons';
 import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
 import { getStepIndex } from './palette';
 import { counts } from './statusbar';
@@ -139,6 +139,12 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     expanded.set(data, opened);
   }
   const open = opened;
+  // Following a tab must not leak into the next user-initiated navigationOpen write.
+  const revealed = new Set<string>();
+  const isOpen = (path:string) => open.has(path) || revealed.has(path);
+  let current = '';
+  let marked = '';
+  let pendingReveal = '';
   let c = counts(ctx);
   const planCounts = new Map<string, { count: number; ready: number }>();
   let active = true;
@@ -245,7 +251,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   let savingBranches = false;
   let saveAfterBranches = false;
   function updateBranchButton() {
-    const collapse = branches.some(path => open.has(path));
+    const collapse = branches.some(isOpen);
     const label = collapse ? '전체 접기' : '전체 펼치기';
     branchButton.disabled = !branches.length;
     if (branchButton.title === label) return;
@@ -259,13 +265,17 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (savingBranches || !branches.length) return;
     savingBranches = true;
     branchButton.setAttribute('aria-busy', 'true');
-    const collapse = branches.some(path => open.has(path));
+    const collapse = branches.some(isOpen);
+    pendingReveal = '';
+    const transient = [...revealed];
+    revealed.clear();
     const changed = branches.filter(path => open.has(path) === collapse);
     for (const path of changed) collapse ? open.delete(path) : open.add(path);
     preservePosition(layoutNotes);
     try {
       await data.remember('navigationOpen', [...open]);
     } catch (error) {
+      for (const path of transient) revealed.add(path);
       for (const path of changed) {
         if (nodes.has(path)) collapse ? open.add(path) : open.delete(path);
       }
@@ -316,7 +326,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       treeRow(0, 'cal', titles[journalRoot] || '일지', 'data-toggle="journals" data-root="' + journalRoot + '"',
         true, open.has('journals'), String(dates.size)) + childTool(journalRoot) + '</div>' }];
     if (open.has('journals')) for (const date of [...dates.keys()].sort().reverse()) {
-      entries.push({ key: date, html: treeRow(1, 'cal', date === ctx.today ? date + ' · 오늘' : date, `data-date="${esc(date)}"`) });
+      entries.push({ key: date, html: treeRow(1, 'cal', date === ctx.today ? date + ' · 오늘' : date, `data-date="${esc(date)}"${date === current ? ' aria-current="page"' : ''}`) });
     }
     reconcile(journalSlot, entries);
   }
@@ -328,7 +338,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     function flatten(parent: Node, depth:number) {
       for (const node of parent.children) {
         visible.push({node,depth});
-        if (isBranch(node) && open.has(node.path)) flatten(node,depth+1);
+        if (isBranch(node) && isOpen(node.path)) flatten(node,depth+1);
       }
     }
     flatten(nodes.get(notesRoot)!,0);
@@ -347,13 +357,13 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const type = ext === 'MD' ? '' : ext === 'PPTX' ? 'PPT' : ext === 'HTM' ? 'HTML' : ext;
     const tag = [type || node.note?.issue, page === 'html' ? 'HTML' : page === 'table' ? '표' : '',
       automatic.has(node.path) ? '자동' : ''].filter(Boolean).join(' · ');
-    const glyph = type === 'PPT' ? 'presentation' : page === 'html' || type === 'HTML' ? 'code' :
-      page === 'table' || /^(XLSX?|CSV|TSV|ODS)$/.test(type) ? 'table' :
-      /^(PNG|JPE?G|GIF|WEBP|BMP|SVG|AVIF|ICO)$/.test(type) ? 'img' : node.note || !folder ? 'file' : 'folder';
+    const fileIcon = node.file && fileGlyph(node.file);
+    const glyph = fileIcon || (page === 'html' ? 'code' : page === 'table' ? 'table' :
+      /^(PNG|JPE?G|GIF|WEBP|BMP|SVG|AVIF|ICO)$/.test(type) ? 'img' : node.note || !folder ? 'file' : 'folder');
     const row = treeRow(depth, glyph,
-      titles[node.path] || node.name, `data-node="${esc(node.path)}"${folder && (node.note || node.file) ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
-      folder, open.has(node.path), esc(tag), node.note?.id);
-    const selected = dropped ? dropped === node.path : node.note && ctx.selection.note === node.note.id;
+      titles[node.path] || node.name, `data-node="${esc(node.path)}"${marked === node.path ? ' aria-current="page"' : ''}${folder && (node.note || node.file) ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
+      folder, isOpen(node.path), esc(tag), node.note?.id ?? (fileIcon ? node.path : undefined));
+    const selected = dropped ? dropped === node.path : node.note && ctx.selection.note === node.note.id && (!ctx.activeTreeItem || current === node.path);
     return '<div class="mi-tree-line">' + (selected ? row.replace('class="tr"', 'class="tr on"') : row) + (node.file === node.path ? '' : childTool(node.path)) + '</div>';
   };
 
@@ -361,6 +371,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const start = virtual ? Math.max(0, Math.min(visible.length - 1, Math.floor((body.scrollTop-rows.offsetTop)/height)-14)) : 0;
     if (start === previous) return;
     previous = start;
+    marked = nodes.has(current) ? current : '';
+    for (let dir = dirname(marked); dir && dir !== notesRoot; dir = dirname(dir)) {
+      if (!isOpen(dir)) marked = dir;
+    }
     const end = virtual ? Math.min(visible.length,start+Math.ceil(body.clientHeight/height)+40) : visible.length;
     rows.style.paddingTop = virtual ? start*height+'px' : '';
     rows.style.paddingBottom = virtual ? (visible.length-end)*height+'px' : '';
@@ -388,7 +402,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (index < 0) return;
     const target = visible[index].node;
     const folder = isBranch(target);
-    if ((key === 'ArrowRight' && folder && !open.has(path)) || (key === 'ArrowLeft' && folder && open.has(path))) {
+    if ((key === 'ArrowRight' && folder && !isOpen(path)) || (key === 'ArrowLeft' && folder && isOpen(path))) {
       toggle(path);
       findRow(path)?.focus();
       return;
@@ -412,9 +426,51 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     virtual = visible.length > 240 && height > 0;
     previous = -1;
   }
+  function revealCurrent() {
+    if (!active || !pendingReveal || !body.clientWidth || !body.clientHeight || !height) return;
+    const index = visible.findIndex(item => item.node.path === pendingReveal);
+    const date = pendingReveal === current ? journalSlot.querySelector<HTMLElement>('[aria-current="page"]') : null;
+    if (index < 0 && !date) return;
+    const bounds = body.getBoundingClientRect();
+    const top = (date?.getBoundingClientRect().top ?? rows.getBoundingClientRect().top + index * height) - bounds.top;
+    const delta = top < 0 ? Math.floor(top) : Math.max(0,Math.ceil(top + height - body.clientHeight));
+    pendingReveal = '';
+    if (delta) {
+      body.scrollTo({top:body.scrollTop + delta,behavior:'instant'});
+      paintNotes();
+    }
+  }
+
+  function follow() {
+    const item = nodePath(ctx.activeTreeItem?.() ?? '');
+    const child = pendingChild.get(data);
+    if (item !== current) {
+      const journal = dates.has(current) || dates.has(item);
+      current = item;
+      pendingReveal = item.startsWith(notesRoot + '/') || open.has('journals') ? item : '';
+      dropped = '';
+      previous = -1;
+      if (journal) paintJournals();
+    } else if (!pendingReveal && !child) return;
+    if (child) {
+      pendingChild.delete(data);
+      pendingReveal = child;
+    }
+    let changed = false;
+    if (nodes.has(pendingReveal)) {
+      for (let dir = dirname(pendingReveal); dir && dir !== notesRoot; dir = dirname(dir)) {
+        if (!isOpen(dir)) { revealed.add(dir); changed = true; }
+      }
+    }
+    if (changed) preservePosition(layoutNotes);
+    else paintNotes();
+    if (pendingReveal) requestAnimationFrame(revealCurrent);
+  }
+
   const resize = new ResizeObserver(() => {
     if (!active || !body.clientHeight) return;
     preservePosition(measureRow);
+    revealCurrent();
   });
   resize.observe(body);
   resize.observe(sample);
@@ -422,8 +478,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
 
   function toggle(id: string) {
     if (savingBranches && nodes.has(id)) return;
-    if (open.has(id)) open.delete(id);
-    else open.add(id);
+    if (isOpen(id)) {
+      if (pendingReveal.startsWith(id + '/') || id === 'journals' && dates.has(pendingReveal)) pendingReveal = '';
+      open.delete(id);
+      revealed.delete(id);
+    } else open.add(id);
     preservePosition(id === 'journals' ? paintJournals : products.has(id) ? paintProducts : layoutNotes);
     saveOpen();
   }
@@ -552,8 +611,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     clear();
     row.classList.add(`drop-${zone}`);
     highlighted = {row, zone};
-    if (zone === 'in' && isBranch(target) && !open.has(target.path)) {
-      expandTimer = setTimeout(()=>{ if (!open.has(target.path)) toggle(target.path); },600);
+    if (zone === 'in' && isBranch(target) && !isOpen(target.path)) {
+      expandTimer = setTimeout(()=>{ if (!isOpen(target.path)) toggle(target.path); },600);
     }
   }
   function drop(event: DragEvent) {
@@ -628,11 +687,13 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     automatic = new Set(data.state<string[]>('autoPageFolders', []));
     titles = data.state<Record<string,string>>('pageRootTitles',{});
     preservePosition(layoutNotes);
+    follow();
   }
 
   function update(paths: ReadonlySet<string>) {
     if (!paths.size) {
       previous = -1;
+      follow();
       paintNotes();
       return;
     }
@@ -657,6 +718,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (journals) {
       titles = data.state<Record<string,string>>('pageRootTitles',{});
       preservePosition(paintJournals);
+      follow();
     }
     if (force || paths.has(treePath)) {
       const request = ++treeRequest;
@@ -675,6 +737,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   paintJournals();
   layoutNotes();
   paintNotes();
+  follow();
   loadSteps();
   const stopIcons = watchNoteIcons(rows, data);
   updates.set(host, update);
