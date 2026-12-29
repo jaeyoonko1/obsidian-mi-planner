@@ -4818,6 +4818,46 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 }
 .menu .mi-menu-swatch::before { content: "■\00a0"; }
 
+/* Mentions under a note. */
+.mi-root .mi-mentions {
+  container-type: inline-size; max-width: calc(var(--jr-u) * 960); margin: var(--mi-px-28) var(--mi-px-28) 0; padding: var(--mi-px-6) 0 var(--mi-px-36);
+  border-top: var(--mi-px-1) solid var(--mi-line); color: var(--mi-text); font-size: var(--mi-t-md);
+}
+/* The rule starts where the note's lines start. */
+.mi-root .col-root:not([data-columns="1"]) ~ .mi-mentions { margin-left: var(--mi-px-34); }
+.mi-root .mi-wide .mi-mentions { margin-left: var(--mi-px-20); }
+.mi-root .mi-mentions[hidden], .mi-root .mn-list[hidden] { display: none; }
+.mi-root .mi-mentions button {
+  width: var(--mi-pct-100); min-height: var(--mi-row); height: auto; border: 0; border-radius: var(--mi-r-ctl);
+  background: transparent; box-shadow: none; color: inherit; font-size: inherit; text-align: left; line-height: var(--mi-lh);
+}
+.mi-root .mi-mentions [data-host-icon] { color: var(--mi-muted); }
+.mi-root .mi-mentions .mn-head {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--mi-px-7);
+  padding: 0 var(--mi-px-8) 0 var(--mi-px-4); font-weight: var(--mi-w-bold);
+}
+.mi-root .mn-head [data-host-icon] { display: flex; transition: transform var(--mi-motion) var(--mi-ease); }
+.mi-root .mn-head[aria-expanded=true] [data-host-icon] { transform: rotate(90deg); }
+.mi-root .mn-head b { font-weight: var(--mi-w-medium); color: var(--mi-muted); font-variant-numeric: tabular-nums; }
+.mi-root .mi-mentions small { font-size: var(--mi-t-sm); font-weight: var(--mi-w-regular); color: var(--mi-muted); flex: none; }
+.mi-root .mn-head small { margin-left: auto; }
+.mi-root .mn-head[aria-expanded=true] small { visibility: hidden; }
+.mi-root .mi-mentions .mn-row {
+  display: grid; grid-template-columns: var(--mi-px-16) minmax(0, calc(var(--jr-u) * 190)) minmax(0, 1fr) auto; align-items: center;
+  column-gap: var(--mi-px-9); padding: 0 var(--mi-px-8) 0 var(--mi-px-24);
+}
+.mi-root .mn-row [data-host-icon] { display: flex; }
+.mi-root .mn-title, .mi-root .mn-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi-root .mn-title { font-weight: var(--mi-w-medium); }
+.mi-root .mn-text { display: flex; align-items: baseline; gap: var(--mi-px-8); min-width: 0; color: var(--mi-muted); font-weight: var(--mi-w-regular); }
+.mi-root .mn-text em { font-style: normal; color: var(--mi-text); }
+.mi-root .mn-row time { font-size: var(--mi-t-sm); font-weight: var(--mi-w-regular); color: var(--mi-muted); font-variant-numeric: tabular-nums; }
+.mi-root .mi-mentions .mn-more { display: block; padding: 0 var(--mi-px-8) 0 calc(var(--mi-px-24) + var(--mi-px-16) + var(--mi-px-9)); color: var(--mi-muted); font-size: var(--mi-t-sm); }
+@container (max-width: 620px) {
+  .mi-root .mi-mentions .mn-row { grid-template-columns: var(--mi-px-16) minmax(0, 1fr) auto; padding-block: var(--mi-px-4); }
+  .mi-root .mn-text { grid-column: 2 / 4; grid-row: 2; }
+}
+
 /* Source list. Keep the virtual row stride identical to --mi-nav. */
 .mi-root #side #lbody .find {
   border-radius: var(--mi-r-ctl); background: var(--seg-bg, var(--mi-bg-input));
