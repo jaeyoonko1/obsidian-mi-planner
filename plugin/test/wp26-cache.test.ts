@@ -47,7 +47,7 @@ function fixture(t: TestContext, files: File[], snapshot: unknown) {
   const plugin = { registerEvent() {}, register: (cleanup: () => void) => t.after(cleanup) } as unknown as Plugin;
   let read = async (file: File) => source(file.fields);
   return {
-    cache, metadata, reads, lookups, internalReads,
+    vault, cache, metadata, reads, lookups, internalReads,
     start(load = read) {
       read = load;
       return createWorkspaceData(app, plugin, { parse: JSON.parse, stringify: JSON.stringify });
@@ -58,6 +58,49 @@ function fixture(t: TestContext, files: File[], snapshot: unknown) {
     },
   };
 }
+
+test('shared IDs choose ctime then path across mixed cache hits, renames and a restart', async t => {
+  const copy = (name:string, ctime:number) => {
+    const file = note('N-0001');
+    return {...file,path:'MI/노트/'+name+'.md',stat:{...file.stat,ctime}};
+  };
+  const a=copy('a',20), b=copy('b',10), c=copy('c',10);
+  const files=[a,b,c];
+  const f=fixture(t,files,{v:2,files:{[c.path]:entry(c)}});
+  f.cache.set(a.path,{frontmatter:a.fields});
+  const data=await f.start();
+  const owner=()=>data.notes.get('N-0001')?.path;
+  assert.equal(owner(),b.path);
+  assert.equal(data.tree?.duplicates?.size,2);
+  assert.equal(data.linkInfo(c.path),undefined);
+  const snapshot=await f.saved();
+  const warm=fixture(t,[c,b,a],snapshot);
+  assert.equal((await warm.start()).notes.get('N-0001')?.path,b.path);
+  assert.deepEqual(warm.reads,[]);
+  const late=copy('later',1);
+  files.push(late);
+  f.cache.set(late.path,{frontmatter:late.fields});
+  f.vault.emit('create',late);
+  const old=b.path;
+  b.path='MI/노트/z.md';
+  f.cache.set(b.path,{frontmatter:b.fields});
+  f.vault.emit('rename',b,old);
+  assert.equal(data.tree?.duplicates?.has(b.path),false);
+  assert.equal(owner(),b.path);
+  f.metadata.emit('changed',b,'edit',{frontmatter:b.fields});
+  assert.equal(owner(),b.path);
+  f.metadata.emit('changed',b,'other',{frontmatter:{...b.fields,mi_id:'N-0002'}});
+  assert.equal(data.notes.get('N-0002')?.path,b.path);
+  assert.equal(owner(),c.path);
+  const promoted=files.find(file=>file.path===owner())!;
+  const prev=promoted.path;
+  promoted.path='outside.md';
+  f.vault.emit('rename',promoted,prev);
+  assert.equal(owner(),a.path);
+  f.vault.emit('delete',files.find(file=>file.path===owner()));
+  assert.ok(owner());
+  assert.equal(data.tree?.duplicates?.size,0);
+});
 
 test('v2 snapshot with matching stat skips the read and preserves Obsidian cache priority', async t => {
   const a = note('N-0001'), b = note('N-0002'), plain = note('N-0003');
@@ -154,13 +197,22 @@ test('corrupt snapshot falls back to reading', async t => {
 test('malformed v2 stat or rejected fields force a read only for the invalid entry', async t => {
   const a = note('N-0001'), b = note('N-0002');
   for (const bad of [{ mtime: '1234' }, { size: '64' }, { fields: null },
-    { fields: { ...a.fields, mi_order: '10' } }, { fields: { mi_type: 'note', mi_id: 'bad' } }]) {
+    { fields: { ...a.fields, mi_type: 'invalid' } }, { fields: { mi_type: 'note', mi_id: 'bad' } }]) {
     const f = fixture(t, [a, b], { v: 2, files: { [a.path]: { ...entry(a), ...bad }, [b.path]: entry(b) } });
     const data = await f.start();
     assert.deepEqual(f.reads, [a.path]);
     assert.equal(data.notes.get('N-0001')?.order, 20);
     assert.equal(data.notes.get('N-0002')?.order, 10);
   }
+});
+
+test('wrong optional fields in a matching snapshot do not hide a note or require a body read',async t=>{
+  const file=note('N-0001');
+  const f=fixture(t,[file],{v:2,files:{[file.path]:{...entry(file),fields:{...file.fields,mi_order:'10',tags:'ai, mi-table'}}}});
+  const data=await f.start();
+  assert.deepEqual(f.reads,[]);
+  assert.equal(data.notes.get('N-0001')?.order,0);
+  assert.equal(data.notes.get('N-0001')?.page,'table');
 });
 
 test('snapshot save writes v2 with stats only for indexed paths during startup reads', async t => {

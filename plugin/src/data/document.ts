@@ -3,7 +3,7 @@ import type { RecordFields } from '../contract';
 export type Yaml = { parse(text: string): unknown; stringify(fields: RecordFields): string };
 
 export function splitDocument(text: string, yaml: Yaml): { prefix: string; body: string; fields: RecordFields } {
-  const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(text);
+  const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(text);
   if (!header || header.index !== 0) return { prefix: '', body: text, fields: {} };
   const value: unknown = yaml.parse(header[1]);
   if (value != null && (typeof value !== 'object' || Array.isArray(value))) {

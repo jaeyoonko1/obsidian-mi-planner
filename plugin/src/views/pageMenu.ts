@@ -117,7 +117,8 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
       nodes.set(path, placeholder);
       nodes.get(notesRoot)!.children.unshift(placeholder);
     }
-    const family = journal ? undefined : pageFamily(nodes, path);
+    const detached = !path.startsWith(notesRoot+'/') && ctx.data.tree?.duplicates?.has(path);
+    const family = journal || detached ? undefined : pageFamily(nodes, path);
     const note = family?.node.note;
     const file = family?.node.file;
     const leaf = file === path;
@@ -141,21 +142,23 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
     if (html) items.push(
       {title:'수정',glyph:'pen',run:()=>ctx.htmlAction(html,'edit')},
       {title:'새로고침',glyph:'undo',run:()=>ctx.htmlAction(html,'reload')});
+    if (file && ctx.data.canConvert?.(file)) items.push({title:'MI 노트로 바꾸기',glyph:'file',run:()=>ctx.assignNumber(file)});
     if (file) items.push({ title: '기본 앱으로 열기', glyph: 'open', run: () => ctx.openFile(file,true) });
-    if (!leaf) items.push(
+    if (!leaf && !detached) items.push(
       { title: '새 하위 노트', glyph: 'plus', run: () => newChild(ctx, path) },
       { title: '새 하위 페이지', glyph: 'sub', run: () => showNewPage(ctx, path) },
     );
     if (note) items.push({ title: '노트 아이콘 변경', glyph: 'star',
       run: async () => openNoteIconPicker(ctx, note.id, await liveRow()) });
-    if (!file && !journal && !note && !row.dataset.toggle) items.push({ title: '폴더 노트 만들기', glyph: 'folder', run: async () => {
+    if (!detached && !file && !journal && !note && !row.dataset.toggle) items.push({ title: '폴더 노트 만들기', glyph: 'folder', run: async () => {
       const folder = await ensureFolderNote(ctx, path);
       const body = [...ctx.data.notes.values()].find(n => n.path === folderBody(folder));
       if (body) ctx.open('note', body.id);
     } });
     if (row.hasAttribute('aria-expanded')) items.push({ title: opened ? '접기' : '펼치기',
       glyph: opened ? 'collapse' : 'expand', hint: opened ? '←' : '→', run: toggle });
-    items.push({ title: system ? '표시 이름 바꾸기' : '이름 변경', glyph: 'pen',
+    if (detached) items.push({title:'새 번호 주기',glyph:'file',run:()=>ctx.assignNumber(path,ctx.data.tree?.duplicates?.get(path))});
+    else items.push({ title: system ? '표시 이름 바꾸기' : '이름 변경', glyph: 'pen',
       disabled: journal ? '일지 페이지의 이름은 날짜로 정해져요.' : '',
       run: async () => editTitle(ctx, await liveRow(), path) });
     if (moves.length) items.push({ title: '이동', glyph: 'move', items: moves });
@@ -164,7 +167,8 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
     items.push({ title: '경로 복사', glyph: 'copy', run: async () => {
       await win.navigator.clipboard.writeText(journal ? ctx.data.journals.get(journal) ?? path : path);
       ctx.notify('페이지 경로를 복사했어요.');
-    } }, { title: '휴지통으로 이동', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
+    } });
+    if (!detached) items.push({ title: '휴지통으로 이동', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
       run: () => showDialog(root, '휴지통으로 이동', '<p>‘' + esc(family!.node.name) + '’ 페이지' +
         (family!.count ? '와 하위 ' + family!.count + '개' : '') + '를 휴지통으로 옮겨요.</p>' +
         (family!.files.length ? '<p>파일 ' + family!.files.length + '개가 포함돼요. 복구하려면 휴지통에서 꺼내세요.</p>' : ''), async () => {

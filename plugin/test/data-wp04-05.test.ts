@@ -15,6 +15,8 @@ import { sha256 } from '../src/core/hash';
 import { fileDrop } from '../src/data/treeDrop';
 import { Store } from '../src/data/store';
 import { resolve } from 'node:path';
+import { followLink, previewLink } from '../src/editor/links';
+import { assignNumber } from '../src/actions';
 
 const yaml = { parse: JSON.parse, stringify: JSON.stringify };
 const issuePath = 'MI/이슈/T-0001.md';
@@ -23,7 +25,7 @@ const journalPath = 'MI/일지/2026/2026-12-15.md';
 const issueFields = { mi_type: 'issue', mi_id: 'T-0001', title: '합성 BSP', level: 'issue', status: 'todo', step: 'S-000001' };
 const document = (fields: object, body = '') => `---\n${JSON.stringify(fields)}\n---\n${body}`;
 
-function fixture(initial: Record<string, string> = {}) {
+function fixture(initial: Record<string, string> = {}, parser = yaml) {
   const files = new Map(Object.entries(initial));
   const folders = new Set(['MI', ...Object.keys(initial).map(path => path.slice(0, path.lastIndexOf('/')))]);
   const removed = new Map<string, string>();
@@ -45,7 +47,7 @@ function fixture(initial: Record<string, string> = {}) {
   const change = (path: string) => {
     if (path.endsWith('.md')) {
       const content = read(path);
-      metadata.emit('changed', abstract(path), content, { frontmatter: splitDocument(content, yaml).fields });
+      if (path.startsWith('MI/')) metadata.emit('changed', abstract(path), content, { frontmatter: splitDocument(content, parser).fields });
     }
     vaultEvents.emit('modify', abstract(path));
   };
@@ -117,7 +119,7 @@ function fixture(initial: Record<string, string> = {}) {
     },
     metadataCache: {
       on: metadata.on.bind(metadata),
-      getFileCache: ({ path }: { path: string }) => ({ frontmatter: splitDocument(read(path), yaml).fields }),
+      getFileCache: ({ path }: { path: string }) => ({ frontmatter: splitDocument(read(path), parser).fields }),
       resolvedLinks: { [journalPath]: { [issuePath]: 1 }, '외부.md': { [issuePath]: 1 } },
     },
     fileManager: {
@@ -153,11 +155,115 @@ function fixture(initial: Record<string, string> = {}) {
   } as unknown as Plugin;
   return {
     app, plugin, files, folders, removed, change, vaultEvents,
-    setup: () => createWorkspaceData(app, plugin, yaml),
+    setup: () => createWorkspaceData(app, plugin, parser),
     close: () => cleanups.forEach(fn => fn()),
     intercept: (fn: (path: string) => void) => { beforeProcess = fn; },
   };
 }
+
+const simpleHeader = { ...yaml, parse(text:string) {
+  if (text.includes('broken: [')) throw Error('invalid YAML');
+  return Object.fromEntries([...text.matchAll(/^(\w+):[ \t]*['"]?([^'"\r\n# ]+)/gm)].map(m=>[m[1],m[2]]));
+} };
+
+test('second brain · issue and note copies stay ordinary until assigned a number with undo',async t=>{
+  for(const [type,path,id] of [['issue',issuePath,'T-0001'],['note',notePath,'N-0001']]){
+    const copy=path.replace('.md','_복사.md');
+    const source="\ufeff---\r\nmi_type: "+type+"\r\nmi_id: '"+id+"' # 보존\r\n# {mi_id: "+id+"}\r\ntitle: 합성\r\nlevel: issue\r\nstatus: todo\r\n---\r\n[["+id+"]]\r\n";
+    const f=fixture({[path]:source,[copy]:source},simpleHeader);
+    t.after(f.close);
+    const data=await f.setup();
+    const rows=type==='issue'?data.issues:data.notes;
+    assert.equal(rows.get(id)?.path,path);
+    assert.equal(data.tree?.duplicates?.get(copy),id);
+    const opened:string[]=[];
+    const ctx={data,select:()=>{},open:(_kind:string,ref:string)=>opened.push(ref),notify:assert.fail} as unknown as Context;
+    const target=path.slice(0,-3);
+    followLink(ctx,target);
+    followLink(ctx,id);
+    assert.deepEqual(opened,[id,id]);
+    assert.equal(previewLink(ctx,target).title,rows.get(id)?.title);
+    assert.equal(noteTree(data.notes.values(),{},data.tree).get(copy)?.file,copy);
+    const fresh=await assignNumber(data,copy,id);
+    assert.equal(rows.get(fresh)?.path,copy);
+    assert.equal(f.files.get(copy),source.replace(id,fresh));
+    assert.equal(f.files.get(path),source);
+    await data.undo(copy);
+    assert.equal(f.files.get(copy),source);
+    assert.equal(data.tree?.duplicates?.get(copy),id);
+    await f.app.fileManager.trashFile(f.app.vault.getFileByPath(path)!);
+    assert.equal(rows.get(id)?.path,copy);
+    await assert.rejects(()=>assignNumber(data,copy,id));
+  }
+});
+
+test('second brain · conversion keeps BOM, comments, body and line endings, rejects broken YAML',async t=>{
+  for(const source of ['합성\n본문','\ufeff---\r\n# 유지\r\ntags: ai\r\nextra: 3\r\n---\r\n원문  \r\n']){
+    const f=fixture({[notePath]:source},simpleHeader);
+    t.after(f.close);
+    const data=await f.setup();
+    const id=await assignNumber(data,notePath);
+    const eol=source.includes('\r\n')?'\r\n':'\n';
+    const fields='mi_type: note'+eol+'mi_id: '+id+eol;
+    assert.equal(f.files.get(notePath),source.startsWith('\ufeff')?source.replace('# 유지',fields+'# 유지'):'---\n'+fields+'---\n'+source);
+    assert.equal(data.noteIdAt?.(notePath),id);
+    await data.undo(notePath);
+    assert.equal(f.files.get(notePath),source);
+    for(const broken of ['---\nbroken: [\n---\n본문','---\nkey: 1','---\nmi_id: N-0001\n---\n']){
+      f.files.set(notePath,broken);
+      await assert.rejects(()=>assignNumber(data,notePath),/속성|YAML|번호/);
+      assert.equal(f.files.get(notePath),broken);
+    }
+  }
+});
+
+test('second brain · root previews are exact, stale previews fail, user content and edited blocks survive',async t=>{
+  const a='AGENTS.md', c='CLAUDE.md';
+  for(const initial of [{}, {[a]:'\ufeff내 규칙\r\n끝',[c]:'내용\r\n@AGENTS.md\r\n'}, {[a]:'',[c]:'\ufeff다른 규칙\r\n'}]){
+    const f=fixture(initial);
+    t.after(f.close);
+    const data=await f.setup();
+    const agents=data.agents!;
+    const preview=await agents.preview();
+    assert.equal(preview[0].state,'연결 안 됨');
+    assert.equal(f.files.get(a),initial[a]);
+    f.files.set(c,'바뀐 파일');
+    await assert.rejects(()=>agents.apply(preview,'connect'),/바뀌|바꿨/);
+    assert.equal(f.files.get(a),initial[a]);
+    if(initial[c]===undefined) f.files.delete(c); else f.files.set(c,initial[c]);
+    await agents.apply(preview,'connect');
+    for(const row of preview) assert.equal(f.files.get(row.name),(row.before??'')+row.add);
+    assert.match(f.files.get(a)!,/<!-- mi:agents -->[\s\S]*MI\/_설명서.md/);
+    assert.equal(f.files.get(c)!.split('@AGENTS.md').length,2);
+    assert.ok((await agents.preview()).every(row=>row.state==='연결됨'&&!row.add));
+    const original=f.files.get(a)!;
+    assert.equal(original.includes('\r\n'),!!initial[a]?.includes('\r\n'));
+    f.files.set(a,original+'추가한 글');
+    await agents.apply(await agents.preview(),'disconnect');
+    assert.equal(f.files.get(a),(initial[a]??'')+'추가한 글');
+    f.files.set(a,original);
+    await agents.apply(await agents.preview(),'connect');
+    const block=original.match(/<!-- mi:agents -->[\s\S]*?<!-- \/mi:agents -->/)![0];
+    const older=block.replace('MI/_설명서.md','옛 문서');
+    f.files.set(a,original.replace(block,older).replace(sha256(block),sha256(older)));
+    const update=await agents.preview();
+    assert.equal(update[0].state,'업데이트 있음');
+    await agents.apply(update,'connect');
+    assert.equal(f.files.get(a),original);
+    f.files.set(a,original.replace('MI/_설명서.md','내 문서'));
+    const edited=await agents.preview();
+    assert.equal(edited[0].state,'직접 고침');
+    await agents.apply(edited,'disconnect');
+    assert.match(f.files.get(a)!,/내 문서/);
+    assert.equal(f.files.get(c),initial[c]);
+    f.files.set(a,original);
+    await agents.apply(await agents.preview(),'disconnect');
+    assert.equal(f.files.get(a),initial[a]);
+    assert.equal(f.removed.has(a),initial[a]===undefined);
+    assert.equal(f.removed.has(c),initial[c]===undefined);
+    await assert.rejects(()=>data.read(a));
+  }
+});
 
 test('journal history follows the editor and can recreate a trashed day in either redo order', async t => {
   const f = fixture();

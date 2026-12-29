@@ -16,6 +16,26 @@ function notes(texts: string[]) {
   return {data, entries, reads};
 }
 
+test('plain files, issue copies and issue bodies load lazily and exclude frontmatter',async()=>{
+  const {data,reads}=notes([]);
+  const paths=['MI/노트/글.md','MI/이슈/복사.md','MI/이슈/T-0001.md'];
+  Object.assign(data,{tree:{files:new Set([paths[0],'MI/노트/표.pdf']),duplicates:new Map([[paths[1],'T-0001']])},
+    issues:new Map([['T-0001',{id:'T-0001',path:paths[2]}]])});
+  data.read=async path=>{reads.push(path);return '\ufeff---\r\nsecret: 숨김\r\n---\r\n합성 본문'};
+  assert.deepEqual(reads,[]);
+  const bodies=await loadPaletteBodies(data);
+  await loadPaletteBodies(data);
+  assert.deepEqual(reads.sort(),paths.slice().sort());
+  for(const path of paths) for(const query of ['숨김','합성']){
+    const page=new PalettePage([{key:path,group:path===paths[2]?'이슈':'노트',path,haystack:''}],query,6);
+    page.advance(bodies);
+    assert.equal(page.rows.length,Number(query==='합성'));
+  }
+  invalidateBodies(data,'MI/노트');
+  assert.equal(bodies.has(paths[0]),false);
+  assert.equal(bodies.has(paths[2]),true);
+});
+
 test('normal order, exact IDs and full command titles promote their group and row', () => {
   const groups = ['노트','기록','이슈','Step','명령'] as const;
   const pages = (query: string) => groups.map(group => new PalettePage([

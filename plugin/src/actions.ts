@@ -2,7 +2,8 @@ import type { Context, Data, Issue, Level, Note, RecordFields, Write } from './c
 import { isDeepStrictEqual } from 'node:util';
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueFromFrontmatter, issueMetadata,
   isStringArray, normalizeLabels } from './core/model';
-import { readIssueHeader } from './data/workspace';
+import { splitDocument as parseDocument, type Yaml } from './data/document';
+import { readIssueHeader, workspaceParser } from './data/workspace';
 import { isDateKey } from './core/dates';
 import { Conflict } from './data/conflict';
 import { sha256 } from './core/hash';
@@ -86,6 +87,61 @@ async function allocate(data: Data, prefix: 'T' | 'N', pending?: IdWrite): Promi
   const { id, sequence } = nextSequentialId(prefix, saved[prefix] ?? 0, existing.keys());
   const text = JSON.stringify({ ...saved, [prefix]: sequence }, null, 2) + '\n';
   return { id, write: { path: IDS, text, expected: pending ? pending.expected : before === null ? null : sha256(before) } };
+}
+
+// Edit only the ID scalar or insert two keys. A YAML round trip would discard comments.
+function numberedDocument(text:string, yaml:Yaml, id:string, duplicate?:string):string {
+  const invalid = () => Error('YAML 속성을 읽지 못했어요. 원문에서 속성을 확인하세요.');
+  const opener = /^\uFEFF?---[ \t]*\r?\n/.exec(text)?.[0];
+  const parse = (source:string) => {
+    try { return parseDocument(source,yaml); }
+    catch { throw invalid(); }
+  };
+  const { prefix, body, fields } = parse(text);
+  if (opener && !prefix) throw invalid();
+  const eol = text.match(/\r?\n/)?.[0] ?? '\n';
+  const bom = text.startsWith('\ufeff') ? '\ufeff' : '';
+  let next:string;
+  if (duplicate) {
+    if (fields.mi_id !== duplicate || fields.mi_type !== (id.startsWith('T-') ? 'issue' : 'note')) throw invalid();
+    const scalar = /((?:^|[{,])[ \t]*(?:"mi_id"|'mi_id'|mi_id)[ \t]*:[ \t]*['"]?)([NT]-\d+)(?=['"]?[ \t]*(?:#|[,}]|$))/gm;
+    next = text;
+    // A nested mapping or even a comment can contain the exact same key and value.
+    for (const match of prefix.matchAll(scalar)) {
+      if (match[2] !== duplicate) continue;
+      const offset = match.index! + match[1].length;
+      const candidate = text.slice(0,offset)+id+text.slice(offset+duplicate.length);
+      if (parse(candidate).fields.mi_id === id) { next = candidate; break; }
+    }
+  } else {
+    if ('mi_type' in fields || 'mi_id' in fields) throw Error('MI 속성이 이미 있어요. 원문에서 번호를 확인하세요.');
+    const keys = 'mi_type: note'+eol+'mi_id: '+id+eol;
+    if (!opener) next = bom+'---'+eol+keys+'---'+eol+text.slice(bom.length);
+    else {
+      const rest = text.slice(opener.length);
+      const mapping = /^(?:(?:[ \t]*#[^\r\n]*)?[ \t]*\r?\n)*([ \t]*)(\{)?/.exec(rest)!;
+      const indent = mapping[1];
+      next = mapping[2] ? opener+rest.slice(0,mapping[0].length)+'mi_type: note, mi_id: '+id+', '+rest.slice(mapping[0].length)
+        : opener+indent+keys.replace(eol,eol+indent)+rest;
+    }
+  }
+  const result = parse(next);
+  const expected = duplicate ? {...fields,mi_id:id} : {...fields,mi_type:'note',mi_id:id};
+  if (!result.prefix || !isDeepStrictEqual({...result.fields},expected) || result.body !== (prefix ? body : text.slice(bom.length))) throw invalid();
+  return next;
+}
+
+export async function assignNumber(data:Data, path:string, duplicate?:string):Promise<string> {
+  return serial(data,async()=>{
+    const before = await data.read(path);
+    if (before === null || (duplicate ? data.tree?.duplicates?.get(path) !== duplicate : !data.canConvert?.(path))) {
+      throw Error('파일이나 번호가 바뀌었어요. 다시 열어 확인하세요.');
+    }
+    const {id,write} = await allocate(data,duplicate?.startsWith('T-') ? 'T' : 'N');
+    const text = numberedDocument(before,workspaceParser(data),id,duplicate);
+    await data.commit(duplicate ? '새 번호 주기' : 'MI 노트로 바꾸기',[write,textWrite(path,before,text)]);
+    return id;
+  });
 }
 
 async function prepareIssue(ctx: Context, fields: Partial<Issue>) {
@@ -434,10 +490,11 @@ export function createIssuePage(ctx: Context, title: string, folder: string,
     for (const note of ctx.data.notes.values()) {
       if (note.path.slice(0, note.path.lastIndexOf('/')) === path.slice(0, path.lastIndexOf('/'))) order = Math.max(order, note.order + 1);
     }
+    const table = body.includes('mi-excel-table');
     const note: Note = { id, path, title, order, ...(page ? {page} : {}), issue: parentId(issue), step: '' };
     const writes = prepared?.writes.filter(item => item !== prepared.ids) ?? [];
     writes.push(write, textWrite(path, null, frontmatter({
-      mi_type: 'note', mi_id: id, mi_order: order, ...(page ? {mi_page:page} : {}), ...(note.issue ? { mi_issue: note.issue } : {}), tags: body.includes('mi-excel-table') ? ['mi','mi-table'] : ['mi'],
+      mi_type: 'note', mi_id: id, mi_order: order, ...(page || table ? {mi_page:page ?? 'table'} : {}), ...(note.issue ? { mi_issue: note.issue } : {}), tags: table ? ['mi','mi-table'] : ['mi'],
     }) + body));
     await ctx.data.commit(prepared ? `${issue} 이슈와 페이지 추가` : `${id} 노트 추가`, writes);
     return note;

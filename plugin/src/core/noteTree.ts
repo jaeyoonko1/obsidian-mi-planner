@@ -50,7 +50,7 @@ export function remap(order: FolderOrder, from: string, to: string) {
   return next;
 }
 
-export function noteTree(notes: Iterable<Note>, order: FolderOrder, tree?: {files:Iterable<string>; folders:Iterable<string>}): Map<string, TreeNode> {
+export function noteTree(notes: Iterable<Note>, order: FolderOrder, tree?: {files:Iterable<string>; folders:Iterable<string>; duplicates?:ReadonlyMap<string,string>}): Map<string, TreeNode> {
   const root: TreeNode = { path: notesRoot, name: '노트', children: [], order: 0 };
   const nodes = new Map<string, TreeNode>([[notesRoot, root]]);
   function folder(path: string): TreeNode {
@@ -85,6 +85,13 @@ export function noteTree(notes: Iterable<Note>, order: FolderOrder, tree?: {file
     const node = {path, name:basename(path).replace(/\.[^.]+$/, ''), file:path, children:[],
       order:order[path] ?? Number.MAX_SAFE_INTEGER};
     folder(dirname(path)).children.push(node);
+    nodes.set(path,node);
+  }
+  // Conflict copies outside the notes directory keep their real path and open as source.
+  for (const path of tree?.duplicates?.keys() ?? []) {
+    if (inNoteTree(path)) continue;
+    const node = {path, name:basename(path).replace(/\.md$/i,''), file:path, children:[], order:Number.MAX_SAFE_INTEGER};
+    root.children.push(node);
     nodes.set(path,node);
   }
   for (const node of nodes.values()) node.children.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ko'));

@@ -64,6 +64,7 @@ export function explorerNotes(plugin: Plugin, ctx: Context, settings: () => MiSe
       menu.addItem(option => option.setTitle(title).setIcon(icon).onClick(() => {
         if (inScope(path) && vault.getAbstractFileByPath(initial) === entry) action();
       }));
+    if (!folder && ctx.data.canConvert?.(initial)) item('MI 노트로 바꾸기','file-text',()=>ctx.assignNumber(initial));
     item('새 하위 노트', 'file-plus', () => run(() => newChild(ctx, path),
       '하위 노트를 만들지 못했어요. 폴더 이름과 쓰기 권한을 확인하세요.'));
     if (folder || path !== initial) {

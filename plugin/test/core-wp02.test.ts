@@ -84,6 +84,15 @@ test('note and plan frontmatter retain native links and unknown metadata', () =>
   assert.deepEqual(planToFrontmatter(planRecord), plan);
 });
 
+test('optional note fields are tolerant without weakening identity or mutating the source', () => {
+  const raw={mi_type:'note',mi_id:'N-0001',tags:' ai, mi-table, ',mi_issue:123,mi_step:[],mi_order:'bad'};
+  assert.deepEqual(noteFromFrontmatter(raw),{mi_type:'note',mi_id:'N-0001',tags:['ai','mi-table']});
+  assert.equal(raw.tags,' ai, mi-table, ');
+  assert.deepEqual(noteFromFrontmatter({...raw,tags:[123,'#ai']})?.tags,['ai']);
+  assert.equal(noteFromFrontmatter({...raw,mi_id:'T-0001'}),null);
+  assert.equal(noteFromFrontmatter({...raw,mi_type:'invalid'}),null);
+});
+
 test('Plan Markdown round-trips stable IDs, escapes, extra columns and memo', () => {
   const source = String.raw`| id | kind | name | stage | unknown | __proto__ |
 | --- | --- | --- | --- | --- | --- |

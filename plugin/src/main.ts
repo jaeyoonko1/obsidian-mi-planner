@@ -123,6 +123,7 @@ export default class MiPlannerPlugin extends Plugin {
     });
     this.addSettingTab(new MiSettingTab(this, {
       updates,
+      agents: () => host.ready ? host.context.data.agents : undefined,
       conflicts: () => host.conflicts(),
       settings: () => this.miPreferences,
       update: change => this.update(change),

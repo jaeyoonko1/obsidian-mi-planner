@@ -236,6 +236,12 @@
   }
 }
 
+.mi-agent-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+div.mi-switch-view {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-4); color: var(--text-muted); font-size: var(--font-ui-small);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
 .mi-setting-segment {
   display: flex; padding: 3px; gap: 2px; border-radius: var(--mi-r-ctl); background: var(--seg-bg,var(--background-secondary-alt));
 }

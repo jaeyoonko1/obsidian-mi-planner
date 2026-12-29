@@ -25,6 +25,7 @@ export type TreeDrop = (ctx:Context,source:{name:string;path:string},target:stri
 interface TreeFiles {
  drop:TreeDrop;
  files:ReadonlySet<string>;
+ duplicates?:ReadonlyMap<string,string>;
  folders:ReadonlySet<string>;
  setPresentationGuard(flush:(path:string)=>Promise<void>):void;
  trashBranch(path:string,files:string[],order?:Write):Promise<void>;
@@ -40,6 +41,7 @@ export interface RecentFile {
  id:string; path:string; kind:RecentKind; title:string; recent:number; mtime:number;
 }
 export interface Data {
+ agents?:import('./data/agents').AgentFiles;
  html: {
    get(key:string):Promise<Record<string,string>>;
    set(key:string,values:unknown):void;
@@ -53,6 +55,8 @@ export interface Data {
  presentationPaths?():Iterable<string>;
  captureUndo?(createdPath?: string): { label: string; run(): Promise<void> } | undefined;
  issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
+ canConvert?(path:string):boolean;
+ documentIdAt?(path:string):string|undefined;
  noteIdAt?(path:string):string|undefined;
  linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
  read(path:string):Promise<string|null>;
@@ -78,6 +82,7 @@ export interface Context {
  mountOffice?(root:HTMLElement,path:string,signal:AbortSignal):void;
  data:Data; today:string; me:string; selection:Selection;
  open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;
+ assignNumber(path:string,duplicate?:string):void;
  openFile(path:string,external?:boolean):void;
  htmlAction(path:string,action:'edit'|'reload'):void;
  activeTreeItem?():string;

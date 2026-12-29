@@ -16,8 +16,11 @@ const indexes = new WeakMap<Data,Index>();
 export function invalidateBodies(data:Data, path:string) {
   const index = indexes.get(data);
   if (!index) return;
-  if (path) index.bodies.delete(path);
-  else { index.bodies.clear(); index.queue.length = 0; }
+  if (!path) { index.bodies.clear(); index.queue.length = 0; return; }
+  index.bodies.delete(path);
+  if (!/\.md$/i.test(path)) {
+    for (const key of index.bodies.keys()) if (key.startsWith(path+'/')) index.bodies.delete(key);
+  }
 }
 
 export function loadPaletteBodies(data:Data): Promise<Bodies> {
@@ -32,6 +35,9 @@ export function loadPaletteBodies(data:Data): Promise<Bodies> {
   }
   for (const {path,id,page} of data.notes.values()) enqueue(path,id,page==='html');
   for (const [date,path] of data.journals) enqueue(path,date,false);
+  for (const {path,id} of data.issues?.values() ?? []) enqueue(path,id,false);
+  for (const path of data.tree?.files ?? []) if (/\.md$/i.test(path)) enqueue(path,path,false);
+  for (const path of data.tree?.duplicates?.keys() ?? []) enqueue(path,path,false);
   if (index.loading) return index.loading;
   if (!queue.length) return Promise.resolve(bodies);
   async function fill(state:Index) {
@@ -63,7 +69,7 @@ const order = ['노트','기록','이슈','Step','명령'] as const;
 interface Candidate { group:typeof order[number]; key:string; title?:string; haystack:string; path?:string }
 
 export function orderedGroups<T extends Candidate>(pages:PalettePage<T>[]) {
-  return pages.sort((a,b)=>Number(b.first)-Number(a.first) || order.indexOf(a.group)-order.indexOf(b.group));
+  return pages.sort((a,b)=>Number(b.numberQuery)-Number(a.numberQuery) || Number(b.first)-Number(a.first) || order.indexOf(a.group)-order.indexOf(b.group));
 }
 
 export class PalettePage<T extends Candidate> {
@@ -71,6 +77,7 @@ export class PalettePage<T extends Candidate> {
   readonly exact?: T;
   readonly group: Candidate['group'];
   readonly first: boolean;
+  readonly numberQuery:boolean;
   private terms: {text:string; folded:string}[];
   private cursor = 0;
   private verification?: Generator<(T & {hit:BodyHit}) | undefined>;
@@ -85,7 +92,8 @@ export class PalettePage<T extends Candidate> {
       (e.group==='노트' && !!e.title && norm(e.title)===text) ||
       (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text))) : undefined;
     // A typed ID prefix asks for that kind before notes that mention it.
-    this.first = !!this.exact || (this.group==='이슈' && /^t-\d/.test(text)) || (this.group==='Step' && /^s-[a-z0-9]/.test(text));
+    this.numberQuery = this.group==='이슈' && /^t-\d/.test(text);
+    this.first = !!this.exact || this.numberQuery || (this.group==='Step' && /^s-[a-z0-9]/.test(text));
     if (this.exact) this.rows.push(this.exact);
   }
 

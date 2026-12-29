@@ -86,10 +86,17 @@ export async function openExternalLink(target: string, shell: typeof import('ele
   await shell.openExternal(url);
 }
 
+function linkedIssue(ctx:Context,target:string) {
+  const path = target.split('#')[0].replace(/\.md$/i,'')+'.md';
+  const id = ctx.data.documentIdAt?.(path);
+  return ctx.data.issues.get(id ?? target);
+}
+
 export function followLink(ctx: Context, target: string): void {
-  if (ctx.data.issues.has(target)) {
-    ctx.select({ issue: target });
-    ctx.open('inspector', target);
+  const issue = linkedIssue(ctx,target);
+  if (issue) {
+    ctx.select({ issue: issue.id });
+    ctx.open('inspector', issue.id);
   } else if (/^S-[0-9A-Z]{4,}$/.test(target)) {
     ctx.select({ step: target });
     ctx.open('inspector', target);
@@ -105,7 +112,7 @@ export function followLink(ctx: Context, target: string): void {
 }
 
 export function previewLink(ctx: Context, target: string): { title: string; detail: string } {
-  const issue = ctx.data.issues.get(target);
+  const issue = linkedIssue(ctx,target);
   if (issue) return { title: issue.title, detail: [target, issue.due && '납기 ' + issue.due].filter(Boolean).join(' · ') };
   const date = journalDate(ctx, target);
   if (date) return { title: date, detail: '일지 · ' + ctx.data.journals.get(date) };

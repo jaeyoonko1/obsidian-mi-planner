@@ -163,12 +163,21 @@ export function issueToFrontmatter(issue: Issue): Frontmatter {
   return { ...issue, aliases: [issue.title, ...(issue.aliases?.slice(1) ?? [])] };
 }
 
+// Obsidian also accepts one comma separated line. A wrong value must not hide the note.
+export function tagList(value: unknown): string[] {
+  return (Array.isArray(value) ? value.filter(isString) : isString(value) ? value.split(',') : [])
+    .map(tag => tag.trim().replace(/^#/, '')).filter(Boolean);
+}
+
 export function noteFromFrontmatter(value: unknown): Note | null {
   if (!isObject(value) || value.mi_type !== 'note' ||
-      !isString(value.mi_id) || !/^N-\d{4,}$/.test(value.mi_id) ||
-      !optional(value.mi_order, isFiniteNumber) || !optional(value.tags, isStringArray) ||
-      !optional(value.mi_step, isString) || !optional(value.mi_issue, isString)) return null;
-  return { ...value } as Note;
+      !isString(value.mi_id) || !/^N-\d{4,}$/.test(value.mi_id)) return null;
+  const note = { ...value } as Note;
+  if (value.tags != null) note.tags = tagList(value.tags);
+  if (!optional(value.mi_order, isFiniteNumber)) delete note.mi_order;
+  if (!optional(value.mi_step, isString)) delete note.mi_step;
+  if (!optional(value.mi_issue, isString)) delete note.mi_issue;
+  return note;
 }
 
 export function noteToFrontmatter(note: Note): Frontmatter {

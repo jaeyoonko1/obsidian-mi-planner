@@ -560,9 +560,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     event.preventDefault();
     event.stopPropagation();
   }
+  const detached = (path:string) => !path.startsWith(notesRoot+'/') && data.tree?.duplicates?.has(path);
   function start(event: DragEvent) {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     dragging = row && nodes.get(row.dataset.node!) || undefined;
+    if (dragging && detached(dragging.path)) { dragging = undefined; event.preventDefault(); return; }
     if (dragging && event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', dragging.path);
@@ -597,7 +599,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   function over(event: DragEvent) {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
-    if (!row || !target || target === dragging || (!dragging && !external(event))) return clear();
+    if (!row || !target || detached(target.path) || target === dragging || (!dragging && !external(event))) return clear();
     event.preventDefault();
     if (external(event)) {
       event.stopPropagation();
@@ -619,7 +621,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     clear();
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
-    if (!row || !target) return;
+    if (!row || !target || detached(target.path)) return;
     if (external(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -702,6 +704,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     let journals = force || dates.size !== data.journals.size;
     let issues = force, plans = force, boardList = force;
     for (const path of paths) {
+      if (!path.startsWith(notesRoot + '/') && (data.tree?.duplicates?.has(path) || nodes.get(path)?.file)) notes = true;
       if (path.startsWith(notesRoot + '/')) {
         const old = display.get(path);
         if (!old || !sameNoteDisplay(old, data.notes.get(old.id))) notes = true;

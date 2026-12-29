@@ -11,6 +11,7 @@ import { assertVaultPath, Conflict } from './conflict';
 import { splitDocument, type Yaml } from './document';
 import { Plans } from './plans';
 import { HtmlStorage } from './html';
+import { AgentFiles } from './agents';
 import { Store } from './store';
 import { fileDrop } from './treeDrop';
 import { iconStatePath as STATE, inNoteTree, isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
@@ -74,6 +75,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const indexed = new Map<string, {
     id: string; kind: string; file: TFile; title: string; search: string; stat?: IndexStat;
   }>();
+  const duplicates = new Map<string,string>();
+  const waiting = new Map<string,Map<string,number>>();
   const noteTitles = new Map<string, number>();
   const opened = new WeakMap<TFile, number>();
   const recentTime = (file: TFile) => Math.max(file.stat.mtime, opened.get(file) ?? 0);
@@ -157,9 +160,15 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     }
   }
 
-  function forget(path: string): void {
+  function forget(path: string, keepId?:string): void {
     const record = indexed.get(path);
     if (!record) return;
+    if (record.kind === 'duplicate') {
+      duplicates.delete(path);
+      const queue = waiting.get(record.id)!;
+      queue.delete(path);
+      if (!queue.size) waiting.delete(record.id);
+    }
     if (record.kind === 'issue' && issues.get(record.id)?.path === path) issues.delete(record.id);
     if (record.kind === 'note') {
       if (notes.get(record.id)?.path === path) notes.delete(record.id);
@@ -181,19 +190,69 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     }
     metadata.delete(path);
     indexed.delete(path);
+    if (record.id === keepId || (record.kind !== 'note' && record.kind !== 'issue')) return;
+    const queue = waiting.get(record.id);
+    if (!queue) return;
+    // Only compare copies of this ID when it becomes free. Runtime arrivals keep insertion order.
+    let next:string|undefined, earliest = Infinity;
+    for (const [key,time] of queue) {
+      const candidate = indexed.get(key)!;
+      if (!indexable(candidate.file.path)) continue;
+      if (!next || time < earliest || (time === earliest && time !== Infinity && key < next)) {
+        next = key;
+        earliest = time;
+      }
+    }
+    if (next) {
+      const candidate = indexed.get(next)!;
+      upsert(candidate.file, metadata.get(next), candidate.stat ?? null, next);
+      notify(next);
+    }
+  }
+
+  function waitForId(path:string, id:string, file:TFile, fields:RecordFields, stat?:IndexStat) {
+    let queue = waiting.get(id);
+    if (!queue) waiting.set(id, queue = new Map());
+    if (!queue.has(path)) queue.set(path,startupReads ? file.stat?.ctime ?? 0 : Infinity);
+    duplicates.set(path,id);
+    metadata.set(path,fields);
+    indexed.set(path,{kind:'duplicate',id,file,stat,title:'',search:''});
   }
 
   function folderName(path: string): string { return path.split('/').slice(-2, -1)[0] ?? ''; }
 
-  function upsert(file: TFile, fields: RecordFields | undefined, source: IndexStat | null = file.stat): boolean {
+  function upsert(file: TFile, fields: RecordFields | undefined, source: IndexStat | null = file.stat, previous = file.path): boolean {
     const { path } = file;
-    forget(path);
-    if (!indexable(path) || !fields || typeof fields.mi_id !== 'string' || typeof fields.mi_type !== 'string') return false;
+    if (!indexable(path) || !fields || typeof fields.mi_id !== 'string' || typeof fields.mi_type !== 'string') {
+      forget(previous);
+      return false;
+    }
     const issue = fields.mi_type === 'issue' ? issueFromFrontmatter(fields) : null;
     const note = fields.mi_type === 'note' ? noteFromFrontmatter(fields) : null;
     const plan = fields.mi_type === 'plan' ? planFromFrontmatter(fields) : null;
     const id = fields.mi_type === 'journal' ? fields.mi_id.slice(3) : fields.mi_id;
     const displayTitle = issue?.title ?? (note ? titleOf(path) : id);
+    const stat = source && Number.isFinite(source.mtime) && Number.isFinite(source.size)
+      ? { mtime: source.mtime, size: source.size } : undefined;
+    if (previous===path && (issue || note) && duplicates.get(path)===id && (issue ? issues : notes).has(id)) {
+      waitForId(path,id,file,fields,stat);
+      return true;
+    }
+    forget(previous, issue || note ? id : undefined);
+    const holder = (issue ? issues : note ? notes : undefined)?.get(id);
+    if (holder) {
+      const current = indexed.get(holder.path)!;
+      const time = file.stat?.ctime ?? 0, other = current.file.stat?.ctime ?? 0;
+      // During startup keep the minimum in a single pass, including asynchronous cache misses.
+      if (startupReads && (time < other || (time === other && path < holder.path))) {
+        const original = metadata.get(holder.path)!;
+        forget(holder.path,id);
+        waitForId(holder.path,id,current.file,original,current.stat);
+      } else {
+        waitForId(path,id,file,fields,stat);
+        return true;
+      }
+    }
     if (issue) {
       const custom: RecordFields = {};
       for (const key in fields) {
@@ -209,7 +268,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     } else if (note) {
       notes.set(note.mi_id, {
         id: note.mi_id, ...(fields.mi_page === 'html' ? {page:'html' as const} :
-          note.tags?.includes('mi-table') ? {page:'table' as const} : {}),
+          fields.mi_page === 'table' || note.tags?.includes('mi-table') ? {page:'table' as const} : {}),
         path, title: displayTitle, order: note.mi_order ?? 0,
         step: note.mi_step ?? '', issue: note.mi_issue ?? '',
       });
@@ -241,9 +300,6 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     const searchTitle = /\p{M}/u.test(title) ? title.normalize('NFC') : title;
     const suffix = `${issue ? id : path} ${aliases}`.normalize('NFC').toLowerCase();
     const search = `${searchTitle} ${suffix}`;
-    // TFile.stat can change between indexing and the deferred snapshot write.
-    const stat = source && Number.isFinite(source.mtime) && Number.isFinite(source.size)
-      ? { mtime: source.mtime, size: source.size } : undefined;
     indexed.set(path, { kind: fields.mi_type, id, file, title, search, stat });
     return true;
   }
@@ -376,7 +432,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       }
     } else if (files.delete(file.path) && !indexable(file.path)) { notify(file.path); return; }
     for (const path of pendingMetadata) if (path === file.path || path.startsWith(file.path + '/')) pendingMetadata.delete(path);
-    for (const path of metadata.keys()) if (path.startsWith(file.path + '/')) forget(path);
+    if ('children' in file) for (const path of [...metadata.keys()]) if (path.startsWith(file.path + '/')) forget(path);
     forget(file.path);
     seenContent.delete(file.path);
     scheduleSnapshot();
@@ -394,14 +450,14 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       if (inNoteTree(file.path)) files.add(file.path);
     }
     if (!oldPath.startsWith('MI/') && !file.path.startsWith('MI/')) return;
-    if (oldPath === notesRoot || inNoteTree(oldPath)) notify(oldPath);
+    if (!metadata.has(oldPath) && (oldPath === notesRoot || inNoteTree(oldPath) || indexable(oldPath) || folder)) notify(oldPath);
     if (oldPath.endsWith('.steps.tsv')) notify(oldPath);
     for (const path of [...pendingMetadata]) {
       if (path !== oldPath && !path.startsWith(oldPath + '/')) continue;
       pendingMetadata.delete(path);
       const movedPath = file.path + path.slice(oldPath.length);
       const moved = indexable(movedPath) && app.vault.getFileByPath(movedPath);
-      if (moved) indexFromMetadata(moved);
+      if (moved && !indexed.has(path)) indexFromMetadata(moved);
     }
     if (!store.moving && inNoteTree(oldPath)) {
       const destination = file.path;
@@ -421,13 +477,14 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         notify(treePath);
       }).catch(error => console.error('MI Planner could not synchronize folder order.', error));
     }
-    for (const path of [...metadata.keys()]) {
+    for (const path of folder ? [...metadata.keys()] : [oldPath]) {
+      if (!metadata.has(path)) continue;
       if (path === oldPath || path.startsWith(oldPath + '/')) {
         const fields = metadata.get(path);
-        forget(path);
         seenContent.delete(path);
         const moved = app.vault.getFileByPath(file.path + path.slice(oldPath.length));
-        if (moved) upsert(moved, app.metadataCache.getFileCache(moved)?.frontmatter ?? fields);
+        if (moved) upsert(moved, app.metadataCache.getFileCache(moved)?.frontmatter ?? fields, moved.stat, path);
+        else forget(path);
         notify(path);
       }
     }
@@ -438,7 +495,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('modify', file => {
-    if (file.path === 'MI/평가/evaluations.json' || (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv')) ||
+    if (indexable(file.path) || file.path === 'MI/평가/evaluations.json' || (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv')) ||
         (files.has(file.path) && /\.html?$/i.test(file.path))) notify(file.path);
   }));
   plugin.register(() => {
@@ -506,6 +563,12 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const pendingCopies = new Set<string>();
   return {
     issues, notes, plans, journals, html,
+    agents: new AgentFiles(app,store),
+    canConvert: path => inNoteTree(path) && indexable(path) && files.has(path) && !indexed.has(path),
+    documentIdAt(path) {
+      const record = indexed.get(path);
+      return record?.kind==='note' || record?.kind==='issue' ? record.id : undefined;
+    },
     noteIdAt(path) {
       const record = indexed.get(path);
       return record?.kind === 'note' && notes.get(record.id)?.path === path ? record.id : undefined;
@@ -530,7 +593,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     },
     linkInfo(path) {
       const record = indexed.get(path) ?? decks.get(path);
-      if (!record) return;
+      if (!record || ('kind' in record && record.kind === 'duplicate')) return;
       const { file, title, search } = record;
       const duplicate = 'kind' in record && record.kind === 'note' && (noteTitles.get(title) ?? 0) > 1;
       return { title, search, recent: recentTime(file), duplicate };
@@ -554,7 +617,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       return ['default', ...[...names].sort()];
     },
     tree: {
-      files, folders,
+      files, folders, duplicates,
       drop: fileDrop(app,store),
       setPresentationGuard: flush => { store.flushPresentations = flush; },
       trashBranch: (path, files, order) => store.trashBranch(path, files, order),
@@ -702,10 +765,14 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
 
 const workspaceYaml = new WeakMap<Data['issues'], Yaml>();
 
-export function readIssueHeader(data: Data, text: string): RecordFields {
+export function workspaceParser(data: Data): Yaml {
   const yaml = workspaceYaml.get(data.issues);
   if (!yaml) throw new Error('이슈 속성을 읽을 수 없어요. 볼트를 다시 여세요.');
-  return splitDocument(text, yaml).fields;
+  return yaml;
+}
+
+export function readIssueHeader(data: Data, text: string): RecordFields {
+  return splitDocument(text, workspaceParser(data)).fields;
 }
 
 export function searchIndex(data: Data, query: string, limit = 50): Array<Issue | Note | Plan> {

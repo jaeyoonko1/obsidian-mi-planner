@@ -63,7 +63,7 @@ export async function coldIndex(app:App, paths:string[], receive:(path:string,he
     const bytes = await startupRead(() => read(source), () => fs.readFile(source), main).catch(() => null);
     if (!bytes || bytes.length > maxBytes || disposed() || app.vault.getFileByPath(path) !== file) return;
     const text = bytes.toString('utf8');
-    const header = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?^---[ \t]*(?:\r?\n|$)/m.exec(text);
+    const header = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(text);
     receive(path,header?.index===0 ? header[0] : '');
     count++;
   }

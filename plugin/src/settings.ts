@@ -2,6 +2,7 @@ import { Modal, PluginSettingTab, Setting, type Plugin } from 'obsidian';
 import { MI_THEMES } from './core/themes';
 import { commandHistory } from './core/tocSlash';
 import { shelfSettings, type ShelfFilter } from './ui/recentShelfFlow';
+import type { AgentFiles } from './data/agents';
 import type { UpdateBadge } from './ui/updateBadge';
 
 export type Density = 'compact' | 'normal' | 'cozy';
@@ -66,7 +67,59 @@ export function readSettings(value: unknown): MiSettings {
   };
 }
 
+const warning = '연결한 AI가 읽은 내용은 그 AI의 서버로 갑니다. 회사 노트에는 회사가 허용한 AI만 쓰세요.';
+const limits = '이 규칙은 안내문입니다. 파일 접근을 막지는 못합니다.';
+
+export async function agentSettings(root:HTMLElement, app:Plugin['app'], agents:AgentFiles, notify:(message:string)=>void) {
+  const refresh = () => agentSettings(root,app,agents,notify);
+  const fail = (error:unknown) => {
+    console.warn('MI Planner could not apply AI file settings.',error instanceof Error ? error.name : 'unknown');
+    notify(error instanceof Error && error.name==='Conflict' ? '미리보기 뒤 파일이 바뀌었어요. 미리보기를 다시 여세요.' :
+      '연결 파일을 읽거나 바꾸지 못했어요. 파일과 쓰기 권한을 확인한 뒤 다시 시도하세요.');
+  };
+  try {
+    const rows = await agents.preview();
+    root.empty();
+    root.createEl('p',{text:warning+' '+limits});
+    root.createEl('p',{text:rows.map(row=>row.name+' · '+row.state).join(' / ')});
+    function button(mode:'connect'|'disconnect', title:string) {
+      const action = root.createEl('button',{text:title,attr:{type:'button'}});
+      action.onclick = ()=>{
+        const modal = new Modal(app);
+        modal.setTitle('AI 도구 연결 · '+title);
+        const body = modal.contentEl;
+        body.createEl('p',{text:warning+' '+limits});
+        for (const row of rows) {
+          body.createEl('h4',{text:row.name+' · '+row.state});
+          const text = mode==='connect' ? row.add : row.remove;
+          if (text) {
+            body.createEl('p',{text:mode==='connect' ? (row.remove ? '이 내용으로 구역을 바꿉니다.' : '이 내용을 추가합니다.') :
+              row.disconnect===null ? '이 파일을 휴지통으로 옮깁니다.' : '이 구역을 지웁니다.'});
+            body.createEl('pre',{text,cls:'mi-agent-preview'});
+          } else body.createEl('p',{text:'이 파일은 그대로 둡니다.'});
+        }
+        const apply = body.createEl('button',{text:'적용',cls:'mod-cta',attr:{type:'button'}});
+        apply.onclick = async()=>{
+          apply.disabled = true;
+          try { await agents.apply(rows,mode); }
+          catch (error) { fail(error); }
+          finally { modal.close(); await refresh(); }
+        };
+        body.createEl('button',{text:'취소',attr:{type:'button'}}).onclick=()=>modal.close();
+        modal.open();
+      };
+    }
+    if (rows.some(row=>row.add)) button('connect',rows.some(row=>row.state==='업데이트 있음') ? '업데이트' : '연결하기');
+    if (rows.some(row=>row.remove)) button('disconnect','연결 해제');
+  } catch (error) {
+    fail(error);
+    root.empty();
+    root.createEl('button',{text:'다시 읽기',attr:{type:'button'}}).onclick=refresh;
+  }
+}
+
 interface SettingActions {
+  agents():AgentFiles|undefined;
   updates: UpdateBadge;
   conflicts(): string[];
   settings(): MiSettings;
@@ -174,6 +227,10 @@ export class MiSettingTab extends PluginSettingTab {
         actions.notify('색인을 다시 만들지 못했어요. 볼트 상태를 확인하세요.');
       } finally { button.setDisabled(false); }
     }));
+    new Setting(containerEl).setName('AI 도구 연결').setHeading();
+    const agents = actions.agents();
+    if (agents) void agentSettings(containerEl.createDiv({cls:'mi-agent-settings'}),this.app,agents,actions.notify);
+    else containerEl.createEl('p',{text:'색인을 만든 뒤 설정을 다시 여세요.'});
     const { updates } = actions;
     const version = new Setting(containerEl).setName('버전');
     version.addButton(button => {

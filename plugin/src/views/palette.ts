@@ -1,3 +1,4 @@
+import { tagList } from '../core/model';
 import { basename, logicalPath } from '../core/noteTree';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { editorBookmark } from '../editor/LineEditor';
@@ -166,15 +167,16 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (!alive) return;
     if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) loadIndex();
     if (linkIssue) return;
-    const issuesChanged = !path || path.startsWith('MI/이슈/');
-    const notesChanged = !path || path.startsWith('MI/노트/') || noteEntries.length!==ctx.data.notes.size ||
+    const issuesChanged = !path || path==='MI/이슈' || path.startsWith('MI/이슈/') || issueEntries.length!==ctx.data.issues.size ||
+      (/\.md$/i.test(path) && issueEntries.some(entry=>entry.path===path));
+    const notesChanged = !path || path.startsWith('MI/노트/') || path==='MI/노트' || ctx.data.tree?.duplicates?.has(path) ||
       (/\.md$/i.test(path) && noteEntries.some(entry=>entry.path===path));
     if (issuesChanged) indexIssues();
-    const recordsChanged = !path || path.startsWith('MI/일지/') || recordEntries.length!==ctx.data.journals.size ||
+    const recordsChanged = !path || path==='MI/일지' || path.startsWith('MI/일지/') || recordEntries.length!==ctx.data.journals.size ||
       recordEntries.some(entry=>entry.path===path);
     if (notesChanged) indexNotes();
     if (recordsChanged) indexRecords();
-    if (notesChanged || recordsChanged) loadBodies();
+    if (notesChanged || recordsChanged || issuesChanged) loadBodies();
     if (issuesChanged || notesChanged || recordsChanged) draw(true);
   });
   const stopIcons = watchNoteIcons(list, ctx.data);
@@ -202,19 +204,23 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   function indexIssues() {
     pages.delete('이슈');
     issueEntries.length = 0;
-    for (const issue of ctx.data.issues.values()) issueEntries.push({ key: issue.id, group: '이슈', glyph: 'diamond',
+    for (const issue of ctx.data.issues.values()) issueEntries.push({ key: issue.id, group: '이슈', glyph: 'diamond', path:issue.path,
       title: `${issue.id} ${issue.title}`, hint: issue.requester,
       haystack: norm(`${issue.id} ${issue.title} ${issue.requester}`), run: () => ctx.open('inspector', issue.id) });
   }
+  // Typing #tag matches the start of a tag, so #ai does not list #mail.
+  const tags = (path:string) => tagList(app.metadataCache?.getCache(path)?.frontmatter?.tags).map(tag=>' #'+tag).join('');
   function indexNotes() {
     pages.delete('노트');
     noteEntries.length = 0;
     for (const note of ctx.data.notes.values()) noteEntries.push({ key: note.id, group: '노트', glyph: 'file', path: note.path,
       title: note.title, hint: note.id + ' · ' + logicalPath(note.path).replace(/^MI\/노트\//,''),
-      haystack: norm(`${note.id} ${note.title} ${logicalPath(note.path)} ${note.path}`), run: () => ctx.open('note', note.id) });
+      haystack: norm(`${note.id} ${note.title} ${logicalPath(note.path)} ${note.path}${tags(note.path)}`), run: () => ctx.open('note', note.id) });
     const notes = new Set([...ctx.data.notes.values()].map(note => note.path));
-    for (const path of ctx.data.tree?.files ?? []) if (!notes.has(path)) noteEntries.push({ key: path, group: '노트', glyph: 'file',
-      title: basename(path), hint: path.replace(/^MI\/노트\//,''), haystack: norm(path), run: () => ctx.openFile(path) });
+    const files = new Set(ctx.data.tree?.files);
+    for (const path of ctx.data.tree?.duplicates?.keys() ?? []) files.add(path);
+    for (const path of files) if (!notes.has(path)) noteEntries.push({ key: path, group: '노트', glyph: 'file', path,
+      title: basename(path), hint: path.replace(/^MI\/노트\//,''), haystack: norm(path+tags(path)), run: () => ctx.openFile(path) });
   }
   if (!linkIssue) { indexIssues(); indexNotes(); indexRecords(); }
   const commandEntries: Entry[] = commands.map(command => ({ key: command.id, group: '명령', glyph: command.glyph,
@@ -259,7 +265,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       const deadline = performance.now()+6;
       current = orderedGroups([...pages.values()]).flatMap(page=>{
         const {group} = page;
-        if (group!=='노트' && group!=='기록') page.advance();
+        if (group!=='노트' && group!=='기록' && group!=='이슈') page.advance();
         else if (!frame && page.advance(bodies,deadline)) {
           frame = win.requestAnimationFrame(()=>{ frame = 0; draw(true); });
         }
@@ -294,7 +300,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       const title = record ? snippet(record) : markedTitle(entry.title,query);
       const hint = record ? esc(entry.key) : entry.hit ? snippet(entry.hit) : esc(entry.hint);
       return `${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}">${glyph}<span class="tt">${title}</span><span class="k meta">${hint}</span></button>`;
-    }).join('') + (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">노트와 기록을 읽는 중입니다.</div>' :
+    }).join('') + (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">본문을 읽고 있어요.</div>' :
       loading ? '<div class="empty" role="status">색인을 만드는 중입니다.</div>' :
       current.length ? '' : '<div class="empty" role="status">결과가 없습니다. 검색어를 줄여 보세요.</div>');
     drawIcons(rows);
