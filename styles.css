@@ -3235,6 +3235,10 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 .mi-root #side #lbody :is(.nv, .tr).on:not(.drop-a, .drop-b, .drop-in)::before {
   background-color: var(--mi-press);
 }
+.mi-root #side #lbody button.tr[aria-current=page]:not(.drop-a, .drop-b, .drop-in)::before {
+  background-color: color-mix(in srgb, var(--mi-sel) 75%, transparent);
+}
+.mi-root #side #lbody button.tr[aria-current=page]:hover::before { background-color: var(--mi-hover); }
 .mi-root #side #lbody button.tr.drop-in { background: var(--mi-sel); }
 .mi-root #side :is(.nv, .tr) > :is([data-nav-icon], [data-host-icon], [data-note-icon]) {
   flex: none;
@@ -5845,6 +5849,13 @@ button:hover > .mi-ring:not([data-status=done]) { background: color-mix(in srgb,
 .mi-root dialog.mi-structure-dialog.mi-ppt-drop { width: min(calc(var(--jr-u) * 440), 92vw); }
 .mi-root .mi-ppt-drop .mb { overflow-wrap: anywhere; }
 .mi-root .mi-ppt-drop .mi-dialog-error { user-select: text; white-space: pre-wrap; cursor: text; }
+.mi-root .mi-ppt-drop .mb button.mi-ppt-option {
+  display: grid; width: 100%; height: auto; text-align: left; justify-content: start;
+  padding: var(--mi-px-8) var(--mi-px-12); gap: var(--mi-px-4); white-space: normal;
+  margin-top: var(--mi-px-8); border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-ctl);
+}
+.mi-root .mi-ppt-drop .mb button.mi-ppt-option:is(:hover, :focus):not(:disabled) { background: var(--mi-hover); }
+.mi-root .mi-ppt-drop .mi-ppt-option small { color: var(--mi-muted); font-size: var(--mi-t-sm); }
 .mi-root .mi-ppt-drop .mf { flex-wrap: wrap; gap: var(--mi-px-8); }
 .mi-root .mi-structure-form { display: flex; flex-direction: column; min-height: 0; }
 .mi-root .mi-structure-form .mh { flex: none; }
