@@ -4,8 +4,7 @@
  * A link's target comes out of the deck's relationships, and a deck is a file
  * someone else may have made. Only web and mail links become links; anything
  * else — a script URL, a local file, an app's own scheme — is shown as the text
- * it is, without anything to click. During a slide show a click is how the
- * presenter moves on, so there no slide text is a link at all.
+ * it is, without anything to click. The show routes web links through the desktop shell.
  */
 import { assert, describe, it, afterEach } from "./browserSuite";
 
@@ -141,7 +140,7 @@ describe("links during a slide show", () => {
 		for (const p of open.splice(0)) p.close();
 	});
 
-	it("draws link text without a link, so a click cannot follow it", () => {
+	it("keeps slide links under presenter control", () => {
 		const p = Presenter.open({ deck: deckWithLinks(["https://example.com/"]), startIndex: 0, doc: document });
 		assert.ok(p);
 		open.push(p);
@@ -149,13 +148,16 @@ describe("links during a slide show", () => {
 		assert.equal(runs(p.element)[0]?.textContent, "link 0");
 	});
 
-	it("treats a click on link text as moving on", () => {
-		const p = Presenter.open({ deck: deckWithLinks(["https://example.com/"]), startIndex: 0, doc: document });
+	it("opens web links once without moving on", () => {
+		let opened = "";
+		const p = Presenter.open({ deck: deckWithLinks(["https://example.com/"]), startIndex: 0, doc: document,
+			openWeb: async url => { opened = url; } });
 		assert.ok(p);
 		open.push(p);
 		const event = new window.MouseEvent("click", { bubbles: true, cancelable: true });
 		runs(p.element)[0].dispatchEvent(event);
-		assert.equal(p.slideIndex, 1);
+		assert.equal(p.slideIndex, 0);
+		assert.equal(opened, "https://example.com/");
 		assert.ok(event.defaultPrevented, "the click was left to do whatever it does by default");
 	});
 });

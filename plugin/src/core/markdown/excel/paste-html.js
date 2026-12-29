@@ -77,7 +77,7 @@ function readAttributes(source) {
 }
 
 /** Tolerant HTML parser. Returns `{ root, styles }` (`styles` = all <style> text, for class rules). */
-function parseHtml(html) {
+export function parseHtml(html) {
   // Normalize source line endings before decoding text and attribute character references.
   html = html.replace(/\r\n?/g, "\n");
   const root = { tag: "#root", attrs: {}, children: [], parent: null };
@@ -323,7 +323,7 @@ function parsePropertyValue(name, value) {
 }
 
 /** Interprets the simple tag and class selectors used by spreadsheet exports. */
-function parseStyleSheet(css) {
+export function parseStyleSheet(css) {
   const rules = [];
   const clean = stripCssComments(css, true);
   // Escaped selector punctuation and quoted Excel formats can contain literal braces.

@@ -112,6 +112,8 @@ function solidFillElement(doc: Document, color: string): Element {
 // ------------------------------------------------------------------ runs
 
 export interface RunPatch {
+	baseline?: number;
+	clear?: boolean;
 	bold?: boolean;
 	italic?: boolean;
 	underline?: boolean;
@@ -135,9 +137,18 @@ export function runProps(runEl: Element): Element {
 
 export function applyRunPatch(runEl: Element, patch: RunPatch): void {
 	if (runEl.localName === "br") return;
-	const rPr = runProps(runEl);
-	const doc = runEl.ownerDocument;
+	applyRunPatchOnProps(runProps(runEl), patch);
+}
 
+function applyRunPatchOnProps(rPr: Element, patch: RunPatch): void {
+	const doc = rPr.ownerDocument;
+	if (patch.clear) {
+		for (const attr of ["b", "i", "u", "strike", "sz", "baseline", "cap", "spc", "kern", "normalizeH"]) rPr.removeAttribute(attr);
+		for (const name of RPR_ORDER) {
+			if (!["hlinkClick", "hlinkMouseOver", "rtl", "extLst"].includes(name)) child(rPr, name)?.remove();
+		}
+	}
+	if (patch.baseline !== undefined) rPr.setAttribute("baseline", String(patch.baseline));
 	if (patch.bold !== undefined) rPr.setAttribute("b", patch.bold ? "1" : "0");
 	if (patch.italic !== undefined) rPr.setAttribute("i", patch.italic ? "1" : "0");
 	if (patch.underline !== undefined) rPr.setAttribute("u", patch.underline ? "sng" : "none");
@@ -228,29 +239,16 @@ export function applyRunPatchToBody(txBody: Element, patch: RunPatch): boolean {
 		}
 		// An empty paragraph still has to remember the formatting, or typing into
 		// it later would come back with the old size.
-		const endPr = child(para, "endParaRPr");
-		if (endPr) applyRunPatchOnProps(endPr, patch);
+		let endPr = child(para, "endParaRPr");
+		if (!endPr && !child(para, "r") && !child(para, "fld") && !patch.clear) {
+			endPr = para.appendChild(para.ownerDocument.createElementNS(A_NS, "a:endParaRPr"));
+		}
+		if (endPr) {
+			applyRunPatchOnProps(endPr, patch);
+			changed = true;
+		}
 	}
 	return changed;
-}
-
-function applyRunPatchOnProps(rPr: Element, patch: RunPatch): void {
-	const doc = rPr.ownerDocument;
-	if (patch.bold !== undefined) rPr.setAttribute("b", patch.bold ? "1" : "0");
-	if (patch.italic !== undefined) rPr.setAttribute("i", patch.italic ? "1" : "0");
-	if (patch.underline !== undefined) rPr.setAttribute("u", patch.underline ? "sng" : "none");
-	if (patch.strike !== undefined) {
-		rPr.setAttribute("strike", patch.strike ? "sngStrike" : "noStrike");
-	}
-	if (patch.size !== undefined) rPr.setAttribute("sz", String(Math.round(patch.size * 100)));
-	if (patch.color !== undefined) {
-		setOrderedChild(
-			rPr,
-			"solidFill",
-			RPR_ORDER,
-			patch.color === null ? null : solidFillElement(doc, patch.color),
-		);
-	}
 }
 
 // ------------------------------------------------------------ paragraphs
@@ -263,6 +261,7 @@ export interface ParagraphPatch {
 	levelDelta?: number;
 	bullet?: "none" | "char" | "number";
 	bulletChar?: string;
+	numberType?: "arabicPeriod" | "arabicParenR" | "alphaLcPeriod";
 	/** Line spacing as a multiplier, e.g. 1.5. */
 	lineSpacing?: number;
 }
@@ -296,14 +295,14 @@ export function applyParagraphPatch(para: Element, patch: ParagraphPatch): void 
 	}
 
 	if (patch.bullet !== undefined) {
-		for (const name of ["buNone", "buAutoNum", "buChar"]) {
+		for (const name of ["buNone", "buAutoNum", "buChar", "buBlip"]) {
 			setOrderedChild(pPr, name, PPR_ORDER, null);
 		}
 		if (patch.bullet === "none") {
 			setOrderedChild(pPr, "buNone", PPR_ORDER, doc.createElementNS(A_NS, "a:buNone"));
 		} else if (patch.bullet === "number") {
 			const auto = doc.createElementNS(A_NS, "a:buAutoNum");
-			auto.setAttribute("type", "arabicPeriod");
+			auto.setAttribute("type", patch.numberType ?? "arabicPeriod");
 			setOrderedChild(pPr, "buAutoNum", PPR_ORDER, auto);
 		} else {
 			const bullet = doc.createElementNS(A_NS, "a:buChar");

@@ -9,6 +9,7 @@ import { openZip } from "../ooxml/zip";
 import { PartImport } from "./parts";
 
 export function importShapes(ctx: CommandContext, bytes: Uint8Array, destination = false, offset = 0, centerUnpositioned = false): boolean {
+	if (!ctx.policy?.edit) return false;
 	const clip = readGvml(bytes);
 	const { shapes, parts, rels } = destination ? clip : resolveThemeColors(clip);
 	const drawing = rootPart(openZip(bytes), "drawing");
@@ -27,6 +28,17 @@ export function importShapes(ctx: CommandContext, bytes: Uint8Array, destination
 	}
 	const root = parseXml(encode('<root xmlns:a="' + A_NS + '" xmlns:p="' + P_NS + '" xmlns:r="' + REL_NS + '">' +
 		shapes.join("") + '</root>')).documentElement;
+	// GVML has no slide layout. Destination theme references resolve on the host slide.
+	if (!destination && clip.themeXml) {
+		const theme = parseXml(encode(clip.themeXml));
+		for (const face of root.querySelectorAll("latin, ea, cs")) {
+			const ref = /^\+(mj|mn)-(lt|ea|cs)$/.exec(face.getAttribute("typeface") ?? "");
+			if (!ref) continue;
+			const family = theme.querySelector(ref[1] === "mj" ? "majorFont" : "minorFont");
+			const font = family?.querySelector(ref[2] === "lt" ? "latin" : ref[2])?.getAttribute("typeface");
+			if (font) face.setAttribute("typeface", font);
+		}
+	}
 	const ids = new Map<string, string>();
 	let next = nextShapeId(tree);
 	for (const node of root.getElementsByTagNameNS(P_NS, "cNvPr")) {

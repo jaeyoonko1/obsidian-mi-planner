@@ -72,7 +72,32 @@ function matchMaster(pkg: PptxPackage, clip: SlidesClip, source: string, x: numb
 	return null;
 }
 
+// Search the current master first when multiple themes contain the same layout.
+function destinationLayout(pkg: PptxPackage, source: Element, fallback: string): string {
+	const type = source.getAttribute("type") ?? "cust";
+	const name = (el: Element) => (child(el, "cSld")?.getAttribute("name") || el.getAttribute("matchingName"))?.trim();
+	const wanted = name(source);
+	const masters = new Set<string>();
+	const current = pkg.relByKind(fallback, "slideMaster");
+	if (current && !current.external) masters.add(current.target);
+	for (const rel of pkg.rels(PRESENTATION).values()) {
+		if (rel.kind === "slideMaster" && !rel.external) masters.add(rel.target);
+	}
+	let sameType: string | undefined;
+	for (const master of masters) {
+		for (const rel of pkg.rels(master).values()) {
+			if (rel.kind !== "slideLayout" || rel.external) continue;
+			const root = pkg.xml(rel.target)?.documentElement;
+			if (!root || (root.getAttribute("type") ?? "cust") !== type) continue;
+			if (wanted && name(root) === wanted) return rel.target;
+			sameType ??= rel.target;
+		}
+	}
+	return sameType ?? fallback;
+}
+
 export function importSlides(ctx: CommandContext, bytes: Uint8Array, destination = false): number {
+	if (!ctx.policy?.edit) return -1;
 	const { pkg, slide } = ctx;
 	const clip = readSlidesPackage(bytes);
 	const { archive: zip, slides } = clip;
@@ -109,7 +134,10 @@ export function importSlides(ctx: CommandContext, bytes: Uint8Array, destination
 		const rels = relationships(zip, source);
 		const kind = type(source);
 		if (kind.endsWith(".slideLayout+xml")) {
-			if (destination && layout) { graph.targets.set(source, layout); continue; }
+			if (destination && layout) {
+				graph.targets.set(source, destinationLayout(pkg, parseXml(required(zip, source)).documentElement, layout));
+				continue;
+			}
 			const link = rels.find(r => r.type.endsWith("/slideMaster") && !r.external);
 			if (link) {
 				const master = targetPath(source, link.target);

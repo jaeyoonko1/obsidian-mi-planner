@@ -1,3 +1,4 @@
+import { readAnimations, type EffectKind } from "../ooxml/animation";
 import { own } from "../pptx/lookup";
 import type { SlideTransition } from "../pptx/transition";
 import type { Deck } from "../pptx/types";
@@ -31,7 +32,7 @@ export function startPosition(order: number[], from: number): number {
 	return at === -1 ? order.length - 1 : at;
 }
 
-export type PresenterAction = "next" | "previous" | "first" | "last" | "exit";
+export type PresenterAction = "next" | "previous" | "first" | "last" | "exit" | "black" | "white";
 
 const ACTION_BY_KEY: Record<string, PresenterAction> = {
 	ArrowRight: "next",
@@ -47,6 +48,7 @@ const ACTION_BY_KEY: Record<string, PresenterAction> = {
 	Backspace: "previous",
 	p: "previous",
 	P: "previous",
+	b: "black", B: "black", w: "white", W: "white",
 	Home: "first",
 	End: "last",
 	Escape: "exit",
@@ -178,4 +180,36 @@ export function transitionPlan(
 			}
 			return plan({ easing: "linear", incoming: [{ opacity: 0 }, { opacity: 1 }] });
 	}
+}
+
+export interface Entrance {
+	shapeId: string;
+	effect: EffectKind | "appear";
+	delay: number;
+	duration: number;
+}
+
+/** Only whole-shape entrances in the main sequence should conceal content. */
+export function entranceSteps(slide: Element): Entrance[][] {
+	const timing: Element[] = [];
+	const steps: Entrance[][] = [];
+	const seen = new Set<string>();
+	let delay = 0, end = 0;
+	for (const entry of readAnimations(slide, timing)) {
+		const tn = timing[entry.index];
+		const cls = tn.getAttribute("presetClass");
+		if ((cls && cls !== "entr") || tn.querySelector("txEl") || seen.has(entry.shapeId)) continue;
+		const effect = tn.getAttribute("presetID") === "1" ? "appear" : entry.effect;
+		if (effect === "other") continue;
+		seen.add(entry.shapeId);
+		if (entry.trigger === "click" || !steps.length) {
+			steps.push([]);
+			delay = end = 0;
+		} else if (entry.trigger === "afterPrev") delay = end;
+		const ms = Number(tn.querySelector("animEffect cTn[dur], anim cTn[dur]")?.getAttribute("dur"));
+		const duration = effect === "appear" ? 0 : ms > 0 && Number.isFinite(ms) ? ms : 500;
+		steps[steps.length - 1].push({shapeId:entry.shapeId, effect, delay, duration});
+		end = Math.max(end, delay + duration);
+	}
+	return steps;
 }

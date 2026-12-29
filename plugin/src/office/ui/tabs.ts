@@ -15,6 +15,9 @@ import {
 import {
 	applyParagraphFormat,
 	applyTextFormat,
+	fontSizes,
+	scriptBaseline,
+	toggleScript,
 	changeShape,
 	copyFormatting,
 	fillState,
@@ -48,6 +51,7 @@ import {
 	deleteCurrentSlide,
 	duplicateCurrentSlide,
 	moveCurrentSlide,
+	resetLayout,
 	newSlide,
 	setSlideBackgroundColor,
 } from "../edit/slideCommands";
@@ -75,7 +79,7 @@ export interface RibbonHost {
 	canRedo: () => boolean;
 	selectAll: () => void;
 	findReplace: () => void;
-	pickImage: () => void;
+	pickImage: (replace?: boolean) => void;
 	pickTable: () => void;
 	pickLayout: () => void;
 	pickHyperlink: () => void;
@@ -118,9 +122,8 @@ export const SHAPE_PRESETS: { preset: string; key: StringKey }[] = [
 	{ preset: "wedgeRectCallout", key: "shape.wedgeRectCallout" },
 ];
 
-const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 54, 60, 66, 72, 88];
-
 const FONTS = [
+	"맑은 고딕", "굴림", "돋움", "바탕", "나눔고딕", "본고딕", "Malgun Gothic", "Noto Sans KR",
 	"Helvetica Neue",
 	"Arial",
 	"Calibri",
@@ -134,6 +137,44 @@ const FONTS = [
 	"Noto Sans JP",
 ];
 
+async function installedFonts(): Promise<string[]> {
+	const local = window as Window & {queryLocalFonts?: () => Promise<{family:string}[]>};
+	if (local.queryLocalFonts) {
+		try {
+			const families = new Set((await local.queryLocalFonts()).map(font => font.family));
+			if (families.size) return [...families].sort((a,b) => a.localeCompare(b, "ko"));
+		} catch {
+			// The user or embedding host can deny font enumeration. Probe only known names.
+		}
+	}
+	// Chromium also reports true for unknown system families if fallback is possible.
+	const canvas = document.createElement("canvas").getContext("2d");
+	const width = (font: string) => {
+		if (!canvas) return 0;
+		canvas.font = "32px " + font;
+		return canvas.measureText("한글 가나 Wmi0123").width;
+	};
+	return FONTS.filter(font => document.fonts.check('16px "' + font + '"') &&
+		(!canvas || ["serif","monospace"].some(base => width('"' + font + '",' + base) !== width(base))));
+}
+
+function documentFonts(ctx: CommandContext): string[] {
+	const names = new Set<string>();
+	// A theme also lists a font for every script Office supports; only its own and the Hangul ones matter.
+	const collect = (path: string, selector = "[typeface]") => {
+		for (const el of ctx.pkg.xml(path)?.querySelectorAll(selector) ?? []) {
+			const name = el.getAttribute("typeface")?.trim();
+			if (name && !name.startsWith("+")) names.add(name);
+		}
+	};
+	for (const slide of ctx.deck.slides) collect(slide.partPath);
+	for (const path of ctx.pkg.partPaths()) {
+		if (/^ppt\/theme\/[^/]+\.xml$/.test(path)) collect(path, '[typeface]:not([script]), [script="Hang"]');
+		else if (/^ppt\/(slideLayouts|slideMasters)\/[^/]+\.xml$/.test(path)) collect(path);
+	}
+	return [...names];
+}
+
 /** A compact labelled number input, used for position and size. */
 function numberField(
 	label: string,
@@ -145,7 +186,7 @@ function numberField(
 }
 
 export function buildTabs(host: RibbonHost): RibbonTab[] {
-	const hasSelection = () => (host.ctx() ? selectedShapes(host.ctx()!).length > 0 : false);
+	const hasSelection = () => !!host.ctx()?.selection.size;
 	const selectionCount = () => (host.ctx() ? selectedShapes(host.ctx()!).length : 0);
 	const hasGroup = () =>
 		host.ctx() ? selectedShapes(host.ctx()!).some((s) => s.kind === "group") : false;
@@ -178,24 +219,39 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 		onClick: () => host.run((ctx) => applyParagraphFormat(ctx, { align: value }, tooltip)),
 	});
 
+	const scriptButton = (icon: keyof typeof scriptBaseline): RibbonItem => ({
+		kind: "button",
+		icon,
+		tooltip: t(`cmd.${icon}`),
+		isEnabled: () => host.canEdit() && hasSelection(),
+		isActive: () => state()?.baseline === scriptBaseline[icon],
+		onClick: () => host.run(ctx => toggleScript(ctx, icon, t(`cmd.${icon}`))),
+	});
+
+	let localFonts: Promise<string[]> | undefined;
 	const fontGroup: RibbonItem[] = [
 		{
-			kind: "select",
+			kind: "combo",
 			tooltip: t("cmd.font"),
-			width: "9.5em",
-			options: () => FONTS.map((f) => ({ value: f, label: f })),
+			width: "10em",
+			options: async () => {
+				const ctx = host.ctx();
+				const names = ctx ? documentFonts(ctx) : [];
+				return [...new Set([...names, ...await (localFonts ??= installedFonts())])];
+			},
 			value: () => state()?.font ?? "",
 			isEnabled: () => host.canEdit() && hasSelection(),
 			onChange: (value) => host.run((ctx) => applyTextFormat(ctx, { font: value }, t("cmd.font"))),
 		},
 		{
-			kind: "select",
+			kind: "combo",
 			tooltip: t("cmd.fontSize"),
-			width: "4.5em",
-			options: () => FONT_SIZES.map((s) => ({ value: String(s), label: String(s) })),
+			numeric: true,
+			width: "5em",
+			options: () => fontSizes.map(String),
 			value: () => {
 				const size = state()?.size;
-				return size === null || size === undefined ? "" : String(Math.round(size));
+				return size === null || size === undefined ? "" : String(size);
 			},
 			isEnabled: () => host.canEdit() && hasSelection(),
 			onChange: (value) =>
@@ -205,6 +261,8 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 		textButton("italic", t("cmd.italic"), "italic"),
 		textButton("underline", t("cmd.underline"), "underline"),
 		textButton("strikethrough", t("cmd.strike"), "strike"),
+		scriptButton("superscript"),
+		scriptButton("subscript"),
 		{
 			kind: "color",
 			icon: "baseline",
@@ -228,12 +286,12 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 			icon: "list",
 			tooltip: t("cmd.bulletList"),
 			isEnabled: () => host.canEdit() && hasSelection(),
-			isActive: () => state()?.bulleted ?? false,
+			isActive: () => !!state()?.bulleted && !state()?.numbered,
 			onClick: () =>
 				host.run((ctx) =>
 					applyParagraphFormat(
 						ctx,
-						{ bullet: state()?.bulleted ? "none" : "char" },
+						{ bullet: state()?.bulleted && !state()?.numbered ? "none" : "char" },
 						t("cmd.bulletList"),
 					),
 				),
@@ -242,8 +300,9 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 			kind: "button",
 			icon: "list-ordered",
 			tooltip: t("cmd.numberedList"),
+			isActive: () => !!state()?.numbered,
 			isEnabled: () => host.canEdit() && hasSelection(),
-			onClick: () => host.run((ctx) => applyParagraphFormat(ctx, { bullet: "number" }, t("cmd.numberedList"))),
+			onClick: () => host.run((ctx) => applyParagraphFormat(ctx, { bullet: state()?.numbered ? "none" : "number" }, t("cmd.numberedList"))),
 		},
 		{
 			kind: "button",
@@ -313,7 +372,7 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 				for (const option of options) {
 					menu.addItem((item) =>
 						item
-							.setTitle(option.label)
+							.setTitle(option.label + (option.mode === "front" ? " (Ctrl+Shift+])" : option.mode === "back" ? " (Ctrl+Shift+[)" : ""))
 							.setIcon(option.icon)
 							.onClick(() => host.run((ctx) => reorderSelection(ctx, option.mode))),
 					);
@@ -451,7 +510,10 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 			kind: "button",
 			icon: "scissors",
 			tooltip: t("cmd.cut"),
-			isEnabled: () => host.canCopy() && host.canEdit() && (hasSelection() || (host.ctx()?.deck.slides.length ?? 0) > 1),
+			isEnabled: () => {
+				const ctx = host.ctx();
+				return host.canCopy() && host.canEdit() && !!ctx && (hasSelection() || canDeleteSlide(ctx));
+			},
 			onClick: () => host.run(cutSelection),
 		},
 		{
@@ -482,7 +544,7 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 		{
 			kind: "button",
 			icon: "layout-template",
-			tooltip: t("cmd.newSlideFromLayout"),
+			tooltip: t("cmd.layout"),
 			isEnabled: host.canEdit,
 			onClick: () => host.pickLayout(),
 		},
@@ -490,7 +552,7 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 			kind: "button",
 			icon: "files",
 			tooltip: t("cmd.duplicateSlide"),
-			isEnabled: host.canEdit,
+			isEnabled: () => host.canEdit() && host.canCopy(),
 			onClick: () => host.runSlide(duplicateCurrentSlide),
 		},
 		{
@@ -503,6 +565,8 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 			},
 			onClick: () => host.run(deleteCurrentSlide),
 		},
+		{kind:"button", icon:"rotate-ccw", tooltip:t("cmd.resetLayout"), isEnabled:host.canEdit,
+			onClick:() => host.run(resetLayout)},
 		{
 			kind: "button",
 			icon: "arrow-up",
@@ -551,9 +615,9 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 					],
 				},
 				{ title: t("group.clipboard"), items: clipboardItems },
-				{ title: t("group.slides"), items: slideItems.slice(0, 4) },
-				{ title: t("group.font"), items: fontGroup },
-				{ title: t("group.paragraph"), items: paragraphGroup },
+				{ title: t("group.slides"), items: slideItems.slice(0, 5) },
+				{ title: t("group.font"), text: true, items: fontGroup },
+				{ title: t("group.paragraph"), text: true, items: paragraphGroup },
 				{ title: t("group.drawing"), items: [shapesMenu, ...shapeStyleItems, ...arrangeItems] },
 				{
 					title: t("group.editing"),
@@ -665,6 +729,11 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 				{
 					title: t("group.picture"),
 					items: [
+						{
+							kind: "button", icon: "image", label: "그림 바꾸기", tooltip: "그림 바꾸기",
+							isEnabled: () => host.canEdit() && host.canCrop() && !host.cropActive(),
+							onClick: () => host.pickImage(true),
+						},
 						{
 							kind: "button",
 							icon: "crop",

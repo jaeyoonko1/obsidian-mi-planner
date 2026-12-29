@@ -1,4 +1,4 @@
-import { showOwnedMenu } from '../../ui/menu';
+import { command, showOwnedMenu } from '../../ui/menu';
 import { miNotice } from '../../ui/notice';
 import { readClipboard, sameBytes, type PasteData } from "../clipboard/system";
 import { paste, pictureOf, type PasteMode } from "../clipboard/paste";
@@ -8,8 +8,11 @@ import { runRegistry } from "../render/renderSlide";
 import { FileView, Scope, Menu, type TFile, type WorkspaceLeaf } from "obsidian";
 import { loadDeck, createPresentation, exportOffice, imageBytes, type LoadedDeck } from "../source/documents";
 import { createUnique, ProtectedDocument } from "../source";
-import { clearClipboard } from "../edit/commands";
-import { clearCopiedFormat, copyFormatting } from "../edit/formatCommands";
+import {
+	applyParagraphFormat, applyTextFormat, clearCopiedFormat, clearTextFormat, copyFormatting,
+	hasCopiedFormat, hyperlinkState, pasteFormatting, setHyperlink, textState,
+	rotateBy, alignParagraph, stepFontSize, toggleScript,
+} from "../edit/formatCommands";
 import { parseSlideRef, resolveSlideRef } from "./slideRef";
 import { relsPathFor } from "../ooxml/rels";
 import { DEFAULT_SETTINGS } from "../settings";
@@ -22,20 +25,27 @@ import { GuideController } from "../edit/GuideController";
 import { ShapeEditor } from "../edit/ShapeEditor";
 import {
 	type CommandContext,
+	changeCase, clearClipboard, pptShortcut, saveAsPath, toggleSlideHidden,
 	copySelection,
 	cutSelection,
 	deleteSelection,
 	duplicateSelection,
 	groupSelection,
 	reorderSelection,
+	selectedCells,
 	selectedShapes,
 	ungroupSelection,
+	writeCellText,
 } from "../edit/commands";
-import { restoreTextRange, saveTextRange } from "../edit/textSelection";
-import { applyParagraphFormatAt, applyTextFormat, hyperlinkState, setHyperlink, textState } from "../edit/formatCommands";
-import { insertPicture, insertTable } from "../edit/insertCommands";
-import { TableSelection } from "../edit/tableCommands";
+import { currentTextSelection, restoreTextRange } from "../edit/textSelection";
+import { insertPicture, insertTable, replacePicture } from "../edit/insertCommands";
 import {
+	TableSelection, deleteTableColumns, deleteTableRows, insertTableColumn, insertTableRow,
+	mergeTableCells, splitTableCells,
+} from "../edit/tableCommands";
+import {
+	applyLayout,
+	setSpeakerNotes,
 	canDeleteSlide,
 	deleteCurrentSlide,
 	duplicateCurrentSlide,
@@ -67,6 +77,10 @@ import { findMatches, replaceAll } from "../edit/findReplace";
 import { slideEmbedLink } from "./slideRef";
 
 export const VIEW_TYPE_PPTX = "mi-office-pptx";
+
+const pasteModes: [PasteMode, string][] = [
+	["source", "원본 서식 유지"], ["destination", "대상 테마 사용"], ["picture", "그림"], ["text", "텍스트만"],
+];
 
 /** Parts that say nothing about the model's structure, whatever else changed. */
 const NEUTRAL = ["ppt/media/", "[Content_Types].xml", "ppt/viewProps.xml"];
@@ -116,22 +130,10 @@ export class PptxView extends FileView {
 
 	constructor(leaf: WorkspaceLeaf) {
 		super(leaf);
-		// Obsidian handles Mod+S before the DOM keydown reaches the editing box.
+		// The host resolves hotkeys before DOM capture. Match physical codes in both paths.
 		this.scope = new Scope(this.app.scope);
-		this.scope.register([], "F2", event => {
-			if (event.isComposing || event.keyCode === 229 || this.editController?.isEditing) return;
-			if (event.target !== this.contentEl.querySelector(".pptx-viewer")) return;
-			if (this.shapeEditor?.handleKey(event)) return false;
-		});
-		this.scope.register(["Mod"], "s", (event) => {
-			if (!this.loaded) return;
-			if (!event.isComposing && event.keyCode !== 229) void this.save();
-			return false;
-		});
-		// Obsidian's own Mod+D/F/B/I hotkeys also run first and swallow the key.
-		for (const key of ["d", "f", "b", "i", "u"]) this.scope.register(["Mod"], key, (event) => {
-			this.onKeyDown(event);
-			if (event.defaultPrevented) return false;
+		this.scope.register(null, null, event => {
+			if (this.onKeyDown(event)) return false;
 		});
 		this.selection.onChange(() => {
 			this.tableSelection.retain(this.selection.ids);
@@ -244,6 +246,13 @@ export class PptxView extends FileView {
 	}
 
 	private preventMediaMenu = (event: MouseEvent) => {
+		const box = this.editController?.box;
+		if (box && (box.closest("[data-cell-row]") ?? box).contains(event.target as Node)) {
+			event.preventDefault();
+			event.stopPropagation();
+			this.showContextMenu(event);
+			return;
+		}
 		if ((!this.loaded?.policy.copy || !this.loaded.policy.export) && (event.target as Element).closest("img,canvas")) {
 			event.preventDefault();
 		}
@@ -292,8 +301,12 @@ export class PptxView extends FileView {
 		this.savedPosition = this.deckEditor.history.position;
 
 		this.editController = new EditController({
-			isEnabled: () => true,
+			isEnabled: () => loaded.policy.edit,
 			editor: this.deckEditor,
+			context: () => this.context(),
+			boxOf: id => this.editableBoxOf(id),
+			go: index => this.viewer?.go(index),
+			onSelection: () => this.ribbon?.updateText(),
 			onInput: () => {
 				this.viewer?.setDirty(true);
 				this.scheduleUi();
@@ -304,19 +317,10 @@ export class PptxView extends FileView {
 			},
 			onReturnToShape: () => this.viewer?.focus(),
 			onModeChange: (editing) => {
+				if (editing) this.viewer?.setDirty(this.hasUnsavedChanges || !!this.editController?.hasInput);
 				this.shapeEditor?.setEditing(editing);
 				this.scheduleUi();
 			},
-			onListLevel: (delta, target) =>
-				this.run((ctx) =>
-					applyParagraphFormatAt(
-						ctx,
-						target.shapeId,
-						target.paragraph,
-						{ levelDelta: delta },
-						delta > 0 ? "Indent" : "Outdent",
-					),
-				),
 		});
 
 		this.guides = new GuideController({
@@ -371,6 +375,7 @@ export class PptxView extends FileView {
 			getViewportEl: () => this.viewer?.stageElement ?? null,
 			getScale: () => this.viewer?.currentScale() ?? 1,
 			isEditing: () => this.editController?.isEditing ?? false,
+			rememberTextRange: () => this.rememberTextRange(),
 			canCrop: () => this.crop?.canCrop() ?? false,
 			cropActive: () => this.crop?.active ?? false,
 			toggleCrop: () => this.crop?.toggle(),
@@ -382,7 +387,19 @@ export class PptxView extends FileView {
 	}
 
 	private buildRibbon(): void {
-		this.ribbon = new Ribbon(this.contentEl, buildTabs(this.ribbonHost()), {
+		const tabs = buildTabs(this.ribbonHost());
+		const shapes = tabs.find(tab => tab.id === "insert")?.groups.flatMap(group => group.items)
+			.find(item => item.kind === "menu" && item.icon === "shapes");
+		if (shapes?.kind === "menu") {
+			const build = shapes.build;
+			shapes.build = menu => {
+				build(menu);
+				for (const [style, label] of [["arrow", "직선 화살표"], ["elbow", "꺾은선 연결선"]] as const) {
+					menu.addItem(item => item.setTitle(label).onClick(() => this.run(ctx => ctx.beginDraw?.({kind:"line", style}))));
+				}
+			};
+		}
+		this.ribbon = new Ribbon(this.contentEl, tabs, {
 			collapsed: this.settings.ribbonCollapsed,
 			initialTab: this.settings.ribbonTab,
 			onStateChange: ({ collapsed, tab }) => {
@@ -411,6 +428,11 @@ export class PptxView extends FileView {
 			chrome: "status",
 			showThumbnails: this.showThumbnails,
 			showNotes: settings.showNotes,
+			onNotesInput: () => { this.viewer?.setDirty(true); this.scheduleUi(); },
+			onNotesCommit: text => {
+				const ctx = this.context();
+				return !!ctx && setSpeakerNotes(ctx,text);
+			},
 			fitMode: settings.fitMode,
 			editor: this.editController ?? undefined,
 			shapeEditor: this.shapeEditor ?? undefined,
@@ -438,9 +460,11 @@ export class PptxView extends FileView {
 			},
 			onThumbnailMenu: (index, event) => this.showSlideMenu(index, event),
 			onPresent: (index) => this.present(index),
-			onReorder: (from, to) => {
-				this.run((ctx) => reorderSlide(ctx, from, to));
-				this.viewer?.go(to);
+			hasShapeSelection: () => !this.selection.isEmpty,
+			onReorder: (from, gap) => this.run(ctx => reorderSlide(ctx, from, gap)),
+			onThumbnailKey: (command, delta) => {
+				if (command === "delete") this.run(deleteCurrentSlide);
+				else this.runSlide(ctx => command === "new" ? newSlide(ctx) : moveCurrentSlide(ctx, delta));
 			},
 		});
 		if (slideNumber > 1) this.viewer.go(slideNumber - 1);
@@ -612,59 +636,40 @@ export class PptxView extends FileView {
 	}
 
 	/** Right-clicking a thumbnail. */
+	private menuEntry(menu: Menu, label: string, run: () => void, shortcut = "", disabled = false): void {
+		const doc = this.contentEl.ownerDocument;
+		const title = doc.createDocumentFragment();
+		title.append(label);
+		if (shortcut) {
+			const hint = doc.createElement("kbd");
+			hint.textContent = shortcut;
+			hint.style.float = "right";
+			hint.style.marginInlineStart = "var(--mi-px-12)";
+			title.append(hint);
+		}
+		command(menu, title, run, { disabled });
+	}
+
 	private showSlideMenu(index: number, event: MouseEvent): void {
+		this.editController?.commit();
+		this.selection.clear();
 		const ctx = this.context();
 		if (!ctx) return;
 		const menu = new Menu();
-		this.selection.clear();
-		menu.addItem(item => item.setTitle(t("cmd.copy")).setDisabled(!ctx.policy?.copy).onClick(() => this.run(copySelection)));
-		menu.addItem(item => item.setTitle(t("cmd.cut")).setDisabled(!ctx.policy?.copy || !canDeleteSlide(ctx)).onClick(() => this.run(cutSelection)));
-		menu.addItem(item => item.setTitle(t("cmd.paste")).onClick(() => this.pasteFromClipboard()));
+		this.menuEntry(menu, t("cmd.copy"), () => this.run(copySelection), "Ctrl+C", !ctx.policy.copy);
+		this.menuEntry(menu, t("cmd.cut"), () => this.run(cutSelection), "Ctrl+X", !ctx.policy.copy || !canDeleteSlide(ctx));
+		this.menuEntry(menu, t("cmd.paste"), () => this.pasteFromClipboard(), "Ctrl+V");
 		menu.addSeparator();
-		menu.addItem((item) =>
-			item
-				.setTitle(t("cmd.newSlide"))
-				.setIcon("file-plus")
-				.onClick(() => this.runSlide((c) => newSlide(c))),
-		);
-		menu.addItem((item) =>
-			item
-				.setTitle(t("cmd.duplicateSlide"))
-				.setIcon("files")
-				.onClick(() => this.runSlide(duplicateCurrentSlide)),
-		);
+		this.menuEntry(menu, t("cmd.newSlide"), () => this.runSlide(c => newSlide(c)), "Ctrl+M");
+		this.menuEntry(menu, t("cmd.duplicateSlide"), () => this.runSlide(duplicateCurrentSlide), "Ctrl+Shift+D", !ctx.policy.copy);
+		this.menuEntry(menu, ctx.slide.hidden ? "슬라이드 보이기" : "슬라이드 숨기기", () => this.run(toggleSlideHidden));
 		menu.addSeparator();
-		menu.addItem((item) =>
-			item
-				.setTitle(t("cmd.moveSlideUp"))
-				.setIcon("arrow-up")
-				.setDisabled(index === 0)
-				.onClick(() => this.runSlide((c) => moveCurrentSlide(c, -1))),
-		);
-		menu.addItem((item) =>
-			item
-				.setTitle(t("cmd.moveSlideDown"))
-				.setIcon("arrow-down")
-				.setDisabled(index >= ctx.deck.slides.length - 1)
-				.onClick(() => this.runSlide((c) => moveCurrentSlide(c, 1))),
-		);
+		this.menuEntry(menu, t("cmd.moveSlideUp"), () => this.runSlide(c => moveCurrentSlide(c, -1)), "Ctrl+↑", index === 0 && ctx.slidePaths?.length === 1);
+		this.menuEntry(menu, t("cmd.moveSlideDown"), () => this.runSlide(c => moveCurrentSlide(c, 1)), "Ctrl+↓", index >= ctx.deck.slides.length - 1 && ctx.slidePaths?.length === 1);
 		menu.addSeparator();
-		menu.addItem((item) =>
-			item
-				.setTitle(t("cmd.copyEmbedLink"))
-				.setDisabled(!this.loaded?.policy.copy)
-				.setIcon("link")
-				.onClick(() => this.copyEmbedLink(index)),
-		);
-		menu.addSeparator();
-		menu.addItem((item) =>
-			item
-				.setTitle(t("cmd.deleteSlide"))
-				.setIcon("trash-2")
-				.setDisabled(!canDeleteSlide(ctx))
-				.onClick(() => this.run(deleteCurrentSlide)),
-		);
-		showOwnedMenu(this.contentEl.ownerDocument, () => menu.showAtMouseEvent(event));
+		this.menuEntry(menu, t("cmd.copyEmbedLink"), () => this.copyEmbedLink(index), "", !ctx.policy.copy);
+		this.menuEntry(menu, t("cmd.deleteSlide"), () => this.run(deleteCurrentSlide), "", !canDeleteSlide(ctx));
+		showOwnedMenu(this.contentEl.ownerDocument, () => menu.showAtMouseEvent(event), menu);
 	}
 
 	/**
@@ -699,6 +704,11 @@ export class PptxView extends FileView {
 		this.presenter = Presenter.open({
 			deck: loaded.deck,
 			startIndex: fromIndex,
+			pkg: loaded.pkg,
+			openWeb: async url => {
+				const moduleName = "electron";
+				await require(moduleName).shell.openExternal(url);
+			},
 			canCopy: loaded.policy.copy,
 			doc: this.contentEl.ownerDocument,
 			onClose: (index) => {
@@ -726,10 +736,17 @@ export class PptxView extends FileView {
 		if (!loaded || !viewer || !editor) return null;
 		const slide = loaded.deck.slides[viewer.currentSlideNumber - 1];
 		if (!slide) return null;
-		return { editor, notify: message => miNotice(message), policy: loaded.policy, pkg: loaded.pkg, deck: loaded.deck, slide, selection: this.selection };
+		return {
+			editor, policy: loaded.policy, pkg: loaded.pkg, deck: loaded.deck, slide, selection: this.selection,
+			beginDraw: tool => this.shapeEditor?.beginDraw(tool) ?? false,
+			textEditor: this.editController ?? undefined, tableSelection: this.tableSelection,
+			notify: message => miNotice(message),
+			slidePaths: this.selection.isEmpty ? viewer.selectedSlidePaths : undefined,
+		};
 	}
 
 	private run(fn: (ctx: CommandContext) => unknown): void {
+		this.viewer?.commitNotes();
 		if (!this.loaded?.policy.edit) return;
 		if (!this.loaded.policy.copy && (fn === copySelection || fn === cutSelection || fn === duplicateSelection || fn === copyFormatting)) {
 			miNotice("문서 권한으로 복사할 수 없어요.");
@@ -739,19 +756,30 @@ export class PptxView extends FileView {
 		// command reads the document, then put the selection and the caret back.
 		const box = this.editController?.box ?? null;
 		const shapeId = box?.closest<HTMLElement>("[data-shape-id]")?.dataset.shapeId;
-		const range = box && saveTextRange(box);
-		if (box) this.editController?.commit();
+		const range = box && this.editController?.savedRange();
+		const textPainter = box && (fn === copyFormatting || fn === pasteFormatting);
+		if (textPainter && (!range || box.ownerDocument.getSelection()?.isCollapsed)) {
+			miNotice("서식을 복사하거나 붙여넣을 글자를 선택하세요.");
+			return;
+		}
+		if (box) this.editController?.commit(true);
 		const cell = box?.closest<HTMLElement>("[data-cell-row]")?.dataset;
 		const editable = () => shapeId === undefined ? null : !cell ? this.editableBoxOf(shapeId)
 			: this.activeSlideEl?.querySelector<HTMLElement>(`[data-shape-id="${CSS.escape(shapeId)}"] [data-cell-row="${cell.cellRow}"][data-cell-col="${cell.cellCol}"] [data-editable="1"]`) ?? null;
 		const committed = range ? editable() : null;
+		if (box && (!committed || !range)) return;
 		if (committed && range) restoreTextRange(committed, range);
 		const ctx = this.context();
 		if (!ctx) return;
 		try {
-			fn(ctx);
+			if (ctx.textEditor) ctx.textEditor.commandBox = committed;
+			// Unmapped text (e.g. a formula) must never fall back to whole-shape formatting.
+			if (textPainter && !currentTextSelection(committed)?.runs.some(({ run }) => run.source && !run.equation)) miNotice("서식을 바꿀 수 있는 글자를 선택하세요.");
+			else fn(ctx);
 		} catch (error) {
 			miNotice(t("notice.editFailed", { message: (error as Error).message }), 8000);
+		} finally {
+			if (ctx.textEditor) ctx.textEditor.commandBox = null;
 		}
 		const resumed = range && shapeId !== undefined && this.selection.ids.size === 1 && this.selection.has(shapeId)
 			? editable() : null;
@@ -764,6 +792,7 @@ export class PptxView extends FileView {
 
 	/** Run a slide-level command and navigate to the slide it returns. */
 	private runSlide(fn: (ctx: CommandContext) => number): void {
+		this.viewer?.commitNotes();
 		if (!this.loaded?.policy.edit) return;
 		const ctx = this.context();
 		if (!ctx) return;
@@ -820,16 +849,16 @@ export class PptxView extends FileView {
 			clearGuides: () => this.guides?.clearAll(),
 			hasGuides: () => (this.guides?.all.length ?? 0) > 0,
 			save: () => void this.save(),
-			isDirty: () => this.hasUnsavedChanges || !!this.editController?.hasInput,
+			isDirty: () => this.hasUnsavedChanges || !!this.editController?.hasInput || !!this.viewer?.hasNotesInput,
 			undo: () => this.undo(),
 			redo: () => this.redo(),
-			canUndo: () => this.deckEditor?.canUndo ?? false,
-			canRedo: () => this.deckEditor?.canRedo ?? false,
+			canUndo: () => !!this.editController?.canUndo || !!this.deckEditor?.canUndo,
+			canRedo: () => this.editController?.canRedo ?? !!this.deckEditor?.canRedo,
 			selectAll: () => {
 				this.shapeEditor?.selectAll();
 				this.scheduleUi();
 			},
-			pickImage: () => this.pickImage(),
+			pickImage: replace => this.pickImage(replace),
 			pickTable: () => this.pickTable(),
 			pickLayout: () => this.pickLayout(),
 			pickHyperlink: () => this.pickHyperlink(),
@@ -852,6 +881,7 @@ export class PptxView extends FileView {
 
 	/** Rebuild only the viewer, e.g. after toggling the thumbnail rail. */
 	private rebuildViewer(): void {
+		this.viewer?.commitNotes();
 		const current = this.viewer?.currentSlideNumber ?? 1;
 		this.selectionPane?.destroy();
 		this.selectionPane = null;
@@ -868,21 +898,22 @@ export class PptxView extends FileView {
 
 	// -------------------------------------------------------------- insert
 
-	private pickImage(): void {
+	private pickImage(replace = false): void {
+		const original = replace ? this.context() : null;
+		const target = original && [...original.selection.ids][0];
+		if (replace && (!target || !this.crop?.canCrop())) return;
 		new ImagePickerModal(this.app, (file) => {
 			void (async () => {
 				try {
 					const bytes = new Uint8Array(await imageBytes(this.app, file));
 					const size = await imageDimensions(bytes, `image/${file.extension}`);
-					this.run((ctx) =>
-						insertPicture(ctx, {
-							bytes,
-							extension: file.extension,
-							name: file.name,
-							width: size?.width,
-							height: size?.height,
-						}),
-					);
+					this.run((ctx) => {
+						const image = {bytes, extension: file.extension, name: file.name, width: size?.width, height: size?.height};
+						if (!replace) return insertPicture(ctx, image);
+						if (!target || original?.slide !== ctx.slide || !ctx.selection.has(target) || !replacePicture(ctx, image)) {
+							miNotice("그림이나 선택이 바뀌었어요. 그림을 다시 선택하세요.");
+						}
+					});
 				} catch (error) {
 					miNotice(t("notice.imageFailed", { message: (error as Error).message }), 8000);
 				}
@@ -923,10 +954,20 @@ export class PptxView extends FileView {
 	private pickHyperlink(): void {
 		const ctx = this.context();
 		if (!ctx) return;
-		const current = hyperlinkState(ctx) ?? "";
-		new PromptModal(this.app, t("modal.hyperlink"), current, (value) => {
-			this.run((c) => setHyperlink(c, value === "" ? null : value));
-		}).open();
+		const restore = this.rememberTextRange();
+		const editing = !!ctx.textEditor?.formatBox;
+		const selected = currentTextSelection(ctx.textEditor?.formatBox ?? null, true);
+		if (editing && (!restore || !selected?.runs.some(({ run }) => run.source && !run.equation))) {
+			miNotice("링크를 적용할 글자를 선택하세요.");
+			return;
+		}
+		const current = (selected ? selected.runs[0]?.run.link : hyperlinkState(ctx)) ?? "";
+		new PromptModal(this.app, t("modal.hyperlink"), current, value => {
+			if (this.loaded?.pkg !== ctx.pkg || this.viewer?.currentSlideNumber !== ctx.slide.index) return;
+			restore?.();
+			if (editing && !this.editController?.isEditing) return;
+			this.run(c => setHyperlink(c, value === "" ? null : value));
+		}, "https://", restore).open();
 	}
 
 	private pickTable(): void {
@@ -943,88 +984,180 @@ export class PptxView extends FileView {
 			miNotice(t("notice.noLayouts"));
 			return;
 		}
-		new LayoutPickerModal(this.app, layouts, (layout) => {
+		new LayoutPickerModal(this.app, layouts, (layout, apply) => {
+			if (apply) return this.run(c => applyLayout(c,layout.path));
 			this.runSlide((c) => newSlide(c, layout.path));
 		}).open();
 	}
 
 	// -------------------------------------------------------- context menu
 
+	/** A native menu or modal may blur and commit the original element. */
+	private rememberTextRange(): (() => void) | undefined {
+		const box = this.editController?.box;
+		const id = box?.closest<HTMLElement>("[data-shape-id]")?.dataset.shapeId;
+		const range = box && this.editController?.savedRange();
+		const loaded = this.loaded, slide = this.viewer?.currentSlideNumber;
+		if (!id || !range) return;
+		return () => {
+			if (loaded !== this.loaded || slide !== this.viewer?.currentSlideNumber || !this.selection.has(id)) return;
+			const current = this.editableBoxOf(id);
+			if (!current) return;
+			this.editController?.beginAtEnd(current);
+			current.focus({ preventScroll: true });
+			restoreTextRange(current, range);
+		};
+	}
+
 	private showContextMenu(event: MouseEvent): void {
+		const target = event.target as Element;
+		const shape = target.closest<HTMLElement>("[data-shape-id]");
+		const cell = target.closest<HTMLElement>("[data-cell-row]");
 		const ctx = this.context();
 		if (!ctx) return;
-		const menu = new Menu();
+		if (!shape) { this.showSlideMenu(ctx.slide.index - 1, event); return; }
 		const shapes = selectedShapes(ctx);
-		const hasGroup = shapes.some((s) => s.kind === "group");
+		if (!shapes.length) return;
+		const menu = new Menu();
+		const sel = this.tableSelection;
+		const id = shape.dataset.shapeId!;
+		if (cell) {
+			if (this.selection.size !== 1) this.selection.set(ctx.slide.index - 1, [id]);
+			const r = Number(cell.dataset.cellRow), c = Number(cell.dataset.cellCol);
+			const range = sel.cells;
+			if (id !== sel.shapeId || !range || r < range.r0 || r > range.r1 || c < range.c0 || c > range.c1)
+				sel.select(id, r, c, false);
+		}
+		const editing = !!this.editController?.box;
+		const restore = this.rememberTextRange();
+		const doc = this.contentEl.ownerDocument;
+		let chosen = false;
+		const add = (label: string, run: () => void, key = "", disabled = false) =>
+			this.menuEntry(menu, label, () => {
+				chosen = true;
+				if (this.loaded?.pkg !== ctx.pkg || this.viewer?.currentSlideNumber !== ctx.slide.index) return;
+				restore?.();
+				run();
+			}, key, disabled);
 
-		if (shapes.length > 0) {
-			menu.addItem((item) =>
-				item.setTitle(t("cmd.cut")).setDisabled(!this.loaded?.policy.copy).setIcon("scissors").onClick(() => this.run(cutSelection)),
-			);
-			menu.addItem((item) =>
-				item.setTitle(t("cmd.copy")).setDisabled(!this.loaded?.policy.copy).setIcon("copy").onClick(() => this.run(copySelection)),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(t("cmd.duplicate"))
-					.setIcon("copy-plus")
-					.onClick(() => this.run(duplicateSelection)),
-			);
-			menu.addItem((item) =>
-				item.setTitle(t("cmd.delete")).setIcon("trash").onClick(() => this.run(deleteSelection)),
-			);
+		if (editing || cell) {
+			const clipboard = (action: "cut" | "copy" | "paste" | "text") => {
+				if (!editing) { void this.cellClipboard(action); return; }
+				if (action === "paste") this.pasteFromClipboard();
+				else if (action === "text") {
+					const text = readClipboard(true).text;
+					if (text) doc.execCommand("insertText", false, text);
+					else miNotice("붙여넣을 글자가 없어요. 텍스트를 복사하세요.");
+				} else if (ctx.policy.copy) doc.execCommand(action);
+			};
+			add(t("cmd.cut"), () => clipboard("cut"), "Ctrl+X", !ctx.policy.copy);
+			add(t("cmd.copy"), () => clipboard("copy"), "Ctrl+C", !ctx.policy.copy);
+			add(t("cmd.paste"), () => clipboard("paste"), "Ctrl+V");
+			add("텍스트만 붙여넣기", () => clipboard("text"));
 			menu.addSeparator();
-			menu.addItem((item) =>
-				item
-					.setTitle(t("cmd.bringToFront"))
-					.setIcon("bring-to-front")
-					.onClick(() => this.run((c) => reorderSelection(c, "front"))),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(t("cmd.sendToBack"))
-					.setIcon("send-to-back")
-					.onClick(() => this.run((c) => reorderSelection(c, "back"))),
-			);
-			if (shapes.length > 1 || hasGroup) menu.addSeparator();
-			if (shapes.length > 1) {
-				menu.addItem((item) =>
-					item.setTitle(t("cmd.group")).setIcon("group").onClick(() => this.run(groupSelection)),
-				);
-			}
-			if (hasGroup) {
-				menu.addItem((item) =>
-					item
-						.setTitle(t("cmd.ungroup"))
-						.setIcon("ungroup")
-						.onClick(() => this.run(ungroupSelection)),
-				);
+			add(t("cmd.bold"), () => this.toggleTextStyle("bold"), "Ctrl+B");
+			add(t("cmd.italic"), () => this.toggleTextStyle("italic"), "Ctrl+I");
+			add(t("cmd.underline"), () => this.toggleTextStyle("underline"), "Ctrl+U");
+			menu.addSeparator();
+			add(t("cmd.bulletList"), () => this.run(c => applyParagraphFormat(c, { bullet: "char" }, "Bullets")));
+			add(t("cmd.numberedList"), () => this.run(c => applyParagraphFormat(c, { bullet: "number" }, "Numbering")));
+			add(t("cmd.hyperlink"), () => this.pickHyperlink(), "Ctrl+K");
+			if (cell) {
+				const structural = (fn: (c: CommandContext) => boolean) => {
+					this.editController?.commit();
+					this.run(fn);
+					this.viewer?.focus();
+				};
+				menu.addSeparator();
+				add(t("cmd.rowAboveTooltip"), () => structural(c => insertTableRow(c, sel, "above")));
+				add(t("cmd.rowBelowTooltip"), () => structural(c => insertTableRow(c, sel, "below")));
+				add(t("cmd.columnLeftTooltip"), () => structural(c => insertTableColumn(c, sel, "left")));
+				add(t("cmd.columnRightTooltip"), () => structural(c => insertTableColumn(c, sel, "right")));
+				menu.addSeparator();
+				add(t("cmd.deleteRows"), () => structural(c => deleteTableRows(c, sel)));
+				add(t("cmd.deleteColumns"), () => structural(c => deleteTableColumns(c, sel)));
+				add("표 삭제", () => structural(c => { c.selection.set(c.slide.index - 1, [id]); return deleteSelection(c); }));
+				menu.addSeparator();
+				add(t("cmd.mergeTooltip"), () => structural(c => mergeTableCells(c, sel)));
+				add(t("cmd.splitTooltip"), () => structural(c => splitTableCells(c, sel)));
 			}
 		} else {
-			menu.addItem((item) =>
-				item
-					.setTitle(t("cmd.paste"))
-					.setIcon("clipboard-paste")
-					.onClick(() => this.pasteFromClipboard()),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(t("cmd.newSlide"))
-					.setIcon("file-plus")
-					.onClick(() => this.runSlide((c) => newSlide(c))),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(t("cmd.deleteSlide"))
-					.setIcon("trash-2")
-					.setDisabled(!canDeleteSlide(ctx))
-					.onClick(() => this.run(deleteCurrentSlide)),
-			);
+			add(t("cmd.cut"), () => this.run(cutSelection), "Ctrl+X", !ctx.policy.copy);
+			add(t("cmd.copy"), () => this.run(copySelection), "Ctrl+C", !ctx.policy.copy);
+			add(t("cmd.paste"), () => this.pasteFromClipboard(), "Ctrl+V");
+			add(t("cmd.duplicate"), () => this.run(duplicateSelection), "Ctrl+D", !ctx.policy.copy);
+			menu.addSeparator();
+			if (shapes.length === 1 && this.editableBoxOf(id)) add("글자 편집", () => this.editTextOf(id), "F2");
+			if (this.crop?.canCrop() || this.crop?.active) {
+				add(t("cmd.crop"), () => this.crop?.toggle());
+				add("그림 바꾸기", () => this.pickImage(true), "", !!this.crop?.active);
+			}
+			add(t("cmd.copyFormat"), () => this.run(copyFormatting), "Ctrl+Shift+C", !ctx.policy.copy);
+			add(t("cmd.pasteFormat"), () => this.run(pasteFormatting), "Ctrl+Shift+V", !hasCopiedFormat());
+			menu.addSeparator();
+			add(t("cmd.bringToFront"), () => this.run(c => reorderSelection(c, "front")));
+			add(t("cmd.bringForward"), () => this.run(c => reorderSelection(c, "forward")), "Ctrl+Shift+]");
+			add(t("cmd.sendBackward"), () => this.run(c => reorderSelection(c, "backward")), "Ctrl+Shift+[");
+			add(t("cmd.sendToBack"), () => this.run(c => reorderSelection(c, "back")));
+			menu.addSeparator();
+			add(t("cmd.group"), () => this.run(groupSelection), "Ctrl+G", shapes.length < 2);
+			add(t("cmd.ungroup"), () => this.run(ungroupSelection), "Ctrl+Shift+G", !shapes.some(s => s.kind === "group"));
+			menu.addSeparator();
+			add(t("cmd.delete"), () => this.run(deleteSelection), "Del");
 		}
-		showOwnedMenu(this.contentEl.ownerDocument, () => menu.showAtMouseEvent(event));
+		showOwnedMenu(doc, () => menu.showAtMouseEvent(event), menu,
+			() => queueMicrotask(() => { if (!chosen) restore?.(); }));
 	}
 
 	// ----------------------------------------------------------- shortcuts
+
+	private async cellClipboard(action: "cut" | "copy" | "paste" | "text"): Promise<void> {
+		const ctx = this.context();
+		if (!ctx?.policy.edit) return;
+		try {
+			if (action === "paste" || action === "text") {
+				const text = readClipboard(true).text;
+				if (!text || !writeCellText(ctx, text)) miNotice("붙여넣을 글자와 선택한 셀 범위를 확인하세요.");
+				return;
+			}
+			if (!ctx.policy.copy) return;
+			const cells = selectedCells(ctx);
+			if (!cells.length) return;
+			const version = ctx.pkg.version;
+			const text = cells.map(row => row.map(cell => cell.merged ? "" :
+				cell.text?.paragraphs.map(p => p.runs.map(run => run.text).join("")).join("\n") ?? "").join("\t")).join("\n");
+			await this.contentEl.ownerDocument.defaultView!.navigator.clipboard.writeText(text);
+			if (action !== "cut") return;
+			const current = this.context();
+			if (current?.pkg !== ctx.pkg || ctx.pkg.version !== version || current.slide !== ctx.slide) return;
+			const before = cells.flat(), after = selectedCells(current).flat();
+			if (before.length !== after.length || !before.every((cell, i) => after[i] === cell)) return;
+			writeCellText(current, "");
+		} catch {
+			miNotice("셀 내용을 옮기지 못했어요. 클립보드 권한과 선택 범위를 확인하세요.");
+		}
+	}
+
+	private choosePasteMode(): void {
+		const ctx = this.context();
+		if (!ctx?.policy.edit) return;
+		const menu = new Menu();
+		const data = readClipboard(false);
+		for (const [mode, label] of pasteModes) {
+			this.menuEntry(menu, label, () => {
+				if (this.context()?.slide !== ctx.slide) return;
+				try {
+					if (!paste(ctx, data, mode, 0, index => this.viewer?.go(index)))
+						miNotice("이 방식으로 붙여넣을 수 없어요. 다른 방식을 선택하세요.");
+				} catch {
+					miNotice("붙여넣지 못했어요. 원본에서 다시 복사하세요.");
+				}
+			}, "", (mode === "picture" && !data.image) || (mode === "text" && !data.text));
+		}
+		const rect = this.contentEl.getBoundingClientRect();
+		const doc = this.contentEl.ownerDocument;
+		showOwnedMenu(doc, () => menu.showAtPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, doc), menu);
+	}
 
 	private previousPaste?: { bytes: Uint8Array; path: string; offset: number };
 	private pasteOptions?: HTMLElement;
@@ -1047,7 +1180,25 @@ export class PptxView extends FileView {
 			if (this.editController?.isEditing && data.text) {
 				event?.preventDefault();
 				event?.stopPropagation();
-				this.contentEl.ownerDocument.execCommand("insertText", false, data.text);
+				const box = this.editController.box;
+				const change = box && data.rich && this.editController.pasteRich(data.rich);
+				if (box && change) {
+					this.pasteOptions?.remove();
+					const wrap = this.pasteOptions = this.contentEl.createDiv({ cls: "pptx-paste-options" });
+					wrap.onmousedown = e => e.preventDefault();
+					const toggle = wrap.createEl("button", { text: "붙여넣기 옵션 ▾" });
+					const list = wrap.createDiv();
+					list.hidden = true;
+					toggle.onclick = () => { list.hidden = !list.hidden; };
+					for (const [mode, text] of [["source","원본 서식 유지"],["destination","대상 서식에 맞춤"],["text","텍스트만"]] as const) {
+						list.createEl("button", { text }).onclick = () => {
+							if (this.loaded?.policy.edit && this.editController?.box === box && wrap.isConnected) change(mode);
+							wrap.remove();
+						};
+					}
+					box.addEventListener("input", () => wrap.remove(), { once: true });
+					box.addEventListener("focusout", () => wrap.remove(), { once: true });
+				} else this.contentEl.ownerDocument.execCommand("insertText", false, data.text);
 				return true;
 			}
 			if (!data.office && !data.image && !data.table && !data.text) {
@@ -1090,9 +1241,8 @@ export class PptxView extends FileView {
 		const list = wrap.createDiv();
 		list.hidden = true;
 		toggle.onclick = () => { list.hidden = !list.hidden; };
-		const modes: [PasteMode,string][] = [["source","원본 서식 유지"],["destination","대상 테마 사용"],["picture","그림"],["text","텍스트만"]];
 		const current = () => this.loaded?.pkg === ctx.pkg && version === ctx.pkg.version && wrap.isConnected;
-		for (const [mode, label] of modes) {
+		for (const [mode, label] of pasteModes) {
 			const button = list.createEl("button", { text: label });
 			button.onclick = async () => {
 				if (!current() || mode === "source") { wrap.remove(); return; }
@@ -1159,101 +1309,183 @@ export class PptxView extends FileView {
 		this.equation(existing);
 	};
 
-	private onKeyDown = (event: KeyboardEvent): void => {
-		if (event.isComposing || event.keyCode === 229) return;
-		if (event.altKey && (event.code === "Equal" || event.key === "=")) {
-			event.preventDefault();
-			event.stopPropagation();
-			this.equation();
-			return;
-		}
-		if (!(event.metaKey || event.ctrlKey)) return;
-		const key = event.key.toLowerCase();
-		if (!this.loaded?.policy.copy && (key === "x" || key === "c")) {
-			this.preventCopy(event);
-			return;
-		}
-		if ((event.target as Element).closest(".pptx-equation")) return;
-		if (key === "v" && !this.loaded?.policy.edit) {
-			event.preventDefault();
-			event.stopPropagation();
-			miNotice("읽기 전용 문서에는 붙여넣을 수 없어요.");
-			return;
-		}
-		if ((event.target as Element).closest("input,textarea")) return;
-		if (key === "v") {
-			if (this.pasteFromClipboard()) { event.preventDefault(); event.stopPropagation(); }
-			return;
-		}
-		if (!this.loaded?.policy.edit && key === "c" && this.loaded?.policy.copy && this.viewer) {
-			if (!this.contentEl.ownerDocument.getSelection()?.isCollapsed) return;
-			event.preventDefault();
-			event.stopPropagation();
-			const { pkg, policy, deck } = this.loaded;
-			const slide = deck.slides[this.viewer.currentSlideNumber - 1];
-			try {
-				copySelection({ pkg, policy, slide, selection: new Selection() });
-			} catch {
-				miNotice("슬라이드를 복사할 수 없어요. 연결된 파일을 확인하세요.");
-			}
-			return;
-		}
-		if (!this.loaded?.policy.edit && key !== "f" && key !== "s") return;
-
-		// Saving works even mid-edit; everything else would fight the caret.
-		if (key === "s" && event.shiftKey && !this.loaded?.policy.export) {
-			event.preventDefault();
-			event.stopImmediatePropagation();
-			miNotice("문서 권한으로 다른 이름으로 저장할 수 없어요.");
-			return;
-		}
-		if (key === "s" && !event.defaultPrevented && !event.altKey && !event.shiftKey) {
+	private onKeyDown = (event: KeyboardEvent): boolean => {
+		const loaded = this.loaded;
+		if (!loaded || this.presenter || event.defaultPrevented || this.editController?.isComposing || event.isComposing || event.keyCode === 229) return false;
+		const target = event.target as HTMLElement | null;
+		const doc = this.contentEl.ownerDocument;
+		const activeBody = target === doc.body && this.app.workspace?.activeLeaf === this.leaf &&
+			!doc.querySelector(".modal-container,dialog[open],.menu");
+		if (!target?.closest || (!this.contentEl.contains(target) && !activeBody)) return false;
+		if (target.matches("textarea.pptx-notes-body") && pptShortcut(event, false, false) === "save") {
 			event.preventDefault();
 			event.stopPropagation();
 			void this.save();
-			return;
+			return true;
 		}
-		const style = ({ b: "bold", i: "italic", u: "underline" } as const)[key];
-		if (style && !event.shiftKey && !event.altKey) {
-			event.preventDefault();
-			event.stopPropagation();
-			this.run((ctx) => applyTextFormat(ctx, { [style]: !(textState(ctx)?.[style] ?? false) }, t(`cmd.${style}`)));
-			return;
+		if (target.closest("input,textarea,select,dialog,[role=dialog],.modal,.pptx-equation")) return false;
+		const editing = !!this.editController?.isEditing;
+		if (target.isContentEditable && !this.editController?.box?.contains(target)) return false;
+		const ctx = event.code === "Equal" && !editing ? this.context() : null;
+		const action = pptShortcut(event, editing, editing || !!(ctx && textState(ctx)));
+		if (!action) {
+			if (editing && this.editController?.box?.contains(target)) this.editController.handleKey(event);
+			else if (target.closest(".pptx-viewer")) this.viewer?.handleKey(event);
+			return event.defaultPrevented;
 		}
-		if (this.editController?.isEditing) return;
-
-		const handlers: Record<string, () => void> = {
-			z: () => (event.shiftKey ? this.redo() : this.undo()),
-			y: () => this.redo(),
-			c: () => this.run(copySelection),
-			x: () => this.run(cutSelection),
-			d: () => this.selection.isEmpty ? this.runSlide(duplicateCurrentSlide) : this.run(duplicateSelection),
-			a: () => {
-				this.shapeEditor?.selectAll();
-				this.scheduleUi();
-			},
-			f: () => this.openFindReplace(),
-		};
-		const handler = handlers[key];
-		if (!handler) return;
+		if (action === "editText" && !target.matches(".pptx-viewer")) return false;
+		if (!loaded.policy.edit && action === "copy" && loaded.policy.copy &&
+			!this.contentEl.ownerDocument.getSelection()?.isCollapsed) return false;
+		const cellKeys = !editing && !this.tableSelection.isEmpty && this.selection.size === 1;
+		if (action === "paste" && loaded.policy.edit && !cellKeys && !this.pasteFromClipboard()) return false;
 		event.preventDefault();
 		event.stopPropagation();
-		handler();
+		switch (action) {
+			case "present": this.presentFromStart(); return true;
+			case "presentCurrent": this.presentFromCurrent(); return true;
+			case "fit": this.viewer?.zoomToFit(); return true;
+			case "zoomIn": this.viewer?.zoomIn(); return true;
+			case "zoomOut": this.viewer?.zoomOut(); return true;
+			case "find": case "replace":
+				this.editController?.commit();
+				this.openFindReplace();
+				return true;
+			case "saveAs": this.promptSaveAs(); return true;
+			case "save": void this.save(); return true;
+		}
+		if (!loaded.policy.copy && (action === "copy" || action === "cut" || action === "copyFormat")) {
+			this.preventCopy(event);
+			return true;
+		}
+		if (!loaded.policy.edit) {
+			if (action === "copy" && this.viewer) {
+				const { pkg, policy, deck } = loaded;
+				const slide = deck.slides[this.viewer.currentSlideNumber - 1];
+				try {
+					copySelection({ pkg, policy, slide, selection: new Selection(), slidePaths: this.viewer.selectedSlidePaths });
+				} catch {
+					miNotice("슬라이드를 복사할 수 없어요. 연결된 파일을 확인하세요.");
+				}
+			} else if (action === "paste" || action === "pasteSpecial") miNotice("읽기 전용 문서에는 붙여넣을 수 없어요.");
+			return true;
+		}
+		if (cellKeys && (action === "copy" || action === "cut" || action === "paste")) {
+			void this.cellClipboard(action);
+			return true;
+		}
+		switch (action) {
+			case "editText": this.shapeEditor?.handleKey(event); break;
+			case "equation": this.equation(); break;
+			case "undo": this.undo(); break;
+			case "redo": this.redo(); break;
+			case "copy": this.run(copySelection); break;
+			case "cut": this.run(cutSelection); break;
+			case "paste": break;
+			case "pasteSpecial": this.choosePasteMode(); break;
+			case "selectAll":
+				if (target.closest(".pptx-thumb")) this.viewer?.selectAllThumbnails();
+				else this.shapeEditor?.selectAll();
+				this.scheduleUi();
+				break;
+			case "duplicate":
+				if (this.selection.isEmpty) this.runSlide(duplicateCurrentSlide);
+				else this.run(duplicateSelection);
+				break;
+			case "newSlide":
+				this.editController?.commit();
+				this.runSlide(c => newSlide(c));
+				this.viewer?.focus();
+				break;
+			case "duplicateSlide": this.runSlide(duplicateCurrentSlide); break;
+			case "group": this.run(groupSelection); break;
+			case "ungroup": this.run(ungroupSelection); break;
+			case "forward": case "backward": this.run(c => reorderSelection(c, action)); break;
+			case "rotateLeft": case "rotateRight": this.run(c => rotateBy(c, action === "rotateLeft" ? -15 : 15)); break;
+			case "selectionPane": this.ribbonHost().toggleSelectionPane(); this.viewer?.focus(); break;
+			case "guides":
+				if (this.guides) {
+					this.guides.visible = !this.guides.visible;
+					this.guides.paint();
+				}
+				break;
+			case "link": this.pickHyperlink(); break;
+			case "left": case "center": case "right": case "justify":
+				this.run(c => alignParagraph(c, ({ left: "l", center: "ctr", right: "r", justify: "just" } as const)[action]));
+				break;
+			case "bold": case "italic": case "underline": this.toggleTextStyle(action); break;
+			case "copyFormat": this.run(copyFormatting); break;
+			case "pasteFormat": this.run(pasteFormatting); break;
+			case "grow": case "shrink": this.run(c => stepFontSize(c, action === "grow" ? 1 : -1)); break;
+			case "clearFormat": this.run(clearTextFormat); break;
+			case "case": this.run(changeCase); break;
+			case "subscript": case "superscript":
+				this.run(c => toggleScript(c, action, t(`cmd.${action}`)));
+				break;
+		}
+		return true;
 	};
 
-	undo(): void {
+	private toggleTextStyle(style: "bold" | "italic" | "underline"): void {
+		this.run(c => applyTextFormat(c, { [style]: !textState(c)?.[style] }, t(`cmd.${style}`)));
+	}
+
+	private promptSaveAs(): void {
+		const loaded = this.loaded;
+		if (!loaded?.policy.edit || !loaded.policy.copy || !loaded.policy.export || loaded.protected) {
+			miNotice("문서 권한으로 다른 이름으로 저장할 수 없어요.");
+			return;
+		}
 		this.editController?.commit();
+		new PromptModal(this.app, "다른 이름으로 저장", this.file?.basename ?? "", name => {
+			if (this.loaded !== loaded || this.closing) return;
+			const path = saveAsPath(loaded.path, name);
+			if (!path) { miNotice("같은 폴더에 저장할 새 파일 이름을 입력하세요."); return; }
+			void this.saveAs(loaded, path);
+		}, "새 파일 이름").open();
+	}
+
+	private async saveAs(loaded: LoadedDeck, path: string): Promise<void> {
+		if (this.saving && !await this.saving) return;
+		if (this.loaded !== loaded || this.closing) return;
+		const position = this.deckEditor?.history.position;
+		const version = loaded.pkg.version;
+		try {
+			const copy = await createUnique(this.app.vault, path, loaded.pkg.toZip(), true);
+			if (this.loaded !== loaded || this.closing || version !== loaded.pkg.version || this.editController?.hasInput) {
+				miNotice("새 파일을 저장했어요. 이후 편집 내용은 현재 탭에서 확인하세요.");
+				return;
+			}
+			// FileView saves on unload. The snapshot belongs only to the new file.
+			const previous = this.savedPosition;
+			this.savedPosition = position;
+			try {
+				await this.leaf.openFile(copy, { active: true });
+			} catch {
+				if (this.loaded === loaded) this.savedPosition = previous;
+				miNotice("새 파일을 저장했지만 열지 못했어요. 파일 목록에서 다시 여세요.");
+			}
+		} catch {
+			miNotice("저장하지 못했어요. 같은 이름의 파일과 폴더 권한을 확인하세요.");
+		}
+	}
+
+	undo(): void {
+		this.pasteOptions?.remove();
+		this.viewer?.commitNotes();
+		if (this.editController?.history("undo")) return;
 		this.deckEditor?.undo();
 	}
 
 	redo(): void {
-		this.editController?.commit();
+		this.viewer?.commitNotes();
+		if (this.editController?.history("redo")) return;
 		this.deckEditor?.redo();
 	}
 
 	// ---------------------------------------------------------------- save
 
 	async flushForMove(): Promise<boolean> {
+		this.viewer?.commitNotes();
 		if (this.closing) return false;
 		this.editController?.commit();
 		if (this.saving && !await this.saving) return false;
@@ -1262,6 +1494,7 @@ export class PptxView extends FileView {
 	}
 
 	async save(): Promise<void> {
+		this.viewer?.commitNotes();
 		if (!this.loaded?.policy.edit || this.closing) return;
 		this.editController?.commit();
 		if (this.saving) { await this.saving; return; }
@@ -1279,6 +1512,7 @@ export class PptxView extends FileView {
 	}
 
 	private async finishClose(): Promise<void> {
+		this.viewer?.commitNotes();
 		this.editController?.commit();
 		const loaded = this.loaded;
 		// A rejected in-flight write already saved the latest edit as a conflict copy.

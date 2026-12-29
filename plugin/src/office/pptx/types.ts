@@ -112,6 +112,8 @@ export interface Paragraph {
 	level: number;
 	align: "left" | "center" | "right" | "justify";
 	bullet: Bullet | null;
+	/** Preview an empty list item only while editing. */
+	editingBullet?: Bullet | null;
 	/** px */
 	marginLeft: number;
 	indent: number;

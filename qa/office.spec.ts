@@ -136,12 +136,13 @@ test('WP-48 · 열기, 수정, 노트, 템플릿, 보호와 충돌', async ({},i
       await tab.evaluate((root,kind)=>{
         const name = 'mi-office:'+kind;
         performance.clearMarks(name);
-        root.addEventListener('keydown',event=>{
+        const current = () => kind==='switch'
+          ? root.querySelector('.pptx-canvas .pptx-slide')?.getAttribute('data-slide-index')
+          : root.querySelector('[contenteditable=true]')?.textContent;
+        const before = current();
+        // The editor's key scope consumes the event on window, before it reaches the view.
+        window.addEventListener('keydown',event=>{
           const start = event.timeStamp;
-          const current = () => kind==='switch'
-            ? root.querySelector('.pptx-canvas .pptx-slide')?.getAttribute('data-slide-index')
-            : root.querySelector('[contenteditable=true]')?.textContent;
-          const before = current();
           // The task posted from rAF runs after that frame's rendering steps.
           requestAnimationFrame(()=>setTimeout(()=>{
             if (current() && current()!==before) performance.mark(name,{detail:performance.now()-start});

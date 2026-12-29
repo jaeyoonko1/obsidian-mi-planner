@@ -43,7 +43,7 @@ function expandPlaceholder(clone: Element, shape: Shape): void {
 	}
 }
 
-export function encodeSelection(ctx: Pick<CommandContext, "pkg" | "slide" | "selection" | "policy">, slide = ctx.selection.isEmpty): OfficeBytes | null {
+export function encodeSelection(ctx: Pick<CommandContext, "pkg" | "slide" | "selection" | "policy" | "slidePaths">, slide = ctx.selection.isEmpty): OfficeBytes | null {
 	if (!ctx.policy?.copy) return null;
 	const { pkg, selection } = ctx;
 	const path = ctx.slide.partPath;
@@ -52,7 +52,7 @@ export function encodeSelection(ctx: Pick<CommandContext, "pkg" | "slide" | "sel
 		names: () => pkg.partPaths(), has: name => pkg.has(name),
 		read: name => dirty.has(name) ? pkg.serializePart(name) : pkg.bytes(name),
 	};
-	if (slide) return { format: SLIDES_FORMAT, bytes: writeSlidesPackage(archive, [path]) };
+	if (slide) return { format: SLIDES_FORMAT, bytes: writeSlidesPackage(archive, ctx.slidePaths?.length ? [...ctx.slidePaths] : [path]) };
 	const targets = findShapesById(spTreeOf(pkg, path), new Set(selection.ids));
 	if (!targets.length) return null;
 	const ids = new Set<string>();

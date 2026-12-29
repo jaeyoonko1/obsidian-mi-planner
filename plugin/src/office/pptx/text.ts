@@ -151,6 +151,7 @@ function parseParagraph(
 						? "justify"
 						: "left",
 		bullet,
+		editingBullet: isEmpty ? parseBullet(propSources, ctx, level, counters.slice()) : null,
 		marginLeft: marL === null ? defaultMarginLeft(level, bullet) : emuToPx(marL),
 		indent: indent === null ? defaultIndent(bullet) : emuToPx(indent),
 		spaceBefore: spacingPx(propSources, "spcBef", runs[0]?.size ?? 0),

@@ -150,7 +150,7 @@ export function buildShape(
 }
 
 /** A transparent text box: no fill, no outline, text anchored to the top. */
-export function buildTextBox(spTree: Element, frame: NewFrame, text = ""): Element {
+export function buildTextBox(spTree: Element, frame: NewFrame, text = "", autoWidth = false): Element {
 	const doc = spTree.ownerDocument;
 	const id = nextShapeId(spTree);
 	const sp = pEl(doc, "sp");
@@ -165,12 +165,14 @@ export function buildTextBox(spTree: Element, frame: NewFrame, text = ""): Eleme
 	spPr.appendChild(a(doc, "noFill"));
 	sp.appendChild(spPr);
 
-	sp.appendChild(textBody(doc, { text, sizePt: 18, anchor: "t" }));
+	const body = textBody(doc, { text, sizePt: 18, anchor: "t", wrap: !autoWidth });
+	if (autoWidth) body.firstElementChild?.appendChild(a(doc, "spAutoFit"));
+	sp.appendChild(body);
 	return sp;
 }
 
 /** A straight connector, which is how PowerPoint stores a plain line. */
-export function buildLine(spTree: Element, frame: NewFrame): Element {
+export function buildLine(spTree: Element, frame: NewFrame, style: "line" | "arrow" | "elbow" = "line"): Element {
 	const doc = spTree.ownerDocument;
 	const id = nextShapeId(spTree);
 	const cxn = pEl(doc, "cxnSp");
@@ -184,9 +186,16 @@ export function buildLine(spTree: Element, frame: NewFrame): Element {
 	const spPr = pEl(doc, "spPr");
 	spPr.appendChild(xfrmElement(doc, frame));
 	const geom = a(doc, "prstGeom");
-	geom.setAttribute("prst", "line");
+	geom.setAttribute("prst", style === "elbow" ? "bentConnector3" : "line");
 	geom.appendChild(a(doc, "avLst"));
 	spPr.appendChild(geom);
+	if (style === "arrow") {
+		const ln = a(doc,"ln");
+		const tip = a(doc,"tailEnd");
+		tip.setAttribute("type","triangle");
+		ln.appendChild(tip);
+		spPr.appendChild(ln);
+	}
 	cxn.appendChild(spPr);
 	cxn.appendChild(themeStyle(doc));
 	return cxn;
@@ -208,6 +217,15 @@ export function nextMediaPath(pkg: PptxPackage, extension: string): string {
 	return `ppt/media/image${index}.${ext}`;
 }
 
+export function addPictureMedia(
+	pkg: PptxPackage, slidePath: string, image: {bytes: Uint8Array; extension: string}, mediaPath: string,
+): string {
+	const ext = image.extension.toLowerCase().replace(/^\./, "");
+	ensureDefault(pkg, ext, own(CT.image, ext) ?? "application/octet-stream");
+	pkg.addPart(mediaPath, image.bytes);
+	return ensureRelationship(pkg, slidePath, `${REL_BASE}/image`, mediaPath);
+}
+
 export function buildPicture(
 	pkg: PptxPackage,
 	spTree: Element,
@@ -216,12 +234,7 @@ export function buildPicture(
 	frame: NewFrame,
 	mediaPath = nextMediaPath(pkg, image.extension),
 ): Element {
-	const ext = image.extension.toLowerCase().replace(/^\./, "");
-	ensureDefault(pkg, ext, own(CT.image, ext) ?? "application/octet-stream");
-	pkg.addPart(mediaPath, image.bytes);
-
-	const relId = ensureRelationship(pkg, slidePath, `${REL_BASE}/image`, mediaPath);
-
+	const relId = addPictureMedia(pkg, slidePath, image, mediaPath);
 	const doc = spTree.ownerDocument;
 	const id = nextShapeId(spTree);
 	const pic = pEl(doc, "pic");

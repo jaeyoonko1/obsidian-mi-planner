@@ -23,15 +23,139 @@ import type { DeckEditor } from "./DeckEditor";
 import { writeFrame } from "./geometryWrite";
 import type { Selection } from "./Selection";
 import { EMU_PER_PX } from "../pptx/types";
+import type { TableSelection } from "./tableCommands";
+import { setRunText } from "./textEdit";
+import { currentTextSelection } from "./textSelection";
+
+const textKeys = {
+	"Mod+KeyB": "bold", "Mod+KeyI": "italic", "Mod+KeyU": "underline",
+	"Mod+Shift+KeyC": "copyFormat", "Mod+Shift+KeyV": "pasteFormat",
+	"Mod+KeyL": "left", "Mod+KeyE": "center", "Mod+KeyR": "right", "Mod+KeyJ": "justify",
+	"Mod+BracketRight": "grow", "Mod+BracketLeft": "shrink",
+	"Mod+Shift+Period": "grow", "Mod+Shift+Comma": "shrink",
+	"Mod+Equal": "subscript", "Mod+Shift+Equal": "superscript",
+	"Mod+Space": "clearFormat", "Mod+KeyK": "link", "Shift+F3": "case",
+	"Mod+KeyM": "newSlide", "Mod+KeyS": "save", "Mod+Shift+KeyS": "saveAs",
+	"Mod+KeyF": "find", "Mod+KeyH": "replace", "Alt+Equal": "equation", "Mod+KeyV": "paste",
+	"Mod+KeyZ": "undo", "Mod+Shift+KeyZ": "redo", "Mod+KeyY": "redo",
+} as const;
+const canvasKeys = {
+	"Mod+KeyC": "copy", "Mod+KeyX": "cut", "Mod+KeyD": "duplicate", "Mod+KeyA": "selectAll",
+	"Mod+Shift+KeyD": "duplicateSlide", "Mod+KeyG": "group", "Mod+Shift+KeyG": "ungroup",
+	"Mod+Shift+BracketRight": "forward", "Mod+Shift+BracketLeft": "backward",
+	"Alt+ArrowLeft": "rotateLeft", "Alt+ArrowRight": "rotateRight",
+	F2: "editText", F5: "present", "Shift+F5": "presentCurrent",
+	"Alt+F10": "selectionPane", "Alt+F9": "guides", "Mod+Alt+KeyV": "pasteSpecial",
+	"Mod+Alt+KeyO": "fit", "Mod+Digit0": "fit", "Mod+NumpadAdd": "zoomIn",
+	"Mod+Minus": "zoomOut", "Mod+NumpadSubtract": "zoomOut",
+} as const;
+
+export function pptShortcut(event: KeyboardEvent, editing: boolean, textTarget: boolean) {
+	if (event.isComposing || event.keyCode === 229 || (event.ctrlKey && event.metaKey)) return;
+	const chord = (event.ctrlKey || event.metaKey ? "Mod+" : "") +
+		(event.altKey ? "Alt+" : "") + (event.shiftKey ? "Shift+" : "") + event.code;
+	if (!editing && !textTarget && (chord === "Mod+Equal" || chord === "Mod+Shift+Equal")) return "zoomIn";
+	if (Object.prototype.hasOwnProperty.call(textKeys, chord)) return textKeys[chord as keyof typeof textKeys];
+	if (!Object.prototype.hasOwnProperty.call(canvasKeys, chord)) return;
+	const action = canvasKeys[chord as keyof typeof canvasKeys];
+	if (!editing || ["present", "presentCurrent", "zoomIn", "zoomOut", "fit"].includes(action)) return action;
+}
+
+export function saveAsPath(original: string, name: string): string | null {
+	const title = name.trim().replace(/\.pptx$/i, "");
+	if (!title || /[\\/:*?"<>|\x00-\x1f]|[. ]$/.test(title) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(title)) return null;
+	const path = original.slice(0, original.lastIndexOf("/") + 1) + (/\.pptx$/i.test(name.trim()) ? name.trim() : title + ".pptx");
+	return path.toLowerCase() === original.toLowerCase() ? null : path;
+}
+
+export function toggleSlideHidden(ctx: CommandContext): boolean {
+	if (!ctx.policy.edit) return false;
+	const paths = ctx.slidePaths ?? [ctx.slide.partPath];
+	return ctx.editor.transact("Toggle hidden slide", [...paths], () => {
+		for (const path of paths) {
+			const root = ctx.pkg.xml(path)!.documentElement;
+			if (ctx.slide.hidden) root.removeAttribute("show");
+			else root.setAttribute("show", "0");
+		}
+		return true;
+	});
+}
+
+/** Cell clipboard operations never fall through to cutting the table shape. */
+export function selectedCells(ctx: CommandContext) {
+	const sel = ctx.tableSelection, range = sel?.cells;
+	const shape = selectedShapes(ctx).find(s => s.id === sel?.shapeId);
+	if (!range || shape?.kind !== "table") return [];
+	return shape.table.rows.slice(range.r0, range.r1 + 1).map(row => row.cells.slice(range.c0, range.c1 + 1));
+}
+
+export function writeCellText(ctx: CommandContext, text: string): boolean {
+	if (!ctx.policy.edit) return false;
+	const cells = selectedCells(ctx);
+	const lines = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map(line => line.split("\t"));
+	const fill = lines.length === 1 && lines[0].length === 1;
+	if (!cells.length || lines.length > cells.length || lines.some((line, r) => line.length > cells[r].length)) return false;
+	return ctx.editor.transact("Change cell text", [ctx.slide.partPath], () => {
+		cells.forEach((row, r) => row.forEach((cell, c) => {
+			const value = fill ? lines[0][0] : lines[r]?.[c];
+			if (cell.merged || value === undefined || !cell.text?.source) return;
+			const runs = cell.text.paragraphs.flatMap(p => p.runs).map(run => run.source)
+				.filter((el): el is Element => el?.localName === "r");
+			if (!runs.length && value) {
+				const p = child(cell.text.source, "p");
+				if (!p) return;
+				const run = aEl(p.ownerDocument, "r");
+				p.insertBefore(run, child(p, "endParaRPr"));
+				runs.push(run);
+			}
+			runs.forEach((el, i) => setRunText(el, i === 0 ? value : ""));
+		}));
+		return true;
+	});
+}
+
+export function cycleCase(text: string): string {
+	const lower = text.toLowerCase();
+	if (text !== lower) return text === text.toUpperCase() ? lower : text.toUpperCase();
+	return lower.replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, prefix, letter) => prefix + letter.toUpperCase());
+}
+
+export function changeCase(ctx: CommandContext): boolean {
+	if (!ctx.policy.edit) return false;
+	const box = ctx.textEditor?.formatBox;
+	const selection = currentTextSelection(box ?? null, true);
+	if (box && !selection) return false;
+	const bodies = selectedShapes(ctx).flatMap(shape => shape.kind === "shape" ? [shape.text] :
+		shape.kind === "table" ? selectedCells(ctx).flat().filter(cell => !cell.merged).map(cell => cell.text) : []);
+	const ranges = selection?.runs ?? bodies.flatMap(body => body?.paragraphs.flatMap(p =>
+		p.runs.map(run => ({ run, start: 0, end: run.text.length }))) ?? []);
+	const targets = ranges.filter(({ run }) => run.source?.localName === "r");
+	const text = targets.map(({ run, start, end }) => run.text.slice(start, end)).join("");
+	const next = cycleCase(text);
+	if (text === next || text.length !== next.length) return false;
+	return ctx.editor.transact("Change case", [ctx.slide.partPath], () => {
+		let at = 0;
+		for (const { run, start, end } of targets) {
+			const value = run.text.slice(0, start) + next.slice(at, at + end - start) + run.text.slice(end);
+			if (value !== run.text) setRunText(run.source!, value);
+			at += end - start;
+		}
+		return true;
+	});
+}
 
 export interface CommandContext {
+	textEditor?: import("./EditController").EditController;
+	beginDraw?: (tool: import("./insertCommands").DrawingTool) => boolean;
 	policy: OfficePolicy;
 	notify?: (message: string) => void;
 	editor: DeckEditor;
 	pkg: PptxPackage;
 	deck: Deck;
 	slide: Slide;
+	slidePaths?: readonly string[];
 	selection: Selection;
+	tableSelection?: TableSelection;
 }
 
 /** The selected shapes, in z-order, with their resolved frames. */
@@ -68,7 +192,7 @@ export function deleteSelection(ctx: CommandContext): boolean {
 
 export { clearClipboard } from "../clipboard/system";
 
-export function copySelection(ctx: Pick<CommandContext, "pkg" | "slide" | "selection" | "policy">): boolean {
+export function copySelection(ctx: Pick<CommandContext, "pkg" | "slide" | "selection" | "policy" | "slidePaths">): boolean {
 	if (!ctx.policy?.copy) return false;
 	const data = encodeSelection(ctx);
 	if (!data) return false;
@@ -78,7 +202,7 @@ export function copySelection(ctx: Pick<CommandContext, "pkg" | "slide" | "selec
 
 export function cutSelection(ctx: CommandContext): boolean {
 	if (!ctx.policy?.edit) return false;
-	if (ctx.selection.isEmpty && ctx.deck.slides.length <= 1) return false;
+	if (ctx.selection.isEmpty && ctx.deck.slides.length <= (ctx.slidePaths?.length ?? 1)) return false;
 	const data = encodeSelection(ctx);
 	if (!data) return false;
 	if (!writeClipboard(data) && !ctx.policy.cache) {

@@ -1,5 +1,6 @@
 import { rasteriseSlide } from "../export/png";
-import type { Slide } from "../pptx/types";
+import { EMU_PER_PX, type Slide } from "../pptx/types";
+import { cssColor } from "./html";
 import { buildTable, buildTextBox } from "../ooxml/insert";
 import { a, child } from "../ooxml/tree";
 import { mergeCells, rowCells, tableOf, tableRows } from "../ooxml/table";
@@ -12,7 +13,34 @@ import { importSlides } from "./importSlides";
 import type { PasteData } from "./system";
 
 type Table = NonNullable<PasteData["table"]>;
-function pasteTable(ctx: CommandContext, { rows }: Table): boolean {
+function borders(props: Element, styles: Record<string, string>): void {
+	const doc = props.ownerDocument;
+	for (const [edge, name] of [["left","lnL"],["right","lnR"],["top","lnT"],["bottom","lnB"]]) {
+		const line = child(props, name)!;
+		const border = styles["border-" + edge] ?? styles.border ?? "none";
+		const [width, pattern, ...ink] = border.split(/\s+/);
+		const px = width === "thin" ? 1 : width === "medium" ? 3 : width === "thick" ? 5
+			: parseFloat(width) * (/pt$/i.test(width) ? 4 / 3 : 1);
+		if (!(px > 0) || !Number.isFinite(px) || !pattern || /^(none|hidden)$/i.test(pattern)) {
+			line.replaceChildren(a(doc, "noFill"));
+			continue;
+		}
+		line.setAttribute("w", String(Math.min(20116800, Math.round(px * EMU_PER_PX))));
+		const color = cssColor(ink.join(" "));
+		const fill = a(doc, "solidFill"), clr = a(doc, color ? "srgbClr" : "schemeClr");
+		clr.setAttribute("val", color ? color.slice(1).toUpperCase() : "tx1");
+		fill.append(clr);
+		line.replaceChildren(fill);
+		if (pattern === "double") line.setAttribute("cmpd", "dbl");
+		if (pattern === "dotted" || pattern.includes("dash")) {
+			const dash = a(doc, "prstDash");
+			dash.setAttribute("val", pattern === "dotted" ? "dot" : pattern === "dashed" ? "dash" : "dashDot");
+			line.append(dash);
+		}
+	}
+}
+
+function pasteTable(ctx: CommandContext, { rows, widths, heights, styles }: Table): boolean {
 	const occupied: number[] = [];
 	const cells = rows.flatMap((row, r) => {
 		let c = 0;
@@ -26,24 +54,46 @@ function pasteTable(ctx: CommandContext, { rows }: Table): boolean {
 		});
 	});
 	const frame = defaultFrame(ctx, 0.7, Math.min(0.75, 0.09 * rows.length));
+	const dimensions = (values: (number | null)[], count: number, fallback: number) =>
+		Array.from({ length: count }, (_, i) => Math.round(Math.min(values[i] ?? fallback / count, 100000) * EMU_PER_PX));
+	const cols = dimensions(widths, occupied.length, frame.w);
+	const lines = dimensions(heights, rows.length, frame.h);
+	frame.w = cols.reduce((a,b) => a + b, 0) / EMU_PER_PX;
+	frame.h = lines.reduce((a,b) => a + b, 0) / EMU_PER_PX;
+	frame.x = (ctx.deck.width - frame.w) / 2;
+	frame.y = (ctx.deck.height - frame.h) / 2;
 	return insert(ctx, "표 붙여넣기", tree => {
 		const shape = buildTable(tree, frame, rows.length, occupied.length);
 		const table = tableOf(shape)!;
-		const grid = tableRows(table).map(rowCells);
+		table.querySelectorAll("gridCol").forEach((col,i) => col.setAttribute("w", String(cols[i])));
+		const grid = tableRows(table).map((tr,i) => {
+			tr.setAttribute("h", String(lines[i]));
+			return rowCells(tr);
+		});
 		const doc = tree.ownerDocument;
 		for (const { r, c, cell } of cells) {
 			const tc = grid[r][c];
 			const props = child(tc, "tcPr")!;
+			const style = styles[r][c] ?? {};
+			const vertical = style["vertical-align"];
+			props.setAttribute("anchor", vertical === "top" ? "t" : vertical === "bottom" ? "b" : "ctr");
+			borders(props, style);
 			const para = child(child(tc, "txBody"), "p")!;
 			const fill = a(doc, "solidFill"), color = a(doc, cell.fill ? "srgbClr" : "schemeClr");
 			color.setAttribute("val", cell.fill?.slice(1).toUpperCase() ?? "lt1");
 			fill.append(color);
 			child(props, "solidFill")!.replaceWith(fill);
-			child(para, "pPr")!.setAttribute("algn", cell.align === "center" ? "ctr" : cell.align === "right" ? "r" : "l");
+			child(para, "pPr")!.setAttribute("algn", cell.align === "center" ? "ctr" : cell.align === "right" ? "r" : cell.align === "justify" ? "just" : "l");
 			const run = a(doc, "r"), text = a(doc, "t");
 			text.textContent = cell.text;
 			run.append(text);
-			applyRunPatch(run, { bold: cell.bold, color: cell.color, size: 14 });
+			const size = style["font-size"];
+			const pt = parseFloat(size) * (/px$/i.test(size) ? 0.75 : 1);
+			applyRunPatch(run, { bold: cell.bold, color: cell.color, size: pt > 0 ? Math.min(4000, pt) : 14,
+				font: style["font-family"]?.split(",")[0].trim().replace(/^["']|["']$/g, ""),
+				italic: /italic|oblique/i.test(style["font-style"]),
+				underline: /underline/i.test(style["text-decoration"] ?? style["text-decoration-line"]),
+			});
 			para.insertBefore(run, child(para, "endParaRPr"));
 			if (cell.rowSpan > 1 || cell.colSpan > 1) mergeCells(table, {
 				r0: r, c0: c, r1: Math.min(rows.length, r + cell.rowSpan) - 1, c1: c + cell.colSpan - 1,

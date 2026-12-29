@@ -23,6 +23,7 @@ const HIT_TOLERANCE = 4;
  * is why they live outside the shape editor entirely.
  */
 export class GuideController {
+	visible = true;
 	private guides: Guide[] = [];
 	private slideEl: HTMLElement | null = null;
 	private layer: HTMLElement | null = null;
@@ -50,6 +51,7 @@ export class GuideController {
 
 	/** Guide positions in the form the shape editor snaps against. */
 	snapTargets(): { xs: number[]; ys: number[] } {
+		if (!this.visible) return { xs: [], ys: [] };
 		return {
 			xs: this.guides.filter((g) => g.orientation === "vert").map((g) => g.position),
 			ys: this.guides.filter((g) => g.orientation === "horz").map((g) => g.position),
@@ -65,6 +67,7 @@ export class GuideController {
 	/** Start dragging a new guide out of a ruler. */
 	beginFromRuler(event: PointerEvent, orientation: Guide["orientation"], position: number): void {
 		if (!this.options.isEnabled()) return;
+		this.visible = true;
 		this.guides.push({ orientation, position });
 		this.drag = {
 			pointerId: event.pointerId,
@@ -79,7 +82,7 @@ export class GuideController {
 
 	/** Pointer-down inside the slide; returns true when it grabbed a guide. */
 	tryGrab(event: PointerEvent): boolean {
-		if (!this.options.isEnabled() || !this.slideEl) return false;
+		if (!this.visible || !this.options.isEnabled() || !this.slideEl) return false;
 		const point = this.toSlide(event);
 		if (!point) return false;
 		const tolerance = HIT_TOLERANCE / Math.max(this.options.getScale(), 0.05);
@@ -177,6 +180,7 @@ export class GuideController {
 		}
 		const layer = this.layer;
 		layer.empty();
+		if (!this.visible) return;
 
 		const scale = Math.max(this.options.getScale(), 0.05);
 		const thickness = 1 / scale;
@@ -206,6 +210,7 @@ export class GuideController {
 
 	/** Add a guide down the middle of the slide, for the menu command. */
 	addCentre(orientation: Guide["orientation"]): void {
+		this.visible = true;
 		const { width, height } = this.options.getSlideSize();
 		this.guides.push({
 			orientation,

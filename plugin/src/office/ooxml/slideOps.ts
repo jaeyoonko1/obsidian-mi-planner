@@ -56,7 +56,7 @@ export function nextNotesSlidePath(pkg: PptxPackage): string {
 	return `ppt/notesSlides/notesSlide${nextPartNumber(pkg, /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/)}.xml`;
 }
 
-function nextPartNumber(pkg: PptxPackage, pattern: RegExp): number {
+export function nextPartNumber(pkg: PptxPackage, pattern: RegExp): number {
 	let max = 0;
 	for (const path of pkg.partPaths()) {
 		const match = pattern.exec(path);

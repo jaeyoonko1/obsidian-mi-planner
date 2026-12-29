@@ -1,4 +1,4 @@
-import type { ChartGroup, ChartKind, ChartModel, ChartSeries } from "../pptx/chart";
+import type { ChartGroup, ChartKind, ChartModel, ChartScale, ChartSeries } from "../pptx/chart";
 import { t } from "../i18n";
 import type { ChartShape } from "../pptx/types";
 
@@ -18,6 +18,17 @@ const FAINT_TEXT = "rgba(0,0,0,0.55)";
  * other.
  */
 export function renderChart(shape: ChartShape): SVGElement {
+	try {
+		return drawChart(shape);
+	} catch (error) {
+		if (!(error instanceof InvalidScale)) throw error;
+		return drawChart({ ...shape, chart: { ...shape.chart, unsupported: true } });
+	}
+}
+
+class InvalidScale extends Error {}
+
+function drawChart(shape: ChartShape): SVGElement {
 	// Types that cannot share axes — a pie beside columns — are drawn as the
 	// first of them, which is what the chart is laid out around.
 	const combination = isCombination(shape.chart);
@@ -34,6 +45,12 @@ export function renderChart(shape: ChartShape): SVGElement {
 	if (chart.fontFamily) svg.setAttribute("font-family", chart.fontFamily);
 	const font = Math.max(chart.valueFont ?? 0, chart.categoryFont ?? 0, chart.legendFont ?? 0) ||
 		clamp(Math.min(width, height) / 24, 8, 16);
+	if (chart.unsupported || chart.empty && !chart.tooLarge) {
+		text(svg, width / 2, height / 2, "이 차트는 PowerPoint에서 확인하세요.", {
+			size: Math.min(font, width / 22), anchor: "middle", fill: TEXT_COLOUR,
+		});
+		return svg;
+	}
 	const layout = layoutRegions(chart, width, height, font);
 
 	if (chart.title) {
@@ -137,15 +154,15 @@ function combinationTicks(chart: ChartModel): { primary: AxisTicks; secondary: A
 	const side = (secondary: boolean): AxisTicks | null => {
 		const groups = chart.groups.filter((group) => group.secondary === secondary);
 		if (groups.length === 0) return null;
-		let min = 0;
-		let max = 0;
+		let min = Infinity;
+		let max = -Infinity;
 		for (const group of groups) {
 			const range = groupRange(chart, group);
 			min = Math.min(min, range.min);
 			max = Math.max(max, range.max);
 		}
 		return {
-			ticks: ticksFor({ min, max }),
+			ticks: ticksFor({ min, max }, secondary ? chart.secondaryScale : chart.valueScale),
 			format: secondary ? chart.secondaryFormat : chart.valueFormat,
 			fontSize: secondary ? chart.secondaryFont : chart.valueFont,
 			percent: groups.every((group) => group.percentStacked),
@@ -304,8 +321,8 @@ function valueRange(chart: ChartModel): { min: number; max: number } {
 function groupRange(chart: ChartModel, group: ChartGroup): { min: number; max: number } {
 	if (group.percentStacked) return { min: 0, max: 1 };
 	const members = group.series.map((index) => chart.series[index]);
-	let min = 0;
-	let max = 0;
+	let min = group.stacked ? 0 : Infinity;
+	let max = group.stacked ? 0 : -Infinity;
 	if (group.stacked) {
 		const length = Math.max(...members.map((s) => s.values.length), 0);
 		for (let i = 0; i < length; i++) {
@@ -328,42 +345,49 @@ function groupRange(chart: ChartModel, group: ChartGroup): { min: number; max: n
 			}
 		}
 	}
-	if (min === 0 && max === 0) return { min: 0, max: 1 };
+	if (!Number.isFinite(min) || (min === 0 && max === 0)) return { min: 0, max: 1 };
 	return { min, max };
 }
 
 /** Round tick values, chosen so the axis reads in human numbers. */
 function valueTicks(chart: ChartModel): number[] {
-	return ticksFor(valueRange(chart));
+	return ticksFor(valueRange(chart), chart.valueScale, chart.percentStacked);
 }
 
-function ticksFor({ min, max }: { min: number; max: number }): number[] {
-	const span = max - min || 1;
-	const rough = span / 4;
+function ticksFor({ min, max }: { min: number; max: number }, scale: ChartScale = {}, percent = false): number[] {
+	if (min === 0 && max === 0) max = 1;
+	// Keep zero unless the values occupy a narrow band. Leave headroom above peaks.
+	if (min >= 0 && min <= max * 5 / 6) min = 0;
+	if (max <= 0 && max >= min * 5 / 6) max = 0;
+	min = scale.min ?? min;
+	max = scale.max ?? max;
+	const span = max - min || Math.abs(max) * 0.2 || 1;
+	const rough = span / 6;
 	const magnitude = 10 ** Math.floor(Math.log10(rough));
-	const normalised = rough / magnitude;
-	const step = (normalised >= 5 ? 10 : normalised >= 2.5 ? 5 : normalised >= 1.5 ? 2 : 1) * magnitude;
-
-	const start = Math.floor(min / step) * step;
-	const end = Math.ceil(max / step) * step;
-	const ticks: number[] = [];
-	for (let v = start; v <= end + step / 1000; v += step) {
-		ticks.push(Math.abs(v) < step / 1000 ? 0 : v);
-	}
+	const unit = rough / magnitude;
+	const step = scale.majorUnit ?? (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * magnitude;
+	const pad = percent ? 0 : span * 0.05;
+	const start = scale.min ?? Math.floor((min - (min ? pad : 0)) / step) * step;
+	const end = scale.max ?? Math.ceil((max + (max ? pad : 0)) / step) * step;
+	const count = (end - start) / step;
+	// Never loop by repeatedly adding a possibly sub-ULP increment from XML.
+	if (!Number.isFinite(count) || count > 1000 || count <= 0) throw new InvalidScale();
+	const ticks = Array.from({ length: Math.floor(count + 1e-10) + 1 }, (_, i) =>
+		i === 0 ? start : Number((start + i * step).toPrecision(14)));
+	if (count - Math.floor(count + 1e-10) > 1e-10) ticks.push(end);
+	else ticks[ticks.length - 1] = end;
+	if (ticks.length < 2 || ticks.some((v,i) => i > 0 && v <= ticks[i - 1])) throw new InvalidScale();
 	return ticks;
 }
 
 function formatTick(value: number): string {
-	const abs = Math.abs(value);
-	if (abs >= 1_000_000) return `${trim(value / 1_000_000)}M`;
-	if (abs >= 1000) return `${trim(value / 1000)}k`;
-	if (abs > 0 && abs < 1) return trim(value, 2);
-	return trim(value);
+	return String(Number(value.toPrecision(14)));
 }
 
-function trim(value: number, digits = 1): string {
-	const rounded = Number(value.toFixed(digits));
-	return String(rounded);
+function dataLabel(svg: SVGElement, series: ChartSeries, value: number, x: number, y: number, font: number): void {
+	if (series.labelFormat === undefined) return;
+	text(svg, x, y - font * 0.45, formattedTick(value, series.labelFormat, false),
+		{ size: font * 0.9, anchor: "middle", fill: TEXT_COLOUR });
 }
 
 // ------------------------------------------------------------ cartesian
@@ -420,6 +444,14 @@ function formatValue(chart: ChartModel, value: number): string {
 function formattedTick(value: number, format: string | undefined, percent: boolean): string {
 	const sections = format?.split(";", 3);
 	const mask = sections?.[value < 0 ? 1 : value === 0 ? 2 : 0] ?? sections?.[0];
+	const literal = mask && /^([^"]+)"([^"]*)"$/.exec(mask);
+	if (literal) return formattedTick(value, literal[1], percent) + literal[2];
+	const scientific = mask && /^0(?:\.(0{1,15}))?E([+-])(0{1,4})$/i.exec(mask);
+	if (scientific) {
+		const [mantissa, exponent] = value.toExponential(scientific[1]?.length ?? 0).split("e");
+		const sign = Number(exponent) < 0 ? "-" : scientific[2] === "+" ? "+" : "";
+		return mantissa + "E" + sign + String(Math.abs(Number(exponent))).padStart(scientific[3].length, "0");
+	}
 	const match = mask && /^(\()?([+-]?)(#,##)?0(?:\.(0{0,15})(#{0,15}))?(%?)(\)?)$/.exec(mask);
 	if (!match) return percent ? `${Math.round(value * 100)}%` : formatTick(value);
 	const [, open, sign, grouping, fixed = "", optional = "", suffix, close] = match;
@@ -495,6 +527,9 @@ function drawBarSeries(
 				to = axes.toValue(value);
 			}
 
+			const limit = (v: number) => horizontal ? clamp(v, plot.x, plot.x + plot.w) : clamp(v, plot.y, plot.y + plot.h);
+			from = limit(from);
+			to = limit(to);
 			const offset = group.stacked ? 0 : s * barWidth;
 			const rect = document.createElementNS(SVG, "rect");
 			if (horizontal) {
@@ -510,6 +545,8 @@ function drawBarSeries(
 			}
 			rect.setAttribute("fill", seriesColour(chart, series, group.series[s]));
 			svg.appendChild(rect);
+			const centre = bandStart + offset + barWidth * 0.43;
+			dataLabel(svg, series, series.values[c]!, horizontal ? to : centre, horizontal ? centre : to, chart.valueFont ?? 12);
 		});
 	}
 }
@@ -627,7 +664,9 @@ function drawLineSeries(
 				flush();
 				continue;
 			}
+			if (value < axes.ticks[0] || value > axes.ticks[axes.ticks.length - 1]) { flush(); continue; }
 			run.push({ x: x(i), y: axes.toValue(value) });
+			dataLabel(svg, series, value, x(i), axes.toValue(value), font);
 		}
 		flush();
 	});
@@ -636,26 +675,36 @@ function drawLineSeries(
 // -------------------------------------------------------------- scatter
 
 function drawScatter(svg: SVGElement, chart: ChartModel, layout: Layout, font: number): void {
-	// Scatter x values arrive as category strings; when they are numbers, plot
-	// them properly, and otherwise fall back to evenly spaced points.
-	const xs = chart.categories.map((c) => Number(c));
-	if (xs.some((v) => !Number.isFinite(v))) {
-		drawLines(svg, chart, layout, font, false);
-		return;
-	}
-
 	const { plot } = layout;
 	const axes = drawCartesianFrame(svg, chart, layout, font, false);
-	const xMin = Math.min(...xs);
-	const xMax = Math.max(...xs);
-	const xSpan = xMax - xMin || 1;
-
+	let min = Infinity, max = -Infinity, largest = 0;
+	for (const series of chart.series) {
+		series.values.forEach((value, i) => {
+			const x = series.xValues?.[i];
+			if (value == null || x == null) return;
+			min = Math.min(min, x);
+			max = Math.max(max, x);
+			largest = Math.max(largest, series.bubbleSizes?.[i] ?? 0);
+		});
+	}
+	const ticks = ticksFor({ min, max }, chart.xScale);
+	const lo = ticks[0], hi = ticks[ticks.length - 1];
+	const px = (x: number) => plot.x + (x - lo) / (hi - lo) * plot.w;
+	for (const tick of ticks) {
+		text(svg, px(tick), plot.y + plot.h + font * 1.25, formattedTick(tick, chart.xFormat, false),
+			{ size: chart.categoryFont ?? font, anchor: "middle", fill: FAINT_TEXT });
+	}
 	chart.series.forEach((series, s) => {
 		const colour = seriesColour(chart, series, s);
 		series.values.forEach((value, i) => {
-			if (value === null || xs[i] === undefined) return;
-			const px = plot.x + ((xs[i] - xMin) / xSpan) * plot.w;
-			circle(svg, px, axes.toValue(value), Math.max(font * 0.22, 2), colour);
+			const x = series.xValues?.[i];
+			if (value == null || x == null || x < lo || x > hi ||
+				value < axes.ticks[0] || value > axes.ticks[axes.ticks.length - 1]) return;
+			const size = series.bubbleSizes?.[i];
+			const radius = size == null ? Math.max(font * 0.22, 2)
+				: Math.sqrt(size / (largest || 1)) * Math.min(plot.w, plot.h) / 10;
+			circle(svg, px(x), axes.toValue(value), radius, series.pointColors[i] ?? colour);
+			dataLabel(svg, series, value, px(x), axes.toValue(value) - radius, font);
 		});
 	});
 }
@@ -686,6 +735,9 @@ function drawPie(svg: SVGElement, chart: ChartModel, layout: Layout, font: numbe
 				? chart.palette[i % chart.palette.length]
 				: seriesColour(chart, series, i));
 		svg.appendChild(arc(cx, cy, radius, inner, angle, angle + sweep, colour));
+		const mid = angle + sweep / 2;
+		const r = (radius + inner) / 2;
+		dataLabel(svg, series, series.values[i]!, cx + r * Math.cos(mid), cy + r * Math.sin(mid), font);
 		angle += sweep;
 	});
 

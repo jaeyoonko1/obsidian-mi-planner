@@ -18,6 +18,7 @@ import {
 	rotateBy,
 	setFill,
 	setOutline,
+	stepFontSize,
 	textState,
 } from "../edit/formatCommands";
 import type { Selection } from "../edit/Selection";
@@ -44,6 +45,7 @@ export interface ContextToolbarOptions {
 	getViewportEl: () => HTMLElement | null;
 	getScale: () => number;
 	isEditing: () => boolean;
+	rememberTextRange: () => (() => void) | undefined;
 	canCrop: () => boolean;
 	cropActive: () => boolean;
 	toggleCrop: () => void;
@@ -59,22 +61,59 @@ export interface ContextToolbarOptions {
  */
 export class ContextToolbar {
 	private readonly root: HTMLElement;
+	private selectionFrame = 0;
 
 	constructor(private readonly options: ContextToolbarOptions) {
 		this.root = options.host.createDiv({ cls: "pptx-context-toolbar is-hidden" });
 		// Pressing a button must not pull focus off the canvas.
 		this.root.addEventListener("mousedown", (event) => event.preventDefault());
+		this.root.ownerDocument.addEventListener("selectionchange", this.onSelectionChange);
 	}
+
+	private onSelectionChange = (): void => {
+		if (!this.options.isEditing() || this.selectionFrame) return;
+		this.selectionFrame = window.requestAnimationFrame(() => {
+			this.selectionFrame = 0;
+			this.refresh();
+		});
+	};
 
 	refresh(): void {
 		const ctx = this.options.getContext();
 		const shapes = ctx ? selectedShapes(ctx) : [];
-		if (!ctx || shapes.length === 0 || this.options.isEditing()) {
+		if (!ctx || shapes.length === 0) {
 			this.root.addClass("is-hidden");
+			return;
+		}
+		if (this.options.isEditing()) {
+			const box = this.options.getSlideEl()?.querySelector(".is-editing");
+			const selection = this.root.ownerDocument.getSelection();
+			if (!selection?.rangeCount || selection.isCollapsed || !box?.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+				this.root.addClass("is-hidden");
+				return;
+			}
+			const rect = selection.getRangeAt(0).getBoundingClientRect();
+			this.buildText(ctx);
+			this.position(box.closest("table")?.getBoundingClientRect() ?? rect);
 			return;
 		}
 		this.build(ctx, shapes.length);
 		this.position();
+	}
+
+	private buildText(ctx: CommandContext): void {
+		this.root.empty();
+		const state = textState(ctx);
+		for (const style of ["bold", "italic", "underline"] as const) {
+			const label = t(`cmd.${style}`);
+			this.toggleButton(style, label, () => !!state?.[style], () =>
+				this.options.run(c => applyTextFormat(c, { [style]: !textState(c)?.[style] }, label)));
+		}
+		this.separator();
+		this.button("a-arrow-up", "글자 크게", () => this.options.run(c => stepFontSize(c, 1)));
+		this.button("a-arrow-down", "글자 작게", () => this.options.run(c => stepFontSize(c, -1)));
+		this.colourButton("baseline", t("cmd.textColour"), () => state?.color ?? null, color =>
+			this.options.run(c => applyTextFormat(c, { color }, t("cmd.textColour"))));
 	}
 
 	private build(ctx: CommandContext, count: number): void {
@@ -254,7 +293,7 @@ export class ContextToolbar {
 			const menu = new Menu();
 			build(menu);
 			const rect = el.getBoundingClientRect();
-			showOwnedMenu(el.ownerDocument, () => menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 }));
+			showOwnedMenu(el.ownerDocument, () => menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 }), menu);
 		});
 		el.addClass("has-menu");
 	}
@@ -266,13 +305,17 @@ export class ContextToolbar {
 		onChange: (colour: string | null) => void,
 	): void {
 		const el = this.button(icon, tooltip, () => {
+			const restore = this.options.rememberTextRange();
 			openColorPopup(el, {
 				kind: "color",
 				icon,
 				tooltip,
 				allowNone: true,
 				value,
-				onChange,
+				onChange: color => {
+					restore?.();
+					onChange(color);
+				},
 			});
 		});
 		const swatch = el.createDiv({ cls: "pptx-ctx-swatch" });
@@ -287,7 +330,7 @@ export class ContextToolbar {
 	// ----------------------------------------------------------- placement
 
 	/** Sit just above the selection, flipping below it when there is no room. */
-	private position(): void {
+	private position(range?: DOMRect): void {
 		const slideEl = this.options.getSlideEl();
 		const viewport = this.options.getViewportEl();
 		const ctx = this.options.getContext();
@@ -308,9 +351,9 @@ export class ContextToolbar {
 		const top = Math.min(...shapes.map((s) => s.frame.y));
 		const bottom = Math.max(...shapes.map((s) => s.frame.y + s.frame.h));
 
-		const centre = slideRect.left + ((left + right) / 2) * scale;
-		const above = slideRect.top + top * scale;
-		const below = slideRect.top + bottom * scale;
+		const centre = range ? range.left + range.width / 2 : slideRect.left + ((left + right) / 2) * scale;
+		const above = range?.top ?? slideRect.top + top * scale;
+		const below = range?.bottom ?? slideRect.top + bottom * scale;
 
 		const bar = this.root.getBoundingClientRect();
 		const view = viewport.getBoundingClientRect();
@@ -334,6 +377,8 @@ export class ContextToolbar {
 	}
 
 	destroy(): void {
+		this.root.ownerDocument.removeEventListener("selectionchange", this.onSelectionChange);
+		if (this.selectionFrame) window.cancelAnimationFrame(this.selectionFrame);
 		this.root.detach();
 	}
 }

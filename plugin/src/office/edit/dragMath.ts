@@ -7,7 +7,7 @@
  * wrong until someone notices a box has crept. Keeping them here means they can
  * be tested against numbers rather than against a gesture.
  */
-import type { Frame, Shape } from "../pptx/types";
+import { EMU_PER_PX, type Crop, type Frame, type Shape } from "../pptx/types";
 
 export type HandleId = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
@@ -43,12 +43,14 @@ export function rotatedResize(
 	dx: number,
 	dy: number,
 	keepAspect: boolean,
+	centered = false,
 ): Frame {
 	const theta = (start.rot * Math.PI) / 180;
 	const cos = Math.cos(theta);
 	const sin = Math.sin(theta);
-	const localDx = dx * cos + dy * sin;
-	const localDy = -dx * sin + dy * cos;
+	const factor = centered ? 2 : 1;
+	const localDx = (dx * cos + dy * sin) * factor;
+	const localDy = (-dx * sin + dy * cos) * factor;
 
 	const movesLeft = handle.fx === 0;
 	const movesRight = handle.fx === 1;
@@ -57,13 +59,16 @@ export function rotatedResize(
 
 	let w = start.w + (movesRight ? localDx : movesLeft ? -localDx : 0);
 	let h = start.h + (movesBottom ? localDy : movesTop ? -localDy : 0);
-	if (keepAspect && movesLeft !== movesRight && movesTop !== movesBottom && start.h > 0) {
+	if (keepAspect && movesLeft !== movesRight && movesTop !== movesBottom && start.w > 0 && start.h > 0) {
 		const ratio = start.w / start.h;
-		if (Math.abs(w - start.w) > Math.abs(h - start.h)) h = w / ratio;
-		else w = h * ratio;
+		if (Math.abs(w - start.w) <= Math.abs(h - start.h)) w = h * ratio;
+		w = Math.max(w, MIN_SIZE, MIN_SIZE * ratio);
+		h = w / ratio;
 	}
 	w = Math.max(MIN_SIZE, w);
 	h = Math.max(MIN_SIZE, h);
+
+	if (centered) return {...start, x:start.x + (start.w-w)/2, y:start.y + (start.h-h)/2, w, h};
 
 	const anchorX = movesLeft ? 1 : 0;
 	const anchorY = movesTop ? 1 : 0;
@@ -119,4 +124,88 @@ export function bestSnap(
 		}
 	}
 	return best;
+}
+
+export function moveOffset(
+	bounds: Frame, dx: number, dy: number, guides: { xs: number[]; ys: number[] },
+	threshold: number, shift: boolean,
+) {
+	const horizontal = Math.abs(dx) >= Math.abs(dy);
+	const lockX = shift && !horizontal;
+	const lockY = shift && horizontal;
+	const x = bounds.x + dx, y = bounds.y + dy;
+	const snap = threshold > 0 && (dx !== 0 || dy !== 0);
+	const sx = snap && !lockX && bestSnap([x, x + bounds.w / 2, x + bounds.w], guides.xs, threshold);
+	const sy = snap && !lockY && bestSnap([y, y + bounds.h / 2, y + bounds.h], guides.ys, threshold);
+	return {
+		dx: lockX ? 0 : dx + (sx ? sx.delta : 0),
+		dy: lockY ? 0 : dy + (sy ? sy.delta : 0),
+		xs: sx ? [sx.guide] : [], ys: sy ? [sy.guide] : [],
+	};
+}
+
+export interface Point { x: number; y: number }
+
+export function drawnFrame(a: Point, b: Point, shift: boolean, line: boolean) {
+	let dx = b.x - a.x, dy = b.y - a.y;
+	if (shift) {
+		const size = Math.max(Math.abs(dx), Math.abs(dy));
+		const limit = line ? size * Math.tan(Math.PI / 8) : 0;
+		dx = Math.abs(dx) < limit ? 0 : dx < 0 ? -size : size;
+		dy = Math.abs(dy) < limit ? 0 : dy < 0 ? -size : size;
+	}
+	return { x: a.x + Math.min(0, dx), y: a.y + Math.min(0, dy),
+		w: Math.abs(dx), h: Math.abs(dy) };
+}
+
+export function nudgeStep(fine: boolean): number {
+	return fine ? 1 : 72000 / EMU_PER_PX;
+}
+
+export function pictureHeight(width: number, naturalW: number, naturalH: number, crop: Crop | null): number {
+	const visibleW = crop ? 1 - crop.l - crop.r : 1;
+	const visibleH = crop ? 1 - crop.t - crop.b : 1;
+	return width * naturalH * visibleH / (naturalW * visibleW);
+}
+
+export function contained(f: Frame, box: Pick<Frame, "x"|"y"|"w"|"h">): boolean {
+	const radians = f.rot * Math.PI / 180;
+	const c = Math.abs(Math.cos(radians)), s = Math.abs(Math.sin(radians));
+	const halfW = (f.w * c + f.h * s) / 2, halfH = (f.w * s + f.h * c) / 2;
+	const x = f.x + f.w / 2, y = f.y + f.h / 2;
+	return x - halfW >= box.x - 1e-8 && x + halfW <= box.x + box.w + 1e-8 &&
+		y - halfH >= box.y - 1e-8 && y + halfH <= box.y + box.h + 1e-8;
+}
+
+function rotatePoint(f: Frame, x: number, y: number): Point {
+	const angle = f.rot * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+	if (f.flipH) x = -x;
+	if (f.flipV) y = -y;
+	return {x:f.x + f.w / 2 + x*c - y*s, y:f.y + f.h / 2 + x*s + y*c};
+}
+
+/** DrawingML rectangle indices run counter-clockwise from the top. */
+export function connectionSites(f: Frame): Point[] {
+	return [rotatePoint(f,0,-f.h/2), rotatePoint(f,-f.w/2,0),
+		rotatePoint(f,0,f.h/2), rotatePoint(f,f.w/2,0)];
+}
+
+export function lineEndpoints(f: Frame): [Point,Point] {
+	return [rotatePoint(f,-f.w/2,-f.h/2), rotatePoint(f,f.w/2,f.h/2)];
+}
+
+export function lineFrame(a: Point, b: Point, rot: number): Frame {
+	const angle = rot * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+	const dx = (b.x-a.x)*c + (b.y-a.y)*s, dy = (b.y-a.y)*c - (b.x-a.x)*s;
+	const w = Math.abs(dx), h = Math.abs(dy);
+	return {x:(a.x+b.x-w)/2, y:(a.y+b.y-h)/2, w, h, rot, flipH:dx < 0, flipV:dy < 0};
+}
+
+/** Keep the original anchor for freeform shapes whose connection indices are custom. */
+export function mappedAnchor(point: Point, from: Frame, to: Frame): Point {
+	const angle = from.rot * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+	const dx = point.x - from.x - from.w/2, dy = point.y - from.y - from.h/2;
+	const x = (dx*c + dy*s) * (from.flipH ? -1 : 1);
+	const y = (dy*c - dx*s) * (from.flipV ? -1 : 1);
+	return rotatePoint(to, from.w ? x*to.w/from.w : x, from.h ? y*to.h/from.h : y);
 }

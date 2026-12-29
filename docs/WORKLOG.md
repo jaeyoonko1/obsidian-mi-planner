@@ -1,5 +1,15 @@
 # 작업 기록
 
+## 2026-12-30 · WP-72 · PPT 편집기 다섯 묶음 통합
+
+- 0.8.9와 B가 있는 작업 폴더에 공통 조상 `3185a400`을 기준으로 A, D, E, C 순으로 파일별 세 방향 병합을 했다. 버전과 릴리스 문서는 유지했다.
+- `plugin/src/office/`의 키 처리는 `view/PptxView.ts`에서 축소판, 입력, 도형별로 나눴다. `edit/formatCommands.ts`와 `edit/EditController.ts`에서 첨자, 서식 복사, 링크와 붙여넣기의 적용 범위와 이력을 통일했다. `ui/Ribbon.ts`와 `ui/tabs.ts`에서 커서 상태와 직접 입력을 연결했다. 다중 슬라이드 메뉴, 그리기, 그림 교체, 차트·발표와 Excel 붙여넣기를 합쳤다.
+- `plugin/test/office/ppt-merge.test.ts`에 셀 편집 이력, 아래 첨자, 포커스별 복제·삭제, 새 텍스트 상자 입력·취소 시험을 넣었다. `plugin/styles/office.css`에서 미니 도구 여백이 드래그를 가로채던 문제와 링크 입력창에서 Enter가 본문에 들어가던 문제도 고쳤다.
+- 검증은 `plugin`에서 `npx tsc`, `npm test` 690 통과·0 실패·3 건너뜀, `npm run build` 통과. PPT Chromium 내부 237건 통과. 격리 Obsidian 1.13.7에서 `qa/ppt-{keys,text,canvas,slides,paste}.spec.ts`의 시스템 클립보드 제외 17건은 수정 후 재검사까지 통과했다. GPU 프로세스 시작 오류로 시험에서만 `--in-process-gpu`를 사용했다. 클립보드 3건은 메모리 대역으로 통과했다.
+- 통합 뒤 직접 눌러 보며 고친 것: 새 노트 마스터가 슬라이드 마스터와 테마 파일을 함께 써서 PowerPoint가 파일을 못 열던 문제(테마를 따로 둔다), 메뉴를 `Esc`로 닫으면 도형 선택까지 풀리던 문제, 다크 테마에서 새 텍스트 상자의 글자가 흐리게 보이던 문제, 입력 중 `F5`, 글꼴 목록에 다른 문자권 테마 글꼴이 섞이던 문제, 글꼴 칸과 표 칸의 겹친 테두리.
+- 기능별로 저장한 합성 PPTX 28개를 이 PC의 PowerPoint 16.0에서 창 없이 열어 모두 열리는 것을 확인했다. 붙여넣기 파일은 메모리 대역 클립보드로 만들었다.
+- [화면](../qa/screens/WP-72/)에 묶음별 원본과 통합본(`obsidian-*`)을 구분해 뒀다. 실제 Windows 클립보드, 물리 한글 자판과 PowerPoint·Excel 왕복은 미실행이다.
+
 ## 2026-12-30 · WP-71 · 0.8.9 Ctrl+휠 확대와 언급한 곳 위치
 
 - `util/wheelZoom.ts`가 MI 화면의 Ctrl+휠을 Obsidian의 `window:zoom-in`·`window:zoom-out`으로 보낸다. HTML 페이지는 `htmlFrame.ts`가 전달한다. Obsidian에 원래 크기 단축키가 없어 `Ctrl+0`을 더했다. PPT 뷰어는 건드리지 않는다.

@@ -4,6 +4,7 @@ import type { EditController } from "../edit/EditController";
 import type { ShapeEditor } from "../edit/ShapeEditor";
 import type { PptxPackage } from "../pptx/package";
 import type { Deck } from "../pptx/types";
+import { speakerNotes } from "../edit/slideCommands";
 import { renderSlide } from "./renderSlide";
 
 export interface DeckViewerOptions {
@@ -15,6 +16,8 @@ export interface DeckViewerOptions {
 	onFirstLayout?: () => void;
 	showThumbnails: boolean;
 	showNotes: boolean;
+	onNotesInput?: () => void;
+	onNotesCommit?: (value: string) => boolean;
 	fitMode: "page" | "width";
 	/** Fixed slide to show, disabling navigation. */
 	pinnedSlide?: number;
@@ -29,7 +32,9 @@ export interface DeckViewerOptions {
 	/** Called after a slide is rendered and mounted. */
 	onRendered?: (slideEl: HTMLElement | null) => void;
 	/** Dragging a thumbnail onto another position. */
-	onReorder?: (from: number, to: number) => void;
+	onReorder?: (from: number, gap: number) => void;
+	onThumbnailKey?: (command: "new" | "delete" | "move", delta: number) => void;
+	hasShapeSelection?: () => boolean;
 	/** Right-clicking a thumbnail. */
 	onThumbnailMenu?: (index: number, event: MouseEvent) => void;
 	/** Zoom, scroll or resize: anything that moves the slide on screen. */
@@ -59,6 +64,7 @@ export interface DeckViewerOptions {
 const ZOOM_STEPS = [0.25, 0.35, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /** Side pane widths: narrow enough to be a strip, wide enough to read XML in. */
+const RAIL_KEY = "mi-office.thumbnailWidth";
 const SIDE_DEFAULT = 260;
 const SIDE_MIN = 160;
 const SIDE_MAX = 720;
@@ -80,6 +86,7 @@ export class DeckViewer {
 	private canvasEl!: HTMLElement;
 	private railEl: HTMLElement | null = null;
 	private notesEl: HTMLElement | null = null;
+	private notesInput?: HTMLTextAreaElement;
 	private counterEl: HTMLElement | null = null;
 	private zoomLabelEl: HTMLElement | null = null;
 	private saveButtonEl: HTMLElement | null = null;
@@ -95,6 +102,8 @@ export class DeckViewer {
 	private thumbObserver: IntersectionObserver | null = null;
 
 	private index = 0;
+	private anchor = 0;
+	private selected = new Set<number>([0]);
 	/** null means "fit to the pane"; a number is an explicit zoom factor. */
 	private zoom: number | null = null;
 	private notesVisible: boolean;
@@ -106,6 +115,8 @@ export class DeckViewer {
 		this.root = containerEl.createDiv({ cls: "pptx-viewer" });
 		if (options.compact) this.root.addClass("is-compact");
 		this.index = Math.max(0, Math.min(this.lastIndex, (options.pinnedSlide ?? 1) - 1));
+		this.anchor = this.index;
+		this.selected = new Set([this.index]);
 		this.build();
 	}
 
@@ -122,8 +133,9 @@ export class DeckViewer {
 
 		const body = this.root.createDiv({ cls: "pptx-body" });
 
-		if (this.options.showThumbnails && !this.options.compact && this.deck.slides.length > 1) {
+		if (this.options.showThumbnails && !this.options.compact && this.deck.slides.length) {
 			this.railEl = body.createDiv({ cls: "pptx-rail" });
+			this.buildRailResizer(body, this.railEl);
 		}
 
 		const area = body.createDiv({ cls: "pptx-canvas-area" });
@@ -131,6 +143,14 @@ export class DeckViewer {
 		if (this.options.showRulers && !this.options.compact) this.stageEl.addClass("has-rulers");
 		this.canvasEl = this.stageEl.createDiv({ cls: "pptx-canvas" });
 		this.options.shapeEditor?.attachBackdrop(this.stageEl);
+		this.stageEl.addEventListener("pointerdown", () => {
+			if (this.selected.size > 1) {
+				this.selected = new Set([this.index]);
+				this.anchor = this.index;
+				this.highlightThumbnail();
+			}
+			if (!this.options.editor?.isEditing && this.root.ownerDocument.activeElement !== this.root) this.focus();
+		}, true);
 
 		if (this.options.sidePane && !this.options.compact) {
 			this.sideResizerEl = body.createDiv({ cls: "pptx-side-resizer" });
@@ -154,7 +174,7 @@ export class DeckViewer {
 		}
 
 		this.root.tabIndex = 0;
-		this.root.addEventListener("keydown", this.onKeyDown);
+		if (!this.options.editor) this.root.addEventListener("keydown", this.handleKey);
 		this.stageEl.addEventListener("wheel", this.onWheel, { passive: false });
 		this.stageEl.addEventListener("scroll", this.onViewportChanged, { passive: true });
 
@@ -193,11 +213,34 @@ export class DeckViewer {
 		}
 		this.iconButton(right, "sticky-note", t("notes.toggle"), () => this.toggleNotes());
 		this.iconButton(right, "zoom-out", t("zoom.out"), () => this.stepZoom(-1));
-		this.zoomLabelEl = right.createEl("button", { cls: "pptx-zoom-label" });
-		this.zoomLabelEl.addEventListener("click", () => this.setZoom(null));
-		this.zoomLabelEl.setAttribute("aria-label", t("zoom.fit"));
+		const zoom = right.createEl("input", { cls: "pptx-zoom-label" });
+		this.zoomLabelEl = zoom;
+		zoom.inputMode = "decimal";
+		zoom.setAttribute("aria-label", "배율 (%)");
+		zoom.addEventListener("focus", () => { zoom.value = String(Math.round(this.lastScale * 100)); zoom.select(); });
+		zoom.addEventListener("keydown", event => {
+			if (event.isComposing || event.keyCode === 229) return;
+			if (event.key === "Escape") zoom.value = "";
+			if (event.key === "Enter" || event.key === "Escape") {
+				event.preventDefault();
+				this.focus();
+			}
+		});
+		zoom.addEventListener("blur", () => {
+			const percent = Number(zoom.value.trim().replace(/%$/, ""));
+			if (percent >= 5 && percent <= 600 && percent !== Math.round(this.lastScale * 100)) this.setZoom(percent / 100);
+			this.updateZoomLabel();
+		});
 		this.iconButton(right, "zoom-in", t("zoom.in"), () => this.stepZoom(1));
 		this.iconButton(right, "maximize", t("zoom.fit"), () => this.setZoom(null));
+	}
+
+	private updateZoomLabel(): void {
+		const label = this.zoomLabelEl;
+		if (!label || label.ownerDocument.activeElement === label) return;
+		const text = Math.round(this.lastScale * 100) + "%";
+		if (label.tagName === "INPUT") (label as HTMLInputElement).value = text;
+		else label.setText(text);
 	}
 
 	private buildToolbar(): void {
@@ -259,7 +302,7 @@ export class DeckViewer {
 		if (bar && !bar.hasChildNodes()) {
 			this.buildStatusBar(bar);
 			this.counterEl?.setText(`${this.index + 1} / ${this.deck.slides.length}`);
-			this.zoomLabelEl?.setText(`${Math.round(this.lastScale * 100)}%`);
+			this.updateZoomLabel();
 		}
 		if (this.options.showRulers && !this.options.compact && !this.rulerH) {
 			this.buildRulers(this.stageEl.parentElement!);
@@ -275,6 +318,55 @@ export class DeckViewer {
 		if (!this.thumbObserver) this.buildRail();
 		this.highlightThumbnail();
 	}
+
+	private buildRailResizer(body: HTMLElement, rail: HTMLElement): void {
+		const handle = body.createEl("button", {cls:"pptx-side-resizer pptx-rail-resizer"});
+		handle.setAttribute("aria-label", "축소판 너비 조절");
+		const setWidth = (width: number) => {
+			rail.style.flexBasis = Math.min(400, Math.max(96, Math.round(width))) + "px";
+		};
+		try {
+			const saved = Number(window.localStorage.getItem(RAIL_KEY));
+			if (saved > 0) setWidth(saved);
+		} catch { /* Storage is unavailable in sandboxed previews. */ }
+		const remember = () => {
+			try { window.localStorage.setItem(RAIL_KEY, String(rail.offsetWidth)); }
+			catch { /* Resizing still works for this view without persistent storage. */ }
+		};
+		handle.addEventListener("pointerdown", event => {
+			if (event.button !== 0) return;
+			event.preventDefault();
+			const origin = event.clientX, start = rail.offsetWidth;
+			handle.setPointerCapture(event.pointerId);
+			handle.addClass("is-dragging");
+			handle.onpointermove = move => setWidth(start + move.clientX - origin);
+			handle.onlostpointercapture = () => {
+				handle.onpointermove = null;
+				handle.removeClass("is-dragging");
+				remember();
+			};
+		});
+		handle.addEventListener("keydown", event => {
+			if (event.isComposing || event.keyCode === 229 || !["ArrowLeft","ArrowRight"].includes(event.key)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			setWidth(rail.offsetWidth + (event.key === "ArrowLeft" ? -8 : 8));
+			remember();
+		});
+		this.railResize = new ResizeObserver(() => {
+			const frames = rail.querySelectorAll<HTMLElement>(".pptx-thumb.is-visible .pptx-thumb-frame");
+			const widths = Array.from(frames, frame => frame.clientWidth);
+			frames.forEach((frame,i) => {
+				const scale = widths[i] / this.deck.width;
+				frame.style.height = this.deck.height * scale + "px";
+				const slide = frame.firstElementChild as HTMLElement | null;
+				if (slide) slide.style.transform = "scale(" + scale + ")";
+			});
+		});
+		this.railResize.observe(rail);
+	}
+
+	private railResize?: ResizeObserver;
 
 	private buildRail(): void {
 		const rail = this.railEl;
@@ -307,19 +399,54 @@ export class DeckViewer {
 			const label = item.createDiv({ cls: "pptx-thumb-label" });
 			label.createSpan({ cls: "pptx-thumb-number", text: String(slide.index) });
 			item.createDiv({ cls: "pptx-thumb-frame" });
-			item.addEventListener("click", () => {
-				this.options.shapeEditor?.clearSelection();
-				this.go(i);
-				this.focus();
-			});
+			item.addEventListener("focus", () => this.options.shapeEditor?.clearSelection());
+			item.addEventListener("click", event => this.selectThumbnail(i, event.shiftKey, event.ctrlKey || event.metaKey));
 			item.addEventListener("contextmenu", (event) => {
 				event.preventDefault();
-				this.go(i);
+				if (!this.selected.has(i)) this.selectThumbnail(i);
+				else {
+					this.options.shapeEditor?.clearSelection();
+					this.go(i,true);
+					item.focus({preventScroll:true});
+				}
 				this.options.onThumbnailMenu?.(i, event);
 			});
 			if (this.options.onReorder) this.makeThumbDraggable(item);
 			if (this.thumbnailsReady) this.thumbObserver?.observe(item);
 		});
+	}
+
+	get selectedSlidePaths(): string[] {
+		return [...this.selected].sort((a,b) => a-b).map(i => this.deck.slides[i].partPath);
+	}
+
+	private focusThumbnail(): void {
+		(this.railEl?.children[this.index] as HTMLElement | undefined)?.focus({preventScroll:true});
+	}
+
+	private selectThumbnail(index: number, extend = false, toggle = false): void {
+		this.options.shapeEditor?.clearSelection();
+		index = Math.max(0, Math.min(this.lastIndex, index));
+		if (extend) {
+			if (!toggle) this.selected.clear();
+			for (let i = Math.min(index, this.anchor); i <= Math.max(index, this.anchor); i++) this.selected.add(i);
+		} else {
+			if (toggle && this.selected.has(index) && this.selected.size > 1) {
+				this.selected.delete(index);
+				index = this.selected.has(this.index) ? this.index : [...this.selected].pop()!;
+			} else {
+				if (!toggle) this.selected.clear();
+				this.selected.add(index);
+			}
+			this.anchor = index;
+		}
+		this.go(index, true);
+		this.focusThumbnail();
+	}
+
+	selectAllThumbnails(): void {
+		this.selected = new Set(this.deck.slides.map((_, i) => i));
+		this.highlightThumbnail();
 	}
 
 	/**
@@ -388,6 +515,7 @@ export class DeckViewer {
 	private makeThumbDraggable(item: HTMLElement): void {
 		item.draggable = true;
 		item.addEventListener("dragstart", (event) => {
+			if (!this.selected.has(Number(item.dataset.index))) this.selectThumbnail(Number(item.dataset.index));
 			event.dataTransfer?.setData("text/plain", item.dataset.index ?? "");
 			if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
 			item.addClass("is-dragging");
@@ -407,18 +535,13 @@ export class DeckViewer {
 		item.addEventListener("dragleave", () => this.clearDropMarkers());
 		item.addEventListener("drop", (event) => {
 			event.preventDefault();
-			const from = Number(event.dataTransfer?.getData("text/plain"));
+			const from = Number(this.railEl?.querySelector<HTMLElement>(".pptx-thumb.is-dragging")?.dataset.index);
 			const target = Number(item.dataset.index);
 			const rect = item.getBoundingClientRect();
 			const after = event.clientY > rect.top + rect.height / 2;
 			this.clearDropMarkers();
 			if (!Number.isFinite(from) || !Number.isFinite(target)) return;
-			// Dropping below a thumbnail means "after it", which is one index later
-			// unless the slide is moving down the list and vacates its own slot.
-			let to = after ? target + 1 : target;
-			if (from < to) to -= 1;
-			if (to === from) return;
-			this.options.onReorder?.(from, to);
+			this.options.onReorder?.(from, after ? target + 1 : target);
 		});
 	}
 
@@ -442,6 +565,7 @@ export class DeckViewer {
 		item.toggleClass("is-hidden-slide", slide.hidden);
 		item.setAttribute("aria-label", t(slide.hidden ? "view.hiddenSlideLabel" : "view.slideLabel", { n: slide.index }));
 		const label = item.querySelector<HTMLElement>(".pptx-thumb-label");
+		if (!slide.hidden) label?.querySelector(".pptx-thumb-hidden")?.remove();
 		if (slide.hidden && label && !label.querySelector(".pptx-thumb-hidden")) {
 			setIcon(label.createSpan({ cls: "pptx-thumb-hidden" }), "eye-off");
 		}
@@ -468,9 +592,14 @@ export class DeckViewer {
 
 	private highlightThumbnail(): void {
 		if (!this.railEl) return;
-		this.railEl.querySelector(".is-active")?.removeClass("is-active");
+		for (const [i, thumb] of Array.from(this.railEl.children).entries()) {
+			thumb.toggleClass("is-selected", this.selected.has(i));
+			thumb.setAttribute("aria-pressed", String(this.selected.has(i)));
+			thumb.toggleClass("is-active", i === this.index);
+			if (i === this.index) thumb.setAttribute("aria-current", "page");
+			else thumb.removeAttribute("aria-current");
+		}
 		const item = this.railEl.children[this.index];
-		item?.addClass("is-active");
 		if (item && !item.classList.contains("is-fully-visible") && (this.index || this.railEl.scrollTop))
 			item.scrollIntoView({block: "nearest"});
 	}
@@ -505,14 +634,22 @@ export class DeckViewer {
 		}
 		this.highlightThumbnail();
 		if (this.notesEl && this.notesVisible) {
-			const notes = this.deck.slides[index]?.notes ?? "";
 			this.notesEl.empty();
-			this.notesEl.createDiv({ cls: "pptx-notes-title", text: t("view.notesTitle") });
-			this.notesEl.createDiv({
-				cls: "pptx-notes-body",
-				text: notes || t("view.noNotes"),
-			});
-			this.notesEl.toggleClass("is-empty", !notes);
+			this.notesEl.createDiv({cls:"pptx-notes-title", text:t("view.notesTitle")});
+			if (this.options.onNotesCommit) {
+				const {text,other} = speakerNotes(this.options.pkg,this.deck.slides[index].partPath);
+				const input = this.notesInput = this.notesEl.createEl("textarea",{cls:"pptx-notes-body"});
+				input.setAttribute("aria-label", t("view.notesTitle"));
+				input.placeholder = "발표자 노트를 입력하세요.";
+				input.defaultValue = input.value = text;
+				input.addEventListener("input", () => this.options.onNotesInput?.());
+				input.addEventListener("blur", () => this.commitNotes());
+				if (other) this.notesEl.createDiv({cls:"pptx-notes-body",text:other});
+			} else {
+				const notes = this.deck.slides[index]?.notes ?? "";
+				this.notesEl.createDiv({cls:"pptx-notes-body",text:notes || t("view.noNotes")});
+				this.notesEl.toggleClass("is-empty", !notes);
+			}
 		}
 		this.applyScale();
 	}
@@ -540,8 +677,8 @@ export class DeckViewer {
 			width: `${this.deck.width * scale}px`,
 			height: `${this.deck.height * scale}px`,
 		});
-		this.zoomLabelEl?.setText(`${Math.round(scale * 100)}%`);
 		this.lastScale = scale;
+		this.updateZoomLabel();
 		this.options.shapeEditor?.refresh();
 		this.paintRulers();
 		this.options.onViewportChanged?.();
@@ -660,22 +797,42 @@ export class DeckViewer {
 	}
 
 	private setZoom(value: number | null): void {
+		this.canvasEl.style.margin = "";
 		this.zoom = value;
 		this.stageEl.toggleClass("is-zoomed", value !== null);
 		this.applyScale();
 	}
 
+	get hasNotesInput(): boolean {
+		return !!this.notesInput && this.notesInput.value !== this.notesInput.defaultValue;
+	}
+
+	commitNotes(): void {
+		const input = this.notesInput;
+		if (!input || !this.hasNotesInput) return;
+		if (this.options.onNotesCommit?.(input.value)) input.defaultValue = input.value;
+	}
+
 	private toggleNotes(): void {
+		this.commitNotes();
 		this.notesVisible = !this.notesVisible;
 		this.notesEl?.toggleClass("is-hidden", !this.notesVisible);
 		if (this.notesVisible) this.showSlide(this.index);
 		this.applyScale();
 	}
 
-	go(index: number): void {
+	go(index: number, preserveSelection = false): void {
 		if (this.options.pinnedSlide !== undefined) return;
+		this.commitNotes();
 		const clamped = Math.max(0, Math.min(this.lastIndex, index));
-		if (clamped === this.index && this.canvasEl.hasChildNodes()) return;
+		if (!preserveSelection && clamped !== this.index) {
+			this.anchor = clamped;
+			this.selected = new Set([clamped]);
+		}
+		if (clamped === this.index && this.canvasEl.hasChildNodes()) {
+			this.highlightThumbnail();
+			return;
+		}
 		// Only navigation animates. An edit re-rendering the same slide must not
 		// replay the transition, or typing would strobe.
 		this.navigationDirection = clamped > this.index ? "forward" : "back";
@@ -688,23 +845,55 @@ export class DeckViewer {
 	/** The slide `onSlideChange` last reported, by part path. */
 	private notifiedSlide: string | null = null;
 
-	private onKeyDown = (event: KeyboardEvent): void => {
-		if (event.isComposing || event.keyCode === 229) return;
-		// A selected shape claims the arrow keys for nudging before paging sees them.
-		if (this.options.shapeEditor?.handleKey(event)) {
+	handleKey = (event: KeyboardEvent): void => {
+		if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || this.options.editor?.isEditing) return;
+		const target = event.target as HTMLElement;
+		if (target.closest("input, textarea, select, dialog, [role=dialog], [contenteditable=true], [role=textbox]")) return;
+		const thumb = target.closest(".pptx-thumb");
+		const mod = event.ctrlKey || event.metaKey;
+		if (thumb && !event.altKey) {
+			const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+			const step = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
+			if (!mod && event.key === "Tab" && this.options.shapeEditor?.handleKey(event)) {
+				this.selected = new Set([this.index]);
+				this.anchor = this.index;
+				this.highlightThumbnail();
+				this.focus();
+			}
+			else if (mod && vertical) this.options.onThumbnailKey?.("move", step * (event.shiftKey ? this.slideCount : 1));
+			else if (!mod && (vertical || event.key === "ArrowLeft" || event.key === "ArrowRight"))
+				this.selectThumbnail(this.index + step, event.shiftKey);
+			else if (!mod && !event.shiftKey && (event.key === "Enter" || event.key === "Delete"))
+				this.options.onThumbnailKey?.(event.key === "Enter" ? "new" : "delete", 0);
+			else return this.navigate(event, true);
 			event.preventDefault();
 			event.stopPropagation();
 			return;
 		}
+		// A selected shape claims the arrow keys for nudging before paging sees them.
+		if (target === this.root && this.options.shapeEditor?.handleKey(event)) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		this.navigate(event, false);
+	};
+
+	private navigate(event: KeyboardEvent, thumb: boolean): void {
+		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+		if (event.key.startsWith("Arrow") && !thumb &&
+			((event.target !== this.root && event.target !== this.stageEl) || this.options.hasShapeSelection?.())) return;
 		switch (event.key) {
 			// Slides are stacked vertically in the rail, so they are paged the way
 			// they are stacked: down is the next one.
 			case "ArrowDown":
+			case "ArrowRight":
 			case "PageDown":
 			case "j":
 				this.go(this.index + 1);
 				break;
 			case "ArrowUp":
+			case "ArrowLeft":
 			case "PageUp":
 			case "k":
 				this.go(this.index - 1);
@@ -731,16 +920,33 @@ export class DeckViewer {
 			default:
 				return;
 		}
+		if (thumb) this.focusThumbnail();
 		event.preventDefault();
 		event.stopPropagation();
-	};
+	}
 
 	/** Ctrl/Cmd + wheel zooms; a plain wheel keeps the pane's normal scrolling. */
 	private onWheel = (event: WheelEvent): void => {
 		if (!event.ctrlKey && !event.metaKey) return;
 		event.preventDefault();
 		const current = this.currentScale();
-		this.setZoom(Math.max(0.05, Math.min(6, current * (event.deltaY < 0 ? 1.1 : 1 / 1.1))));
+		const before = this.canvasEl.getBoundingClientRect();
+		const next = Math.max(0.05, Math.min(6, current * (event.deltaY < 0 ? 1.1 : 1 / 1.1)));
+		const left = event.clientX - (event.clientX - before.left) * next / current;
+		const top = event.clientY - (event.clientY - before.top) * next / current;
+		this.setZoom(next);
+		// Supply just enough space to retain the anchor even while the slide fits.
+		const stage = this.stageEl;
+		const bounds = stage.getBoundingClientRect(), style = getComputedStyle(stage);
+		const x = left - bounds.left - parseFloat(style.paddingLeft);
+		const y = top - bounds.top - parseFloat(style.paddingTop);
+		const right = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - x - this.deck.width * next;
+		const bottom = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - y - this.deck.height * next;
+		this.canvasEl.style.margin = [Math.max(0,y), Math.max(0,right), Math.max(0,bottom), Math.max(0,x)]
+			.map(n => n + "px").join(" ");
+		stage.scrollLeft = Math.max(0,-x);
+		stage.scrollTop = Math.max(0,-y);
+		this.onViewportChanged();
 	};
 
 	focus(): void {
@@ -752,14 +958,31 @@ export class DeckViewer {
 	 * dropped because they hold registry entries pointing at the previous model.
 	 */
 	setDeck(deck: Deck): void {
-		const grew = deck.slides.length > this.deck.slides.length;
+		const focused = this.railEl?.contains(this.root.ownerDocument.activeElement);
+		const paths = new Set(this.selectedSlidePaths);
+		const previous = new Set(this.deck.slides.map(s => s.partPath));
+		const current = this.deck.slides[this.index]?.partPath;
+		const inserted: number[] = [];
+		this.selected.clear();
+		deck.slides.forEach((slide, i) => {
+			if (!previous.has(slide.partPath)) inserted.push(i);
+			if (paths.has(slide.partPath)) this.selected.add(i);
+			if (slide.partPath === current) this.index = i;
+		});
 		this.deck = deck;
+		if (inserted.length) {
+			this.selected = new Set(inserted);
+			this.index = inserted[0];
+		}
+		this.index = Math.min(this.index, this.lastIndex);
+		if (!this.selected.size) this.selected.add(this.index);
+		this.anchor = this.index;
 		this.rebuildRail();
 		// A slide that just appeared is worth pointing at; the rest of the rail
 		// redrawing is not, so only the new one animates.
-		if (grew) this.markNewThumbnail(this.index);
-		this.index = Math.max(0, Math.min(this.lastIndex, this.index));
+		if (inserted.length) this.markNewThumbnail(this.index);
 		this.invalidate();
+		if (focused) this.focusThumbnail();
 	}
 
 	/**
@@ -824,9 +1047,10 @@ export class DeckViewer {
 			this.options.editor?.detach(el);
 			this.options.shapeEditor?.detach(el);
 		}
+		this.railResize?.disconnect();
 		this.resizeObserver?.disconnect();
 		this.thumbObserver?.disconnect();
-		this.root.removeEventListener("keydown", this.onKeyDown);
+		this.root.removeEventListener("keydown", this.handleKey);
 		window.removeEventListener("pointermove", this.onSideResizeMove);
 		window.removeEventListener("pointerup", this.onSideResizeEnd);
 		window.removeEventListener("pointercancel", this.onSideResizeEnd);

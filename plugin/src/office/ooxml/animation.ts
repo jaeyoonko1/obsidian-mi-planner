@@ -183,12 +183,13 @@ function spidOf(effect: Element): string | null {
 	return null;
 }
 
-export function readAnimations(slide: Element): AnimationEntry[] {
+export function readAnimations(slide: Element, timing?: Element[]): AnimationEntry[] {
 	const out: AnimationEntry[] = [];
 	for (const effect of effectPars(slide)) {
 		const cTn = child(effect, "cTn");
 		const shapeId = spidOf(effect);
 		if (!cTn || !shapeId) continue;
+		timing?.push(cTn);
 		const preset = attr(cTn, "presetID") ?? "";
 		out.push({
 			shapeId,

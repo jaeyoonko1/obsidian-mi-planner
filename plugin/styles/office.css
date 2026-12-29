@@ -196,7 +196,7 @@
 
 .pptx-stage.is-zoomed {
 	overflow: auto;
-	scrollbar-width: none;
+	scrollbar-width: auto;
 }
 
 .pptx-viewer.is-compact .pptx-stage {
@@ -245,6 +245,16 @@
 	color: var(--mi-text);
 }
 
+.mi-office textarea.pptx-notes-body {
+	display: block;
+	width: 100%;
+	min-height: calc(2 * var(--mi-h-md));
+	resize: vertical;
+	padding: var(--mi-px-4);
+	background: var(--mi-bg);
+	border: var(--mi-px-1) solid var(--mi-line);
+}
+
 .pptx-notes.is-empty .pptx-notes-body {
 	color: var(--mi-dim);
 	font-style: italic;
@@ -284,6 +294,9 @@
 	background: color-mix(in srgb, var(--mi-accent) 5%, transparent);
 	z-index: 10;
 }
+
+/* The selected cell already draws the frame. */
+.pptx-cell-selected .pptx-text.is-editing { outline: 0; background: none; }
 
 /*
  * The caret is drawn outside the slide, in screen pixels, because the slide's
@@ -772,6 +785,15 @@
 	background: transparent;
 }
 
+.mi-office button.pptx-rail-resizer {
+	align-self: stretch; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0;
+	box-shadow: none; background: transparent; touch-action: none;
+}
+.mi-office .pptx-statusbar input.pptx-zoom-label {
+	width: 5em; height: var(--mi-h-sm); padding: 0 var(--mi-px-2); cursor: text; user-select: text;
+}
+.mi-office button.pptx-rail-resizer:hover,
+.mi-office button.pptx-rail-resizer.is-dragging,
 .pptx-side-resizer:hover,
 .pptx-side-resizer.is-dragging {
 	background: var(--mi-accent-strong);
@@ -1065,7 +1087,13 @@
 
 /* ----------------------------------------------- floating selection toolbar */
 
+/* Let a marquee start in the empty space between floating controls. */
+.pptx-context-toolbar:not(.is-hidden) .pptx-ctx-btn {
+	pointer-events: auto;
+}
+
 .pptx-context-toolbar {
+	pointer-events: none;
 	position: fixed;
 	display: flex;
 	align-items: center;
@@ -1331,7 +1359,40 @@
 .mi-office .pptx-ribbon button:not(.pptx-ribbon-tab):hover:not(:disabled) { background: var(--mi-hover); }
 .mi-office .pptx-ribbon button.pptx-ribbon-btn.is-active { color: var(--mi-accent); }
 .mi-office .pptx-ribbon-group { flex: none; }
-.mi-office .pptx-ribbon-more { align-self: center; margin-left: var(--mi-px-6); white-space: nowrap; }
+.mi-office .pptx-ribbon-body { overflow-x: auto; scrollbar-width: thin; }
+.mi-office .pptx-ribbon-fold { align-self: center; white-space: nowrap; }
+.mi-office .pptx-ribbon-fold::after { content: " ▾"; color: var(--mi-dim); }
+.mi-office .pptx-ribbon .pptx-ribbon-btn { padding-inline: var(--mi-px-4); min-width: var(--mi-h-sm); }
+.mi-office .pptx-ribbon-group { padding-inline: var(--mi-px-4); }
+.mi-office .pptx-ribbon-double .pptx-ribbon-row { height: var(--mi-h-sm); }
+.mi-office .pptx-ribbon-double .pptx-combo:first-child { flex: 1 1 auto; min-width: 0; }
+.mi-office .pptx-ribbon .pptx-quick-actions .pptx-ribbon-btn {
+  min-width: var(--mi-px-20); padding-inline: var(--mi-px-2);
+}
+.mi-office .pptx-ribbon :is(button, input), .mi-office .pptx-thumb { transition: none; }
+.mi-office .pptx-ribbon input.pptx-combo {
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-ctl);
+  background: var(--mi-bg);
+  color: var(--mi-text);
+}
+.mi-office .pptx-ribbon input.pptx-combo:focus-visible { border-color: var(--mi-accent); outline: 0; }
+.mi-office .pptx-ribbon input.pptx-combo:disabled { opacity: .5; }
+.mi-office .pptx-combo-list {
+  position: absolute;
+  z-index: 2;
+  width: calc(11 * var(--mi-px-20));
+  max-height: 38vh;
+  overflow: auto;
+  background: var(--mi-bg);
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-ctl);
+  padding: var(--mi-px-4);
+}
+.mi-office .pptx-combo-list button {
+  display: block; text-align: left; width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.mi-office .pptx-combo-list button.is-active { background: var(--mi-hover); }
 .mi-office .pptx-ribbon-overflow {
   position: absolute;
   top: 100%;
@@ -1369,7 +1430,10 @@
   flex: none; height: auto; width: 100%; border: 0; box-shadow: none;
   background: transparent; white-space: normal; font-weight: var(--mi-w-regular);
 }
+.mi-office .pptx-thumb.is-selected { background: color-mix(in srgb, var(--mi-accent) 14%, transparent); }
+.mi-office .pptx-thumb.is-selected .pptx-thumb-number { color: var(--mi-accent-strong); }
 .mi-office .pptx-thumb:hover { background: var(--mi-hover); }
+.mi-office .pptx-thumb.is-selected:hover { background: color-mix(in srgb, var(--mi-accent) 22%, transparent); }
 .mi-office .pptx-thumb-frame { min-width: 0; aspect-ratio: 16 / 9; }
 .mi-office .pptx-thumb-frame > .pptx-slide { position: absolute !important; inset: 0; text-align: initial; }
 .mi-office .pptx-zoom-label, .pptx-find-hit, .pptx-color-cell, .pptx-pane-title {
@@ -1430,3 +1494,11 @@
 .mi-office .pptx-equation textarea { padding: var(--mi-px-8); color: var(--mi-text); background: var(--mi-bg-input); }
 .mi-office .pptx-equation textarea:focus { outline: var(--mi-px-1) solid var(--mi-accent); }
 .mi-office .pptx-equation, .mi-office .pptx-paste-options { box-shadow: var(--mi-shadow); }
+
+.pptx-layout-choice { display: flex; align-items: center; gap: var(--mi-px-8); flex-wrap: wrap; }
+.pptx-layout-choice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pptx-layout-preview {
+  position: relative; overflow: hidden; width: var(--mi-px-100);
+  background: var(--mi-bg); border: var(--mi-px-1) solid var(--mi-line);
+}
+.pptx-layout-preview span { position: absolute; border: var(--mi-px-1) dashed var(--mi-muted); }

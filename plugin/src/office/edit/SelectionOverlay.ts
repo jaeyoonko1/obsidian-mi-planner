@@ -9,7 +9,7 @@
  * fit-to-window zoom.
  */
 import type { Frame, Shape } from "../pptx/types";
-import { HANDLES, unionFrame } from "./dragMath";
+import { HANDLES, type Point, unionFrame } from "./dragMath";
 import { place } from "./liveFrame";
 
 const ACCENT = "var(--interactive-accent, #2f6fed)";
@@ -23,6 +23,7 @@ export class SelectionOverlay {
 	private slideEl: HTMLElement | null = null;
 	private overlay: HTMLElement | null = null;
 	private guideLayer: HTMLElement | null = null;
+	private drawingSurface: HTMLElement | null = null;
 	private marqueeEl: HTMLElement | null = null;
 
 	constructor(private readonly getScale: () => number) {}
@@ -38,11 +39,43 @@ export class SelectionOverlay {
 	}
 
 	clear(): void {
+		this.drawing(false);
 		this.overlay?.remove();
 		this.guideLayer?.remove();
 		this.overlay = null;
 		this.guideLayer = null;
 		this.marqueeEl = null;
+	}
+
+	drawing(active: boolean): void {
+		this.drawingSurface?.remove();
+		this.drawingSurface = null;
+		if (!active || !this.slideEl) return;
+		this.drawingSurface = this.slideEl.createDiv({cls: "pptx-draw"});
+		Object.assign(this.drawingSurface.style, {position:"absolute", inset:"0", zIndex:"60", cursor:"crosshair"});
+	}
+
+	showLine(a: {x:number; y:number}, b: {x:number; y:number}): void {
+		const layer = this.guideLayer;
+		if (!layer) return;
+		const line = layer.querySelector<HTMLElement>(".pptx-draw-line") ?? layer.createDiv({cls:"pptx-draw-line"});
+		Object.assign(line.style, {position:"absolute", left:a.x+"px", top:a.y+"px",
+			width:Math.hypot(b.x-a.x,b.y-a.y)+"px", height:1.5/this.scale+"px",
+			background:"var(--mi-accent)", transformOrigin:"left center",
+			transform:"rotate("+Math.atan2(b.y-a.y,b.x-a.x)+"rad)"});
+	}
+
+	showSites(sites: Point[], active?: Point): void {
+		const layer = this.guideLayer;
+		if (!layer) return;
+		layer.querySelectorAll(".pptx-site").forEach(el => el.remove());
+		const size = 8 / this.scale;
+		for (const site of sites) {
+			const dot = layer.createDiv({cls:"pptx-site"});
+			Object.assign(dot.style, {position:"absolute", borderRadius:"50%", width:size+"px", height:size+"px",
+				left:site.x-size/2+"px", top:site.y-size/2+"px", border:1.5/this.scale+"px solid var(--mi-accent)",
+				background:site === active ? "var(--mi-accent)" : "var(--mi-bg)"});
+		}
 	}
 
 	/** Drop the guides and the marquee, keeping the selection drawn. */
@@ -126,7 +159,25 @@ export class SelectionOverlay {
 		});
 
 		const size = 9 / scale;
+		const connector = single?.kind === "line" && single.source?.localName === "cxnSp";
+		if (connector) {
+			for (const start of [true,false]) {
+				const el = box.createEl("button", {cls:"pptx-handle"});
+				el.dataset.endpoint = start ? "stCxn" : "endCxn";
+				el.setAttribute("aria-label", start ? "시작점" : "끝점");
+				Object.assign(el.style, {position:"absolute", pointerEvents:"auto", cursor:"crosshair",
+					left:(start === bounds.flipH ? bounds.w : 0)-size/2+"px",
+					top:(start === bounds.flipV ? bounds.h : 0)-size/2+"px",
+					width:size+"px", height:size+"px", minWidth:"0", minHeight:"0", padding:"0",
+					borderRadius:"50%", border:border+"px solid var(--mi-accent)", background:"var(--mi-bg)"});
+			}
+		}
 		for (const handle of HANDLES) {
+			if (connector) {
+				const corner = handle.fx !== 0.5 && handle.fy !== 0.5;
+				const endpoint = (handle.fx === handle.fy) === (bounds.flipH === bounds.flipV);
+				if (bounds.w < size || bounds.h < size || (corner && endpoint)) continue;
+			}
 			const el = box.createDiv({ cls: "pptx-handle" });
 			el.dataset.handle = handle.id;
 			Object.assign(el.style, {

@@ -1,4 +1,6 @@
-import { parseFrame } from "../pptx/geometry";
+import { tableOf, writeTableSizes } from "../ooxml/table";
+import { connectionSites, lineEndpoints, lineFrame, mappedAnchor, type Point } from "./dragMath";
+import { geometryName, parseFrame } from "../pptx/geometry";
 import type { Frame, Shape } from "../pptx/types";
 import { EMU_PER_PX } from "../pptx/types";
 import { child } from "../pptx/xml";
@@ -54,6 +56,9 @@ export function writeFrame(source: Element, frame: { x: number; y: number; w: nu
 		target.host.insertBefore(xfrm, anchor ? anchor.nextSibling : target.host.firstChild);
 	}
 
+	const linked = source.localName !== "cxnSp" && source.parentElement?.localName === "spTree"
+		&& source.parentElement.getElementsByTagNameNS(P_NS, "cxnSp").length > 0;
+	const oldFrame = linked ? parseFrame(xfrm) : null;
 	let off = child(xfrm, "off");
 	if (!off) {
 		off = doc.createElementNS(A_NS, "a:off");
@@ -67,9 +72,19 @@ export function writeFrame(source: Element, frame: { x: number; y: number; w: nu
 
 	off.setAttribute("x", String(emu(frame.x)));
 	off.setAttribute("y", String(emu(frame.y)));
-	ext.setAttribute("cx", String(emu(Math.max(frame.w, 0))));
-	ext.setAttribute("cy", String(emu(Math.max(frame.h, 0))));
+	const cx = emu(Math.max(frame.w, 0)), cy = emu(Math.max(frame.h, 0));
+	const tbl = source.localName === "graphicFrame" && tableOf(source);
+	if (tbl) {
+		if (Number(ext.getAttribute("cx")) !== cx) writeTableSizes(tbl, true, cx);
+		if (Number(ext.getAttribute("cy")) !== cy) writeTableSizes(tbl, false, cy);
+	}
+	ext.setAttribute("cx", String(cx));
+	ext.setAttribute("cy", String(cy));
 
+	if (linked) {
+		const actual = parseFrame(xfrm);
+		if (actual) followConnections(source, actual, oldFrame);
+	}
 	return true;
 }
 
@@ -105,4 +120,60 @@ export function readFrame(source: Element): Frame | null {
 	const target = transformHost(source);
 	if (!target) return null;
 	return parseFrame(child(target.host, "xfrm"));
+}
+
+export interface Connection { id: string; idx: number }
+export type End = "stCxn" | "endCxn";
+
+export function writeConnection(line: Element, end: End, site: Connection | null): void {
+	const props = child(child(line,"nvCxnSpPr"),"cNvCxnSpPr");
+	if (!props) return;
+	let ref = child(props,end);
+	if (!site) {
+		ref?.remove();
+		return;
+	}
+	if (!ref) {
+		ref = line.ownerDocument.createElementNS(A_NS,"a:"+end);
+		const next = end === "stCxn" ? child(props,"endCxn") : null;
+		props.insertBefore(ref, next ?? child(props,"extLst"));
+	}
+	ref.setAttribute("id",site.id);
+	ref.setAttribute("idx",String(site.idx));
+}
+
+export function writeEndpoints(line: Element, a: Point, b: Point, rotation: number): void {
+	const f = lineFrame(a,b,rotation);
+	writeFrame(line,f);
+	writeFlip(line,"h",f.flipH);
+	writeFlip(line,"v",f.flipV);
+}
+
+function followConnections(source: Element, frame: Frame, previous: Frame | null): void {
+	const tree = source.parentElement!;
+	const lines = tree.getElementsByTagNameNS(P_NS, "cxnSp");
+	if (!lines.length) return;
+	const id = source.getElementsByTagNameNS(P_NS,"cNvPr")[0]?.getAttribute("id");
+	if (!id) return;
+	const sites = connectionSites(frame);
+	const geom = geometryName(child(source,"spPr"));
+	for (const line of Array.from(lines)) {
+		if (line.parentElement !== tree) continue;
+		const props = child(child(line,"nvCxnSpPr"),"cNvCxnSpPr");
+		const startRef = child(props, "stCxn"), endRef = child(props, "endCxn");
+		if (startRef?.getAttribute("id") !== id && endRef?.getAttribute("id") !== id) continue;
+		const current = readFrame(line);
+		if (!current) continue;
+		const [a,b] = lineEndpoints(current);
+		const resolve = (ref: Element | null, point: Point) => {
+			if (!ref || ref.getAttribute("id") !== id) return;
+			const index = Number(ref.getAttribute("idx"));
+			if (previous?.w && previous.h && !["rect", "roundRect", "ellipse"].includes(geom))
+				return mappedAnchor(point, previous, frame);
+			return sites[geom === "ellipse" ? index / 2 : index] ??
+				(previous && mappedAnchor(point, previous, frame));
+		};
+		const start = resolve(startRef, a), end = resolve(endRef, b);
+		writeEndpoints(line, start ?? a, end ?? b, current.rot);
+	}
 }

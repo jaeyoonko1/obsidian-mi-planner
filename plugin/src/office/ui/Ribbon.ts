@@ -2,6 +2,26 @@ import { showOwnedMenu } from '../../ui/menu';
 import { Menu, setIcon, setTooltip } from "obsidian";
 import { t } from "../i18n";
 
+export type LayoutChoice = ReturnType<typeof import("../edit/slideCommands").listLayouts>[number];
+
+export function renderLayoutChoice(layout: LayoutChoice, el: HTMLElement, choose: (apply: boolean) => void): void {
+	const row = el.createDiv({cls:"mi-office pptx-layout-choice"});
+	const preview = row.createDiv({cls:"pptx-layout-preview"});
+	preview.style.aspectRatio = String(layout.ratio);
+	for (const box of layout.boxes) {
+		preview.createSpan().setCssStyles({left:box.left*100+"%",top:box.top*100+"%",
+			width:box.width*100+"%",height:box.height*100+"%"});
+	}
+	row.createSpan({text:layout.name});
+	for (const apply of [false,true]) {
+		const button = row.createEl("button",{text:t(apply ? "cmd.applyLayout" : "cmd.newSlide")});
+		button.addEventListener("click", event => {
+			event.stopPropagation();
+			choose(apply);
+		});
+	}
+}
+
 export interface RibbonButton {
 	kind: "button";
 	icon?: string;
@@ -19,6 +39,17 @@ export interface RibbonMenu {
 	tooltip: string;
 	build: (menu: Menu) => void;
 	isEnabled?: () => boolean;
+}
+
+interface RibbonCombo {
+	kind: "combo";
+	tooltip: string;
+	width: string;
+	numeric?: boolean;
+	options: () => string[] | Promise<string[]>;
+	value: () => string;
+	onChange: (value: string) => void;
+	isEnabled: () => boolean;
 }
 
 export interface RibbonSelect {
@@ -61,12 +92,14 @@ export interface RibbonSeparator {
 export type RibbonItem =
 	| RibbonButton
 	| RibbonMenu
+	| RibbonCombo
 	| RibbonSelect
 	| RibbonColor
 	| RibbonNumber
 	| RibbonSeparator;
 
 export interface RibbonGroup {
+	text?: boolean;
 	title: string;
 	items: RibbonItem[];
 }
@@ -93,14 +126,38 @@ export interface RibbonOptions {
 	onStateChange?: (state: { collapsed: boolean; tab: string }) => void;
 }
 
+let nextComboId = 0;
+const shortcuts = new Map<string, string>([
+	[t("cmd.undo"), "Ctrl+Z"], [t("cmd.redo"), "Ctrl+Y"], [t("cmd.save"), "Ctrl+S · 다른 이름으로 저장 Ctrl+Shift+S"],
+	[t("cmd.copy"), "Ctrl+C"], [t("cmd.cut"), "Ctrl+X"], [t("cmd.paste"), "Ctrl+V"],
+	[t("cmd.selectAll"), "Ctrl+A"], [t("cmd.duplicate"), "Ctrl+D"], [t("cmd.delete"), "Delete"],
+	[t("cmd.bold"), "Ctrl+B"], [t("cmd.italic"), "Ctrl+I"], [t("cmd.underline"), "Ctrl+U"],
+	[t("cmd.copyFormat"), "Ctrl+Shift+C"], [t("cmd.pasteFormat"), "Ctrl+Shift+V"],
+	[t("cmd.alignLeft"), "Ctrl+L"], [t("cmd.alignCentre"), "Ctrl+E"], [t("cmd.alignRight"), "Ctrl+R"],
+	[t("cmd.justify"), "Ctrl+J"], [t("cmd.hyperlink"), "Ctrl+K"], [t("cmd.newSlide"), "Ctrl+M"],
+	[t("cmd.duplicateSlide"), "Ctrl+Shift+D"], [t("cmd.group"), "Ctrl+G"], [t("cmd.ungroup"), "Ctrl+Shift+G"],
+	[t("cmd.presentFromStartTooltip"), "F5"], [t("cmd.presentFromCurrentTooltip"), "Shift+F5"],
+	[t("cmd.selectionPaneTooltip"), "Alt+F10"], [t("cmd.guidesTooltip"), "Alt+F9"],
+	[t("cmd.find"), "Ctrl+H"], [t("cmd.superscript"), "Ctrl+Shift+="], [t("cmd.subscript"), "Ctrl+="],
+	[t("cmd.fontSize"), "Ctrl+] / Ctrl+["], [t("cmd.arrangeTooltip"), "Ctrl+Shift+] / Ctrl+Shift+["],
+	[t("cmd.moveSlideUp"), "Ctrl+↑"], [t("cmd.moveSlideDown"), "Ctrl+↓"],
+]);
+
+function ribbonTip(label: string): string {
+	const shortcut = shortcuts.get(label);
+	return shortcut ? label + " (" + shortcut + ")" : label;
+}
+
 export class Ribbon {
 	private readonly root: HTMLElement;
 	private readonly tabsEl: HTMLElement;
 	private readonly bodyEl: HTMLElement;
-	private readonly more: HTMLButtonElement;
+	private readonly folds = new Map<HTMLElement, HTMLButtonElement>();
+	private expanded: HTMLButtonElement | null = null;
 	private readonly overflow: HTMLElement;
 	private groups: HTMLElement[] = [];
 	private readonly events = new AbortController();
+	private readonly textRefreshers: (() => void)[] = [];
 	private readonly refreshers: (() => void)[] = [];
 	private activeTab: string;
 	private collapsed: boolean;
@@ -118,19 +175,19 @@ export class Ribbon {
 		containerEl.prepend(this.root);
 		this.tabsEl = this.root.createDiv({ cls: "pptx-ribbon-tabs" });
 		this.bodyEl = this.root.createDiv({ cls: "pptx-ribbon-body" });
-		this.more = this.bodyEl.createEl("button", { cls: "pptx-ribbon-more", text: "더 보기" });
 		this.overflow = this.root.createDiv({ cls: "pptx-ribbon-overflow" });
 		this.setOverflow(false);
-		this.more.addEventListener("mousedown", event => event.preventDefault());
-		this.more.addEventListener("click", () => this.setOverflow(this.overflow.hidden));
 		const { signal } = this.events;
 		this.root.ownerDocument.addEventListener("pointerdown", event => {
-			if (!this.overflow.hidden && !this.root.contains(event.target as Node)) this.setOverflow(false);
+			const target = event.target as Element;
+			if (!this.overflow.hidden && !this.overflow.contains(target) && !target.closest(".pptx-ribbon-fold, .pptx-combo-list"))
+				this.setOverflow(false);
 		}, {capture: true, signal});
 		this.root.ownerDocument.addEventListener("keydown", event => {
-			if (event.key !== "Escape" || this.overflow.hidden || event.isComposing || event.keyCode === 229) return;
+			if (event.key !== "Escape" || this.overflow.hidden || event.isComposing || event.keyCode === 229 ||
+				(event.target as Element).closest(".pptx-combo")) return;
 			this.setOverflow(false);
-			this.more.focus();
+			this.expanded?.focus();
 			event.stopPropagation();
 		}, {capture: true, signal});
 		this.collapsed = options.collapsed ?? false;
@@ -148,26 +205,42 @@ export class Ribbon {
 
 	private setOverflow(open: boolean): void {
 		this.overflow.hidden = !open;
-		this.more.setAttribute("aria-expanded", String(open));
+		this.expanded?.setAttribute("aria-expanded", String(open));
 	}
 
 	private fitGroups(): void {
 		if (this.collapsed) return;
 		this.setOverflow(false);
-		// Measure all groups in one layout pass, then move whole groups with
-		// their existing controls and listeners into the overflow panel.
-		if (this.more.hidden) this.more.hidden = false;
-		if (this.overflow.childElementCount) this.bodyEl.append(...this.groups, this.more);
-		const row = this.bodyEl.getBoundingClientRect();
-		const padding = parseFloat(getComputedStyle(this.bodyEl).paddingRight);
-		const ends = this.groups.map(group => group.getBoundingClientRect().right);
-		const limit = row.right - padding;
-		if (!ends.length || ends[ends.length - 1] <= limit) {
-			this.more.hidden = true;
-			return;
+		const style = getComputedStyle(this.bodyEl);
+		const available = this.bodyEl.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+		if (!available) return;
+		// Measure both representations together before moving any controls.
+		for (const [group, button] of this.folds) {
+			group.hidden = button.hidden = false;
+			button.removeClass("pptx-ribbon-more");
+			if (group.parentElement !== this.bodyEl) this.bodyEl.insertBefore(group, button);
 		}
-		const available = limit - this.more.getBoundingClientRect().width - parseFloat(getComputedStyle(this.more).marginLeft);
-		this.overflow.append(...this.groups.slice(ends.findIndex(end => end > available)));
+		const widths = this.groups.map(group => group.getBoundingClientRect().width);
+		const buttons = this.groups.map(group => this.folds.get(group)!.getBoundingClientRect().width);
+		const priority = [t("group.drawing"), t("group.editing"), t("group.clipboard"), t("group.slides"),
+			t("group.undo"), t("group.paragraph"), t("group.font")];
+		const rank = (i: number) => this.activeTab === "home" ? priority.indexOf(this.folds.get(this.groups[i])!.textContent!) : -i;
+		let width = widths.reduce((a,b) => a+b, 0);
+		const folded = new Set<number>();
+		for (const i of this.groups.map((_, i) => i).sort((a,b) => rank(a)-rank(b))) {
+			if (width <= available) break;
+			if (widths[i] <= buttons[i]) continue;
+			folded.add(i);
+			width -= widths[i] - buttons[i];
+		}
+		this.groups.forEach((group, i) => {
+			const button = this.folds.get(group)!;
+			button.hidden = !folded.has(i);
+			if (button.hidden) return;
+			if (!this.overflow.childElementCount) button.addClass("pptx-ribbon-more");
+			group.hidden = true;
+			this.overflow.append(group);
+		});
 	}
 
 	private buildTabs(): void {
@@ -213,10 +286,14 @@ export class Ribbon {
 			const tabEl = el as HTMLElement;
 			tabEl.toggleClass("is-active", tabEl.dataset.tab === id);
 		}
+		this.root.querySelectorAll(".pptx-combo-list").forEach(el => el.remove());
 		this.bodyEl.empty();
 		this.overflow.empty();
 		this.groups = [];
+		this.folds.clear();
+		this.expanded = null;
 		this.setOverflow(false);
+		this.textRefreshers.length = 0;
 		this.refreshers.length = 0;
 		const tab = this.tabs.find((entry) => entry.id === id);
 		if (!tab) return;
@@ -224,8 +301,6 @@ export class Ribbon {
 		// something specific is selected, which will not be true next time.
 		if (!tab.visible) this.options.onStateChange?.({ collapsed: this.collapsed, tab: id });
 		for (const group of tab.groups) this.buildGroup(group);
-		this.more.hidden = false;
-		this.bodyEl.append(this.more);
 		this.update();
 		if (this.resizeObserver) this.fitGroups();
 	}
@@ -237,9 +312,39 @@ export class Ribbon {
 	private buildGroup(group: RibbonGroup): void {
 		const el = this.bodyEl.createDiv({ cls: "pptx-ribbon-group" });
 		this.groups.push(el);
+		const fold = this.bodyEl.createEl("button", {cls:"pptx-ribbon-fold", text:group.title});
+		fold.hidden = true;
+		fold.setAttribute("aria-expanded", "false");
+		fold.addEventListener("mousedown", event => event.preventDefault());
+		fold.addEventListener("click", () => {
+			const open = this.overflow.hidden || fold !== this.expanded;
+			this.setOverflow(false);
+			this.expanded = fold;
+			for (const child of Array.from(this.overflow.children)) (child as HTMLElement).hidden = child !== el;
+			this.setOverflow(open);
+			if (open) {
+				const left = fold.getBoundingClientRect().left - this.root.getBoundingClientRect().left;
+				this.overflow.style.left = Math.max(0, Math.min(left, this.root.clientWidth - this.overflow.offsetWidth)) + "px";
+			}
+		});
+		this.folds.set(el, fold);
+		const split = group.title === t("group.font") ? 2 : group.title === t("group.paragraph") ? 4 : 0;
+		el.setAttribute("role", "group");
+		el.setAttribute("aria-label", group.title);
+		if (group.title === t("group.undo")) el.addClass("pptx-quick-actions");
 		const row = el.createDiv({ cls: "pptx-ribbon-row" });
-		for (const item of group.items) this.buildItem(row, item);
-		el.createDiv({ cls: "pptx-ribbon-group-title", text: group.title });
+		const start = this.refreshers.length;
+		if (split) {
+			el.addClass("pptx-ribbon-double");
+			const bottom = el.createDiv({ cls: "pptx-ribbon-row" });
+			group.items.forEach((item, i) => {
+				if (item.kind !== "separator") this.buildItem(i < split ? row : bottom, item);
+			});
+		} else {
+			for (const item of group.items) this.buildItem(row, item);
+			el.createDiv({ cls: "pptx-ribbon-group-title", text: group.title });
+		}
+		if (group.text) this.textRefreshers.push(...this.refreshers.slice(start));
 	}
 
 	private buildItem(parent: HTMLElement, item: RibbonItem): void {
@@ -256,7 +361,8 @@ export class Ribbon {
 				if (item.icon) setIcon(el.createSpan({ cls: "pptx-ribbon-icon" }), item.icon);
 				if (item.label) el.createSpan({ cls: "pptx-ribbon-label", text: item.label });
 				el.setAttribute("aria-label", item.tooltip);
-				setTooltip(el, item.tooltip);
+				setTooltip(el, ribbonTip(item.tooltip));
+				el.title = ribbonTip(item.tooltip);
 				el.addEventListener("click", (event) => {
 					event.preventDefault();
 					if (el.hasClass("is-disabled")) return;
@@ -277,14 +383,15 @@ export class Ribbon {
 				if (item.label) el.createSpan({ cls: "pptx-ribbon-label", text: item.label });
 				setIcon(el.createSpan({ cls: "pptx-ribbon-caret" }), "chevron-down");
 				el.setAttribute("aria-label", item.tooltip);
-				setTooltip(el, item.tooltip);
+				setTooltip(el, ribbonTip(item.tooltip));
+				el.title = ribbonTip(item.tooltip);
 				el.addEventListener("click", (event) => {
 					event.preventDefault();
 					if (el.hasClass("is-disabled")) return;
 					const menu = new Menu();
 					item.build(menu);
 					const rect = el.getBoundingClientRect();
-					showOwnedMenu(el.ownerDocument, () => menu.showAtPosition({ x: rect.left, y: rect.bottom }));
+					showOwnedMenu(el.ownerDocument, () => menu.showAtPosition({ x: rect.left, y: rect.bottom }), menu);
 				});
 				this.refreshers.push(() => {
 					el.disabled = item.isEnabled ? !item.isEnabled() : false;
@@ -292,6 +399,10 @@ export class Ribbon {
 				});
 				return;
 			}
+
+			case "combo":
+				this.buildCombo(parent, item);
+				return;
 
 			case "select": {
 				const el = parent.createEl("select", { cls: "pptx-ribbon-select dropdown" });
@@ -371,6 +482,95 @@ export class Ribbon {
 				return;
 			}
 		}
+	}
+
+	updateText(): void {
+		for (const refresh of this.textRefreshers) refresh();
+	}
+
+	private buildCombo(parent: HTMLElement, item: RibbonCombo): void {
+		const input = parent.createEl("input", {cls:"pptx-ribbon-select pptx-combo"});
+		input.style.width = item.width;
+		input.setAttribute("aria-label", item.tooltip);
+		input.title = ribbonTip(item.tooltip);
+		input.setAttribute("role", "combobox");
+		input.setAttribute("aria-expanded", "false");
+		input.autocomplete = "off";
+		if (item.numeric) input.inputMode = "decimal";
+		const popup = this.root.createDiv({cls:"pptx-combo-list"});
+		popup.id = "pptx-list-" + ++nextComboId;
+		input.setAttribute("aria-controls", popup.id);
+		popup.hidden = true;
+		popup.setAttribute("role", "listbox");
+		let options: string[] = [];
+		let dirty = false;
+		let active = -1;
+		const finish = (value: string) => {
+			dirty = false;
+			value = value.trim();
+			if (!value || (item.numeric && (!/^\d+(\.\d{1,2})?$/.test(value) || +value < 1 || +value > 4000))) {
+				input.value = item.value();
+				return;
+			}
+			input.value = value;
+			item.onChange(value);
+		};
+		const show = () => {
+			const query = dirty ? input.value.toLocaleLowerCase() : "";
+			popup.empty();
+			input.removeAttribute("aria-activedescendant");
+			active = -1;
+			for (const name of options) {
+				if (!name.toLocaleLowerCase().includes(query)) continue;
+				const choice = popup.createEl("button", {text:name});
+				choice.setAttribute("role", "option");
+				choice.tabIndex = -1;
+				choice.id = popup.id + "-" + popup.childElementCount;
+				choice.addEventListener("mousedown", e => e.preventDefault());
+				choice.addEventListener("click", () => { finish(name); input.blur(); });
+			}
+			popup.hidden = !popup.childElementCount;
+			input.setAttribute("aria-expanded", String(!popup.hidden));
+		};
+		input.addEventListener("focus", async () => {
+			input.select();
+			const rect = input.getBoundingClientRect(), root = this.root.getBoundingClientRect();
+			popup.style.left = "min(" + Math.max(0,rect.left-root.left) + "px, max(0px, 100% - 11 * var(--mi-px-20)))";
+			popup.style.top = rect.bottom-root.top + "px";
+			options = await item.options();
+			if (input.ownerDocument.activeElement === input) show();
+		});
+		input.addEventListener("input", () => { dirty = true; show(); });
+		input.addEventListener("blur", () => {
+			popup.hidden = true;
+			input.setAttribute("aria-expanded", "false");
+			if (dirty) finish(input.value);
+		});
+		input.addEventListener("keydown", event => {
+			if (event.isComposing || event.keyCode === 229) return;
+			event.stopPropagation();
+			if (event.key === "Escape") {
+				dirty = false;
+				input.value = item.value();
+				input.blur();
+			} else if (event.key === "Enter") {
+				event.preventDefault();
+				const option = popup.children[active];
+				finish(option?.textContent ?? input.value);
+				input.blur();
+			} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+				event.preventDefault();
+				popup.children[active]?.removeClass("is-active");
+				active = Math.min(popup.childElementCount-1, Math.max(0, active + (event.key === "ArrowUp" ? -1 : 1)));
+				if (active >= 0) input.setAttribute("aria-activedescendant", popup.children[active].id);
+				popup.children[active]?.addClass("is-active");
+				popup.children[active]?.scrollIntoView({block:"nearest"});
+			}
+		});
+		this.refreshers.push(() => {
+			if (input.ownerDocument.activeElement !== input) input.value = item.value();
+			input.disabled = !item.isEnabled();
+		});
 	}
 
 	/** Re-evaluate every control's enabled state and displayed value. */
@@ -454,13 +654,16 @@ export function openColorPopup(anchor: HTMLElement, item: RibbonColor): void {
 	const close = (selected = false): void => {
 		document.removeEventListener("mousedown", onOutside, true);
 		popup.remove();
-		if (selected) viewer?.focus({ preventScroll: true });
+		if (selected && !viewer?.querySelector(".is-editing")) viewer?.focus({ preventScroll: true });
 	};
 	const onOutside = (event: MouseEvent): void => {
 		if (!popup.contains(event.target as Node)) close();
 	};
 
 	const grid = popup.createDiv({ cls: "pptx-color-grid" });
+	popup.addEventListener("mousedown", event => {
+		if ((event.target as Element).closest("button")) event.preventDefault();
+	});
 	for (const color of SWATCHES) {
 		const cell = grid.createEl("button", { cls: "pptx-color-cell" });
 		cell.style.background = color;

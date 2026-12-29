@@ -271,7 +271,7 @@ function renderTextBody(body: TextBody): HTMLElement {
 	return box;
 }
 
-function renderParagraph(para: Paragraph, body: TextBody, blank = false): HTMLElement {
+export function renderParagraph(para: Paragraph, body: TextBody, blank = false): HTMLElement {
 	const scale = body.fontScale;
 	const el = createDiv();
 	el.addClass("pptx-para");
@@ -340,7 +340,7 @@ function renderParagraph(para: Paragraph, body: TextBody, blank = false): HTMLEl
 	return el;
 }
 
-function renderRun(run: Run, scale: number, index: number): HTMLElement {
+export function renderRun(run: Run, scale: number, index: number): HTMLElement {
 	const href = linksEnabled ? safeHref(run.link) : null;
 	const el = createEl(href ? "a" : "span");
 	el.dataset.run = String(index);

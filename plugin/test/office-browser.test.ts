@@ -1,3 +1,6 @@
+import { inflateSync } from 'node:zlib';
+import { scatterFixture } from './office/scatterFixture';
+import { buildPdf, pointSize } from '../src/office/export/pdf';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -6,6 +9,8 @@ import assert from 'node:assert/strict';
 import { writeZip as store } from '../src/import/zip';
 import { openZip } from '../src/office/ooxml/zip';
 import { caretFixture, measureCaretClick } from './office/caretFixture';
+import { pptMergeCases } from './office/ppt-merge.test';
+import { pptTextCases } from './office/pptText';
 
 const local = createRequire(resolve('package.json'));
 async function officeBundle() {
@@ -244,9 +249,17 @@ test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과
     assert.ok(await page.evaluate(format=>window.clip.has(format),slides),'read-only slide copy');
     await page.keyboard.press('Control+Shift+s');
     assert.match(await page.evaluate(()=>window.lastNotice),/다른 이름/);
+    const xy = openZip(scatterFixture());
+    const raster = await page.evaluate(parts=>window.officeTest.scatterPixels(parts,window.officeTest.base64),
+      xy.names().map(path=>[path,new TextDecoder().decode(xy.read(path)!)]));
+    const rgb = Buffer.from(raster.data,'base64');
+    const size = pointSize(raster.width,raster.height);
+    const pdf = Buffer.from(buildPdf([{width:raster.width,height:raster.height,pointWidth:size.width,pointHeight:size.height,rgb}]));
+    const imageOffset = pdf.indexOf('stream\n',pdf.indexOf('/Subtype /Image'))+7;
+    assert.ok(inflateSync(pdf.subarray(imageOffset)).equals(rgb));
     const result = await page.evaluate(parts=>window.officeTest.run(parts),parts);
     assert.deepEqual(result.errors,[]);
-    assert.equal(result.count,218);
+    assert.equal(result.count,237);
     assert.deepEqual(errors,[]);
     console.log('PPT Chromium cases',result.count);
   } finally { await browser.close(); }
@@ -285,6 +298,43 @@ test('WP-54 · Chromium 편집과 닫기', async t => {
       await page.waitForSelector('.pptx-ribbon');
       await page.locator('.pptx-viewer').focus();
       await run();
+    });
+    await pptTextCases(page,check,saved);
+    await pptMergeCases(page,check);
+    await check('WP-72 E · 서식 붙여넣기 옵션과 커서에서 실행 취소',async ()=>{
+      await title.locator('[data-run]').first().click();
+      await key('Control+Home');
+      await key('ArrowRight');
+      const paste = () => title.evaluate(box=>{
+        const dt = new DataTransfer();
+        dt.setData('text/html','<b style="font-size:19pt">m<sup>2</sup></b>');
+        dt.setData('text/plain','m2');
+        box.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+      });
+      await paste();
+      assert.equal(await title.textContent(),'am2bcdefghi');
+      await key('Control+z');
+      assert.equal(await title.textContent(),'abcdefghi');
+      await key('Control+y');
+      assert.equal(await title.textContent(),'am2bcdefghi');
+      await key('Control+z');
+      assert.equal(await title.textContent(),'abcdefghi');
+      await paste();
+      await page.locator('.pptx-paste-options button').first().click();
+      if (process.env.MI_OFFICE_SCREENS === '1') for (const theme of ['light','dark']) {
+        await page.evaluate(theme=>document.body.className='theme-'+theme,theme);
+        await page.screenshot({path:'../qa/screens/WP-72/chromium-paste-'+theme+'.png'});
+      }
+      await page.locator('.pptx-paste-options button').filter({hasText:'원본 서식 유지'}).click();
+      assert.equal(await title.getAttribute('contenteditable'),'true');
+      await key('Escape');
+      await key('Control+s');
+      const xml = await firstBody();
+      assert.match(xml,/baseline="30000"/);
+      assert.match(xml,/sz="1900"/);
+      assert.deepEqual(await lines(),['am2bcdef','ghi']);
+      await key('Control+z');
+      assert.equal(await title.textContent(),'abcdefghi');
     });
     await check('WP-70A · 한 번 누른 글자에 커서를 놓고 Esc로 나와도 슬라이드와 이력을 유지한다',async ()=>{
       const run = title.locator('[data-run]').first();
@@ -350,6 +400,22 @@ test('WP-54 · Chromium 편집과 닫기', async t => {
       assert.equal(await slide.locator('.pptx-cell-selected').count(),2);
       assert.equal(await page.evaluate(()=>window.officeView.deckEditor.history.canUndo),false);
     });
+    await check('WP-72 B · 502개 도형에서 단어 서식 적용 시간',async ()=>{
+      const zip = openZip(caretFixture(readFileSync('test/fixtures/office/basic.pptx')));
+      const bytes = store(new Map(zip.names().map(name=>[name,zip.read(name)!])));
+      await page.evaluate(data=>window.officeTest.restore(data),Buffer.from(bytes).toString('base64'));
+      await page.waitForSelector('.pptx-ribbon');
+      await title.locator('[data-run]').first().click();
+      await key('Control+Home'); await key('ArrowRight');
+      const elapsed = await page.evaluate(()=>{
+        const start = performance.now();
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'b',code:'KeyB',ctrlKey:true,bubbles:true,cancelable:true}));
+        return performance.now()-start;
+      });
+      console.log('WP-72 B · 502 shapes format (ms)',elapsed);
+      assert.ok(elapsed<=100);
+      assert.equal(await page.evaluate(()=>window.officeView.deckEditor.canUndo),true);
+    });
     await check('WP-70A · 큰 슬라이드에서 빈 개체 틀과 표의 빈 칸을 그대로 닫는다',async ()=>{
       const fixture = caretFixture(readFileSync('test/fixtures/office/basic.pptx'));
       const zip = openZip(fixture);
@@ -373,6 +439,19 @@ test('WP-54 · Chromium 편집과 닫기', async t => {
       assert.ok(ms<=100);
       await key('Control+a');
       assert.equal(await page.evaluate(()=>getSelection()!.toString().trim()),'Alpha Bravo Charlie');
+      const pasteMs = await title.evaluate(box=>{
+        const data = new DataTransfer();
+        data.setData('text/html','<p><b>측정</b> m<sup>2</sup></p>');
+        const start = performance.now();
+        box.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+        box.getBoundingClientRect();
+        return performance.now()-start;
+      });
+      console.log('WP-72 E · rich paste, 502 shapes (ms)',pasteMs);
+      assert.ok(pasteMs<=100);
+      assert.equal(await title.textContent(),'측정 m2');
+      await key('Control+z');
+      assert.equal(await title.textContent(),'Alpha Bravo Charlie');
       await key('Escape');
       assert.equal(await page.evaluate(()=>getSelection()!.toString()),'');
       await run.dblclick();

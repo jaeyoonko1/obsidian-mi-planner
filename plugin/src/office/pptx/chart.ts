@@ -26,7 +26,16 @@ export type ChartKind =
 	| "radar"
 	| "unknown";
 
+export interface ChartScale {
+	min?: number;
+	max?: number;
+	majorUnit?: number;
+}
+
 export interface ChartSeries {
+	xValues?: (number | null)[];
+	bubbleSizes?: (number | null)[];
+	labelFormat?: string;
 	name: string;
 	/** Sparse points are filled with null so category indices stay aligned. */
 	values: (number | null)[];
@@ -51,6 +60,11 @@ export interface ChartGroup {
 }
 
 export interface ChartModel {
+	unsupported?: boolean;
+	xScale?: ChartScale;
+	valueScale?: ChartScale;
+	secondaryScale?: ChartScale;
+	xFormat?: string;
 	valueFormat?: string;
 	secondaryFormat?: string;
 	valueFont?: number;
@@ -156,6 +170,15 @@ export function parseChartPart(
 	const series: ChartSeries[] = [];
 	const groups: ChartGroup[] = [];
 	const budget: Budget = { used: 0 };
+	const axes = children(plotArea, "valAx");
+	const scatter = plots.some(p => p.kind === "scatter");
+	let unsupported = !!child(plotArea, "dateAx") || (scatter && plots.length > 1) ||
+		axes.some(axis => {
+			const scale = child(axis, "scaling");
+			const { min, max, majorUnit } = axisScale(axis);
+			return !!child(scale, "logBase") || attr(child(scale, "orientation"), "val") === "maxMin" ||
+				(min != null && max != null && max <= min) || (majorUnit != null && majorUnit <= 0);
+		});
 
 	// A chart past the size limits is reported as such rather than read.
 	try {
@@ -169,14 +192,26 @@ export function parseChartPart(
 				series: [],
 			};
 			for (const ser of children(el, "ser")) {
-				const values = readNumbers(child(ser, "val") ?? child(ser, "yVal"), budget);
-				const cats = readStrings(child(ser, "cat") ?? child(ser, "xVal"), budget);
+				const values = readNumbers(child(ser, "val") ?? child(ser, "yVal"), budget, kind === "scatter");
+				const cats = readStrings(child(ser, "cat"), budget);
+				const xValues = kind === "scatter" ? readNumbers(child(ser, "xVal"), budget, true) : undefined;
+				const bubbleSizes = el.localName === "bubbleChart" ? readNumbers(child(ser, "bubbleSize"), budget, true) : undefined;
+				if (xValues) {
+					for (let i = 0; i < values.length; i++) {
+						if (xValues[i] == null || (bubbleSizes && bubbleSizes[i] == null)) values[i] = null;
+					}
+					if (!values.some(v => v !== null) || bubbleSizes?.some(v => v != null && v < 0)) unsupported = true;
+				}
+				const labels = child(ser, "dLbls") ?? child(el, "dLbls");
+				const labelFormat = boolAttr(child(labels, "showVal"), "val")
+					? axisFormat(labels ?? undefined, el, false, ser) ?? "General" : undefined;
 				for (let i = 0; i < cats.length; i++) {
 					if (cats[i] !== undefined && categories[i] === undefined) categories[i] = cats[i];
 				}
 				group.series.push(series.length);
 				series.push({
 					name: seriesName(ser, series.length),
+					xValues, bubbleSizes, labelFormat,
 					values,
 					color: resolveFillColor(child(child(ser, "spPr"), "solidFill"), colorContext(ctx)),
 					pointColors: readPointColors(ser, ctx, budget),
@@ -185,6 +220,7 @@ export function parseChartPart(
 			groups.push(group);
 		}
 	} catch (error) {
+		if (error instanceof InvalidCoordinate) return { ...emptyChart(), unsupported: true };
 		if (!(error instanceof ChartTooLarge)) throw error;
 		return { ...emptyChart(), title: readTitle(child(chart, "title")), tooLarge: true };
 	}
@@ -195,22 +231,30 @@ export function parseChartPart(
 		if (categories[i] === undefined) categories[i] = String(i + 1);
 	}
 
-	const axes = children(plotArea, "valAx");
-	const axisFor = (id: string | null) => axes.find(ax => attr(child(ax, "axId"), "val") === id);
-	const primary = axisFor(primaryAxis) ?? axes[0];
+	const axisFor = (id: string | null) => id == null ? undefined : axes.find(ax => attr(child(ax, "axId"), "val") === id);
+	const xAxis = scatter ? axisFor(attr(child(plot, "axId"), "val")) ?? axes[0] : undefined;
+	const primary = axisFor(primaryAxis) ?? (scatter ? axes[1] : axes[0]);
 	const secondaryPlot = plots.find((_, i) => groups[i].secondary)?.el;
 	const secondary = secondaryPlot && axisFor(valueAxisOf(secondaryPlot, valueAxes));
 	const defaultSize = chartFont(root) ?? 12 * PT_TO_PX;
 	const legendPos = attr(child(child(chart, "legend"), "legendPos"), "val");
 	const hasLegend = child(chart, "legend") !== null;
+	const xFormat = scatter ? axisFormat(xAxis, plot, true) : undefined;
+	const valueFormat = axisFormat(primary, plot);
+	const secondaryFormat = axisFormat(secondary, secondaryPlot);
+	const dateMask = (code?: string) => /[ydhs]|m{1,4}/i.test(code?.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "") ?? "");
+	if ([xFormat, valueFormat, secondaryFormat].some(dateMask) || series.some(s => dateMask(s.labelFormat))) unsupported = true;
 
 	return {
 		kind: groups[0].kind,
-		valueFormat: axisFormat(primary, plot),
-		secondaryFormat: axisFormat(secondary, secondaryPlot),
+		unsupported,
+		xScale: axisScale(xAxis),
+		valueScale: axisScale(primary),
+		secondaryScale: axisScale(secondary),
+		xFormat, valueFormat, secondaryFormat,
 		valueFont: chartFont(primary) ?? defaultSize,
 		secondaryFont: chartFont(secondary) ?? defaultSize,
-		categoryFont: chartFont(findAxis(plotArea, "catAx", "dateAx")) ?? defaultSize,
+		categoryFont: chartFont(xAxis ?? findAxis(plotArea, "catAx", "dateAx")) ?? defaultSize,
 		legendFont: chartFont(child(chart, "legend")) ?? defaultSize,
 		fontFamily: ctx.theme.minorFont,
 		title: readTitle(child(chart, "title")),
@@ -222,7 +266,7 @@ export function parseChartPart(
 		legend: hasLegend ? normaliseLegend(legendPos) : "none",
 		holeSize: (numAttr(child(plot, "holeSize"), "val") ?? 50) / 100,
 		categoryAxisTitle: readTitle(child(findAxis(plotArea, "catAx", "dateAx"), "title")),
-		valueAxisTitle: readTitle(child(findAxis(plotArea, "valAx"), "title")),
+		valueAxisTitle: readTitle(child(primary, "title")),
 		empty: series.length === 0,
 		tooLarge: false,
 		palette: accentPalette(ctx),
@@ -275,12 +319,20 @@ function chartFont(parent: Element | null | undefined): number | undefined {
 	return size && size > 0 ? size * PT_TO_PX / 100 : undefined;
 }
 
-function axisFormat(axis: Element | undefined, plot: Element | undefined): string | undefined {
+function axisScale(axis?: Element): ChartScale {
+	const scale = child(axis, "scaling");
+	return {
+		min: numAttr(child(scale, "min"), "val") ?? undefined,
+		max: numAttr(child(scale, "max"), "val") ?? undefined,
+		majorUnit: numAttr(child(axis, "majorUnit"), "val") ?? undefined,
+	};
+}
+
+function axisFormat(axis: Element | undefined, plot: Element | undefined, x = false, series = child(plot, "ser")): string | undefined {
 	const fmt = child(axis, "numFmt");
 	const explicit = attr(fmt, "formatCode")?.trim();
-	if (boolAttr(fmt, "sourceLinked")) {
-		const series = child(plot, "ser");
-		const values = child(series, "val") ?? child(series, "yVal");
+	if (!explicit || boolAttr(fmt, "sourceLinked")) {
+		const values = x ? child(series, "xVal") : child(series, "val") ?? child(series, "yVal");
 		const cache = childPath(values, "numRef", "numCache") ?? child(values, "numLit");
 		const code = child(cache, "formatCode")?.textContent?.trim();
 		if (code && code !== "General") return code;
@@ -311,6 +363,7 @@ export const MAX_SERIES_POINTS = 100_000;
 export const MAX_CHART_POINTS = 1_000_000;
 
 class ChartTooLarge extends Error {}
+class InvalidCoordinate extends Error {}
 
 /** Points laid out so far in the chart being read. */
 interface Budget {
@@ -355,7 +408,7 @@ function indexed(elements: Element[], indexOf: (el: Element) => number | null, d
  * Read a cached numeric column. Points carry their own index, and gaps are real
  * — a missing point is a hole in the line, not a zero.
  */
-function readNumbers(container: Element | null, budget: Budget): (number | null)[] {
+function readNumbers(container: Element | null, budget: Budget, strict = false): (number | null)[] {
 	const cache = child(child(container, "numRef"), "numCache") ?? child(container, "numLit");
 	if (!cache) return [];
 	const count = numAttr(child(cache, "ptCount"), "val");
@@ -366,7 +419,11 @@ function readNumbers(container: Element | null, budget: Budget): (number | null)
 	const out: (number | null)[] = Array.from({ length }, () => null);
 	for (const { el: pt, index } of points) {
 		const raw = child(pt, "v")?.textContent?.trim();
+		if (strict && out[index] !== null) throw new InvalidCoordinate();
 		const value = raw === undefined || raw === "" ? null : Number(raw);
+		if (strict && value !== null && (!Number.isFinite(value) || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw!))) {
+			throw new InvalidCoordinate();
+		}
 		out[index] = value !== null && Number.isFinite(value) ? value : null;
 	}
 	return out;

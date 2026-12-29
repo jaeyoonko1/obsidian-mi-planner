@@ -1,4 +1,4 @@
-import type { Run, Shape, TextBody } from "../pptx/types";
+import type { Run, Shape, TextBody, Paragraph } from "../pptx/types";
 import { PT_TO_PX } from "../pptx/types";
 import { child } from "../pptx/xml";
 import {
@@ -26,87 +26,100 @@ function parts(ctx: CommandContext): string[] {
 	return [ctx.slide.partPath, relsPathFor(ctx.slide.partPath)];
 }
 
-/** Text bodies the ribbon should act on: the whole shape, when nothing is selected. */
-function targetBodies(ctx: CommandContext): { shape: Shape; body: TextBody }[] {
-	const out: { shape: Shape; body: TextBody }[] = [];
+function targetBodies(ctx: CommandContext): TextBody[] {
+	const out: TextBody[] = [];
 	for (const shape of selectedShapes(ctx)) {
-		if (shape.kind === "shape" && shape.text?.source) out.push({ shape, body: shape.text });
-		if (shape.kind === "table") {
-			for (const row of shape.table.rows) {
-				for (const cell of row.cells) {
-					if (cell.text?.source) out.push({ shape, body: cell.text });
-				}
-			}
-		}
+		if (shape.kind === "shape" && shape.text?.source) out.push(shape.text);
+		if (shape.kind !== "table") continue;
+		const cells = ctx.tableSelection?.shapeId === shape.id ? ctx.tableSelection.cells : null;
+		shape.table.rows.forEach((row, r) => row.cells.forEach((cell, c) => {
+			if (cell.merged || !cell.text?.source) return;
+			if (cells && (r > cells.r1 || r + cell.rowSpan <= cells.r0 || c > cells.c1 || c + cell.colSpan <= cells.c0)) return;
+			out.push(cell.text);
+		}));
 	}
 	return out;
 }
 
-/**
- * Apply character formatting.
- *
- * With text selected inside an open editor the patch lands on exactly those
- * characters, splitting runs where it has to. Otherwise it lands on every run in
- * the selected shapes, which is what a ribbon button means when the shape rather
- * than the text is selected.
- */
 export function applyTextFormat(ctx: CommandContext, patch: RunPatch, label: string): boolean {
-	const selection = currentTextSelection();
-
-	if (selection && selection.runs.length > 0) {
-		return ctx.editor.transact(label, parts(ctx), () => {
-			for (const { run, start, end } of selection.runs) {
-				if (!run.source) continue;
-				const target = splitRun(run.source, start, end);
-				if (target) applyRunPatch(target, patch);
-			}
+	if (!ctx.policy.edit) return false;
+	const box = ctx.textEditor?.formatBox;
+	if (box) {
+		const selection = currentTextSelection(box, true);
+		if (!selection) return false;
+		if (!selection.runs.length && selection.collapsed) {
+			ctx.textEditor!.setTyping(patch, selection.range[0]);
 			return true;
+		}
+		return ctx.editor.transact(label, [ctx.slide.partPath], () => {
+			let changed = false;
+			for (const { run, start, end } of selection.runs) {
+				if (!run.source || run.equation) continue;
+				const target = splitRun(run.source, start, end);
+				if (target) { applyRunPatch(target, patch); changed = true; }
+			}
+			return changed;
 		});
 	}
 
 	const bodies = targetBodies(ctx);
 	if (bodies.length === 0) return false;
-	return ctx.editor.transact(label, parts(ctx), () => {
+	return ctx.editor.transact(label, [ctx.slide.partPath], () => {
 		let changed = false;
-		for (const { body } of bodies) {
+		for (const body of bodies) {
 			if (body.source && applyRunPatchToBody(body.source, patch)) changed = true;
 		}
 		return changed;
 	});
 }
 
-export function applyParagraphFormat(
-	ctx: CommandContext,
-	patch: ParagraphPatch,
-	label: string,
-): boolean {
-	const selection = currentTextSelection();
+export const fontSizes = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96];
 
-	if (selection && selection.paragraphs.length > 0) {
-		return ctx.editor.transact(label, parts(ctx), () => {
+export function stepFontSize(ctx: CommandContext, delta: 1 | -1): boolean {
+	const current = textState(ctx)?.size;
+	if (current == null) return false;
+	const size = delta > 0 ? fontSizes.find(n => n > current) : [...fontSizes].reverse().find(n => n < current);
+	return size !== undefined && applyTextFormat(ctx, { size }, "글자 크기");
+}
+
+export function clearTextFormat(ctx: CommandContext): boolean {
+	return applyTextFormat(ctx, { clear: true }, "글자 서식 지우기");
+}
+
+export const scriptBaseline = { superscript: 30000, subscript: -25000 } as const;
+
+export function toggleScript(ctx: CommandContext, script: keyof typeof scriptBaseline, label: string): boolean {
+	const baseline = scriptBaseline[script];
+	return applyTextFormat(ctx, { baseline: textState(ctx)?.baseline === baseline ? 0 : baseline }, label);
+}
+
+export function alignParagraph(ctx: CommandContext, align: NonNullable<ParagraphPatch["align"]>): boolean {
+	return applyParagraphFormat(ctx, { align }, "단락 맞춤");
+}
+
+export function applyParagraphFormat(ctx: CommandContext, patch: ParagraphPatch, label: string): boolean {
+	if (!ctx.policy.edit) return false;
+	const box = ctx.textEditor?.formatBox;
+	if (box) {
+		const selection = currentTextSelection(box);
+		if (!selection?.paragraphs.length) return false;
+		return ctx.editor.transact(label, [ctx.slide.partPath], () => {
 			for (const para of selection.paragraphs) applyParagraphPatch(para, patch);
 			return true;
 		});
 	}
 
 	const bodies = targetBodies(ctx);
-	if (bodies.length === 0) return false;
-	return ctx.editor.transact(label, parts(ctx), () => {
+	if (!bodies.length) return false;
+	return ctx.editor.transact(label, [ctx.slide.partPath], () => {
 		let changed = false;
-		for (const { body } of bodies) {
+		for (const body of bodies) {
 			if (body.source && applyParagraphPatchToBody(body.source, patch)) changed = true;
 		}
 		return changed;
 	});
 }
 
-/**
- * Apply a paragraph patch to one paragraph of one shape.
- *
- * Tab arrives while the text editor is open, and committing that edit
- * invalidates every element reference the caller was holding — so the target is
- * named by id and index and looked up afresh.
- */
 export function applyParagraphFormatAt(
 	ctx: CommandContext,
 	shapeId: string,
@@ -164,6 +177,7 @@ export function setVerticalAnchor(ctx: CommandContext, anchor: "t" | "ctr" | "b"
 // ------------------------------------------------------- current values
 
 export interface TextState {
+	baseline: number | null;
 	bold: boolean;
 	italic: boolean;
 	underline: boolean;
@@ -174,32 +188,38 @@ export interface TextState {
 	font: string | null;
 	align: string | null;
 	bulleted: boolean;
+	numbered: boolean;
 }
 
 /** What the ribbon should show for the current selection. */
 export function textState(ctx: CommandContext | null): TextState | null {
 	if (!ctx) return null;
 	const runs: Run[] = [];
-	let align: string | null = null;
-	let bulleted = false;
-
-	for (const shape of selectedShapes(ctx)) {
-		const bodies: TextBody[] = [];
-		if (shape.kind === "shape" && shape.text) bodies.push(shape.text);
-		if (shape.kind === "table") {
-			for (const row of shape.table.rows) {
-				for (const cell of row.cells) if (cell.text) bodies.push(cell.text);
-			}
-		}
-		for (const body of bodies) {
+	const box = ctx.textEditor?.formatBox;
+	const selection = currentTextSelection(box ?? null);
+	const paragraphs: Paragraph[] = [];
+	if (box) {
+		if (!selection) return null;
+		const [a, b] = selection.range;
+		paragraphs.push(...selection.body.paragraphs.slice(a.paragraph, b.paragraph + 1));
+		for (const { run } of selection.runs) runs.push(run);
+		if (!runs.length && selection.caretRun) runs.push(selection.caretRun);
+	} else {
+		for (const body of targetBodies(ctx)) {
 			for (const para of body.paragraphs) {
-				align ??= para.align;
-				if (para.bullet) bulleted = true;
-				for (const run of para.runs) if (run.text !== "") runs.push(run);
+				paragraphs.push(para);
+				for (const run of para.runs) if (run.text || para.runs.length === 1) runs.push(run);
 			}
 		}
 	}
-	if (runs.length === 0) return null;
+	if (!runs.length) return null;
+	const align = paragraphs.every(p => p.align === paragraphs[0]?.align) ? paragraphs[0]?.align ?? null : null;
+	const bulleted = paragraphs.every(p => {
+		const props = child(p.source, "pPr");
+		return !!(p.bullet || (box && p.editingBullet) || child(props, "buChar") || child(props, "buAutoNum"));
+	});
+	const numbered = bulleted && paragraphs.every(p => (p.bullet ?? p.editingBullet)?.kind === "number");
+	const typing = selection?.collapsed ? ctx.textEditor?.typing : undefined;
 
 	const all = <T>(pick: (r: Run) => T): T | null => {
 		const first = pick(runs[0]);
@@ -207,18 +227,20 @@ export function textState(ctx: CommandContext | null): TextState | null {
 	};
 
 	return {
-		bold: runs.every((r) => r.bold),
-		italic: runs.every((r) => r.italic),
-		underline: runs.every((r) => r.underline),
-		strike: runs.every((r) => r.strike),
-		size: (() => {
+		baseline: typing?.baseline ?? all(r => r.baseline * 1000),
+		bold: typing?.bold ?? runs.every((r) => r.bold),
+		italic: typing?.italic ?? runs.every((r) => r.italic),
+		underline: typing?.underline ?? runs.every((r) => r.underline),
+		strike: typing?.strike ?? runs.every((r) => r.strike),
+		size: typing?.size ?? (() => {
 			const px = all((r) => Math.round(r.size * 100) / 100);
 			return px === null ? null : Math.round((px / PT_TO_PX) * 10) / 10;
 		})(),
-		color: all((r) => r.color),
-		font: all((r) => r.font),
+		color: typing?.color ?? all((r) => r.color),
+		font: typing?.font ?? all((r) => r.font),
 		align,
 		bulleted,
+		numbered,
 	};
 }
 
@@ -346,26 +368,27 @@ export function changeShape(ctx: CommandContext, preset: string, label: string):
 
 /** Attach a hyperlink to the selected text, or to all text in the shape. */
 export function setHyperlink(ctx: CommandContext, url: string | null): boolean {
-	const selection = currentTextSelection();
+	const selection = currentTextSelection(ctx.textEditor?.formatBox ?? null, true);
 	const targets: Element[] = [];
 
-	if (selection && selection.runs.length > 0) {
-		for (const { run, start, end } of selection.runs) {
-			if (!run.source) continue;
-			const split = splitRun(run.source, start, end);
-			if (split) targets.push(split);
-		}
-	} else {
-		for (const { body } of targetBodies(ctx)) {
+	if (!ctx.policy.edit || (ctx.textEditor?.formatBox && !selection)) return false;
+	if (!selection) {
+		for (const body of targetBodies(ctx)) {
 			if (!body.source) continue;
 			for (const para of Array.from(body.source.getElementsByTagName("*"))) {
 				if (para.localName === "r") targets.push(para);
 			}
 		}
 	}
-	if (targets.length === 0) return false;
+	if (!selection?.runs.length && !targets.length) return false;
 
 	return ctx.editor.transact(url ? "Add link" : "Remove link", parts(ctx), () => {
+		for (const { run, start, end } of selection?.runs ?? []) {
+			if (!run.source || run.equation) continue;
+			const split = splitRun(run.source, start, end);
+			if (split) targets.push(split);
+		}
+		if (!targets.length) return false;
 		const relId =
 			url === null
 				? null
@@ -415,6 +438,17 @@ export function copyFormatting(ctx: CommandContext): boolean {
 	const shapes = selectedShapes(ctx);
 	const first = shapes[0];
 	if (!first) return false;
+	const box = ctx.textEditor?.formatBox;
+	const selected = currentTextSelection(box ?? null)?.runs.find(({ run }) => run.source && !run.equation)?.run;
+	if (box && !selected) return false;
+	if (selected) {
+		const { bold, italic, underline, strike, font, color, baseline, size } = selected;
+		copiedFormat = {
+			run: { bold, italic, underline, strike, font, color, baseline: baseline * 1000, size: size / PT_TO_PX },
+			fill: undefined, outline: undefined,
+		};
+		return true;
+	}
 	const text = textState(ctx);
 	copiedFormat = {
 		run: text
@@ -423,6 +457,7 @@ export function copyFormatting(ctx: CommandContext): boolean {
 					italic: text.italic,
 					underline: text.underline,
 					strike: text.strike,
+					...(text.baseline !== null ? { baseline: text.baseline } : {}),
 					...(text.size !== null ? { size: text.size } : {}),
 					...(text.color !== null ? { color: text.color } : {}),
 					...(text.font !== null ? { font: text.font } : {}),
@@ -438,7 +473,10 @@ export function copyFormatting(ctx: CommandContext): boolean {
 /** Apply the remembered formatting to the current selection. */
 export function pasteFormatting(ctx: CommandContext): boolean {
 	const format = copiedFormat;
-	if (!format) return false;
+	if (!format || !ctx.policy.edit) return false;
+	if (ctx.textEditor?.formatBox || ctx.tableSelection?.cells || (format.fill === undefined && format.outline === undefined)) {
+		return applyTextFormat(ctx, format.run, "서식 붙여넣기");
+	}
 	const shapes = selectedShapes(ctx).filter((s) => s.source);
 	if (shapes.length === 0) return false;
 

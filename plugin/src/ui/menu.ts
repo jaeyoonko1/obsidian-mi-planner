@@ -9,18 +9,16 @@ export function command(menu: Menu, title: string | DocumentFragment, run: () =>
 }
 
 /** Native OS menus have no DOM surface. Only mark menus inserted by this call. */
-export function showOwnedMenu(doc: Document, show: () => void) {
+export function showOwnedMenu(doc: Document, show: () => void, menu?: Menu, onHide?: () => void) {
+  if (menu) swallowEscape(menu, doc, onHide);
   const existing = new Set(doc.querySelectorAll('.menu'));
   show();
   for (const el of doc.querySelectorAll('.menu')) if (!existing.has(el)) el.classList.add('mi-overlay');
 }
 
-export function showMenu(menu: Menu, anchor: HTMLElement, event?: MouseEvent, restoreSelection?: () => void): void {
-  const doc = anchor.ownerDocument;
-  const rect = anchor.getBoundingClientRect();
-  const focused = doc.activeElement as HTMLElement | null;
-  anchor.setAttribute('aria-expanded', 'true');
-  // Obsidian lets Escape through to the page, and misses it when a menu reopens right after a choice.
+// Obsidian lets Escape through to the page, and misses it when a menu reopens right after a choice.
+// A menu keeps one hide callback, so the caller's runs from here.
+function swallowEscape(menu: Menu, doc: Document, onHide?: () => void): void {
   let open = true;
   const view = doc.defaultView!;
   const swallow = (event: KeyboardEvent) => {
@@ -32,6 +30,16 @@ export function showMenu(menu: Menu, anchor: HTMLElement, event?: MouseEvent, re
   menu.onHide(() => {
     open = false;
     setTimeout(() => view.removeEventListener('keydown', swallow, true));
+    onHide?.();
+  });
+}
+
+export function showMenu(menu: Menu, anchor: HTMLElement, event?: MouseEvent, restoreSelection?: () => void): void {
+  const doc = anchor.ownerDocument;
+  const rect = anchor.getBoundingClientRect();
+  const focused = doc.activeElement as HTMLElement | null;
+  anchor.setAttribute('aria-expanded', 'true');
+  swallowEscape(menu, doc, () => {
     anchor.removeAttribute('aria-expanded');
     if (doc.activeElement === doc.body) {
       if (focused?.isConnected && focused !== doc.body) focused.focus({ preventScroll: true });

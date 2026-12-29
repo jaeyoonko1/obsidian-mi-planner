@@ -10,6 +10,7 @@ import {
 } from "obsidian";
 import type { TextMatch } from "../edit/findReplace";
 import { t } from "../i18n";
+import { renderLayoutChoice, type LayoutChoice } from "./Ribbon";
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "bmp", "svg", "webp"]);
 
@@ -39,29 +40,31 @@ export class ImagePickerModal extends FuzzySuggestModal<TFile> {
 	}
 }
 
-/** Pick the layout a new slide is built on. */
-export class LayoutPickerModal extends SuggestModal<{ path: string; name: string }> {
+/** Pick a layout or apply it to the current slide. */
+export class LayoutPickerModal extends SuggestModal<LayoutChoice> {
 	constructor(
 		app: App,
-		private readonly layouts: { path: string; name: string }[],
-		private readonly onPick: (layout: { path: string; name: string }) => void,
+		private readonly layouts: LayoutChoice[],
+		private readonly onPick: (layout: LayoutChoice, apply?: boolean) => void,
 	) {
 		super(app);
 		this.containerEl.classList.add("mi-overlay");
 		this.setPlaceholder(t("modal.pickLayout"));
 	}
 
-	getSuggestions(query: string): { path: string; name: string }[] {
+	getSuggestions(query: string): LayoutChoice[] {
 		const needle = query.toLowerCase();
 		return this.layouts.filter((layout) => layout.name.toLowerCase().includes(needle));
 	}
 
-	renderSuggestion(layout: { path: string; name: string }, el: HTMLElement): void {
-		el.createDiv({ text: layout.name });
-		el.createDiv({ cls: "pptx-suggest-note", text: layout.path });
+	renderSuggestion(layout: LayoutChoice, el: HTMLElement): void {
+		renderLayoutChoice(layout, el, apply => {
+			this.close();
+			this.onPick(layout,apply);
+		});
 	}
 
-	onChooseSuggestion(layout: { path: string; name: string }): void {
+	onChooseSuggestion(layout: LayoutChoice): void {
 		this.onPick(layout);
 	}
 }
@@ -125,6 +128,8 @@ export class PromptModal extends Modal {
 		private readonly title: string,
 		initial: string,
 		private readonly onSubmit: (value: string) => void,
+		private readonly placeholder = "https://",
+		private readonly onDismiss?: () => void,
 	) {
 		super(app);
 		this.containerEl.classList.add("mi-overlay");
@@ -136,7 +141,7 @@ export class PromptModal extends Modal {
 		const setting = new Setting(this.contentEl).addText((text) =>
 			text
 				.setValue(this.value)
-				.setPlaceholder("https://")
+				.setPlaceholder(this.placeholder)
 				.onChange((value) => {
 					this.value = value;
 				}),
@@ -144,7 +149,12 @@ export class PromptModal extends Modal {
 		const input = setting.controlEl.querySelector<HTMLInputElement>("input");
 		input?.addEventListener("keydown", (event) => {
 			if (event.isComposing || event.keyCode === 229) return;
-			if (event.key === "Enter") this.submit();
+			if (event.key === "Enter") {
+				// Submission can refocus the slide before Chromium performs Enter's default edit.
+				event.preventDefault();
+				event.stopPropagation();
+				this.submit();
+			}
 		});
 		window.setTimeout(() => input?.focus(), 0);
 
@@ -160,6 +170,7 @@ export class PromptModal extends Modal {
 
 	onClose(): void {
 		this.contentEl.empty();
+		this.onDismiss?.();
 	}
 }
 

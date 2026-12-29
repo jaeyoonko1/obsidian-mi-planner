@@ -240,3 +240,36 @@ function appendCellText(tc: Element, lines: string[]): void {
 		txBody.appendChild(para);
 	}
 }
+
+/** Round shared edges, not each cell, so the last edge is exactly the frame extent. */
+export function scaledSizes(values: number[], extent: number): number[] {
+	const total = values.reduce((sum, value) => sum + value, 0);
+	let offset = 0, previous = 0;
+	return values.map((value, index) => {
+		offset += value;
+		const edge = Math.round(extent * (total ? offset / total : (index + 1) / values.length));
+		const size = edge - previous;
+		previous = edge;
+		return size;
+	});
+}
+
+export function resizeBoundary(values: number[], index: number, delta: number, column: boolean): number[] {
+	const sizes = values.slice();
+	const paired = column && index + 1 < sizes.length;
+	const min = Math.min(6, sizes[index]);
+	const change = Math.max(min - sizes[index], Math.min(delta, paired ? Math.max(0, sizes[index+1] - 6) : Infinity));
+	sizes[index] += change;
+	if (paired) sizes[index+1] -= change;
+	return sizes;
+}
+
+export function writeTableSizes(tbl: Element, column: boolean, extent: number, sizes?: number[]): void {
+	const nodes = column ? gridColumns(tbl) : tableRows(tbl);
+	const attr = column ? "w" : "h";
+	const values = sizes ?? nodes.map(node => Number(node.getAttribute(attr)));
+	const scaled = scaledSizes(values, extent);
+	nodes.forEach((node, i) => {
+		if (Number(node.getAttribute(attr)) !== scaled[i]) node.setAttribute(attr, String(scaled[i]));
+	});
+}

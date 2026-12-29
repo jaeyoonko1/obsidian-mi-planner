@@ -3,9 +3,14 @@ import { miNotice } from '../../ui/notice';
 import { setIcon } from "obsidian";
 import { t } from "../i18n";
 import type { Deck } from "../pptx/types";
-import { renderSlide } from "./renderSlide";
+import { safeHref } from "./links";
+import { REL_NS } from "../ooxml/rels";
+import type { PptxPackage } from "../pptx/package";
+import { runRegistry, shapeRegistry, renderSlide } from "./renderSlide";
 import {
 	type PresenterAction,
+	type Entrance,
+	entranceSteps,
 	presentationOrder,
 	presenterAction,
 	startPosition,
@@ -14,6 +19,8 @@ import {
 
 export interface PresenterOptions {
 	canCopy?: boolean;
+	pkg?: PptxPackage;
+	openWeb?: (url: string) => Promise<void>;
 	deck: Deck;
 	/** The slide the show starts from, counting from zero. */
 	startIndex: number;
@@ -50,9 +57,15 @@ export class Presenter {
 
 	/** Position in `order`; `order.length` is the closing black screen. */
 	private position: number;
+	private hiddenIndex: number | null = null;
+	private digits = "";
+	private blank: "black" | "white" | null = null;
 	private scale = 1;
 	private layer: HTMLElement | null = null;
 	private running: { animations: Animation[]; leaving: HTMLElement | null } | null = null;
+	private steps: (Entrance & { el: HTMLElement })[][] = [];
+	private revealed = 0;
+	private effects: Animation[] = [];
 	private advanceTimer = 0;
 	private controlsTimer = 0;
 	private wasFullscreen = false;
@@ -116,10 +129,20 @@ export class Presenter {
 
 	/** The slide on screen, counting from zero, or null on the closing black screen. */
 	get slideIndex(): number | null {
-		return this.order[this.position] ?? null;
+		return this.hiddenIndex ?? this.order[this.position] ?? null;
 	}
 
 	next(): void {
+		if (this.blank) { this.blankScreen(null); return; }
+		if (this.revealed < this.steps.length) {
+			this.reveal();
+			return;
+		}
+		if (this.hiddenIndex !== null) {
+			this.hiddenIndex = null;
+			this.show(true);
+			return;
+		}
 		if (this.position >= this.order.length) {
 			this.close();
 			return;
@@ -129,17 +152,27 @@ export class Presenter {
 	}
 
 	previous(): void {
+		if (this.blank) { this.blankScreen(null); return; }
+		if (this.revealed > 0) {
+			this.stopEffects();
+			for (const { el } of this.steps[--this.revealed]) el.style.visibility = "hidden";
+			return;
+		}
+		if (this.position === 0 && this.hiddenIndex !== null) { this.first(); return; }
+		this.hiddenIndex = null;
 		if (this.position === 0) return;
 		this.position -= 1;
-		this.show(false);
+		this.show(false, true);
 	}
 
 	first(): void {
+		this.hiddenIndex = null;
 		this.position = 0;
 		this.show(false);
 	}
 
 	last(): void {
+		this.hiddenIndex = null;
 		this.position = this.order.length - 1;
 		this.show(false);
 	}
@@ -147,6 +180,7 @@ export class Presenter {
 	close(): void {
 		if (this.closed) return;
 		this.closed = true;
+		this.stopEffects();
 		this.win.clearTimeout(this.advanceTimer);
 		this.win.clearTimeout(this.controlsTimer);
 		this.settle();
@@ -156,14 +190,19 @@ export class Presenter {
 		if (this.doc.fullscreenElement === this.element) void this.doc.exitFullscreen?.().catch(() => undefined);
 		this.element.detach();
 		// The closing black screen is not a slide; the last one shown is.
-		const index = this.order[Math.min(this.position, this.order.length - 1)];
+		const index = this.slideIndex ?? this.order[Math.min(this.position, this.order.length - 1)];
 		this.options.onClose?.(index);
 	}
 
 	// --------------------------------------------------------------- slides
 
 	/** Put the current position on screen, playing its transition when `forward`. */
-	private show(forward: boolean): void {
+	private show(forward: boolean, complete = false): void {
+		this.stopEffects();
+		this.steps = [];
+		this.revealed = 0;
+		this.digits = "";
+		this.blankScreen(null);
 		this.win.clearTimeout(this.advanceTimer);
 		// A press during a transition finishes it rather than stacking another.
 		this.settle();
@@ -174,13 +213,25 @@ export class Presenter {
 			incoming.addClass("pptx-presenter-end");
 			incoming.createDiv({ cls: "pptx-presenter-end-text", text: t("present.end") });
 		} else {
-			// No links in a show: a click on the slide is "next", never "open".
+			// Delegate navigation to the presenter so links never navigate the host window.
 			const slideEl = renderSlide(this.options.deck, this.options.deck.slides[index], { links: false });
 			slideEl.setCssStyles({ transform: `scale(${this.scale})` });
 			incoming.appendChild(slideEl);
+			const root = this.options.pkg?.xml(this.options.deck.slides[index].partPath)?.documentElement;
+			if (root?.querySelector("timing")) {
+				const shapes = new Map([...slideEl.querySelectorAll<HTMLElement>("[data-shape-id]")]
+					.map(el => [el.dataset.shapeId, el]));
+				this.steps = entranceSteps(root).map(group => group.flatMap(entry => {
+					const el = shapes.get(entry.shapeId);
+					if (!el) return [];
+					if (!complete) el.style.visibility = "hidden";
+					return [{ ...entry, el }];
+				})).filter(group => group.length);
+				if (complete) this.revealed = this.steps.length;
+			}
 		}
 		this.counter.setText(
-			index === null ? "" : `${this.position + 1} / ${this.order.length}`,
+			index === null ? "" : `${index + 1} / ${this.options.deck.slides.length}`,
 		);
 
 		const leaving = this.layer;
@@ -208,6 +259,25 @@ export class Presenter {
 		const after = transition?.advanceAfter;
 		if (index !== null && after !== null && after !== undefined) {
 			this.advanceTimer = this.win.setTimeout(() => this.next(), (plan?.duration ?? 0) + after);
+		}
+	}
+
+	private stopEffects(): void {
+		for (const animation of this.effects) animation.cancel();
+		this.effects = [];
+	}
+
+	private reveal(): void {
+		this.stopEffects();
+		for (const { el, effect, delay, duration } of this.steps[this.revealed++]) {
+			el.style.removeProperty("visibility");
+			if (this.reducedMotion || motionOff(this.element) || !el.animate || !(duration || delay)) continue;
+			const frames: Keyframe[] = effect === "wipe"
+				? [{ clipPath: "inset(100% 0 0 0)" }, { clipPath: "inset(0)" }]
+				: effect === "flyIn"
+					? [{ translate: `0 ${this.options.deck.height}px` }, { translate: "0 0" }]
+					: [{ opacity: 0 }, { opacity: 1 }];
+			this.effects.push(el.animate(frames, { id: "mi-slide", delay, duration, fill: "backwards", easing: "ease-out" }));
 		}
 	}
 
@@ -273,8 +343,54 @@ export class Presenter {
 
 	// --------------------------------------------------------------- events
 
+	private jump(index: number): void {
+		if (index < 0 || index >= this.options.deck.slides.length) return;
+		const pos = this.order.findIndex(i => i >= index);
+		this.position = pos < 0 ? this.order.length : pos;
+		this.hiddenIndex = this.order[this.position] === index ? null : index;
+		this.show(false);
+	}
+
+	private blankScreen(color: "black" | "white" | null): void {
+		this.blank = this.blank === color ? null : color;
+		this.element.style.background = this.blank ? (this.blank === "black" ? "var(--mi-shelf-ink)" : "var(--mi-html-paper)") : "";
+		this.frame.style.visibility = this.controls.style.visibility = this.blank ? "hidden" : "";
+	}
+
+	private followLink(target: Element): boolean {
+		const run = target.closest<HTMLElement>("[data-run]");
+		const shape = target.closest<HTMLElement>("[data-shape-id]");
+		const model = shape && shapeRegistry.get(shape);
+		const action = model?.source?.querySelector("cNvPr > hlinkClick");
+		const id = action?.getAttributeNS(REL_NS, "id");
+		const link = (run && runRegistry.get(run)?.link) ||
+			(id && model && this.options.pkg?.rels(model.sourcePart).get(id)?.target);
+		if (!link) return false;
+		const index = this.options.deck.slides.findIndex(slide => slide.partPath === link.split("#")[0]);
+		if (index >= 0) this.jump(index);
+		else {
+			const href = safeHref(link);
+			if (href && /^https?:/i.test(href) && this.options.openWeb) {
+				void this.options.openWeb(href).catch(() => miNotice("웹 링크를 열지 못했어요. 기본 브라우저를 확인하세요."));
+			}
+		}
+		return true;
+	}
+
 	private onKeyDown = (event: KeyboardEvent): void => {
 		if (event.isComposing || event.keyCode === 229) return;
+		if (event.altKey || event.metaKey || event.ctrlKey) return;
+		if (/^\d$/.test(event.key) || (event.key === "Enter" && this.digits)) {
+			event.preventDefault();
+			event.stopPropagation();
+			if (event.key === "Enter") {
+				const index = Number(this.digits) - 1;
+				this.digits = "";
+				this.jump(index);
+			} else if (this.digits.length < 9) this.digits += event.key;
+			return;
+		}
+		this.digits = "";
 		const action = presenterAction(event);
 		if (!action) return;
 		event.preventDefault();
@@ -284,6 +400,10 @@ export class Presenter {
 
 	private perform(action: PresenterAction): void {
 		switch (action) {
+			case "white":
+			case "black":
+				this.blankScreen(action);
+				break;
 			case "next":
 				this.next();
 				break;
@@ -309,6 +429,8 @@ export class Presenter {
 	private onClick = (event: MouseEvent): void => {
 		if (this.controls.contains(event.target as Node)) return;
 		event.preventDefault();
+		if (this.blank) { this.blankScreen(null); return; }
+		if (this.followLink(event.target as Element)) return;
 		const touch = (event as PointerEvent).pointerType === "touch";
 		const width = this.element.clientWidth;
 		if (touch && width > 0 && event.clientX < width / 3) this.previous();
