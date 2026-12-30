@@ -26,7 +26,9 @@ export function inlineMath(text: string): MathRange[] {
       while (text[i + 1] === '$') i++;
       open = -1;
     } else if (open >= 0 && !/\s/.test(text[i - 1]) && !/\d/.test(text[i + 1])) {
-      result.push({ start: open, end: i + 1, source: text.slice(open + 1, i) });
+      // Escaped Markdown code must not turn into an overlapping math span.
+      const source = text.slice(open + 1, i);
+      if (!source.includes('\x60') || !text.includes('\\\x60')) result.push({ start: open, end: i + 1, source });
       open = -1;
     } else open = i + 1 < text.length && !/\s/.test(text[i + 1]) ? i : -1;
   }

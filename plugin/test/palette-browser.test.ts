@@ -9,10 +9,12 @@ test('palette, journal navigation and in-editor find in the same window', async 
   const { build } = load('esbuild') as typeof import('esbuild');
   const bundle = await build({
     stdin:{contents:`
+      export { routePaletteKey } from './src/editor/keys';
       export { openPalette } from './src/views/palette';
       export { FindController } from './src/editor/findBar';
       export { registerFindEditor } from './src/editor/findDocuments';
       export { bindTopLayerMotion, openWithMotion, closeWithMotion } from './src/ui/motion';
+      export { applyMotion } from './src/ui/spring';
     `,resolveDir:process.cwd()},
     bundle:true, platform:'browser', external:['obsidian','node:*','../editor/LineEditor'], globalName:'mi', write:false,
   });
@@ -65,6 +67,34 @@ test('palette, journal navigation and in-editor find in the same window', async 
     }).observe(document.body,{childList:true});
   `});
   assert.deepEqual(errors,[]);
+  await t.test('palette accepts MI fields and ignores composition and modal dialogs',async()=>{
+    assert.deepEqual(await p.evaluate(() => {
+      const field = document.body.appendChild(document.createElement('input'));
+      const calls:string[] = [];
+      field.onkeydown = event=>{ (window as any).mi.routePaletteKey(event,{action:(a:string)=>calls.push(a)}); };
+      const key = (extra:KeyboardEventInit={})=>field.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,...extra}));
+      field.focus();
+      key(); key({isComposing:true}); key({keyCode:229});
+      const dialog = document.body.appendChild(document.createElement('dialog'));
+      dialog.append(field); dialog.showModal(); field.focus(); key();
+      dialog.close(); dialog.remove();
+      return calls;
+    }),['palette']);
+  });
+  await t.test('the next palette honors motion changes without restarting',async()=>{
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    for (const enabled of [false,true]) {
+      const running = await p.evaluate(`(() => {
+        mi.applyMotion(document,${enabled});
+        openSearch();
+        const panel = document.querySelector('.mi-palette .mi-palette-panel');
+        return panel.getAnimations().some(a=>a.playState==='running' && a.effect.getTiming().duration>0);
+      })()`);
+      assert.equal(running,enabled);
+      await p.keyboard.press('Escape');
+      await p.locator('.mi-palette-panel').waitFor({state:'detached'});
+    }
+  });
   await t.test('focus and row identity survive arrows, composition and asynchronous navigation',async()=>{
     await p.evaluate('openSearch()');
     const input = p.locator('.pal input');
@@ -81,8 +111,11 @@ test('palette, journal navigation and in-editor find in the same window', async 
     assert.deepEqual(await p.locator('.pg').allTextContents(),['노트','기록']);
     await input.press('Enter');
     assert.deepEqual(await p.evaluate('window.destination'),['day','2026-12-23']);
-    await p.waitForFunction('flashes.length>0');
-    assert.deepEqual(await p.evaluate('flashes'),[['합성','finished']]);
+    await p.waitForFunction('moving.playState === \'finished\'');
+    await p.locator('.mi-palette-hit').waitFor();
+    assert.equal(await p.evaluate('getSelection().toString()'),'합성');
+    assert.equal(await p.locator('.mi-palette-hit').count(),1);
+    assert.deepEqual(await p.evaluate('flashes'),[]);
   });
   await t.test('palette and selection scale together at desktop and wide widths',async()=>{
     await p.emulateMedia({reducedMotion:'reduce'});

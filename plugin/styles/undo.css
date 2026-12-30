@@ -10,9 +10,9 @@ body > .mi-root.mi-notices {
   max-width: 92vw;
   height: auto;
   max-height: 50vh;
-  overflow: auto;
-  padding: 3em;
-  margin-bottom: -3em;
+  overflow: visible;
+  padding: 0;
+  margin: 0;
   align-items: center;
   gap: calc(var(--jr-u) * 8);
   background: transparent;
@@ -43,4 +43,10 @@ body .mi-notices .notice button {
   box-shadow: none;
   text-decoration: none;
   white-space: nowrap;
+}
+
+.mi-root .eval-toast[role=status] {
+  position: fixed;
+  left: var(--mi-pct-50);
+  transform: translateX(-50%);
 }

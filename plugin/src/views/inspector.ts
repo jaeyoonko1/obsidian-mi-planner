@@ -1,3 +1,5 @@
+import { IssueEdit } from '../actions';
+import { chooseIssueValue } from './issueConflict';
 import { noteGlyph } from "../util/dom";
 import { dirname, nodePath, notesRoot } from '../core/noteTree';
 import { showIssuePage } from './pageMenu';
@@ -100,7 +102,7 @@ function picker(name: "planned" | "due" | "requester", label: string, value: str
     (person ? ' placeholder="새 이름 입력"' : '') + '></label></div>');
 }
 function dateRow(name: "planned" | "due", value: string, today: string): string {
-  const label = name === "planned" ? "하기로 한 날" : "납기";
+  const label = name === "planned" ? "할 날" : "납기";
   const options = [["", "없음"], [today, "오늘"], [addDays(today, 1), "내일"],
     [addDays(today, 3), "3일 후"], [addDays(isoWeek(today).monday, 7), "다음 주 월"]];
   const days = dDay(value, today);
@@ -174,11 +176,52 @@ export const renderInspector: Render = (host, ctx) => {
   let editor: HTMLElement | undefined;
   let cleanEditor: (() => void) | undefined;
   let titleTimer: ReturnType<typeof setTimeout> | undefined;
-  let titleDraft: { id: string; text: string } | undefined;
+  const edits = new WeakMap<HTMLInputElement,{edit:IssueEdit; value:string; submitted?:string}>();
+  const cancelled = new WeakSet<HTMLInputElement>();
+  const pendingFields = new Map<HTMLInputElement,()=>void>();
+  const clearPending = (input:HTMLInputElement) => {
+    pendingFields.get(input)?.();
+    pendingFields.delete(input);
+  };
+  controller.signal.addEventListener('abort',()=>{ for (const release of pendingFields.values()) release(); });
+  if (!stateRoot.classList.contains('mi-peek')) stateRoot.addEventListener('keydown',event=>{
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented ||
+        event.target !== stateRoot || stateRoot.querySelector('dialog[open],:popover-open')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    ctx.action('right');
+  },options);
+  let titleDraft: { input: HTMLInputElement; text: string; edit: IssueEdit } | undefined;
+  let titleQueue = Promise.resolve();
+  const choose = (mine:unknown,outside:unknown) => chooseIssueValue(stateRoot,mine,outside);
+  host.addEventListener('focusin', event => {
+    const input = event.target as HTMLInputElement;
+    if (!issue || !input.matches('input[data-input],input[data-label-input]')) return;
+    cancelled.delete(input);
+    edits.set(input,{edit:new IssueEdit(ctx,issue),value:input.value});
+  },options);
+  host.addEventListener('keydown', event => {
+    const input = event.target as HTMLInputElement;
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !input.matches('input[data-input]')) return;
+    const entry = edits.get(input);
+    if (!entry) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cancelled.add(input);
+    clearPending(input);
+    input.value = entry.value;
+    if (input.dataset.input === 'title') {
+      clearTimeout(titleTimer);
+      titleDraft = undefined;
+      titleQueue = titleQueue.then(()=>entry.edit.cancelTitle()).catch(error=>notifyError(ctx,error));
+    }
+    stateRoot.focus({preventScroll:true});
+    input.blur();
+  },{...options,capture:true});
   host.classList.add("mi-native-inspector");
   controller.signal.addEventListener("abort", watchNoteIcons(host, data));
   bindDateInputs(host, 'input[type=date][data-input]', controller.signal, input => {
-    patch(input.dataset.input!, input.value, false);
+    if (!cancelled.has(input)) patch(input.dataset.input!, input.value, false, edits.get(input)?.edit);
   });
   bindPanelPopovers(stateRoot, host, controller.signal);
   bindIssueMenu(host, ctx, controller.signal, {
@@ -228,12 +271,31 @@ export const renderInspector: Render = (host, ctx) => {
     clearTimeout(titleTimer);
     const draft = titleDraft;
     titleDraft = undefined;
-    const indexed = draft && data.issues.get(draft.id);
-    if (!draft || !indexed || !draft.text || draft.text === indexed.title) return;
-    void finishMemo().then(() => ctx.patchIssue(draft.id, { title: draft.text })).then(() => {
-      if (!active() || titleDraft) return;
-      issue = data.issues.get(draft.id);
-    }, error => notifyError(ctx, error));
+    if (!draft || !draft.text) return;
+    const {edit,input,text} = draft;
+    const entry = edits.get(input);
+    if (entry?.submitted === text) { clearPending(input); return; }
+    if (entry) entry.submitted = text;
+    titleQueue = titleQueue.then(async () => {
+      if (cancelled.has(input)) return;
+      await finishMemo();
+      const saved = await edit.save({title:text},choose);
+      if (input.value.trim() === text) clearPending(input);
+      if (!active() || titleDraft || issue?.id !== edit.start.id) return;
+      const latest = data.issues.get(edit.start.id);
+      if (latest) issue = latest;
+      if (!saved && latest && input.value.trim() === text) input.value = latest.title;
+    }).catch(error => {
+      if (entry) entry.submitted = undefined;
+      notifyError(ctx,error);
+    });
+  }
+
+  function queueTitle(input:HTMLInputElement) {
+    if (!issue) return;
+    const entry = edits.get(input) ?? {edit:new IssueEdit(ctx,issue),value:issue.title};
+    edits.set(input,entry);
+    titleDraft = {input,text:input.value.trim(),edit:entry.edit};
   }
 
   function jump(selection: Selection): void {
@@ -381,11 +443,14 @@ export const renderInspector: Render = (host, ctx) => {
       labels.innerHTML = markup;
       currentLabelsMarkup = markup;
     }
+    // A busy inspector skips the full refresh. The next edit must start from the chips just drawn.
+    if (issue && issue.labels !== selected.labels) issue = { ...issue, labels: selected.labels };
   }
 
   function changeLabel(remove?: string): void {
-    const current = issue && data.issues.get(issue.id);
     const input = host.querySelector<HTMLInputElement>("[data-label-input]");
+    const edit = input && remove === undefined ? edits.get(input)?.edit : undefined;
+    const current = edit?.start ?? issue;
     if (!current || !input) return;
     const value = (remove ?? input.value).trim().normalize("NFC");
     if (!value) { input.focus(); return; }
@@ -405,12 +470,9 @@ export const renderInspector: Render = (host, ctx) => {
       if (raw.labels != null && (!Array.isArray(raw.labels) || raw.labels.some(label => typeof label !== "string"))) {
         throw new Error("원문 라벨 형식을 확인한 뒤 다시 시도하세요.");
       }
-      const normalized = [...new Set((raw.labels ?? []).map((label: string) => label.trim().normalize("NFC").toLocaleLowerCase("ko")).filter(Boolean))];
-      if (JSON.stringify(normalized) !== JSON.stringify(labels.map(label => label.toLocaleLowerCase("ko")))) {
-        throw new Error("라벨이 바뀌었어요. 최신 라벨을 확인한 뒤 다시 시도하세요.");
-      }
-      await ctx.patchIssue(current.id, { labels: remove === undefined ? [...labels, value] : kept },
-        { path: current.path, text });
+      if (!await (edit ?? new IssueEdit(ctx,current)).save({
+        labels: remove === undefined ? [...labels,value] : kept
+      },choose)) return;
       if (active()) {
         if (remove === undefined) closeLabel(input, true);
         refreshInline();
@@ -492,7 +554,7 @@ export const renderInspector: Render = (host, ctx) => {
       heading("일지", journals.length) + journalList(journals) + heading("노트", notes.length, action("issue-page", "페이지로 확장", "file")) + noteList(notes) +
       '<div class="ifoot">' + tool("create-note", "노트 만들기", "file") + tool("trash", "원본 휴지통으로", "trash", "ghost danger") +
       tool("undo", "되돌리기", "undo", "ghost") + '</div>' +
-      '<div class="meta mi-panel-help"><kbd>D</kbd> 하기로 한 날 <kbd>U</kbd> 납기 <kbd>R</kbd> 요청자 <kbd>L</kbd> 수준</div>');
+      '<div class="meta mi-panel-help"><kbd>D</kbd> 할 날 <kbd>U</kbd> 납기 <kbd>R</kbd> 요청자 <kbd>L</kbd> 수준</div>');
     void updateBoardLocations();
   }
 
@@ -557,9 +619,9 @@ export const renderInspector: Render = (host, ctx) => {
     })();
   }
 
-  function patch(name: string, value: string, fromChip: boolean): void {
+  function patch(name: string, value: string, fromChip: boolean, edit?: IssueEdit): void {
     if (!issue) return;
-    const current = issue;
+    const current = edit?.start ?? issue;
     const field = fields.find(field => field.key === name);
     let change: Partial<Issue>;
     if (field) {
@@ -581,7 +643,7 @@ export const renderInspector: Render = (host, ctx) => {
       change = { [name]: value };
     }
     run(async () => {
-      await ctx.patchIssue(current.id, change);
+      if (!await (edit ?? new IssueEdit(ctx,current)).save(change,choose)) return;
       offerUndo(stateRoot, ctx, "이슈를 저장했어요.");
       if (host.contains(host.ownerDocument.activeElement) || host.ownerDocument.activeElement === host.ownerDocument.body) {
         stateRoot.focus({ preventScroll: true });
@@ -669,7 +731,10 @@ export const renderInspector: Render = (host, ctx) => {
       }
       case "clear-step": {
         const id = issue?.id;
-        if (id) run(async () => { await ctx.patchIssue(id, { step: "" }); ctx.refresh(); });
+        if (id && issue) {
+          const edit = new IssueEdit(ctx,issue);
+          run(async () => { await edit.save({step:""},choose); ctx.refresh(); });
+        }
         break;
       }
       case "stage": changeStage(value); break;
@@ -706,7 +771,7 @@ export const renderInspector: Render = (host, ctx) => {
         const affected = branchIds(buildTree(data.issues.values()), [selected]);
         const count = affected.length;
         showDialog(host, "이슈 휴지통", '<p>하위 이슈를 포함해 ' + count +
-          '개를 휴지통으로 옮겨요. 해당 이슈는 모든 보드와 오늘 계획에서 사라져요. 일지 글은 남아요.</p>',
+          '개를 휴지통으로 옮겨요. 해당 이슈는 모든 보드와 오늘 할 일에서 사라져요. 일지 글은 남아요.</p>',
           async () => {
             await finishMemo();
             cleanEditor?.();
@@ -723,24 +788,29 @@ export const renderInspector: Render = (host, ctx) => {
   }, options);
   host.addEventListener("input", event => {
     const input = event.target as HTMLInputElement;
-    if (input.dataset.input !== "title" || !issue || (event as InputEvent).isComposing) return;
+    if (!issue || !input.dataset.input || (event as InputEvent).isComposing) return;
+    if (input.value === edits.get(input)?.value && input.dataset.input !== 'title') clearPending(input);
+    else if (!pendingFields.has(input) && data.drafts) pendingFields.set(input,data.drafts.pendingField(issue.path));
+    if (input.dataset.input !== 'title') return;
     const text = input.value.trim();
-    titleDraft = { id: issue.id, text };
+    queueTitle(input);
     clearTimeout(titleTimer);
     if (text) titleTimer = setTimeout(saveTitle, 300);
   }, options);
   host.addEventListener("change", event => {
     const input = event.target as HTMLInputElement;
-    if (input.type === "date") return;
+    if (input.dataset.input !== 'title') clearPending(input);
+    if (input.type === "date" || cancelled.has(input)) return;
     const name = input.dataset.input;
     if (name === "title" && issue) {
       if (!input.value.trim()) {
         ctx.notify("이슈 제목을 입력하세요.");
         input.value = issue.title;
+        clearPending(input);
       }
-      titleDraft = { id: issue.id, text: input.value.trim() };
+      queueTitle(input);
       saveTitle();
-    } else if (name) patch(name, input.value.trim(), false);
+    } else if (name) patch(name, input.value.trim(), false, edits.get(input)?.edit);
   }, options);
   host.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229 || (event.target as HTMLElement).closest("dialog")) return;
@@ -776,7 +846,7 @@ export const renderInspector: Render = (host, ctx) => {
     const latest = data.issues.get(issue.id);
     if (!latest) return;
     const title = host.querySelector<HTMLInputElement>('[data-input="title"]');
-    if (title && !titleDraft && title.value === issue.title) title.value = latest.title;
+    if (title && title !== host.ownerDocument.activeElement && !titleDraft && title.value === issue.title) title.value = latest.title;
     for (const name of ["planned", "due"] as const) {
       if (latest[name] === issue[name]) continue;
       const row = host.querySelector('[data-panel-open="' + name + '"]')?.closest(".mi-panel-row");

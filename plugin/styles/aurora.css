@@ -139,9 +139,12 @@
     transition: opacity 200ms var(--mi-ease), transform 250ms var(--mi-ease);
   }
   body .mi-root:has(> .mi-native-inspector) > .toast {
-    position: absolute;
+    position: fixed;
+    /* Keep centering independent of the popover's animated transform. */
+    translate: calc(-1 * var(--mi-pct-50)) 0;
+    transform: none;
     inline-size: max-content;
-    max-inline-size: calc(var(--mi-pct-100) - 2 * var(--mi-px-8));
+    max-inline-size: calc(min(var(--mi-pct-100), var(--mi-px-300)) - 2 * var(--mi-px-8));
   }
   body .mi-root:has(> .mi-native-inspector) > .toast > span {
     min-inline-size: 0;

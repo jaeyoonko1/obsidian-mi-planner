@@ -6,6 +6,23 @@ const ids = new Intl.Collator('en', { numeric: true });
 export type TodayBucket = 'late' | 'today' | 'week' | 'next' | 'later';
 type Scope = { all: boolean; marked: boolean };
 
+// Planned work and overdue deadlines are independent. A task can contribute to both.
+export function todayCounts(issues: Iterable<Issue>, date: string) {
+  let carry = 0, today = 0, tasks = 0, overdue = 0;
+  for (const issue of issues) {
+    if (issue.level !== 'issue' || issue.status === 'done') continue;
+    tasks++;
+    if (issue.due && issue.due < date) overdue++;
+    if (issue.planned === date) today++;
+    else if (issue.planned && issue.planned < date) carry++;
+  }
+  return { carry, today, tasks, overdue };
+}
+
+export function todaySummary({ carry, today }: ReturnType<typeof todayCounts>) {
+  return `이월 ${carry} · 오늘 ${today}`;
+}
+
 function boundaries(today: string) {
   const { sunday } = isoWeek(today);
   return { sunday, nextSunday: addDays(sunday, 7) };

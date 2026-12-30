@@ -272,7 +272,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
     const late = !done && issue.due && issue.due < today;
     const title = escapeHTML(issue.title);
     const mark = issue.mark === 'urgent' ? ' · 긴급' : issue.mark === 'star' ? ' · 중요' : '';
-    const tip = `${due ? '마감 · 납기' : '계획'} · ${escapeHTML(issue.id)} · ${ISSUE_STATUS_LABELS[issue.status]}${mark}${late ? ' · 지남' : ''}\n${title}`;
+    const tip = `${due ? '납기' : '할 날'} · ${escapeHTML(issue.id)} · ${ISSUE_STATUS_LABELS[issue.status]}${mark}${late ? ' · 지남' : ''}\n${title}`;
     const flag = !done && (due || late) ? icon('flag') : '';
     return `<button type="button" class="it${done ? ' done' : ''}${due ? ' due' : ''}${late ? ' late' : ''}"
       draggable="true" data-iss="${escapeHTML(issue.id)}" title="${tip}" aria-label="${tip}">

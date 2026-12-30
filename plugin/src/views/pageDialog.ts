@@ -1,3 +1,4 @@
+import { bufferFirstInput, focusStart } from '../editor/newNoteFocus';
 import type { Context, Issue, Note, RecordFields } from '../contract';
 import { createIssuePage } from '../actions';
 import { addDays } from '../core/dates';
@@ -47,8 +48,35 @@ function tableBody() {
   return table + '\n';
 }
 
-export function showNewPage(ctx: Context, folder = ''): void {
-  void openSheet(ctx, { folder }).catch(error => pageError(ctx, error));
+export async function focusCreatedNote(origin:HTMLElement,ctx:Context,id:string) {
+  const doc = origin.ownerDocument;
+  await ctx.open('note',id);
+  // The leaf can be active before the async column editor is mounted.
+  for (let frame=0;frame<180;frame++) {
+    await new Promise(resolve=>doc.defaultView!.requestAnimationFrame(resolve));
+    const shell = doc.querySelector<HTMLElement>('.mi-note[data-note-id="'+CSS.escape(id)+'"]');
+    if (!shell || !shell.getClientRects().length) continue;
+    if (doc.querySelector('dialog:modal,.modal-container')) continue;
+    if (ctx.activeHtml && !ctx.activeHtml(shell)) return;
+    const editor = shell.querySelector<HTMLElement>('.le[contenteditable=true]');
+    if (!editor) continue;
+    if (editor.contains(doc.activeElement)) return;
+    if (focusStart(editor)) return;
+    const line = editor.querySelector('.le-t');
+    if (!line) {
+      const start = editor.querySelector<HTMLButtonElement>('[data-editor=first]');
+      if (!start) continue;
+      start.click();
+      return;
+    }
+    editor.focus({preventScroll:true});
+    doc.getSelection()?.collapse(line,0);
+    return;
+  }
+}
+
+export function showNewPage(ctx: Context, folder = '', doc = document): void {
+  void openSheet(ctx, { folder },doc).catch(error => pageError(ctx, error));
 }
 
 export function showPresentationPage(ctx: Context, template?: {path:string; basename:string}): boolean {
@@ -57,25 +85,32 @@ export function showPresentationPage(ctx: Context, template?: {path:string; base
   return true;
 }
 
-export function showIssuePage(ctx: Context, issue?: Issue, relocate = false): void {
+export function showIssuePage(ctx: Context, issue?: Issue, relocate = false, doc = document): void {
   const existing = issue && [...ctx.data.notes.values()].find(note => note.issue === issue.id);
   if (existing && !relocate) { ctx.open('note', existing.id); return; }
-  void openSheet(ctx, { issue, existing, task: true }).catch(error => pageError(ctx, error));
+  void openSheet(ctx, { issue, existing, task: true },doc).catch(error => pageError(ctx, error));
 }
 
 interface Options { issue?: Issue; existing?: Note; task?: boolean; folder?: string;
   ppt?: boolean; template?: {path:string; basename:string} }
 
-async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt, template }: Options) {
+async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt, template }: Options, doc = document) {
   const { data, today } = ctx;
   if (folder && !folder.startsWith(notesRoot + '/')) throw Error('노트 트리에서 상위 페이지를 선택하세요.');
-  const host = pageHost();
+  const host = pageHost(doc);
   const create = task && !issue;
   const initial = template?.basename ?? existing?.title ?? issue?.title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '_').replace(/[. ]+$/, '') ?? '';
   const [nodes, definitions, ids, steps] = await Promise.all([
     pageNodes(ctx), data.read(DEFINITIONS_PATH), create ? data.read('MI/.mi/ids.json') : null,
     issue?.step ? getStepIndex(data) : [],
   ]);
+  // Two requests may have been waiting for the same tree read.
+  const active = doc.querySelector<HTMLDialogElement>('dialog.mi-page-dialog[open]');
+  if (active) {
+    (active.querySelector<HTMLElement>('[name=title]') ?? active).focus();
+    return;
+  }
+  if (!host.isConnected) return;
   const config: Definitions = JSON.parse(definitions ?? '{}');
   const automatic = new Set(data.state<string[]>('autoPageFolders', []));
   const draftId = create ? nextSequentialId('T', JSON.parse(ids ?? '{}').T ?? 0, data.issues.keys()).id : '';
@@ -93,7 +128,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
     '" value="' + esc(initial) + '"' + (existing ? ' readonly' : '') + '></label>';
   const kinds = group('종류', choice('kind','note','노트',!ppt) + choice('kind','html','HTML') +
     choice('kind','table','표') + (ctx.office && ctx.officeEnabled !== false && !task ? choice('kind','ppt','PPT',!!ppt) : ''));
-  const values = group('하기로 한 날', choice('planned','','없음') + choice('planned',today,'오늘',true) +
+  const values = group('할 날', choice('planned','','없음') + choice('planned',today,'오늘',true) +
     choice('planned',addDays(today,1),'내일')) + fields.map(field => {
       const value = defaults[field.key] ?? (field.key === 'f_product' ? defaults.product : undefined);
       const selected = field.options!.filter(option => Array.isArray(value) ? value.includes(option) : option === value);
@@ -114,7 +149,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   dialog.classList.add('mi-page-dialog');
   dialog.querySelector('[data-new-task]')?.addEventListener('click', () => {
     dialog.close();
-    showIssuePage(ctx);
+    showIssuePage(ctx,undefined,false,doc);
   });
   const input = dialog.querySelector<HTMLInputElement>('[name=title]')!;
   const path = dialog.querySelector<HTMLInputElement>('[name=folder]')!;
@@ -207,6 +242,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
 
   async function submit() {
     submitting = true;
+    let buffer: ReturnType<typeof bufferFirstInput> | undefined;
     try {
       const title = pageName(input.value);
       const presentation = !task && state.kind === 'ppt';
@@ -232,6 +268,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
           generated.push(dir);
         }
       }
+      if (!existing && state.kind === 'note') buffer = bufferFirstInput(input,message=>ctx.notify(message));
       if (data.tree?.kind(selected) === 'file') target = await ensureFolderNote(ctx, selected);
       let note: Note | undefined;
       if (presentation) {
@@ -256,8 +293,16 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
       if (open) await data.remember('navigationOpen', [...open]).catch(error => pageError(ctx, error));
       ctx.refresh();
       if (!note) return;
-      ctx.open('note', note.id);
+      if (buffer) {
+        dialog.close();
+        buffer.open(note.path);
+        ctx.open('note', note.id);
+      } else if (existing || note.page === 'html') ctx.open('note',note.id);
+      else void focusCreatedNote(host,ctx,note.id).catch(error=>pageError(ctx,error));
       if (!existing) ctx.notify((note.issue ? note.issue + ' · ' : '') + '페이지를 만들었어요.');
+    } catch (error) {
+      buffer?.failed();
+      throw error;
     } finally { submitting = false; }
   }
 }

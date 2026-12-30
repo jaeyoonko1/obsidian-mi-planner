@@ -10,6 +10,7 @@ const { build } = load('esbuild') as typeof import('esbuild');
 test('journal shell keeps the selected date, controls and calendar geometry across scales', async t => {
   const bundle = await build({
     stdin: { contents: `
+      export {placeUndo} from './src/ui/noticeLayout';
       export {miNotice} from './src/ui/notice';
       export {mountTodayTasks} from './src/views/todayTasks';
       export {renderJournal} from './src/views/journal';
@@ -31,14 +32,15 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
     window.require = () => ({
       Notice: class {
         constructor(content) {
-          this.containerEl = document.body.appendChild(document.createElement('div'));
+          const doc = window.activeWindow?.document ?? document;
+          this.containerEl = doc.body.appendChild(doc.createElement('div'));
           this.containerEl.className = 'notice';
           this.messageEl = this.containerEl.appendChild(document.createElement('div'));
           this.messageEl.className = 'notice-message';
           this.messageEl.append(content);
         }
       },
-      setIcon(){}, Modal: class {}, todayPlan:()=>[], issueTone:()=>0, loadTones:async()=>{},
+      setIcon(){}, Modal: class {}, issueTone:()=>0, loadTones:async()=>{},
       listContext:ctx=>ctx, mountJournalList:()=>({refresh(){}}), editorBookmark(){}, flushEditor:async host=>{
         if (host.dataset.committed !== undefined) window.flushed = host.dataset.committed;
         return true;
@@ -138,7 +140,7 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
   const completed = page.locator('.jr-month:not(.mi-ghost) .mog [data-day="2027-01-02"] .it.due.done[data-iss="T-0002"]');
   assert.equal(await completed.count(), 1);
   assert.equal(await completed.locator('[data-cal-icon=flag]').count(), 0);
-  const overdue = list.getByRole('button', { name: /마감.*지남/ });
+  const overdue = list.getByRole('button', { name: /납기.*지남/ });
   assert.equal(await overdue.locator('[data-cal-icon=flag]').count(), 1);
   assert.ok(await overdue.evaluate(button => {
     const token = (name: string) => getComputedStyle(button).getPropertyValue(name);
@@ -171,24 +173,60 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
     const api = (window as unknown as Window & { mi: typeof import('../src/ui/notice') }).mi;
     const other = document.body.appendChild(document.createElement('div'));
     other.className = 'notice';
+    const settings = document.body.appendChild(document.createElement('iframe'));
+    const win = window as Window & {activeWindow?:Window};
+    win.activeWindow = settings.contentWindow!;
     api.miNotice('저장했어요.');
+    if (!document.querySelector('.mi-notices .notice') || win.activeWindow !== settings.contentWindow)
+      throw Error('A stale settings window took the workspace notice');
+    delete win.activeWindow;
+    settings.remove();
     const undo = document.createElement('span');
     undo.className = 'mi-undo-toast';
     undo.innerHTML = '<span>옮겼어요.</span><button>되돌리기</button>';
     api.miNotice(undo);
     const stack = document.querySelector('.mi-notices')!;
+    api.miNotice('다음 작업');
+    const latest = undo.cloneNode(true) as HTMLElement;
+    latest.querySelector('span')!.textContent = '새 작업';
+    api.miNotice(latest);
     const rect = stack.getBoundingClientRect();
     return {
-      count: stack.children.length, untouched: other.parentElement === document.body,
+      count: stack.children.length, latest: !undo.isConnected && latest.isConnected, untouched: other.parentElement === document.body,
       centered: Math.abs(rect.x + rect.width / 2 - innerWidth / 2) < 1 && rect.y > innerHeight / 2,
       sizes: [...stack.querySelectorAll('.notice-message,button')].map(el => getComputedStyle(el).fontSize),
-      underline: getComputedStyle(undo.querySelector('button')!).textDecorationLine,
+      underline: getComputedStyle(latest.querySelector('button')!).textDecorationLine,
     };
   });
   assert.equal(notices.count, 2);
+  assert.ok(notices.latest);
   assert.ok(notices.untouched && notices.centered);
   assert.equal(new Set(notices.sizes).size, 1);
   assert.equal(notices.underline, 'none');
+  const clear = await page.evaluate(()=>{
+    const api = (window as any).mi;
+    const row = document.body.appendChild(document.createElement('button'));
+    row.dataset.iss = 'T-0001';
+    row.style.cssText = 'position:fixed;bottom:48px;height:24px';
+    row.focus();
+    const bar = document.body.appendChild(document.createElement('div'));
+    bar.className='status-bar';
+    bar.style.cssText='position:fixed;bottom:0;height:32px';
+    const pane = document.body.appendChild(document.createElement('div'));
+    pane.className='mi-root';
+    const toast = pane.appendChild(document.createElement('div'));
+    toast.className='toast show';
+    toast.textContent='되돌리기';
+    api.placeUndo(toast);
+    api.miNotice('새 알림');
+    const stack = document.querySelector('.mi-notices')!;
+    const ok = stack.children.length===1 && !stack.querySelector('.mi-undo-toast') &&
+      stack.getBoundingClientRect().bottom<=toast.getBoundingClientRect().top &&
+      toast.getBoundingClientRect().bottom<=row.getBoundingClientRect().top;
+    pane.remove(); bar.remove(); row.remove();
+    return ok;
+  });
+  assert.ok(clear);
   await page.setViewportSize({width: 960, height: 720});
   await page.locator('.jr-overlay').waitFor();
   await page.evaluate(() => {

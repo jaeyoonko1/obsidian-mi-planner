@@ -189,13 +189,18 @@ test('WP-48 · 열기, 수정, 노트, 템플릿, 보호와 충돌', async ({},i
     await expect(equation.locator('mfrac')).toHaveCount(1);
     await equation.locator('[data-confirm]').click();
     await expect(slide.locator('mfrac')).toHaveCount(1);
+    await expect(tab.locator('.pptx-viewer')).toBeFocused();
     for (const kind of ['shapes','group','picture','excel-chart','slides']) {
       const format = kind === 'slides' ? SLIDES_FORMAT : GVML_FORMAT;
       const fixture = await readFile(join(repo,'plugin/test/fixtures/office/clip-'+kind+'.zip'));
-      await page.evaluate(({format,base64})=>{
+      const ready = await page.evaluate(({format,base64})=>{
         const load = (window as any).require;
-        load('electron').clipboard.writeBuffer(format,load('node:buffer').Buffer.from(base64,'base64'));
+        const clipboard = load('electron').clipboard;
+        const bytes = load('node:buffer').Buffer.from(base64,'base64');
+        clipboard.writeBuffer(format,bytes);
+        return clipboard.has(format) && clipboard.readBuffer(format).equals(bytes);
       },{format,base64:fixture.toString('base64')});
+      expect(ready, kind + ' fixture must reach the system clipboard before paste').toBe(true);
       const before = await slide.locator('[data-selectable="1"]').count();
       if (kind === 'slides') await tab.locator('.pptx-thumb').first().click();
       await page.keyboard.press('Control+v');

@@ -451,13 +451,14 @@ test('CR-028 · 계획 전체와 미완료, 취소와 날짜 변경', async ({},
     const day = main(p);
     const planned = day.locator('.today-task[data-planned="2026-12-15"]');
     const verify = async (total:number, left:number) => {
-      await expect(day.locator('[data-a=scope]')).toHaveAttribute('title', '오늘 계획 '+total+' · 남음 '+left);
+      const summary = '이월 '+(total ? 1 : 2)+' · 오늘 '+left;
+      await expect(day.locator('[data-a=scope]')).toHaveAttribute('title', summary);
       await expect(day.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .tchip')).toHaveCount(total);
       await expect(day.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le-l:has(.tchip).m-done')).toHaveCount(total-left);
       const date = total ? '2026-12-15' : '2027-02-01';
       await expect(day.locator('.today-task:not(.done)[data-planned="'+date+'"]')).toHaveCount(left);
       await expect(nav(p).locator('[data-nav=today]')).toHaveAccessibleName('일지 · 오늘 미완료 '+left+'건');
-      await expect(p.locator('.mi-status')).toContainText('오늘 남음 '+left);
+      await expect(p.locator('.mi-status')).toContainText(summary);
     };
     await verify(5,4);
     const toggle=day.locator('.today-task[data-iss="T-0509"] [data-a=toggle]');

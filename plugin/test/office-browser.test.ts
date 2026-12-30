@@ -160,6 +160,13 @@ test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과
     for (const kind of ['shapes','group','picture','excel-chart','slides']) {
       await page.evaluate(data=>window.officeTest.restore(data),original);
       await slide.click({position:{x:4,y:4}});
+      if (kind==='shapes') {
+        await page.keyboard.press('Alt+Equal');
+        await input.fill('\\frac{x}{2}');
+        await page.locator('.pptx-equation [data-confirm]').click();
+        assert.ok(await page.locator('.pptx-viewer').evaluate(el=>el===document.activeElement));
+      }
+      const before = await slide.locator('[data-selectable="1"]').count();
       const src = openZip(readFileSync('test/fixtures/office/clip-'+kind+'.zip'));
       const bytes = store(new Map(src.names().map(name=>[name,src.read(name)!])));
       if (kind==='slides') {
@@ -173,6 +180,8 @@ test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과
       await page.waitForSelector('.pptx-paste-options');
       if (kind==='shapes') {
         const count = await slide.locator('[data-selectable="1"]').count();
+        assert.equal(count,before+3);
+        assert.equal(await slide.locator('mfrac').count(),2);
         await page.keyboard.press('Control+v');
         assert.equal(await slide.locator('[data-selectable="1"]').count(),count+3);
         await page.keyboard.press('Control+z');

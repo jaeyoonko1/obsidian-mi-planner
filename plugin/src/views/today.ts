@@ -57,9 +57,14 @@ function dueHTML(date: string, today: string): string {
   return `<span class="due${days === 2 ? ' soon' : ''}">${shortDate(date)} · D-${days}</span>`;
 }
 
+export function issueMeta(issue: Issue, planned?: boolean, stepName?: string): string {
+  return [issue.id, issue.requester && '@' + issue.requester, stepName || issue.step,
+    planned && issue.planned && '할 날 ' + shortDate(issue.planned)].filter(Boolean).join(' · ');
+}
+
 export function issueRow(ctx: Context, issue: Issue, options: { planned?: boolean; draggable?: boolean; stepName?: string } = {}): string {
   const done = issue.status === 'done';
-  const meta = [issue.id, issue.requester && `@${issue.requester}`, options.stepName || issue.step, options.planned && issue.planned && `계획 ${shortDate(issue.planned)}`].filter(Boolean).join(' · ');
+  const meta = issueMeta(issue, options.planned, options.stepName);
   return `<div class="ir${done ? ' done' : ''}${ctx.selection.issue === issue.id ? ' sel' : ''}" data-iss="${escapeHTML(issue.id)}"${options.draggable ? ' draggable="true"' : ''}>
     <button type="button" class="ck${done ? ' done' : ''}" data-a="toggle" aria-label="${done ? '완료 해제' : '완료'}"><span class="box">${done ? icon('ok') : ''}</span></button>
     <div class="ti">${markHTML(issue.mark)}${editCell(issue, 'title').replace('<button ', '<button data-inline-dblclick ')}

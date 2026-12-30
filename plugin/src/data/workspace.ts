@@ -9,10 +9,11 @@ import { isDateKey, todayInSeoul } from '../core/dates';
 import { backlinks, mentionText } from './backlinks';
 import { issueMetadata, issueFromFrontmatter, noteFromFrontmatter, planFromFrontmatter } from '../core/model';
 import { assertVaultPath, Conflict } from './conflict';
-import { splitDocument, type Yaml } from './document';
-import { Plans } from './plans';
+import { splitDocument, workspaceYaml, type Yaml } from './document';
+import { checkedTsv, Plans } from './plans';
 import { HtmlStorage } from './html';
 import { AgentFiles } from './agents';
+import { Drafts } from './drafts';
 import { Store } from './store';
 import { fileDrop } from './treeDrop';
 import { iconStatePath as STATE, inNoteTree, isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
@@ -49,13 +50,36 @@ function snapshotEntry(value: unknown): value is SnapshotEntry {
 }
 
 export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, historyNotice?: HistoryNotice): Promise<Data> {
+  const problems = new Map<string,string>();
+  const tables = new Set<string>();
+  const missingHeaders = new Set<string>();
+  const tableReads = new Map<string,symbol>();
+  const isTable = (path: string) => /^MI\/(?!보관\/|\.mi\/).*\.steps\.tsv$/.test(path);
+  async function checkTable(path: string) {
+    const token = Symbol();
+    tableReads.set(path,token);
+    let reason = '';
+    try {
+      const text = await store.read(path);
+      if (text !== null) checkedTsv(path,text);
+    } catch (error) {
+      reason = error instanceof Error && error.message.startsWith(path+' ') ?
+        error.message.slice(path.length+1) : '1행 · 파일을 읽지 못했어요. 원문과 권한을 확인하세요.';
+    }
+    if (disposed || tableReads.get(path) !== token) return;
+    tableReads.delete(path);
+    if (reason === (problems.get(path) ?? '')) return;
+    if (reason) problems.set(path,reason);
+    else problems.delete(path);
+    notify(path);
+  }
   const issues = new Map<string, Issue>();
   const notes = new Map<string, Note>();
   const files = new Set<string>(), folders = new Set<string>();
   // Link completion includes attachments and decks outside the MI note tree.
   const decks = new Map<string, { file:TFile; title:string; search:string }>();
   function indexDeck(file:TFile) {
-    if (!isPresentation(file.path)) return;
+    if (file.path.startsWith('MI/보관/') || !isPresentation(file.path)) return;
     const search = file.path.normalize('NFC').toLowerCase();
     decks.set(file.path, {file, search, title:titleOf(search)});
   }
@@ -64,6 +88,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     folders.clear();
     decks.clear();
     for (const file of app.vault.getFiles?.() ?? []) {
+      if (isTable(file.path)) tables.add(file.path);
       indexDeck(file);
       if (inNoteTree(file.path)) files.add(file.path);
     }
@@ -108,15 +133,12 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     else if (indexable(path)) seenContent.set(path, sha256(text));
     const file = app.vault.getFileByPath(path);
     if (file && indexable(path) && text !== null) {
-      try { upsert(file, splitDocument(text, yaml).fields); }
-      catch (error) {
-        forget(path);
-        console.warn('MI Planner could not index updated frontmatter.', { path, error });
-      }
+      indexText(file,text);
     } else if (text === null) forget(path);
     if (indexable(path) && !disposed) scheduleSnapshot();
     notify(path);
   }, yaml, historyNotice);
+  const drafts = new Drafts(store,message=>historyNotice?.(message));
   const html = new HtmlStorage(store,historyNotice,(from,to)=>store.enqueueState(async()=>{
     const prefixes=['html.draft.','html.state.'];
     if (!prefixes.some(prefix=>prefix+from in state || prefix+to in state)) return;
@@ -134,7 +156,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     });
     move(state);
   }));
-  if (app.workspace) plugin.registerEvent(app.workspace.on('quit',tasks=>tasks.add(()=>html.flush())));
+  if (app.workspace) plugin.registerEvent(app.workspace.on('quit',tasks=>{ tasks.add(()=>html.flush()); tasks.add(()=>drafts.flush()); }));
   const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
   const main = app.workspace?.containerEl?.ownerDocument.defaultView ?? undefined;
 
@@ -162,6 +184,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }
 
   function forget(path: string, keepId?:string): void {
+    problems.delete(path);
+    tableReads.delete(path);
     const record = indexed.get(path);
     if (!record) return;
     if (record.kind === 'duplicate') {
@@ -216,8 +240,38 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     if (!queue) waiting.set(id, queue = new Map());
     if (!queue.has(path)) queue.set(path,startupReads ? file.stat?.ctime ?? 0 : Infinity);
     duplicates.set(path,id);
+    problems.set(path, '2행 · 이슈나 노트 번호가 겹쳐요. mi_id ' + id + '를 확인하세요.');
     metadata.set(path,fields);
     indexed.set(path,{kind:'duplicate',id,file,stat,title:'',search:''});
+  }
+
+  function locateProblem(path: string, text: string) {
+    const reason = problems.get(path);
+    if (!reason || !text) return;
+    const duplicate = duplicates.has(path);
+    const fields = text.split(/\r?\n/);
+    const row = fields.findIndex(line => (duplicate ? /^mi_id\s*:/ : /^mi_type\s*:/).test(line));
+    if (row >= 0) problems.set(path,reason.replace(/^\d+행(?:부터)?/, (row+1)+'행'));
+  }
+
+  function headerError(path:string,error:unknown) {
+    const line = (error as {mark?:{line:number}})?.mark?.line ?? 0;
+    problems.set(path, (line + 2) + '행 · 머리말 문법을 확인하세요.');
+  }
+
+  function indexText(file:TFile, text:string) {
+    const {path} = file;
+    try {
+      const {prefix,fields} = splitDocument(text,yaml);
+      upsert(file,fields);
+      if (!prefix && /^\uFEFF?---[ \t]*\r?\n/.test(text) && /^mi_(id|type):/m.test(text)) {
+        problems.set(path,'1행 · 머리말을 닫는 --- 줄을 확인하세요.');
+      }
+      locateProblem(path,text);
+    } catch (error) {
+      forget(path);
+      headerError(path,error);
+    }
   }
 
   function folderName(path: string): string { return path.split('/').slice(-2, -1)[0] ?? ''; }
@@ -226,10 +280,12 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     const { path } = file;
     if (!indexable(path) || !fields || typeof fields.mi_id !== 'string' || typeof fields.mi_type !== 'string') {
       forget(previous);
+      if (indexable(path) && (path.startsWith('MI/이슈/') || fields?.mi_type != null || fields?.mi_id != null))
+        problems.set(path, '1행 · 머리말의 형식과 mi_type, mi_id를 확인하세요.');
       return false;
     }
     const issue = fields.mi_type === 'issue' ? issueFromFrontmatter(fields) : null;
-    const note = fields.mi_type === 'note' ? noteFromFrontmatter(fields) : null;
+    const note = fields.mi_type === 'note' && !path.startsWith('MI/이슈/') ? noteFromFrontmatter(fields) : null;
     const plan = fields.mi_type === 'plan' ? planFromFrontmatter(fields) : null;
     const id = fields.mi_type === 'journal' ? fields.mi_id.slice(3) : fields.mi_id;
     const displayTitle = issue?.title ?? (note ? titleOf(path) : id);
@@ -240,8 +296,13 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       return true;
     }
     forget(previous, issue || note ? id : undefined);
+    if (path.startsWith('MI/이슈/') && !issue) {
+      problems.set(path,'2행부터 · 이슈의 번호, 제목과 속성 형식을 확인하세요.');
+      return false;
+    }
     const holder = (issue ? issues : note ? notes : undefined)?.get(id);
-    if (holder) {
+    // A picker can still hold the pre-refresh snapshot. Only another path can own this ID.
+    if (holder && holder.path !== path && holder.path !== previous) {
       const current = indexed.get(holder.path)!;
       const time = file.stat?.ctime ?? 0, other = current.file.stat?.ctime ?? 0;
       // During startup keep the minimum in a single pass, including asynchronous cache misses.
@@ -292,7 +353,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       updateProductName(fields.mi_id, name);
     } else if (fields.mi_type === 'journal' && fields.mi_id.startsWith('jr/') && isDateKey(fields.mi_id.slice(3))) {
       journals.set(fields.mi_id.slice(3), path);
-    } else return false;
+    } else {
+      problems.set(path, '2행부터 · 문서 종류와 번호, 필수 속성을 확인하세요.');
+      return false;
+    }
     metadata.set(path, fields);
     const aliases = Array.isArray(fields.aliases) ? fields.aliases.map(string).join(' ') : string(fields.aliases);
     const title = displayTitle.trim().normalize('NFC').toLowerCase();
@@ -339,8 +403,31 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       startupReads?.add(file.path);
       return;
     }
+    if (!cache.frontmatter && (inNoteTree(file.path) || file.path.startsWith('MI/이슈/'))) {
+      if (startupReads) missingHeaders.add(file.path);
+      else void inspectHeader(file.path).then(()=>notify(file.path));
+    }
     pendingMetadata.delete(file.path);
     upsert(file, cache.frontmatter);
+  }
+
+  // An empty metadata object is authoritative for indexing. Only diagnose its cached source.
+  async function inspectHeader(path:string) {
+    const file = app.vault.getFileByPath(path);
+    if (!file || !app.vault.cachedRead) return;
+    const reason = problems.get(path);
+    const read = () => app.vault.cachedRead(file);
+    const text = await startupRead(read,read,main).catch(()=>null);
+    if (disposed || problems.get(path)!==reason || !app.vault.getFileByPath(path)) return;
+    if (text === null) {
+      problems.set(path,'1행 · 파일을 읽지 못했어요. 원문과 권한을 확인하세요.');
+    } else if (reason) locateProblem(path,text);
+    else if (!indexed.has(path) && /^\uFEFF?---[ \t]*\r?\n/.test(text)) {
+      try {
+        if (!splitDocument(text,yaml).prefix && /^mi_(id|type):/m.test(text))
+          problems.set(path,'1행 · 머리말을 닫는 --- 줄을 확인하세요.');
+      } catch (error) { headerError(path,error); }
+    }
   }
 
   function reconcile(): void {
@@ -351,7 +438,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       const file = app.vault.getFileByPath(path);
       if (!file) { pendingMetadata.delete(path); continue; }
       const cache = app.metadataCache.getFileCache(file);
-      if (!cache) continue;
+      if (!cache?.frontmatter) continue;
       pendingMetadata.delete(path);
       upsert(file, cache.frontmatter);
       updated++;
@@ -364,7 +451,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }
 
   const readState = performance.now();
-  const [state, snapshot] = await Promise.all([loadCache(STATE), loadCache(INDEX)]);
+  const [state, snapshot] = await Promise.all([loadCache(STATE), loadCache(INDEX), drafts.load()]);
   const savedFiles = snapshot.v === 2 && object(snapshot.files) ? snapshot.files : undefined;
   let savedBoardState = structuredClone(state.structureBoards);
   performance.measure('mi-planner:index:state', { start: readState });
@@ -399,7 +486,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     const seen = seenContent.get(file.path);
     if (seen !== undefined && seen === sha256(content)) return;
     seenContent.delete(file.path);
-    upsert(file, cache.frontmatter);
+    if (cache.frontmatter) {
+      upsert(file, cache.frontmatter);
+      locateProblem(file.path,content);
+    } else indexText(file,content);
     scheduleSnapshot();
     notify(file.path);
   }));
@@ -410,7 +500,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       ('children' in file ? folders : files).add(file.path);
       if ('children' in file || !indexable(file.path)) return notify(file.path);
     }
-    if (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv') && !file.path.startsWith('MI/보관/')) {
+    if (isTable(file.path)) {
+      void checkTable(file.path);
       notify(file.path);
       return;
     }
@@ -433,6 +524,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       }
     } else if (files.delete(file.path) && !indexable(file.path)) { notify(file.path); return; }
     for (const path of pendingMetadata) if (path === file.path || path.startsWith(file.path + '/')) pendingMetadata.delete(path);
+    if ('children' in file) for (const path of problems.keys()) if (path.startsWith(file.path+'/')) problems.delete(path);
     if ('children' in file) for (const path of [...metadata.keys()]) if (path.startsWith(file.path + '/')) forget(path);
     forget(file.path);
     seenContent.delete(file.path);
@@ -441,6 +533,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }));
   plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
     const folder = 'children' in file;
+    problems.delete(oldPath);
+    tableReads.delete(oldPath);
+    if (isTable(file.path)) void checkTable(file.path);
     // Obsidian can also emit a child event after reindexing the renamed folder.
     if (folder || files.has(oldPath)) void html.rename(oldPath,file.path,folder ? files : undefined);
     if (folder) indexTree();
@@ -496,6 +591,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('modify', file => {
+    if (isTable(file.path)) void checkTable(file.path);
     if (indexable(file.path) || file.path === 'MI/평가/evaluations.json' || (file.path.startsWith('MI/') && file.path.endsWith('.steps.tsv')) ||
         (files.has(file.path) && /\.html?$/i.test(file.path))) notify(file.path);
   }));
@@ -504,6 +600,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     listeners.clear();
     clearTimeout(cacheTimer);
     void html.flush();
+    void drafts.flush();
     planStore.flushAll();
   });
 
@@ -516,10 +613,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     if (!pendingMetadata.has(path)) return;
     const file = app.vault.getFileByPath(path);
     if (!file || file.path !== path) return;
-    try {
-      upsert(file, splitDocument(text, yaml).fields);
-      loaded.add(path);
-    } catch (error) { console.warn('MI could not parse cold index header.', {path,error}); }
+    indexText(file,text);
+    loaded.add(path);
   }, () => disposed, pendingMetadata);
   performance.measure('mi-planner:index:parallel', { start:fallbackStart, detail:{parallel} });
   const readMissing = async (path: string) => {
@@ -527,7 +622,6 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     const file = app.vault.getFileByPath(path);
     if (!file) { pendingMetadata.delete(path); return; }
     readCount++;
-    let fields: RecordFields | undefined;
     let text: string | null;
     try {
       const read = () => store.read(path);
@@ -537,18 +631,14 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       const entry = savedFiles?.[path];
       const legacy = snapshot.v !== 2 && snapshot[path];
       // Never pair stale fallback fields with the unread file's current stat.
-      if (snapshotEntry(entry)) {
-        if (!upsert(file, entry.fields, entry)) throw error;
-      } else if (!object(legacy) || !upsert(file, legacy, null)) throw error;
+      const fallback = snapshotEntry(entry) ? upsert(file,entry.fields,entry) : object(legacy) && upsert(file,legacy,null);
+      problems.set(path,'1행 · 파일을 읽지 못했어요. 원문과 권한을 확인하세요.');
+      if (!fallback) return;
       console.warn('MI Planner used the index snapshot for an unreadable file.', { path, error });
       return;
     }
     if (disposed || !pendingMetadata.has(path) || file.path !== path) return;
-    if (text !== null) {
-      try { fields = splitDocument(text, yaml).fields; }
-      catch (error) { console.warn('MI Planner could not index frontmatter.', { path, error }); }
-    }
-    if (fields) upsert(file, fields);
+    if (text !== null) indexText(file,text);
   };
   while (!disposed && startupReads.size) {
     const batch = [...startupReads];
@@ -556,6 +646,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     await readPool(batch, 128, readMissing, () => disposed);
   }
   startupReads = undefined;
+  for (const path of problems.keys()) if (indexable(path)) missingHeaders.add(path);
+  await readPool([...missingHeaders],8,inspectHeader,()=>disposed);
+  await readPool([...tables], 8, checkTable, () => disposed);
   performance.measure('mi-planner:index:fallback', { start: fallbackStart, detail: { readCount } });
   scheduleSnapshot();
 
@@ -563,9 +656,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   workspaceYaml.set(issues, yaml);
   const pendingCopies = new Set<string>();
   return {
-    issues, notes, plans, journals, html,
+    issues, notes, plans, journals, html, problems, drafts,
     agents: new AgentFiles(app,store),
     canConvert: path => inNoteTree(path) && indexable(path) && files.has(path) && !indexed.has(path),
+    duplicateTitle: path => duplicates.has(path) ? string(metadata.get(path)?.title) : undefined,
     documentIdAt(path) {
       const record = indexed.get(path);
       return record?.kind==='note' || record?.kind==='issue' ? record.id : undefined;
@@ -785,17 +879,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   };
 }
 
-const workspaceYaml = new WeakMap<Data['issues'], Yaml>();
-
-export function workspaceParser(data: Data): Yaml {
-  const yaml = workspaceYaml.get(data.issues);
-  if (!yaml) throw new Error('이슈 속성을 읽을 수 없어요. 볼트를 다시 여세요.');
-  return yaml;
-}
-
-export function readIssueHeader(data: Data, text: string): RecordFields {
-  return splitDocument(text, workspaceParser(data)).fields;
-}
+export { readIssueHeader, workspaceParser } from './document';
 
 export function searchIndex(data: Data, query: string, limit = 50): Array<Issue | Note | Plan> {
   const text = query.trim().toLowerCase();
@@ -808,6 +892,12 @@ export function searchIndex(data: Data, query: string, limit = 50): Array<Issue 
       results.push(record);
       if (results.length >= limit) return results;
     }
+  }
+  for (const [path,id] of data.tree?.duplicates ?? []) {
+    const title = data.duplicateTitle?.(path) || titleOf(path);
+    if (!`${id} ${title} ${path}`.toLowerCase().includes(text)) continue;
+    results.push({id:path,path,title,order:0,step:'',issue:''});
+    if (results.length >= limit) break;
   }
   return results;
 }

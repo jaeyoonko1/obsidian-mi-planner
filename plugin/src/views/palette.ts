@@ -1,3 +1,5 @@
+import { IssueEdit } from '../actions';
+import { chooseIssueValue } from './issueConflict';
 import { tagList } from '../core/model';
 import { basename, logicalPath } from '../core/noteTree';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
@@ -5,12 +7,12 @@ import { editorBookmark } from '../editor/LineEditor';
 import { invalidateBodies, loadPaletteBodies, norm, orderedGroups, PalettePage, snippet } from '../editor/paletteSearch';
 import { editorsFor } from '../editor/findDocuments';
 import { searchKey } from '../editor/keys';
-import { clearFlash, flash } from '../ui/flash';
+import { clearFlash } from '../ui/flash';
 import { ring } from '../ui/ring';
 import { issueTone, loadTones } from '../ui/tones';
 import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 import type { Grid } from '../editor/excel/bridge';
-import { Modal, type App } from 'obsidian';
+import { Modal, type App, type MarkdownView } from 'obsidian';
 import type { Context, Data } from '../contract';
 import type { Density } from '../settings';
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from '../ui/icons';
@@ -94,17 +96,69 @@ function markedTitle(title:string, query:string) {
 
 const searches = new WeakMap<Document, AbortController>();
 
-async function openRecord(doc: Document, ctx: Context, entry: Entry, signal: AbortSignal) {
-  await ctx.open('day',entry.key);
-  if (!entry.hit) return;
-  // The host can resolve before the journal flushes and mounts its day editor.
+function highlightLine(line:Element, signal:AbortSignal) {
+  // CodeMirror immediately strips foreign DOM attributes, including classes.
+  if (line.matches('.cm-line')) {
+    const fill = {backgroundColor:'var(--mi-sel, var(--background-modifier-hover))'};
+    const animation = line.animate([fill,fill], {duration:1600,id:'mi-palette-hit'});
+    const cancel = () => animation.cancel();
+    signal.addEventListener('abort',cancel,{once:true});
+    animation.onfinish = () => signal.removeEventListener('abort',cancel);
+    return;
+  }
+  line.classList.add('mi-palette-hit');
+  const clear = () => line.classList.remove('mi-palette-hit');
+  signal.addEventListener('abort',clear,{once:true});
+  line.ownerDocument.defaultView!.setTimeout(()=>{
+    signal.removeEventListener('abort',clear);
+    clear();
+  },1600);
+}
+
+async function openResult(app:App, doc:Document, ctx:Context, entry:Entry, signal:AbortSignal) {
+  const saved = entry.hit!;
+  const journal = entry.group==='기록';
+  const plain = !journal && entry.key===entry.path;
+  if (plain) ctx.openFile(entry.key);
+  else await ctx.open(journal?'day':'note',entry.key);
+  // Both the journal and native source view can finish mounting after open resolves.
   const win = doc.defaultView!;
-  const term = entry.hit.text.slice(entry.hit.start,entry.hit.end);
+  const term = saved.text.slice(saved.start,saved.end);
+  const locate = (text:string) => {
+    const hits = findBody(text,term,false);
+    return hits.find(h=>h.from===saved.from && h.line===saved.line) ??
+      hits.find(h=>h.text===saved.text && h.start===saved.start) ?? hits[0];
+  };
   for (let i=0; i<180 && !signal.aborted; i++) {
     await new Promise(resolve=>win.requestAnimationFrame(resolve));
-    if (signal.aborted) return;
+    if (signal.aborted || doc.querySelector('dialog:modal,.modal-container')) return;
+    const leaf = app.workspace?.activeLeaf;
+    if (plain) {
+      const view = leaf?.view as MarkdownView | undefined;
+      if (view?.getViewType()!=='markdown' || view.file?.path!==entry.path || !view.editor) continue;
+      const editor = view.editor;
+      const hit = locate(editor.getValue());
+      if (!hit) continue;
+      const from = editor.offsetToPos(hit.from), to = editor.offsetToPos(hit.to);
+      editor.focus();
+      editor.setSelection(from,to);
+      editor.scrollIntoView({from,to},true);
+      // CodeMirror mounts the selected line asynchronously after a viewport change.
+      for (let frame=0; frame<60 && !signal.aborted; frame++) {
+        await new Promise(resolve=>win.requestAnimationFrame(resolve));
+        if (signal.aborted || app.workspace.activeLeaf !== leaf) return;
+        const selection = doc.getSelection();
+        const line = selection?.anchorNode?.parentElement?.closest('.cm-line');
+        if (!line || !view.containerEl.contains(line) || selection?.toString() !== term) continue;
+        line.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+        highlightLine(line,signal);
+        return;
+      }
+      break;
+    }
     const editor = editorsFor(ctx.data,entry.path).find(e=>e.root.ownerDocument===doc &&
-      e.root.closest('.mi-jr')?.getAttribute('data-ref')==='day:'+entry.key && e.root.getClientRects().length);
+      (!leaf || leaf.view.containerEl.contains(e.root)) && e.root.getClientRects().length &&
+      (!journal || e.root.closest('.mi-jr')?.getAttribute('data-ref')==='day:'+entry.key));
     if (!editor) continue;
     let moving = false;
     for (let el:HTMLElement|null=editor.root; el; el=el.parentElement) {
@@ -114,13 +168,22 @@ async function openRecord(doc: Document, ctx: Context, entry: Entry, signal: Abo
       }
     }
     if (moving) continue;
-    const hit = findBody(editor.text(),term,false)[0];
-    if (!hit) return;
+    const hit = locate(editor.text());
+    if (!hit) break;
     editor.reveal(hit);
     const range = editor.range(hit);
-    if (range) flash(range,true);
+    if (!range) continue;
+    const parent = range.startContainer.parentElement!;
+    parent.closest<HTMLElement>('.le')?.focus({preventScroll:true});
+    const selection = doc.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const line = parent.closest('.le-l') ?? parent;
+    line.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    highlightLine(line,signal);
     return;
   }
+  if (!signal.aborted) ctx.notify('본문에서 일치하는 위치를 찾지 못했어요. 다시 검색하세요.');
 }
 
 export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], density: Density, linkIssue?: string): void {
@@ -137,6 +200,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (!event.isComposing && event.keyCode !== 229) modal.close();
     return false;
   });
+  const target = linkIssue && ctx.data.issues.get(linkIssue);
+  const edit = target && new IssueEdit(ctx,target);
   modal.setTitle(linkIssue ? '연결할 Step 찾기' : '찾기 · 이동 · 명령');
   const root = modal.contentEl.createDiv({ cls: 'mi-overlay-root' });
   const placeholder = linkIssue ? 'Step 코드·PPID·설비 찾기' : '노트, 기록, 이슈, Step, 명령 찾기';
@@ -220,7 +285,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     const files = new Set(ctx.data.tree?.files);
     for (const path of ctx.data.tree?.duplicates?.keys() ?? []) files.add(path);
     for (const path of files) if (!notes.has(path)) noteEntries.push({ key: path, group: '노트', glyph: 'file', path,
-      title: basename(path), hint: path.replace(/^MI\/노트\//,''), haystack: norm(path+tags(path)), run: () => ctx.openFile(path) });
+      title: basename(path), hint: path.replace(/^MI\/노트\//,''), haystack: norm(path+' '+(ctx.data.tree?.duplicates?.get(path) ?? '')+' '+(ctx.data.duplicateTitle?.(path) ?? '')+tags(path)), run: () => ctx.openFile(path) });
   }
   if (!linkIssue) { indexIssues(); indexNotes(); indexRecords(); }
   const commandEntries: Entry[] = commands.map(command => ({ key: command.id, group: '명령', glyph: command.glyph,
@@ -343,10 +408,10 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     restore = false;
     if (entry.group !== '명령') recent.set(ctx.data, [entry.key, ...(recent.get(ctx.data) ?? []).filter(key => key !== entry.key)].slice(0, 5));
     modal.close();
-    if (entry.group==='기록') {
-      void openRecord(doc,ctx,entry,search.signal).catch(error=>{
-        console.warn('MI Planner could not open a journal search result.',error);
-        ctx.notify('기록을 열지 못했어요. 날짜를 확인하고 다시 찾으세요.');
+    if (entry.hit) {
+      void openResult(app,doc,ctx,entry,search.signal).catch(error=>{
+        console.warn('MI Planner could not open a body search result.',error);
+        ctx.notify('본문을 열지 못했어요. 파일을 확인하고 다시 찾으세요.');
       });
     } else entry.run();
   }
@@ -397,7 +462,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     stepEntries = steps.map(step => ({ key: step.step, group: 'Step', glyph: 'box', title: step.title, hint: step.hint,
       haystack: step.haystack, run: () => {
         if (linkIssue) {
-          void ctx.patchIssue(linkIssue, { step: step.step }).then(() => ctx.refresh()).catch(error => {
+          if (!edit) return ctx.notify('이슈가 없어요. 목록을 다시 확인하세요.');
+          void edit.save({step:step.step},(mine,outside)=>chooseIssueValue(modal.contentEl,mine,outside)).then(() => ctx.refresh()).catch(error => {
             ctx.notify(error instanceof Error ? error.message : 'Step을 연결하지 못했어요. 이슈를 다시 여세요.');
           });
         } else {

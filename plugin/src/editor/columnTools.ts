@@ -8,7 +8,7 @@ const ICONS = {
   row: "M2.5 2.5h11v6h-11z M8 10.5v4 M6 12.5h4",
   remove: "M3 4.5h10 M6.5 4.5V3h3v1.5 M4.5 4.5l.6 8.5h5.8l.6-8.5 M7 7v4 M9 7v4",
 };
-const KEY_HELP = [
+export const KEY_HELP = [
   ["Alt+Shift+←", "현재 단의 왼쪽에 단 추가"],
   ["Alt+Shift+→", "현재 단의 오른쪽에 단 추가"],
   ["Alt+Shift+↓", "현재 행 아래에 새 행 추가"],

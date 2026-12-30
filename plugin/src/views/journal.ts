@@ -92,6 +92,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     updateList();
   }
   function resize() {
+    if (!view.clientWidth) return;
     const unit = parseFloat(win.getComputedStyle(view).fontSize) / 14;
     const next = view.clientWidth < 1040 * unit;
     if (narrow !== next) overlay = false;
@@ -184,7 +185,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
     const friday = addDays(isoWeek(next.date).monday, 4);
     return next.date > friday ? { ...next, date: friday } : next;
   }
-  async function move(request: number, next: JournalPlace, action?: 'edit' | 'weekEdit' | 'add') {
+  type MoveAction = 'edit' | 'weekEdit' | 'add' | 'blank' | 'end' | 'browse';
+  async function move(request: number, next: JournalPlace, action?: MoveAction) {
     if (signal.aborted || request !== version) return;
     await flush();
     if (signal.aborted || request !== version) return;
@@ -206,17 +208,18 @@ export const renderJournal: Render = (host, ctx, ref) => {
         if (monthSelection) next = { ...next, date: monthSelection };
       }
       place = next;
-      overlay = false;
+      if (!el('.jr-pane').contains(doc.activeElement)) overlay = false;
       raw.hidden = true;
       delete view.dataset.raw;
       paint();
-      days.show(place);
+      days.show(place, !action || action === 'weekEdit');
       after?.();
       if (place.view === 'month') month?.focus();
       publish();
       returnDate = action === 'edit' ? place.date : undefined;
       if (action === 'edit' || (action === 'weekEdit' && doc.activeElement === doc.body))
         void days.focusFirst(place.date, action === 'weekEdit').catch(report);
+      if (action === 'blank' || action === 'end') void days.focusBlank(place.date, action === 'end').catch(report);
       if (action === 'add') quick();
     } finally {
       moving = false;
@@ -228,7 +231,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
   }
 
   let queue = Promise.resolve();
-  function go(next: JournalPlace, action?: 'edit' | 'weekEdit' | 'add') {
+  function go(next: JournalPlace, action?: MoveAction) {
     desired = next;
     const request = ++version;
     queue = queue.then(() => move(request, next, action)).catch(report).finally(() => {
@@ -238,7 +241,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
   function navigate(to: 'prev' | 'today' | 'next') {
     const grid = desired === place && place.view === 'month' ? month?.displayedMonth : undefined;
     const date = to === 'today' ? ctx.today : shiftJournal(desired, to === 'prev' ? -1 : 1, grid);
-    go({ ...desired, date });
+    const editing = dayHost.contains(doc.activeElement) && doc.activeElement?.closest('.jr-editor');
+    go({ ...desired, date }, editing ? 'blank' : to === 'today' && desired.view === 'day' ? 'end' : 'browse');
   }
   async function toggleWeekends() {
     await flush();
@@ -270,7 +274,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
   view.addEventListener('mi-journal-add', quick, { signal });
   view.addEventListener('mi-journal-go', event => {
     const target = (event as CustomEvent<string>).detail;
-    go(journalPlace(target, ctx.today), target === 'quick-add' ? 'add' : undefined);
+    const next = journalPlace(target, ctx.today);
+    go(next, target === 'quick-add' ? 'add' : next.view === 'day' && next.date === ctx.today ? 'end' : undefined);
   }, { signal });
   view.addEventListener('mi-journal-flush', event => {
     (event as CustomEvent<Promise<void>[]>).detail.push(flush());
@@ -352,10 +357,11 @@ export const renderJournal: Render = (host, ctx, ref) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || release ||
         event.ctrlKey || event.metaKey || event.shiftKey || !root.contains(event.target as Node)) return;
     const { key, code, altKey } = event;
-    if (altKey && (code === 'Digit1' || key === '1') && !typing(event)) go({ ...desired, view: 'day' });
-    else if (altKey && (code === 'Digit2' || key === '2')) go({ ...desired, view: 'week' });
-    else if (altKey && (code === 'Digit3' || key === '3')) go({ ...desired, view: 'month' });
-    else if (altKey && key === 'Home') navigate('today');
+    const digit = code.match(/^Digit([123])$/)?.[1] ?? key;
+    if (altKey && (digit === '1' || digit === '2' || digit === '3')) {
+      const mode = digit === '1' ? 'day' : digit === '2' ? 'week' : 'month';
+      if (desired.view !== mode || !raw.hidden) go({ ...desired, view: mode }, typing(event) ? undefined : 'browse');
+    } else if (altKey && key === 'Home') navigate('today');
     else if ((key === 'PageUp' || key === 'PageDown') && (altKey || !typing(event))) navigate(key === 'PageUp' ? 'prev' : 'next');
     else if (!altKey && !typing(event) && !eventTarget(event, '.jr-pane, .jr-tools, [data-day-panel]')) {
       if (code === 'KeyT' || key.toLowerCase() === 't') navigate('today');
@@ -383,6 +389,17 @@ export const renderJournal: Render = (host, ctx, ref) => {
   paint();
   if (place.view === 'month') void showMonth(place.date).then(tooltip).catch(report);
   else days.show(place);
+  if (place.view === 'day' && place.date === ctx.today && ref !== 'quick-add') {
+    // Obsidian can activate the leaf after its asynchronous renderer has mounted.
+    const initial = place;
+    const start = () => {
+      if (initial === place && !version && (doc.activeElement === root || doc.activeElement === doc.body))
+        void days.focusBlank(place.date, true).catch(report);
+    };
+    root.addEventListener('focusin', start, { once: true, signal });
+    if (!doc.hasFocus()) win.addEventListener('focus', start, { once: true, signal });
+    start();
+  }
   tones();
   if (ref === 'quick-add') quick();
   return () => {

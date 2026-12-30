@@ -32,7 +32,7 @@ export function bodyShortcut(event: Parameters<typeof keyAction>[0]): 'palette' 
 
 export function workspaceBlocked(doc: Document): boolean {
   return !doc.hasFocus() || !!doc.querySelector(
-    '.modal-container, dialog[open], .prompt, [role=dialog]:not([hidden]), .menu, :popover-open:not(.toast)');
+    '.modal-container, dialog[open], .prompt, [role=dialog]:not([hidden], [popover], dialog), .menu, :popover-open:not(.toast)');
 }
 
 export function canRouteBodyKey(doc: Document, event: KeyboardEvent): boolean {
@@ -58,12 +58,14 @@ export function trackComposition(root: HTMLElement, signal: AbortSignal): void {
 export function routePaletteKey(event: KeyboardEvent, ctx: Context): boolean {
   if (event.defaultPrevented || event.repeat || searchKey(event) !== 'palette') return false;
   const target = event.target;
-  if (!(target instanceof HTMLElement) || composing.has(target) || target !== target.ownerDocument.activeElement ||
-      target.closest('.modal-container, dialog, [role=dialog]:not(.mi-month-edit[data-day-panel]), [role=dialog][aria-modal=true]')) return false;
-  if (target.closest('input, textarea, select, [contenteditable=true]') &&
-      !target.matches('.mi-editor .le, [data-note-title], .mi-html textarea, [data-excel-slot] td, [data-excel-slot] textarea')) return false;
+  if (!target || !('ownerDocument' in target)) return false;
+  const field = target as HTMLElement;
+  const doc = field.ownerDocument;
+  if (!doc || field !== doc.activeElement || composing.has(field) || field.hasAttribute('data-inline-composing') ||
+      field.closest('.modal-container, dialog, [role=dialog]:not(.mi-month-edit[data-day-panel],.mi-peek,[data-panel-pop]), [aria-modal=true]') ||
+      doc.querySelector('dialog:modal, .modal-container, .prompt, [aria-modal=true]:not([hidden])')) return false;
   event.preventDefault();
-  event.stopPropagation();
+  event.stopImmediatePropagation();
   ctx.action('palette');
   return true;
 }
@@ -88,7 +90,10 @@ export function keyAction(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
   if (alt && ctrl && shift && code === 'Digit1') return 'urgent';
   const digit = /^digit([0-3])$/i.exec(code)?.[1] || key;
   if (ctrl && alt && !shift && /^[0-3]$/.test(digit)) return digit === '0' ? 'p' : ('h' + digit) as KeyAction;
-  if (((ctrl && !alt) || (alt && !ctrl)) && !shift && digit === '1') return 'cycle';
+  if (((ctrl && !alt) || (alt && !ctrl)) && !shift && digit === '1') {
+    if (alt && 'target' in event && typeof Element !== 'undefined' && event.target instanceof Element && event.target.closest('.mi-jr')) return;
+    return 'cycle';
+  }
   if (ctrl && !alt && key === 'enter') return shift ? 'promote' : 'done';
   if (alt && !ctrl && !shift) {
     if (key === 'arrowup') return 'up';
@@ -263,7 +268,7 @@ function enter(doc: DocumentModel, selection: EditorSelection, folded: ReadonlyS
 function merge(doc: DocumentModel, first: number, second: number, selection: EditorSelection): EditorSelection {
   const a = doc.rows[first];
   const b = doc.rows[second];
-  if (!editable(a) || !editable(b) || (a.link && b.link)) return selection;
+  if (!editable(a) || !editable(b) || (a.link && b.link) || a.kind === 'quote' && b.kind !== 'quote') return selection;
   const offset = visibleLength(a);
   return removeSelection(doc, { start: { index: first, offset }, end: { index: second, offset: 0 } })
     ? caret(first, offset) : selection;
@@ -287,6 +292,13 @@ export function runStructural(action: KeyAction, doc: DocumentModel, selection: 
       }
       if (forward) return offset === visibleLength(line) ? merge(doc, index, index + 1, selection) : selection;
       if (offset) return selection;
+      if (line.kind === 'p' && !line.depth && !line.mark && index > 0) {
+        const prior = doc.rows[index - 1];
+        if (prior.type === 'raw' && prior.block?.kind === 'hr') {
+          doc.rows.splice(index - 1, 1);
+          return caret(index - 1);
+        }
+      }
       if (line.mark) setMark(line, '');
       else if (line.kind !== 'p') line.kind = 'p';
       else if (line.depth) indentRows(doc.rows, selection, -1);

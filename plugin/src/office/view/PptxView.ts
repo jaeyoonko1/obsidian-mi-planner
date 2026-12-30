@@ -1,5 +1,6 @@
 import { command, showOwnedMenu } from '../../ui/menu';
 import { miNotice } from '../../ui/notice';
+import { inOwnerWindow } from '../../util/keyScope';
 import { readClipboard, sameBytes, type PasteData } from "../clipboard/system";
 import { paste, pictureOf, type PasteMode } from "../clipboard/paste";
 import { SLIDES_FORMAT } from "../clipboard";
@@ -7,7 +8,7 @@ import { openEquation } from "../ui/equation";
 import { runRegistry } from "../render/renderSlide";
 import { FileView, Scope, Menu, type TFile, type WorkspaceLeaf } from "obsidian";
 import { loadDeck, createPresentation, exportOffice, imageBytes, type LoadedDeck } from "../source/documents";
-import { createUnique, ProtectedDocument } from "../source";
+import { createUnique, BrokenDocument, ProtectedDocument } from "../source";
 import {
 	applyParagraphFormat, applyTextFormat, clearCopiedFormat, clearTextFormat, copyFormatting,
 	hasCopiedFormat, hyperlinkState, pasteFormatting, setHyperlink, textState,
@@ -128,7 +129,7 @@ export class PptxView extends FileView {
 	private readonly settings = { ...DEFAULT_SETTINGS };
 	private showThumbnails = true;
 
-	constructor(leaf: WorkspaceLeaf) {
+	constructor(leaf: WorkspaceLeaf, private readonly workspaceKey?: (event: KeyboardEvent) => boolean) {
 		super(leaf);
 		// The host resolves hotkeys before DOM capture. Match physical codes in both paths.
 		this.scope = new Scope(this.app.scope);
@@ -231,7 +232,7 @@ export class PptxView extends FileView {
 			const box = this.contentEl.createDiv({ cls: "pptx-message pptx-error" });
 			box.createDiv({ cls: "pptx-error-title", text: error instanceof ProtectedDocument ? "보호된 문서" : t("view.openFailed") });
 			box.createDiv({ text: error instanceof ProtectedDocument ?
-				"승인된 문서 소스와 열람 권한을 확인하세요." : "파일 형식과 읽기 권한을 확인하고 다시 여세요." });
+				"승인된 문서 소스와 열람 권한을 확인하세요." : error instanceof BrokenDocument ? error.message : "파일 형식과 읽기 권한을 확인하고 다시 여세요." });
 		} finally {
 			window.clearTimeout(loading);
 		}
@@ -313,6 +314,7 @@ export class PptxView extends FileView {
 			},
 			onCancelled: () => {
 				this.viewer?.setDirty(this.hasUnsavedChanges);
+				this.publishStatus();
 				this.viewer?.invalidate();
 			},
 			onReturnToShape: () => this.viewer?.focus(),
@@ -560,14 +562,23 @@ export class PptxView extends FileView {
 		this.scheduleUi();
 	}
 
-	/**
-	 * Coalesce the chrome refresh into one frame.
-	 *
-	 * A single edit can otherwise ask the ribbon, the selection pane, the
-	 * floating toolbar and the status bar to re-evaluate several times over,
-	 * which is exactly the sort of work that turns a keystroke into a stutter.
-	 */
+	private lastSaveState = "";
+	get saveStatus() {
+		if (!this.loaded) return;
+		const dirty = this.hasUnsavedChanges || this.editController?.hasInput || this.viewer?.hasNotesInput;
+		return {path:this.loaded.path, state:this.saving ? "saving" as const : dirty ? "pending" as const : "saved" as const};
+	}
+
+	private publishStatus() {
+		const state = this.saveStatus?.state ?? "";
+		if (state === this.lastSaveState) return;
+		this.lastSaveState = state;
+		(this.app.workspace?.containerEl ?? this.contentEl).ownerDocument.dispatchEvent(new Event("mi-deck-status"));
+	}
+
+	/** Coalesce ribbon, pane and toolbar refreshes into one frame. */
 	private scheduleUi(): void {
+		this.publishStatus();
 		if (this.uiFrame) return;
 		this.uiFrame = window.requestAnimationFrame(() => {
 			this.uiFrame = 0;
@@ -962,12 +973,12 @@ export class PptxView extends FileView {
 			return;
 		}
 		const current = (selected ? selected.runs[0]?.run.link : hyperlinkState(ctx)) ?? "";
-		new PromptModal(this.app, t("modal.hyperlink"), current, value => {
+		inOwnerWindow(this.contentEl, () => new PromptModal(this.app, t("modal.hyperlink"), current, value => {
 			if (this.loaded?.pkg !== ctx.pkg || this.viewer?.currentSlideNumber !== ctx.slide.index) return;
 			restore?.();
 			if (editing && !this.editController?.isEditing) return;
 			this.run(c => setHyperlink(c, value === "" ? null : value));
-		}, "https://", restore).open();
+		}, "https://", restore).open());
 	}
 
 	private pickTable(): void {
@@ -1317,6 +1328,7 @@ export class PptxView extends FileView {
 		const activeBody = target === doc.body && this.app.workspace?.activeLeaf === this.leaf &&
 			!doc.querySelector(".modal-container,dialog[open],.menu");
 		if (!target?.closest || (!this.contentEl.contains(target) && !activeBody)) return false;
+		if (!this.editController?.isEditing && !this.selection.size && this.workspaceKey?.(event)) return true;
 		if (target.matches("textarea.pptx-notes-body") && pptShortcut(event, false, false) === "save") {
 			event.preventDefault();
 			event.stopPropagation();
@@ -1499,7 +1511,8 @@ export class PptxView extends FileView {
 		this.editController?.commit();
 		if (this.saving) { await this.saving; return; }
 		if (!this.hasUnsavedChanges) { miNotice(t("notice.noChanges")); return; }
-		this.saving = this.writeDeck(this.loaded, false).finally(() => { this.saving = null; });
+		this.saving = this.writeDeck(this.loaded, false).finally(() => { this.saving = null; this.publishStatus(); });
+		this.publishStatus();
 		await this.saving;
 	}
 
@@ -1633,6 +1646,7 @@ export class PptxView extends FileView {
 		this.tableSelection.clear();
 		this.activeSlideEl = null;
 		this.loaded = null;
+		this.publishStatus();
 		if (this.uiFrame) window.cancelAnimationFrame(this.uiFrame);
 		this.uiFrame = 0;
 	}

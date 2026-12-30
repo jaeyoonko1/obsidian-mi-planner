@@ -218,16 +218,20 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
         await expect.poll(async () => (await read()).trimEnd().split('\n').at(-1)).toBe(ending);
       });
     };
+    // Today now opens on an empty paragraph after the final linked bullet.
+    await expect(last).toHaveClass(/k-p m-none/);
+    await expect(last.locator('.le-t')).toHaveText('');
     await at(p, last);
+    await press('Backspace');
+    await expect(last.locator('.tchip')).toHaveText('T-0517');
     await press('Enter');
     await expect(last).toHaveClass(/k-b m-none/);
     await expect(last.locator('.tchip')).toHaveCount(0);
     await type('키 검사');
     await check('Control+.', '키 검사');
     await check('Control+.', '- 키 검사');
-    for (const key of ['Control+1', 'Alt+1']) {
-      for (const mark of ['[ ] ', '[x] ', '[*] ', '[!] ', '']) await check(key, '- ' + mark + '키 검사');
-    }
+    for (const mark of ['[ ] ', '[x] ', '[*] ', '[!] ', '']) await check('Control+1', '- ' + mark + '키 검사');
+    await check('Alt+1', '- 키 검사');
     await check('Control+Enter', '- [x] 키 검사');
     await check('Control+Enter', '- [ ] 키 검사');
     for (const number of [1, 2, 3, 0]) await check('Control+Alt+' + number, '#'.repeat(number) + (number ? ' ' : '') + '키 검사');
@@ -696,8 +700,9 @@ for (const [kind, action] of [['단일', 'Backspace'], ['다단', 'Delete'], ['�
       await expect.poll(read).toBe(after);
       await expect(image).toHaveCount(0);
       await p.evaluate(kind => window.app!.workspace.getLeavesOfType(kind)[0].detach(), kind === '일지' ? 'mi-today' : 'mi-note');
-      if (kind === '일지') await nav(p).locator('[data-nav=today]').click();
-      else await openNote(p);
+      // The linked note now replaces the journal in the same history-enabled tab.
+      await nav(p).locator('[data-nav=today]').click();
+      if (kind !== '일지') await openNote(p);
       await expect(area).toContainText('직전 입력xyz');
       await expect(image).toHaveCount(0);
       expect(await read()).toBe(after);

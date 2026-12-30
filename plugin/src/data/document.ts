@@ -1,4 +1,4 @@
-import type { RecordFields } from '../contract';
+import type { Data, RecordFields } from '../contract';
 
 export type Yaml = { parse(text: string): unknown; stringify(fields: RecordFields): string };
 
@@ -18,4 +18,16 @@ export function replaceFrontmatter(text: string, fields: RecordFields, yaml: Yam
   const formatted = yaml.stringify(fields).trimEnd().replace(/\r?\n/g, newline);
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
   return `${bom}---${newline}${formatted}${newline}---${newline}${prefix ? body : body.slice(bom.length)}`;
+}
+
+export const workspaceYaml = new WeakMap<Data['issues'], Yaml>();
+
+export function workspaceParser(data: Data): Yaml {
+  const yaml = workspaceYaml.get(data.issues);
+  if (!yaml) throw new Error('이슈 속성을 읽을 수 없어요. 볼트를 다시 여세요.');
+  return yaml;
+}
+
+export function readIssueHeader(data: Data, text: string): RecordFields {
+  return splitDocument(text, workspaceParser(data)).fields;
 }

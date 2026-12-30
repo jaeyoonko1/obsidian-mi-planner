@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { keyAction } from '../src/editor/keys';
+import { editorKeys, shortcutHelp } from '../src/ui/shortcutHelp';
 
 const load = createRequire(resolve('package.json'));
 const { chromium } = load('playwright') as typeof import('playwright');
@@ -89,6 +92,48 @@ test('workspace controls and focus', async t => {
     assert.deepEqual(await page.evaluate(`['합성','기타'].map(name=>host.refForPath('note','MI/노트/'+name+'.md'))`),
       ['N-0001','MI/노트/기타.md']);
   });
+  await t.test('MI history uses native back and forward, skipping composition and dialogs', async () => {
+    assert.deepEqual(await page.evaluate(() => {
+      const w = window as any, seen:string[] = [];
+      const h = Object.create(w.api.NativeHost.prototype);
+      h.plugin={app:{commands:{executeCommandById:(id:string)=>{seen.push(id);return true;}},keymap:{pushScope(){},popScope(){}}}};
+      const pane = document.querySelector<HTMLElement>('main')!;
+      const unbind = h.bindKeys(pane,'note');
+      pane.focus();
+      const press=(key:string,isComposing=false)=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key,altKey:true,isComposing,bubbles:true,cancelable:true}));
+      press('ArrowLeft'); press('ArrowRight'); press('ArrowLeft',true);
+      pane.setAttribute('role','dialog'); press('ArrowRight'); pane.removeAttribute('role');
+      pane.innerHTML='<div class="col-root"><div class="col-cell" tabindex="0"></div><div class="col-cell"></div></div>';
+      const column = pane.querySelector<HTMLElement>('.col-cell')!;
+      column.addEventListener('keydown',event=>event.preventDefault());
+      column.focus();
+      press('ArrowLeft'); press('ArrowRight');
+      unbind();
+      const release=h.bindKeys(pane,'structure');
+      pane.innerHTML='<div class="st" tabindex="0"><div class="cur" data-issue="T-0001"></div></div>';
+      const tree = pane.querySelector<HTMLElement>('.st')!;
+      tree.addEventListener('keydown',event=>event.preventDefault());
+      tree.focus();
+      press('ArrowLeft'); press('ArrowRight');
+      release();
+      pane.replaceChildren();
+      return seen;
+    }),['app:go-back','app:go-forward']);
+  });
+  await t.test('a note request before startup wins over the saved tab', async () => {
+    assert.deepEqual(await page.evaluate(async()=>{
+      const h = Object.create((window as any).api.NativeHost.prototype);
+      const seen:string[] = [];
+      h.plugin={app:{workspace:{containerEl:document.body,getMostRecentLeaf:()=>null,ensureSideLeaf:async()=>{}}}};
+      h.options={settings:()=>({})};
+      await h.open('note','N-0001');
+      h.data={notes:new Map([['N-0001',{}]]),issues:new Map(),state:(_:string,v:unknown)=>v};
+      h.context={data:h.data,today:'2026-12-30'}; h.selection={};
+      h.open=async (kind:string,ref:string)=>seen.push(kind,ref);
+      await h.showStart();
+      return seen;
+    }),['note','N-0001']);
+  });
   await t.test('journal root handles history once even without the native scope', async () => {
     const actions = await page.evaluate(`
       const seen = [];
@@ -143,4 +188,50 @@ test('workspace controls and focus', async t => {
     assert.deepEqual(saved,['value-0','value-999']);
   });
   assert.deepEqual(errors,[]);
+});
+
+test('Aurora inspector undo stays centered during entrance and wraps at the panel width', async t => {
+  const browser = await chromium.launch({channel:'msedge'});
+  t.after(()=>browser.close());
+  const page = await browser.newPage({offline:true,viewport:{width:1440,height:900}});
+  await page.setContent('<html class="mi-aurora"><body class="theme-dark"><div class="mi-root" style="width:300px">' +
+    '<div class="mi-native-inspector"></div><div class="toast show" popover="manual"><span>이슈를 저장했어요.</span>' +
+    '<button>되돌리기</button></div></div></body></html>');
+  for (const path of ['../theme/MI Aurora/theme.css','styles/tokens.css','styles/aurora.css','styles/views.css','styles/undo.css'])
+    await page.addStyleTag({path});
+  const result = await page.locator('.toast').evaluate(el=>{
+    el.showPopover();
+    const box = el.getBoundingClientRect();
+    const short = el.querySelector('span')!.offsetHeight;
+    el.querySelector('span')!.textContent='T-0512 할 날 12/14 → 12/17 · 줄도 옮김 · 납기 그대로';
+    return {center:Math.round(box.left+box.width/2),width:el.offsetWidth,wrap:el.querySelector('span')!.offsetHeight>short};
+  });
+  assert.equal(result.center,720);
+  assert.ok(result.width<=300 && result.wrap);
+});
+
+test('every documented key has a handler', async () => {
+  const read = (file:string)=>readFileSync(file,'utf8');
+  const help = Object.values(shortcutHelp).flat().join('\n');
+  for (const [chord,,expected] of editorKeys) {
+    const parts = chord.split('+');
+    const key = parts.pop()!;
+    const code = /^[0-9]$/.test(key) ? 'Digit'+key : ({'↑':'ArrowUp','↓':'ArrowDown','.':'Period',
+      ',':'Comma',';':'Semicolon','\\':'Backslash'} as Record<string,string>)[key] ?? 'Key'+key;
+    assert.equal(keyAction({key:key==='↑'||key==='↓'?code:key,code,ctrlKey:parts.includes('Ctrl'),
+      altKey:parts.includes('Alt'),shiftKey:parts.includes('Shift'),metaKey:false,isComposing:false,keyCode:0}),expected,chord);
+  }
+  const readme = read('../README.md');
+  for (const [key,file,handler] of [
+    ...['1','2','3'].map(n => ['Alt+'+n,'journal',"digit === '"+n+"'"]),
+    ['PageUp','journal','PageUp'],['PageDown','journal','PageDown'],['T','journal','KeyT'],
+    ['V','month','KeyV'],['F2','month','F2'],['Shift+F10','todayTasks',"'f10'"],
+    ['J','tasks',"'j'"],['K','tasks',"'k'"],['X','tasks',"'x'"],['Space','kanban',"' '"],
+    ['Alt+←','../ui/shortcutHelp','app:go-back'],['Alt+→','../ui/shortcutHelp','app:go-forward'],
+    ['Ctrl+F','../editor/keys','KeyF'],['F3','../editor/findBar',"'F3'"]
+  ]) {
+    assert.ok(read('src/views/'+file+'.ts').includes(handler),key);
+    assert.ok(help.includes(key),key+' missing from help');
+    assert.ok(readme.includes(key),key+' missing from README');
+  }
 });

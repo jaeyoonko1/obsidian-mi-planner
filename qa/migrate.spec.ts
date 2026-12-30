@@ -104,6 +104,11 @@ async function verifyDesktop(page: Page, theme: string) {
   await expect(nav.locator('[data-node="MI/노트/기준/기준.md"]')).toHaveCount(0);
   expect(await nav.locator('[data-node]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-node')))).toEqual(visiblePaths);
   await expect(nav.locator('[data-node] .lb')).toHaveText(['자료집', '현장 기록', '관찰', '관찰 (2)', '개요', '가이드', '기준', '기준 (2)', '기준']);
+  await expect(nav.locator('[data-date]')).toHaveCount(2);
+  const november = nav.locator('[data-month="2026-11"]');
+  await expect(november).toHaveAttribute('aria-expanded', 'false');
+  await november.click();
+  await expect(november).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.locator('[data-date]')).toHaveCount(3);
   await nav.locator('[data-nav=structure]').click();
   await expect.poll(() => tree.locator('.str').evaluateAll(rows => rows.map(row => row.getAttribute('data-issue'))))

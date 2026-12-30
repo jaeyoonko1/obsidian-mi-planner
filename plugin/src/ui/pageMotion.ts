@@ -7,8 +7,11 @@ const entrance = 'mi-page-in';
 // A leaf can disappear during revealLeaf. Keep the visible content and the space
 // occupied by clipped rows, without mounting another editor or embedded document.
 function snapshot(view: HTMLElement) {
+  // Large views already have a live incoming animation. Avoid laying out a second
+  // copy of a table or editor in the destination leaf during its first paint.
+  if (view.getElementsByTagName('*').length >= 500) return;
   const bounds = view.getBoundingClientRect();
-  if (!bounds.width || !bounds.height || view.getElementsByTagName('*').length >= 3000) return;
+  if (!bounds.width || !bounds.height) return;
   const offsets: [number, number][] = [];
   function visible(el: HTMLElement, clip: DOMRect): HTMLElement {
     const copy = el.cloneNode(false) as HTMLElement;

@@ -44,7 +44,8 @@ export function readDocument(text: string): DocumentModel {
     addPhysical(pre + rest);
     for (const block of blocks) {
       const ending = /^(?:\r\n|\r|\n)/.exec(block.gap)?.[0] || '';
-      if (block.kind === 'p' || block.kind === 'h' || block.kind === 'list') {
+      if (block.kind === 'p' || block.kind === 'h' || block.kind === 'list' ||
+          (block.kind === 'quote' && physicalLines(block.src).every(line => line.src.startsWith('> ')))) {
         addPhysical(block.src + ending);
       } else {
         rows.push({ id: ++nextId, src: block.src, eol: ending, type: 'raw', block,

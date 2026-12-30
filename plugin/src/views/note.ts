@@ -1,3 +1,5 @@
+import { IssueEdit } from '../actions';
+import { chooseIssueValue } from './issueConflict';
 import { bindTopLayerMotion } from '../ui/motion';
 import { mountColumnEditor, flushColumnEditor } from '../editor/columnEditor';
 import { mountHtml } from './htmlPage';
@@ -45,7 +47,8 @@ export const renderNote: Render = async (host, ctx, ref) => {
     '<div class="seg" role="group" aria-label="보기"><button type="button" data-editor="edit" class="on" aria-pressed="true">MI 편집</button>' +
     '<button type="button" data-editor="raw" aria-pressed="false">원본</button></div></div>' +
     '<div class="pscroll" data-editor-host></div></div>';
-  const shell = host.firstElementChild!;
+  const shell = host.firstElementChild as HTMLElement;
+  shell.dataset.noteId = ref;
   const editor = shell.querySelector<HTMLElement>('[data-editor-host]')!;
   const abort = new AbortController();
   const input = shell.querySelector<HTMLInputElement>('[data-note-title]')!;
@@ -57,7 +60,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   }
   input.readOnly = systemRoot(nodePath(path));
   shell.querySelector('[data-page-issue]')?.addEventListener('click', () => ctx.open('inspector', note!.issue), { signal: abort.signal });
-  shell.querySelector('[data-expand-issue]')?.addEventListener('click', () => showIssuePage(ctx, issue), { signal: abort.signal });
+  shell.querySelector('[data-expand-issue]')?.addEventListener('click', () => showIssuePage(ctx, issue, false, host.ownerDocument), { signal: abort.signal });
   input.disabled = true;
   let cleanup = () => {};
   const flush = () => note ? flushColumnEditor(editor) : flushEditor(editor);
@@ -94,7 +97,13 @@ export const renderNote: Render = async (host, ctx, ref) => {
     try {
       if (note) pageName(value);
       if (!await flush()) throw new Error('편집 내용을 저장한 뒤 제목을 바꾸세요.');
-      if (issue) await ctx.patchIssue(issue.id, { title: value });
+      if (issue) {
+        const edit = new IssueEdit(ctx,{...issue,title:savedTitle});
+        if (!await edit.save({title:value},(mine,outside)=>chooseIssueValue(host,mine,outside))) {
+          input.value = savedTitle = ctx.data.issues.get(issue.id)?.title ?? savedTitle;
+          return;
+        }
+      }
       else {
         const source = nodePath(savedPath);
         const destination = await renameEntry(ctx, source, value);

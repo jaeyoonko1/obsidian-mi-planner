@@ -13,12 +13,17 @@ const maxBytes = 64 * 1024;
 // read from the workspace timer, without expiring the original on slow disks.
 export function startupRead<T>(read: () => Promise<T>, retry: () => Promise<T>, main?: Window,
                                after = 2500): Promise<T> {
-  const clock = main ?? globalThis;
   return new Promise<T>((resolve, reject) => {
-    const timer = clock.setTimeout(() => {
-      void Promise.resolve().then(retry).then(resolve, reject);
-    }, after);
-    void Promise.resolve().then(read).finally(() => clock.clearTimeout(timer)).then(resolve, reject);
+    const startRetry = () => { void Promise.resolve().then(retry).then(resolve, reject); };
+    let cancel: () => void;
+    if (main) {
+      const timer = main.setTimeout(startRetry,after);
+      cancel = () => main.clearTimeout(timer);
+    } else {
+      const timer = setTimeout(startRetry,after);
+      cancel = () => clearTimeout(timer);
+    }
+    void Promise.resolve().then(read).finally(cancel).then(resolve, reject);
   });
 }
 
@@ -64,7 +69,7 @@ export async function coldIndex(app:App, paths:string[], receive:(path:string,he
     if (!bytes || bytes.length > maxBytes || disposed() || app.vault.getFileByPath(path) !== file) return;
     const text = bytes.toString('utf8');
     const header = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(text);
-    receive(path,header?.index===0 ? header[0] : '');
+    receive(path,header?.index===0 ? header[0] : /^\uFEFF?---/.test(text) ? text : '');
     count++;
   }
   // Keep the shared filesystem queue responsive to the host's own metadata reads.

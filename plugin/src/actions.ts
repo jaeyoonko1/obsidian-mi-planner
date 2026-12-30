@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueFromFrontmatter, issueMetadata,
   isStringArray, normalizeLabels } from './core/model';
 import { splitDocument as parseDocument, type Yaml } from './data/document';
-import { readIssueHeader, workspaceParser } from './data/workspace';
+import { readIssueHeader, workspaceParser } from './data/document';
 import { isDateKey } from './core/dates';
 import { Conflict } from './data/conflict';
 import { sha256 } from './core/hash';
@@ -193,23 +193,86 @@ function checkMetadata(fields: RecordFields, change: Partial<Issue>): void {
   }
 }
 
-async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<Issue>, source?: {path:string;text:string}): Promise<Write> {
+type IssueSource = {path:string; text:string; restoreAliases?:unknown};
+type ChooseValue = (mine: unknown, outside: unknown) => Promise<boolean>;
+
+// Keep the displayed baseline even if the index advances while the input has focus.
+export class IssueEdit {
+  private lastTitle?: string;
+  private aliases?: unknown;
+  private writtenAliases?: unknown;
+  private cancelled = false;
+
+  constructor(private readonly ctx: Context, readonly start: Issue) {}
+
+  private async read() {
+    const {path,id} = this.start;
+    const text = await this.ctx.data.read(path);
+    const fields = text === null ? null : readIssueHeader(this.ctx.data,text);
+    if (!fields || text === null || fields.mi_type !== 'issue' || fields.mi_id !== id ||
+        this.ctx.data.issues.get(id)?.path !== path) throw new Conflict(path,text,null);
+    return {path,text,fields};
+  }
+
+  async save(change: Partial<Issue>, choose: ChooseValue): Promise<boolean> {
+    const {path,text,fields} = await this.read();
+    const values = change.fields ?? change;
+    for (const [key,mine] of Object.entries(values)) {
+      const before = change.fields ? this.start.fields[key] : key === 'title' ? this.lastTitle ?? this.start.title :
+        this.start[key as keyof Issue];
+      const outside = key === 'labels' ? issueMetadata(fields).labels : fields[key] ??
+        (key === 'priority' ? 'normal' : change.fields ? undefined : '');
+      if (!isDeepStrictEqual(before,outside) && !await choose(mine,outside)) return false;
+    }
+    if (this.cancelled) return false;
+    await this.ctx.patchIssue(this.start.id,change,{path,text});
+    if (change.title !== undefined) {
+      if (this.lastTitle === undefined) this.aliases = fields.aliases;
+      this.lastTitle = change.title;
+      this.writtenAliases = [change.title,...(Array.isArray(fields.aliases) ? fields.aliases.slice(1) : [])];
+    }
+    return true;
+  }
+
+  async cancelTitle() {
+    this.cancelled = true;
+    if (this.lastTitle === undefined) return;
+    const {path,text,fields} = await this.read();
+    if (fields.title !== this.lastTitle) throw new Conflict(path,this.lastTitle,String(fields.title));
+    const restoreAliases = isDeepStrictEqual(fields.aliases,this.writtenAliases) ? this.aliases :
+      Array.isArray(fields.aliases) && fields.aliases[0] === this.lastTitle ?
+        [this.start.title,...fields.aliases.slice(1)] : fields.aliases;
+    await this.ctx.patchIssue(this.start.id,{title:this.start.title},{path,text,restoreAliases});
+  }
+}
+
+async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<Issue>, source?: IssueSource): Promise<Write> {
   if (source && source.path !== prev.path) throw new Conflict(source.path, source.text, null);
   // Bind the write to the exact Markdown whose ID and title the editor checked.
   const bytes = source?.text ?? await data.read(prev.path);
   if (bytes === null) throw new Error('이슈 파일이 없어요. 목록을 다시 여세요.');
   const fields = issueFields(prev, next, change);
   if ('title' in fields) {
-    const aliases = prev.fields.aliases ?? readIssueHeader(data, bytes).aliases;
-    fields.aliases = [next.title, ...(Array.isArray(aliases) ? aliases.slice(1) : [])];
+    const aliases = source ? readIssueHeader(data,bytes).aliases : prev.fields.aliases ?? readIssueHeader(data, bytes).aliases;
+    fields.aliases = source && 'restoreAliases' in source ? source.restoreAliases :
+      [next.title, ...(Array.isArray(aliases) ? aliases.slice(1) : [])];
   }
   return { path: prev.path, fields, expected: sha256(bytes) };
 }
 
-async function writePatch(ctx: Context, id: string, change: Partial<Issue>, source?: {path:string;text:string}, list = false): Promise<void> {
+async function writePatch(ctx: Context, id: string, change: Partial<Issue>, source?: IssueSource, list = false): Promise<void> {
   const { data } = ctx;
-  const prev = data.issues.get(id);
+  let prev = data.issues.get(id);
   if (!prev) throw new Error('이슈를 찾을 수 없어요. 목록을 다시 여세요.');
+  if (source) {
+    const actual = await data.read(prev.path);
+    if (actual !== source.text) throw new Conflict(prev.path,source.text,actual);
+    const fields = readIssueHeader(data,source.text);
+    const raw = issueFromFrontmatter(fields);
+    if (!raw || raw.mi_id !== id || source.path !== prev.path) throw new Conflict(source.path,source.text,null);
+    prev = {...prev,...issueMetadata(fields),title:raw.title,level:raw.level,status:raw.status,priority:raw.priority ?? 'normal',
+      planned:raw.planned ?? '',due:raw.due ?? '',mark:raw.mark ?? '',requester:raw.requester ?? '',step:raw.step ?? ''};
+  }
   if (change.assignee !== undefined || change.labels !== undefined) {
     const text = source?.text ?? await data.read(prev.path);
     if (text === null) throw new Error('이슈 파일이 없어요. 목록을 다시 여세요.');

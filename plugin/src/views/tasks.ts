@@ -1,21 +1,26 @@
+import { bindFilterEscape } from './filterEscape';
 import { listContext } from '../actions';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
-import type { Context, Issue, Render } from '../contract';
+import type { Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
+import { todayCounts, todaySummary } from '../core/today';
 import { splitDocument } from '../core/journal/link';
-import { bindIssueList, dueOrder, empty, escapeHTML, eventTarget, icon, icons, inspect, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
-import { addRow, bindInline } from './issueInline';
+import { bindIssueList, dueOrder, empty, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
+import { addRow, bindInline, newIssueFill } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 
 const FILTERS = { open: '열림', today: '오늘', week: '7일 내 납기', over: '지남', mark: '★ !', done: '완료' } as const;
 type Filter = keyof typeof FILTERS;
 
-function groups(ctx: Context, all: Issue[]): Record<Filter, Issue[]> {
+// Native history replaces the view, but the leaf still owns its list position.
+const positions = new WeakMap<Element, { selected?: string; top: number; filter: Filter; query: string }>();
+
+function groups(today: string, all: Issue[]): Record<Filter, Issue[]> {
   const open = all.filter(issue => issue.status !== 'done');
   return {
-    open, today: all.filter(issue => issue.planned === ctx.today),
-    week: open.filter(issue => (dDay(issue.due, ctx.today) ?? Infinity) <= 7),
-    over: open.filter(issue => (dDay(issue.due, ctx.today) ?? 0) < 0),
+    open, today: open.filter(issue => issue.planned === today),
+    week: open.filter(issue => (dDay(issue.due, today) ?? Infinity) <= 7),
+    over: open.filter(issue => (dDay(issue.due, today) ?? 0) < 0),
     mark: open.filter(issue => issue.mark), done: all.filter(issue => issue.status === 'done'),
   };
 }
@@ -26,8 +31,10 @@ export const renderTasks: Render = (host, owner) => {
   const root = view.closest<HTMLElement>('.mi-root') ?? view;
   const controller = new AbortController();
   const { signal } = controller;
-  let filter = ctx.data.state<Filter>('tasksFilter', 'open');
-  let selected = ctx.selection.issue;
+  const leaf = root.closest('.workspace-leaf') ?? root;
+  const position = positions.get(leaf);
+  let filter = position?.filter ?? ctx.data.state<Filter>('tasksFilter', 'open');
+  let selected = position?.selected && ctx.data.issues.has(position.selected) ? position.selected : ctx.selection.issue;
   let names = new Map<string, string>();
   let list: Issue[] = [];
   let rendered = '';
@@ -40,8 +47,11 @@ export const renderTasks: Render = (host, owner) => {
     <div class="pscroll" id="tl2" tabindex="0" aria-label="할 일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>${addRow('이슈 추가')}`;
   icons(view);
   const box = view.querySelector<HTMLElement>('#tl2')!;
+  const fill = newIssueFill(box, signal);
   const seg = view.querySelector<HTMLElement>('#fseg')!;
   const query = view.querySelector<HTMLInputElement>('#tq')!;
+  query.value = position?.query ?? '';
+  let scrollTop = position?.top ?? 0;
   const rowHeight = () => parseFloat(getComputedStyle(box).getPropertyValue('--mi-row')) || 30;
   const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
   const quick = () => ctx.open('today', 'quick-add');
@@ -54,15 +64,21 @@ export const renderTasks: Render = (host, owner) => {
   };
   const renderRows = () => {
     if (signal.aborted || box.querySelector('.edit-in')) return;
-    const height = rowHeight();
-    const first = list.length > 200 ? Math.max(0, Math.floor(box.scrollTop / height) - 6) : 0;
-    const end = list.length > 200 ? Math.min(list.length, first + Math.ceil(box.clientHeight / height) + 12) : list.length;
-    const key = `${first}:${end}:${selected}`;
+    let first = 0, end = list.length;
+    if (list.length > 200) {
+      const viewport = box.clientHeight;
+      if (!viewport) return;
+      const height = rowHeight();
+      first = Math.max(0, Math.floor(box.scrollTop / height) - 6);
+      end = Math.min(list.length, first + Math.ceil(viewport / height) + 12);
+    }
+    const key = `${first}:${end}`;
     if (rendered === key) return;
     rendered = key;
     dismissPreview();
     const spacer = (rows: number) => rows > 0 ? `<div class="mi-virtual-space" style="--mi-virtual-rows:${rows}" aria-hidden="true"></div>` : '';
     const markup = list.slice(first, end).map(issue => issueRow(ctx, issue, { planned: true, stepName: names.get(issue.step) })).join('');
+    box.classList.toggle('mi-long-list', list.length > 60 && list.length <= 200);
     box.innerHTML = list.length ? spacer(first) + markup + spacer(list.length - end) : empty('조건에 맞는 할 일이 없어요');
     box.querySelectorAll<HTMLElement>('[data-iss]').forEach(row => row.classList.toggle('sel', row.dataset.iss === selected));
     icons(box);
@@ -70,10 +86,10 @@ export const renderTasks: Render = (host, owner) => {
   const draw = () => {
     if (signal.aborted) return;
     const all = [...ctx.data.issues.values()].filter(issue => issue.level === 'issue');
-    const buckets = groups(ctx, all);
+    const buckets = groups(ctx.today, all);
     const term = query.value.trim().toLocaleLowerCase('ko');
     const focused = (view.ownerDocument.activeElement as HTMLElement | null)?.dataset.f;
-    view.querySelector('.vh .sub')!.textContent = `이슈 수준 ${all.length}개`;
+    view.querySelector('.vh .sub')!.textContent = `이슈 수준 ${all.length}개 · ${todaySummary(todayCounts(all, ctx.today))}`;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
     if (focused && Object.prototype.hasOwnProperty.call(FILTERS, focused)) seg.querySelector<HTMLElement>(`[data-f="${focused}"]`)?.focus();
     list = (buckets[filter] ?? buckets.open).filter(issue => !term || [issue.title, issue.id, issue.requester, issue.step, names.get(issue.step) ?? ''].join(' ').toLocaleLowerCase('ko').includes(term)).sort(dueOrder);
@@ -84,7 +100,19 @@ export const renderTasks: Render = (host, owner) => {
   bindInline(view, ctx, {
     defaults: () => ({ level: 'issue', status: filter === 'done' ? 'done' : 'todo', planned: filter === 'today' ? ctx.today : '' }),
     create: values => ctx.createIssue(values),
-    saved: id => offerUndo(view, ctx, `${id} 저장`),
+    saved(id, created) {
+      offerUndo(view, ctx, id + ' 저장');
+      if (!created) return;
+      queueMicrotask(() => {
+        if (signal.aborted) return;
+        const index = list.findIndex(issue => issue.id === id);
+        if (index < 0) return fill.outside(ctx, id);
+        box.scrollTop = index * rowHeight();
+        renderRows();
+        const row = box.querySelector<HTMLElement>('[data-iss="' + CSS.escape(id) + '"]');
+        if (row) fill.show(row, id);
+      });
+    },
   }, signal);
   view.addEventListener('mi-inline-idle', () => {
     if (box.querySelector('[data-inline-editor]')) return;
@@ -110,9 +138,11 @@ export const renderTasks: Render = (host, owner) => {
     }
     if (eventTarget(event, '[data-a="add"]')) quick();
   }, { signal });
+  bindFilterEscape(query, box);
+  view.addEventListener('mi-query-context', draw, { signal });
   query.addEventListener('input', () => { box.scrollTop = 0; draw(); }, { signal });
   query.addEventListener('keydown', event => {
-    if (!event.isComposing && event.keyCode !== 229 && (event.key === 'Escape' || event.key === 'ArrowDown')) {
+    if (!event.isComposing && event.keyCode !== 229 && event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
       box.focus();
@@ -140,12 +170,19 @@ export const renderTasks: Render = (host, owner) => {
     const current = list[index];
     if (['j', 'k', 'arrowdown', 'arrowup'].includes(key) && list.length) {
       const next = Math.max(0, Math.min(list.length - 1, index + (key === 'j' || key === 'arrowdown' ? 1 : -1)));
-      selected = list[next].id;
-      const top = next * rowHeight();
+      const height = rowHeight();
+      const top = next * height;
       if (top < box.scrollTop) box.scrollTop = top;
-      else if (top + rowHeight() > box.scrollTop + box.clientHeight) box.scrollTop = top + rowHeight() - box.clientHeight;
+      else if (top + height > box.scrollTop + box.clientHeight) box.scrollTop = top + height - box.clientHeight;
       box.focus({ preventScroll: true });
-      renderRows();
+      scrollTop = box.scrollTop;
+      selected = list[next].id;
+      const row = box.querySelector(`[data-iss="${CSS.escape(selected)}"]`);
+      if (!row) renderRows();
+      else if (!row.classList.contains('sel')) {
+        box.querySelector('.ir.sel')?.classList.remove('sel');
+        row.classList.add('sel');
+      }
       ctx.select({ issue: selected });
     } else if (key === 'f2' && current) {
       box.querySelector<HTMLButtonElement>(`[data-inline-id="${CSS.escape(current.id)}"][data-inline-field=title]`)?.click();
@@ -161,7 +198,7 @@ export const renderTasks: Render = (host, owner) => {
     event.preventDefault();
     event.stopPropagation();
   }, { signal });
-  box.addEventListener('scroll', () => { dismissPreview(); renderRows(); }, { signal, passive: true });
+  box.addEventListener('scroll', () => { scrollTop = box.scrollTop; dismissPreview(); renderRows(); }, { signal, passive: true });
   box.addEventListener('pointerover', event => {
     const row = eventTarget(event, '[data-iss]');
     if (!row || hoverRow === row || box.querySelector('.edit-in')) return;
@@ -197,10 +234,27 @@ export const renderTasks: Render = (host, owner) => {
   }, { signal });
   const observer = new ResizeObserver(() => renderRows());
   observer.observe(box);
-  const density = new MutationObserver(() => { rendered = ''; renderRows(); });
-  density.observe(root, { attributes: true });
+  const density = new MutationObserver(renderRows);
+  density.observe(root, { attributeFilter: ['data-density', 'data-line-spacing'] });
   const unsubscribe = ctx.data.subscribe(path => { if (!path || path.startsWith('MI/이슈/')) draw(); });
-  void loadSteps(ctx).then(steps => { names = stepNames(steps); draw(); }, report);
+  if (ctx.data.plans.size) void loadSteps(ctx).then(steps => {
+    if (signal.aborted) return;
+    names = stepNames(steps);
+    if (query.value.trim()) return draw();
+    for (const row of box.querySelectorAll<HTMLElement>('[data-iss]')) {
+      const issue = ctx.data.issues.get(row.dataset.iss!);
+      const meta = row.querySelector('.mi-inline-meta .meta');
+      if (issue && meta && names.has(issue.step)) meta.textContent = issueMeta(issue, true, names.get(issue.step));
+    }
+  }, report);
   draw();
-  return () => { controller.abort(); observer.disconnect(); density.disconnect(); unsubscribe(); dismissPreview(); };
+  if (position) {
+    box.scrollTop = position.top;
+    renderRows();
+    if (selected && selected !== ctx.selection.issue && list.some(issue => issue.id === selected)) ctx.select({issue:selected});
+  }
+  return () => {
+    positions.set(leaf, { selected, top: box.clientHeight ? box.scrollTop : scrollTop, filter, query: query.value });
+    controller.abort(); observer.disconnect(); density.disconnect(); unsubscribe(); dismissPreview();
+  };
 };

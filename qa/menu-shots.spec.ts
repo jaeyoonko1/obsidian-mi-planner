@@ -12,7 +12,7 @@ for (const theme of ['dark', 'light']) test(`우클릭 메뉴 캡처 · ${theme}
     await close();
     await nav(p).locator('[data-nav=tasks]').click();
     await main(p).locator('#tl2 [data-iss]').nth(2).click({ button: 'right' });
-    await p.locator('.menu:visible').getByText('마감일', { exact: true }).hover();
+    await p.locator('.menu:visible').getByText('납기', { exact: true }).hover();
     await shot('tasks');
     await close();
     await nav(p).locator('[data-nav=structure]').click();

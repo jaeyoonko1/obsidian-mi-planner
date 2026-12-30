@@ -28,7 +28,7 @@ function vaultFixture(bytes = basic) {
 }
 
 test('보호 문서와 누락 권한은 닫힌 상태로 유지한다', async () => {
-  const { vault, files } = vaultFixture(Uint8Array.of(208,207,17,224));
+  const { vault, files } = vaultFixture(Uint8Array.of(208,207,17,224,161,177,26,225));
   await assert.rejects(openOffice(vault,file), ProtectedDocument);
   const source = { id:'test', label:'합성', matches: (_,head) => head[0] === 208,
     open: async () => ({bytes:basic, policy:{}, revision:'A'}), save: async () => { throw Error('unexpected'); } };
@@ -184,4 +184,23 @@ test('WP-57 · exact PPT creation rejects an on-disk collision before the vault 
   vault.adapter={exists:async name=>name===path};
   await assert.rejects(createUnique(vault,path,basic,true),/같은 이름/);
   assert.ok(!files.has(path));
+});
+
+test('loop1 a non-container PPTX reports corruption, not protection',async()=>{
+  const {vault}=vaultFixture(new TextEncoder().encode('bad pptx'));
+  await assert.rejects(openOffice(vault,file), /파일이 깨졌어요. 원본을 다시 복사하세요./);
+});
+test('loop1 OLE is protected',async()=>{
+  const {vault}=vaultFixture(Uint8Array.of(208,207,17,224,161,177,26,225));
+  await assert.rejects(openOffice(vault,file),ProtectedDocument);
+});
+
+test('loop1 truncated OLE signature is damaged',async()=>{
+  const {vault}=vaultFixture(Uint8Array.of(208,207,17,224,0,0,0,0));
+  await assert.rejects(openOffice(vault,file), /파일이 깨졌어요/);
+});
+test('loop1 encrypted ZIP is protected',async()=>{
+  const bytes=basic.slice();
+  bytes[6] |= 1;
+  await assert.rejects(openOffice(vaultFixture(bytes).vault,file),ProtectedDocument);
 });

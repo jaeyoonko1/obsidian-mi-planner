@@ -45,6 +45,8 @@ export interface Mention { path:string; kind:RecentKind; title:string; date:stri
 /** `line` is 1-based. `find` is the link as the editor shows it, `lines` how many lines mention the note. */
 export interface MentionText { before:string; label:string; find:string; after:string; line:number; lines:number }
 export interface Data {
+ problems?: ReadonlyMap<string,string>;
+ drafts?: import('./data/drafts').Drafts;
  mentions?:{ find(path:string):Mention[]; text(source:string,path:string):Promise<MentionText|undefined>; watch(fn:()=>void):()=>void };
  agents?:import('./data/agents').AgentFiles;
  html: {
@@ -61,6 +63,7 @@ export interface Data {
  captureUndo?(createdPath?: string): { label: string; run(): Promise<void> } | undefined;
  issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
  canConvert?(path:string):boolean;
+ duplicateTitle?(path:string):string|undefined;
  documentIdAt?(path:string):string|undefined;
  noteIdAt?(path:string):string|undefined;
  linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
@@ -96,7 +99,7 @@ export interface Context {
  refresh():void; notify(message:string):void; action(name:string,ref?:string):void;
  levels():Level[];
  createIssue(fields:Partial<Issue>):Promise<Issue>;
- patchIssue(id:string,fields:Partial<Issue>,source?:{path:string;text:string}):Promise<void>;
+ patchIssue(id:string,fields:Partial<Issue>,source?:{path:string;text:string;restoreAliases?:unknown}):Promise<void>;
  trashIssue(id:string):Promise<void>;
  newNote(title:string,issue?:string,folder?:string,page?:'html'):Promise<Note>;
 }

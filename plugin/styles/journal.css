@@ -62,8 +62,9 @@
 }
 .mi-root .mi-jr .jr-list-head { flex: none; height: var(--jr-header); }
 .mi-root .mi-jr .jr-list { flex: 1; min-height: 0; overflow: auto; }
+.mi-root .mi-jr.jr-overlay .jr-body { flex-direction: column-reverse; }
 .mi-root .mi-jr.jr-overlay .jr-pane {
-  position: absolute; inset: 0 auto 0 0; z-index: 5; max-width: 100%; box-shadow: var(--mi-shadow);
+  flex: 0 0 40%; min-height: 0; width: 100%; border-right: none; border-top: var(--mi-px-1) solid var(--mi-line);
 }
 .mi-root .mi-jr .jr-main {
   position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column;
@@ -171,7 +172,8 @@
   .mi-root .mi-jr [data-layout=week] .jr-day { padding-left: calc(var(--jr-u) * 10); }
 }
 @container jr-main (width < calc(720em / 14)) {
-  .mi-root .mi-jr .jr-days[data-layout=day] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  /* An auto track can shrink to the selected day's zero minimum when past days fill the viewport. */
+  .mi-root .mi-jr .jr-days[data-layout=day] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: max-content; }
   .mi-root .mi-jr [data-layout=day] .jr-day.selected { grid-row: 1; min-height: 0; margin-bottom: calc(var(--jr-u) * 28); }
   .mi-root .mi-jr [data-layout=day] .jr-day:not(.selected) { grid-column: 1; grid-row: calc(var(--jr-row) + 1); }
   .mi-root .mi-jr [data-layout=day] .jr-day.first-past { border-top: 1px solid var(--mi-line); padding-top: calc(var(--jr-u) * 24); }

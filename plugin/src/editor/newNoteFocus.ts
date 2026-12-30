@@ -1,0 +1,103 @@
+type Start = {path: string; focus: (text: string) => boolean};
+const starts = new WeakMap<HTMLElement,Start>();
+const pendingStarts = new WeakSet<HTMLElement>();
+
+export function focusStart(host: HTMLElement, text = ''): boolean {
+  const root = host.matches('.le') ? host : host.querySelector<HTMLElement>('.le');
+  const start = root && starts.get(root);
+  if (start) return start.focus(text);
+  if (!text) pendingStarts.add(host);
+  return false;
+}
+
+export function registerStart(host: HTMLElement, root: HTMLElement, path: string, focus: Start['focus'], signal: AbortSignal) {
+  starts.set(root,{path,focus});
+  signal.addEventListener('abort',()=>starts.delete(root),{once:true});
+  if (pendingStarts.delete(host)) focusStart(host);
+}
+
+// A real control accepts IME, paste and corrections while the vault write and
+// leaf activation are pending. Only the matching new file can consume its text.
+const waiting = new WeakMap<Document,{path: string; deliver: (host: HTMLElement) => void}>();
+
+export function readyForFirstInput(host: HTMLElement, path: string) {
+  if (pendingStarts.delete(host)) focusStart(host);
+  const request = waiting.get(host.ownerDocument);
+  if (request?.path === path) request.deliver(host);
+}
+
+export function bufferFirstInput(input: HTMLInputElement, notify: (message:string)=>void) {
+  const doc = input.ownerDocument;
+  const field = doc.createElement('textarea');
+  field.className = 'mi-first-input';
+  field.setAttribute('aria-label','새 노트 본문');
+  input.after(field);
+  field.focus({preventScroll:true});
+  let done = false;
+  let composing = false;
+  let target: HTMLElement | undefined;
+  // Closing the dialog and activating the leaf can both reset focus to the view root.
+  let destination: HTMLElement | undefined;
+  field.addEventListener('focusout',event=>{
+    const next = event.relatedTarget;
+    if (next instanceof HTMLElement && next.closest('.workspace-leaf') && !next.matches('.mi-root') && !target?.contains(next))
+      destination = next;
+  });
+  const request = {path:'',deliver(host:HTMLElement) {
+    target = host;
+    if (composing || waiting.get(doc) !== request) return;
+    // The user may have moved to the navigator while the new leaf was mounting.
+    const active = doc.activeElement as HTMLElement | null;
+    if (active && active !== field && active !== doc.body && !host.contains(active) && active !== host.closest('.mi-root'))
+      destination = active;
+    const moved = destination?.isConnected;
+    if (moved && !field.value) return finish();
+    const root = [...host.querySelectorAll<HTMLElement>('.le')].find(el=>starts.get(el)?.path === request.path);
+    if (!root) {
+      if (!moved) field.focus({preventScroll:true});
+      return;
+    }
+    if (focusStart(root,field.value)) finish();
+  }};
+  function finish() {
+    done = true;
+    if (waiting.get(doc) === request) waiting.delete(doc);
+    clearTimeout(timer);
+    field.remove();
+    if (destination?.isConnected) destination.focus({preventScroll:true});
+  }
+  function failed() {
+    if (done) return;
+    done = true;
+    if (!field.value) return finish();
+    if (waiting.get(doc) === request) waiting.delete(doc);
+    clearTimeout(timer);
+    field.classList.remove('mi-first-input');
+    field.classList.add('mi-first-recovery');
+    field.readOnly = true;
+    field.focus();
+    field.select();
+    notify('본문을 열지 못했어요. 입력한 글을 복사하고 Esc로 닫은 뒤 다시 여세요.');
+    field.addEventListener('keydown',event=>{
+      if (!event.isComposing && event.keyCode !== 229 && event.key === 'Escape') finish();
+    });
+  }
+  const timer = setTimeout(failed,30000);
+  field.addEventListener('compositionstart',()=>{ composing = true; });
+  field.addEventListener('compositionend',()=>{
+    composing = false;
+    queueMicrotask(()=>{ if (target) request.deliver(target); });
+  });
+  return {
+    failed,
+    open(path:string) {
+      if (done) return;
+      request.path = path;
+      waiting.set(doc,request);
+      doc.body.append(field);
+      // Closing the dialog hands focus back to the button that opened it. Only later moves are the user's.
+      destination = undefined;
+      field.focus({preventScroll:true});
+    },
+  };
+}

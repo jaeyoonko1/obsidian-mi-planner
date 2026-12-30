@@ -394,7 +394,8 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
       return;
     }
     if (pop.contains(button) && !(bar && button.dataset.cmd === 'collapse')) hide();
-    if (button.dataset.cmd) void run(button.dataset.cmd as RibbonId,button.dataset.value);
+    if (button.hasAttribute('data-plain-table')) void run('table','plain');
+    else if (button.dataset.cmd) void run(button.dataset.cmd as RibbonId,button.dataset.value);
     else if (menu && menu !== 'more' && menu !== 'all' && menu !== 'grid' && menu !== 'tables' &&
       button.hasAttribute('data-value')) void run(menu,button.dataset.value);
   },bind);

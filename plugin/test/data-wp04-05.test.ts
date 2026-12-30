@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { moveEntry, newChild, renameEntry, trashEntry } from '../src/data/folderNotes';
+import { moveEntry, newChild, renameEntry, trashEntry, watchNote } from '../src/data/folderNotes';
 import { noteBranchPaths, assertMove, available, conversion, folderBody, isBody, noteTree, treePath, zone } from '../src/core/noteTree';
 import type { Context } from '../src/contract';
 import { EventEmitter } from 'node:events';
@@ -92,6 +92,7 @@ function fixture(initial: Record<string, string> = {}, parser = yaml) {
       },
       getMarkdownFiles: () => [...files.keys()].filter(path => !hide(path) && path.endsWith('.md')).map(abstract),
       // Obsidian drops a BOM here but not in process().
+      cachedRead: async ({ path }: { path: string }) => (requireVisible(path), read(path)),
       read: async ({ path }: { path: string }) => (requireVisible(path), read(path).replace(/^\ufeff/, '')),
       readBinary: async ({path}:{path:string})=>new TextEncoder().encode(read(path)).buffer,
       createFolder: async (path: string) => { requireVisible(path); folders.add(path); return {path,children:[]}; },
@@ -165,6 +166,21 @@ const simpleHeader = { ...yaml, parse(text:string) {
   if (text.includes('broken: [')) throw Error('invalid YAML');
   return Object.fromEntries([...text.matchAll(/^(\w+):[ \t]*['"]?([^'"\r\n# ]+)/gm)].map(m=>[m[1],m[2]]));
 } };
+
+test('a stale Step picker snapshot cannot turn a refreshed note into its own duplicate',async t=>{
+  const id = 'N-0001';
+  const note = (mi_step:string) => document({mi_type:'note',mi_id:id,mi_step});
+  const f = fixture({[notePath]:note('S-000001')});
+  t.after(f.close);
+  const data = await f.setup();
+  const snapshot = data.notes.get(id)!;
+  const get = data.notes.get;
+  data.notes.get = key => key === id ? snapshot : get.call(data.notes,key);
+  f.files.set(notePath,note('S-000002'));
+  try { f.change(notePath); } finally { data.notes.get = get; }
+  assert.equal(data.notes.get(id)?.step,'S-000002');
+  assert.equal(data.tree?.duplicates?.has(notePath),false);
+});
 
 test('second brain · issue and note copies stay ordinary until assigned a number with undo',async t=>{
   for(const [type,path,id] of [['issue',issuePath,'T-0001'],['note',notePath,'N-0001']]){
@@ -742,6 +758,30 @@ test('O-27 merge preserves an existing sibling and warns about numbering',async 
   await data.undo();
   assert.ok(fx.folders.has(prefix+'A'));
   assert.equal(fx.files.get(old),text('N-0003',0));
+});
+
+test('O-27 a move waits for the target edit and undo keeps the new body',async t=>{
+  const target=prefix+'A.md', old=prefix+'A/B.md';
+  const fx=fixture({...pair,[old]:text('N-0003',0)});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const edited=pair[target]+' 즉시 보존';
+  const unwatch=watchNote(data,{path:()=>target,flush:async()=>{
+    await data.commit('본문 편집',[{path:target,text:edited,expected:pair[target]}]);
+    return true;
+  }});
+  const moved=await moveEntry(ctx,prefix+'B.md',target,'in');
+  unwatch();
+  assert.equal(moved,prefix+'A/B (2).md');
+  assert.equal(fx.files.get(prefix+'A/A.md'),edited);
+  assert.equal(fx.files.get(old),text('N-0003',0));
+  assert.match(fx.files.get(moved)!,/N-0002 body/);
+  await data.undo();
+  assert.equal(fx.files.get(target),edited);
+  assert.equal(fx.files.get(old),text('N-0003',0));
+  assert.equal(fx.files.get(prefix+'B.md'),pair[prefix+'B.md']);
+  assert.ok(!fx.files.has(moved));
 });
 
 test('O-29 stale undo toast never rolls back a newer edit', async t => {
@@ -1322,4 +1362,237 @@ test('list history never consumes offscreen typing, skips unrelated edits and bi
   await data.undo(list);
   assert.equal(await data.read(issuePath),'새 값');
   await assert.rejects(redo);
+});
+
+import { EditorSave, recoverEditorDraft } from '../src/editor/save';
+import { actions } from '../src/actions';
+
+const draftFile = 'MI/.mi/drafts.json';
+test('loop1 draft typed after a conflict survives a restart and resolving one pane preserves the other', async t => {
+  const f = fixture({ [journalPath]: 'outside' });
+  t.after(f.close);
+  const data = await f.setup();
+  for (const text of ['one', 'two']) {
+    const slot = recoverEditorDraft(data, journalPath);
+    const save = new EditorSave({initial:'start', read:()=>data.read(journalPath), commit:async()=>assert.fail(),
+      apply:()=>{}, status:()=>{}, recover:slot.update});
+    save.edit(text);
+    await save.changedOutside();
+    save.edit(text+' more');
+  }
+  await new Promise(resolve => setTimeout(resolve, 450));
+  assert.match(f.files.get(draftFile) ?? '', /one more/);
+  const next = await f.setup();
+  const a = recoverEditorDraft(next,journalPath), b = recoverEditorDraft(next,journalPath);
+  assert.deepEqual(new Set([a.draft?.text,b.draft?.text]), new Set(['one more','two more']));
+  a.update(undefined,'saved');
+  await next.drafts!.flush();
+  assert.ok(!f.files.get(draftFile)!.includes(a.draft!.text));
+  assert.ok(f.files.get(draftFile)!.includes(b.draft!.text));
+});
+
+test('loop1 resolved draft is removed from disk', async t => {
+  const f=fixture();
+  t.after(f.close);
+  const data=await f.setup();
+  const slot=recoverEditorDraft(data,notePath);
+  slot.update({before:'base',text:'draft'},'failed');
+  slot.retire();
+  await data.drafts!.flush();
+  assert.match(f.files.get(draftFile)!,/draft/);
+  recoverEditorDraft(data,notePath).update(undefined,'saved');
+  await data.drafts!.flush();
+  assert.deepEqual(JSON.parse(f.files.get(draftFile)!),{});
+});
+
+test('loop1 corrupt drafts.json never blocks start and is kept in 보관', async t => {
+  const f=fixture({[draftFile]:'{broken'});
+  t.after(f.close);
+  await f.setup();
+  assert.ok([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text==='{broken'));
+});
+
+test('loop1 broken issue is listed as a problem with its path', async t => {
+  const f=fixture({[issuePath]:document({...issueFields,title:32}), 'MI/이슈/bad.md':'---\nbroken: [\n---\n'});
+  t.after(f.close);
+  f.app.metadataCache.getFileCache = () => null;
+  const data=await f.setup();
+  for(const path of [issuePath,'MI/이슈/bad.md']) assert.match(data.problems?.get(path) ?? '',/\d+행/);
+  f.files.set(issuePath,document(issueFields));
+  f.change(issuePath);
+  assert.equal(data.problems?.has(issuePath),false);
+});
+
+test('loop1 Plan problem has a physical TSV line and clears after repair', async t => {
+  const path='MI/제품/합성/Plan.steps.tsv';
+  const header=PLAN_COLUMNS.join('\t')+'\n';
+  const f=fixture({[path]:header+'bad\n',[path.replace('.steps.tsv','.md')]:document({
+    mi_type:'plan',mi_id:'PL-000001',product:'P-000001',plan:'Plan',steps_file:'Plan.steps.tsv'})});
+  t.after(f.close);
+  const data=await f.setup();
+  await assert.rejects(data.steps('PL-000001'),/Plan.steps.tsv.*2행/);
+  assert.match(data.problems?.get(path) ?? '',/2행/);
+  f.files.set(path,header);
+  f.change(path);
+  await data.steps('PL-000001');
+  assert.equal(data.problems?.has(path),false);
+});
+
+test('loop1 both backup layouts stay readable and out of link suggestions',async t=>{
+  const old='MI/보관/2026-01-01/old-id/';
+  const deck='MI/노트/source.pptx';
+  const f=fixture({[notePath]:'one',[old+notePath]:'zero',[old+deck]:'copy',[deck]:'deck'});
+  t.after(f.close);
+  const data=await f.setup();
+  assert.deepEqual([...data.presentationPaths!()],[deck]);
+  for(const [expected,text] of [['one','two'],['two','three']]) await data.commit('edit',[{path:notePath,expected,text}]);
+  const names=[...f.files.keys()].filter(path=>/^MI\/보관\/[^/]+\/\d{6} N-0001.md/.test(path));
+  assert.equal(names.length,2);
+  assert.equal(await data.read(old+notePath),'zero');
+  assert.equal(await data.read(names[0]),'one');
+  await data.undo();
+  assert.equal(f.files.get(notePath),'two');
+});
+
+import * as issueActions from '../src/actions';
+import * as saves from '../src/editor/save';
+import { ColumnSession } from '../src/editor/columnSession';
+
+test('loop1 title changed outside during an edit is not overwritten',async t=>{
+  const f=fixture({[issuePath]:document(issueFields)});
+  t.after(f.close);
+  const data=await f.setup();
+  const ctx={data,notify:assert.fail} as unknown as Context;
+  Object.assign(ctx,actions(ctx));
+  const edit=new issueActions.IssueEdit(ctx,data.issues.get('T-0001')!);
+  f.files.set(issuePath,document({...issueFields,title:'outside'},'new body'));
+  let values:unknown[]=[];
+  await edit.save({title:'mine'},async (mine,outside)=>{values=[mine,outside];return false;});
+  assert.deepEqual(values,['mine','outside']);
+  assert.equal(splitDocument(f.files.get(issuePath)!,yaml).fields.title,'outside');
+  await edit.save({title:'mine'},async ()=>true);
+  assert.equal(splitDocument(f.files.get(issuePath)!,yaml).fields.title,'mine');
+  assert.ok(f.files.get(issuePath)!.endsWith('new body'));
+});
+
+test('loop1 Esc in the title keeps title and aliases on disk',async t=>{
+  for(const aliases of [undefined,['original alias','other']]) {
+    const original={...issueFields,aliases};
+    const f=fixture({[issuePath]:document(original)});
+    t.after(f.close);
+    const data=await f.setup();
+    const ctx={data,notify:assert.fail} as unknown as Context;
+    Object.assign(ctx,actions(ctx));
+    const edit=new issueActions.IssueEdit(ctx,data.issues.get('T-0001')!);
+    f.files.set(issuePath,document({...original,priority:'high'},'outside body'));
+    await edit.save({title:'mine'},async ()=>assert.fail());
+    assert.equal(splitDocument(f.files.get(issuePath)!,yaml).fields.title,'mine');
+    await edit.cancelTitle();
+    const result=splitDocument(f.files.get(issuePath)!,yaml);
+    assert.equal(result.fields.title,original.title);
+    assert.deepEqual(result.fields.aliases,aliases);
+    assert.equal(result.fields.priority,'high');
+    assert.equal(result.body,'outside body');
+  }
+});
+
+test('loop1 status is not saved while a deck is dirty',()=>{
+  assert.match(saves.saveLabel('other',[{path:'slide.pptx',state:'pending'}],'저장됨'),/저장 안 됨.*slide.pptx/);
+});
+test('loop1 status is not saved during a conflict',()=>{
+  assert.match(saves.saveLabel(notePath,[{path:notePath,state:'conflict'}],'저장됨'),/저장 안 됨.*N-0001/);
+});
+
+test('loop1 a column conflict retains the assembled note after typing on',async t=>{
+  const f=fixture({[notePath]:'outside'});
+  t.after(f.close);
+  const data=await f.setup();
+  const session=new ColumnSession(data,notePath,'base',()=>{});
+  await assert.rejects(session.commit(0,'edit',[{path:notePath,text:'first',expected:'base'}]));
+  session.input(0,{before:'base',text:'latest'},'pending');
+  await data.drafts!.flush();
+  const next=await f.setup();
+  const reopened=new ColumnSession(next,notePath,'outside',()=>{});
+  assert.equal(reopened.conflict,true);
+  assert.equal(reopened.text,'latest');
+  await reopened.resolve('mine');
+  assert.equal(f.files.get(notePath),'latest');
+});
+
+test('loop1 keep both appends only the journal body and does not overwrite outside', async t=>{
+  const f=fixture({[journalPath]:'outside'});
+  t.after(f.close);
+  const data=await f.setup();
+  const ctx={data} as Context;
+  await saves.keepBoth(ctx,journalPath,'---\nmi_type: journal\n---\nmine','outside');
+  assert.match(f.files.get(journalPath)!,/^outside\n내 글 \d\d:\d\d.*\nmine$/);
+  await assert.rejects(saves.keepBoth(ctx,journalPath,'mine again','outside'));
+});
+
+test('loop1 duplicate ID and title find the second path and identify the actual ID line',async t=>{
+  const copy='MI/이슈/copy.md';
+  const text='---\nmi_type: issue\nlevel: issue\nmi_id: T-0001\nstatus: todo\ntitle: original\n---\n';
+  const f=fixture({[issuePath]:text,[copy]:text.replace('original','duplicateTitle')},simpleHeader);
+  t.after(f.close);
+  const data=await f.setup();
+  assert.match(data.problems?.get(copy) ?? '',/4행/);
+  for(const query of ['T-0001','duplicateTitle']) assert.ok(searchIndex(data,query).some(r=>r.path===copy));
+  f.files.delete(issuePath);
+  f.vaultEvents.emit('delete',{path:issuePath});
+  assert.equal(data.problems?.has(copy),false);
+});
+
+test('loop1 malformed note header is a problem even if the metadata cache returns no fields', async t=>{
+  const f=fixture({[notePath]:'---\nmi_type: note\nbroken: [\n---\n','MI/노트/plain.md':'plain text'},simpleHeader);
+  t.after(f.close);
+  f.app.metadataCache.getFileCache = ()=>({});
+  const data=await f.setup();
+  assert.ok(data.problems?.has(notePath));
+  assert.equal(data.problems?.has('MI/노트/plain.md'),false);
+});
+
+test('loop1 keep both creates a sibling with a fresh ID and never edits the source',async t=>{
+  const text='---\nmi_type: note\nmi_id: N-0001\n---\noutside';
+  const f=fixture({[notePath]:text},simpleHeader);
+  t.after(f.close);
+  const data=await f.setup();
+  await saves.keepBoth({data,notify() {}} as Context,notePath,text.replace('outside','mine'),text);
+  const other=[...data.notes.values()].find(note=>note.id!=='N-0001');
+  assert.match(other?.path ?? '',/N-0001 \(내 글 \d{4}-\d\d-\d\d \d{6}\).md$/);
+  assert.ok(f.files.get(other!.path)!.endsWith('mine'));
+  assert.equal(f.files.get(notePath),text);
+});
+
+test('loop1 unrelated edits merge and custom field conflicts require a choice',async t=>{
+  const f=fixture({[issuePath]:document({...issueFields,f_rank:2})});
+  t.after(f.close);
+  const data=await f.setup();
+  const ctx={data,notify:assert.fail} as unknown as Context;
+  Object.assign(ctx,actions(ctx));
+  const edit=new issueActions.IssueEdit(ctx,data.issues.get('T-0001')!);
+  f.files.set(issuePath,document({...issueFields,f_rank:3},'other'));
+  assert.equal(await edit.save({fields:{f_rank:5}},async (mine,outside)=>{
+    assert.deepEqual([mine,outside],[5,3]);
+    return false;
+  }),false);
+  await edit.save({due:'2026-12-31'},async()=>assert.fail());
+  assert.equal(splitDocument(f.files.get(issuePath)!,yaml).fields.f_rank,3);
+  assert.ok(f.files.get(issuePath)!.endsWith('other'));
+});
+
+test('loop1 pending field edits keep status unsaved independently of the body', async t=>{
+  const f=fixture();
+  t.after(f.close);
+  const data=await f.setup();
+  const drafts=data.drafts!;
+  const release=drafts.pendingField(issuePath);
+  const label=()=>saves.saveLabel(issuePath,drafts.states,'저장됨');
+  assert.match(label(),/저장 안 됨.*T-0001/);
+  const slot=drafts.open(issuePath);
+  slot.update({before:'body',text:'changed'},'pending');
+  release();
+  assert.match(label(),/저장 안 됨/);
+  slot.update(undefined,'saved');
+  assert.equal(label(),'저장됨');
+  assert.equal(f.files.has(draftFile),false);
 });

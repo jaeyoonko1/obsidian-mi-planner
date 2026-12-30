@@ -2,6 +2,7 @@ import type { Context, Issue } from '../contract';
 import { isDateKey } from '../core/dates';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { splitDocument } from '../data/markdown';
+import { miNotice } from '../ui/notice';
 import { esc } from '../util/dom';
 
 export type InlineField = 'title' | 'status' | 'assignee' | 'planned' | 'due' | 'priority';
@@ -9,7 +10,7 @@ export type InlineOptions = {
   titleFocus?: HTMLElement
   defaults: () => Partial<Issue>
   create: (values: Partial<Issue>) => Promise<Issue>
-  saved: (id: string) => void
+  saved: (id: string, created: boolean) => void
 };
 
 const labels: Record<InlineField, string> = {
@@ -20,7 +21,6 @@ const fields = Object.keys(labels) as InlineField[];
 const optionalFields = ['assignee', 'due', 'priority'] as const;
 const roots = new WeakSet<HTMLElement>();
 const drafts = new WeakMap<HTMLElement, Map<string, Draft>>();
-const conflict = '다른 곳에서 이슈를 바꿨어요. 최신 값을 확인하세요.';
 
 type Control = HTMLInputElement | HTMLSelectElement;
 type Snapshot = { path: string; text: string; value: string };
@@ -28,7 +28,7 @@ type Draft = { data: Context['data']; initial: string; input: string; base: Prom
 type Edit = {
   button: HTMLButtonElement; box: HTMLElement; input: Control; id: string; field: InlineField;
   path: string; data: Context['data']; initial: string; snapshot: Promise<Snapshot | null>;
-  saving: boolean; failed: boolean; review: boolean;
+  saving: boolean; failed: boolean; review: boolean; release?: () => void;
 };
 
 function valueOf(issue: Issue, field: InlineField): string {
@@ -106,6 +106,40 @@ function message(box: HTMLElement, text: string): void {
   output.hidden = !text;
 }
 
+export function newIssueFill(root: HTMLElement, signal: AbortSignal) {
+  let id = '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => {
+    clearTimeout(timer);
+    id = '';
+    root.querySelector('[data-new-issue]')?.removeAttribute('data-new-issue');
+  };
+  signal.addEventListener('abort', clear, { once: true });
+  return {
+    show(row: HTMLElement, issue: string) {
+      clear();
+      id = issue;
+      row.dataset.newIssue = '';
+      row.scrollIntoView({ block: 'center', inline: 'nearest' });
+      timer = setTimeout(clear, 1200);
+    },
+    outside(ctx: Context, issue: string) {
+      const body = root.ownerDocument.createDocumentFragment();
+      const button = root.ownerDocument.createElement('button');
+      button.type = 'button';
+      button.textContent = '보기';
+      body.append(issue + ' 저장됨 · 현재 조건 밖이에요. ', button);
+      const notice = miNotice(body);
+      button.onclick = () => {
+        notice.hide();
+        ctx.select({ issue });
+        ctx.open('inspector', issue);
+      };
+    },
+    mark(issue: string) { return id === issue ? ' data-new-issue' : ''; },
+  };
+}
+
 export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptions, signal: AbortSignal):
   { focusAdd(): void; busy(): boolean } {
   const doc = root.ownerDocument;
@@ -147,12 +181,13 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     if (edit !== current) return;
     const hadFocus = current.box.contains(doc.activeElement);
     edit = undefined;
+    current.release?.();
     savedDrafts.delete(current.id + '/' + current.field);
     current.box.replaceWith(current.button);
     const active = doc.activeElement;
     const target = current.field === 'title' && options.titleFocus || current.button;
     if (restoreFocus && (hadFocus || active === doc.body)) target.focus({ preventScroll: true });
-    if (id) options.saved(id);
+    if (id) options.saved(id, false);
     idle();
     if (restoreFocus && !current.button.isConnected &&
         (doc.activeElement === doc.body || doc.activeElement === root.closest('.mi-root'))) {
@@ -224,15 +259,14 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     try {
       const base = await current.snapshot;
       if (signal.aborted || edit !== current) return;
-      const indexed = ctx.data.issues.get(current.id);
-      if (!base || base.value !== current.initial || ctx.data !== current.data ||
-          indexed?.path !== base.path || valueOf(indexed, current.field) !== current.initial ||
-          await current.data.read(base.path) !== base.text) {
-        problem(current, conflict, true);
+      const latest = await readSnapshot(current.data,current.id,current.path,current.field);
+      if (!base || base.value !== current.initial || ctx.data !== current.data || latest.value !== current.initial) {
+        problem(current, '내 값 ‘' + labelOf(current.field,value) + '’ · 바깥 값 ‘' +
+          labelOf(current.field,latest.value) + '’ · Esc로 바깥 값을 쓰거나 최신 값을 확인하세요.', true);
         return;
       }
       if (signal.aborted || edit !== current) return;
-      await ctx.patchIssue(current.id, { [current.field]: value }, base);
+      await ctx.patchIssue(current.id, { [current.field]: value }, latest);
       if (!signal.aborted) finish(current, restoreFocus, current.id);
     } catch (error) {
       if (!signal.aborted) problem(current, error instanceof Error ? error.message :
@@ -297,7 +331,9 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   function collapseOnBlur(row: HTMLElement): void {
     if (signal.aborted || row.contains(doc.activeElement) || createRows.has(row) ||
         [...composing].some(node => node instanceof Node && row.contains(node))) return;
-    if (!row.querySelector<HTMLInputElement>('[data-inline-input=title]')?.value.trim()) collapse(row);
+    // Optional fields may be filled before the title. Only discard an empty draft on blur.
+    if (![...row.querySelectorAll<Control>('[data-inline-input]')].some(input =>
+      input.value.trim() || input.validity.badInput)) collapse(row);
   }
 
   async function create(row: HTMLElement): Promise<void> {
@@ -337,7 +373,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       if (keepFocus) title.focus();
       clear(row);
       createRows.delete(row);
-      options.saved(added.id);
+      options.saved(added.id, true);
       if (!keepFocus) collapse(row);
     } catch (error) {
       if (!signal.aborted) message(row, (error instanceof Error ? error.message :
@@ -418,6 +454,11 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
 
   const changed = (event: Event) => {
     const input = event.target as Control;
+    if (edit?.input === input) {
+      if (input.value === edit.initial) { edit.release?.(); edit.release = undefined; }
+      else edit.release ??= edit.data.drafts?.pendingField(edit.path);
+      return;
+    }
     if (!owner(input) || !input.matches('[data-inline-add] [data-inline-input]')) return;
     dirty.add(input);
     const field = input.dataset.inlineInput as InlineField;
@@ -498,6 +539,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   }, listen);
   signal.addEventListener('abort', () => {
     clearTimeout(delayed);
+    edit?.release?.();
     if (edit && edit.input.value !== edit.initial) {
       savedDrafts.set(edit.id + '/' + edit.field, {
         data: edit.data, initial: edit.initial, input: edit.input.value, base: edit.snapshot,

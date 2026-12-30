@@ -1,3 +1,4 @@
+import { isDateKey } from '../core/dates';
 import { setIcon } from 'obsidian';
 import type { Data, Kind, Note, Plan, Render } from '../contract';
 import { productTone } from '../ui/ring';
@@ -5,7 +6,9 @@ import { dirname, extension, isBranch, noteBranchPaths, nodeKey, nodePath, sameN
 import { boardPath, parseBoard, type BoardScope } from '../core/structure/boards';
 import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry, pendingChild } from '../data/folderNotes';
+import { bodyShortcut } from '../editor/keys';
 import { showFileDrop } from './fileDrop';
+import { pageError } from './pageDialog';
 import { showPageMenu, showNewPage } from './pageMenu';
 import { drawNoteIcons, fileGlyph, watchNoteIcons, type MiIcon } from '../ui/icons';
 import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
@@ -299,6 +302,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   let height = 0;
   let virtual = false;
   let previous = -1;
+  let paintedNote: string | undefined;
   let dates = new Map<string, string>();
   let stepRequest = 0;
   let treeRequest = 0;
@@ -320,13 +324,34 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     reconcile(productSlot, groups);
   }
 
+  const monthFolds = data.state<Record<string,boolean>>('journalMonths',{});
+  const fullMonths = new Set<string>();
+  const monthOpen = (month:string) => monthFolds[month] ?? month === ctx.today?.slice(0,7);
   function paintJournals() {
     dates = new Map(data.journals);
     const entries = [{ key: journalRoot, html: '<div class="mi-tree-line">' +
       treeRow(0, 'cal', titles[journalRoot] || '일지', 'data-toggle="journals" data-root="' + journalRoot + '"',
         true, open.has('journals'), String(dates.size)) + childTool(journalRoot) + '</div>' }];
-    if (open.has('journals')) for (const date of [...dates.keys()].sort().reverse()) {
-      entries.push({ key: date, html: treeRow(1, 'cal', date === ctx.today ? date + ' · 오늘' : date, `data-date="${esc(date)}"${date === current ? ' aria-current="page"' : ''}`) });
+    const months = new Map<string,string[]>();
+    const daysToShow = [...dates.keys()];
+    if (isDateKey(current) && !dates.has(current)) daysToShow.push(current);
+    if (open.has('journals')) for (const date of daysToShow.sort().reverse()) {
+      const month = date.slice(0,7);
+      if (!months.has(month)) months.set(month,[]);
+      months.get(month)!.push(date);
+    }
+    for (const [month,days] of months) {
+      const shown = monthOpen(month);
+      entries.push({key:month,html:treeRow(1,'cal',month,'data-month="'+esc(month)+'"',true,shown,String(days.length))});
+      const short = month === ctx.today?.slice(0,7) && !fullMonths.has(month) && days.length > 7;
+      const visible = !shown ? [] : short ? days.slice(0,7) : days;
+      if (days.includes(current) && !visible.includes(current)) {
+        if (short && shown) visible.pop();
+        visible.push(current);
+      }
+      for (const date of visible) entries.push({key:date,html:treeRow(2,'cal',date === ctx.today ? date+' · 오늘' : date,
+        'data-date="'+esc(date)+'"'+(date===current?' aria-current="page"':''))});
+      if (short && shown) entries.push({key:'more:'+month,html:treeRow(2,'plus','더 보기','data-more-month="'+esc(month)+'"')});
     }
     reconcile(journalSlot, entries);
   }
@@ -371,6 +396,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const start = virtual ? Math.max(0, Math.min(visible.length - 1, Math.floor((body.scrollTop-rows.offsetTop)/height)-14)) : 0;
     if (start === previous) return;
     previous = start;
+    paintedNote = ctx.selection.note;
     marked = nodes.has(current) ? current : '';
     for (let dir = dirname(marked); dir && dir !== notesRoot; dir = dirname(dir)) {
       if (!isOpen(dir)) marked = dir;
@@ -394,7 +420,9 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     paintNotes();
     body.scrollTop = position < 0 ? top : rows.offsetTop + position * height + offset;
     paintNotes();
-    if (restore && focused.isConnected && host.ownerDocument.activeElement !== focused) focused.focus({preventScroll:true});
+    // A new row height can drop the focused row from the first paint and rebuild it in the second.
+    const target = restore && (focused.isConnected ? focused : focused.dataset.node ? findRow(focusPath) : null);
+    if (target && host.ownerDocument.activeElement !== target) target.focus({preventScroll:true});
   }
 
   focusAt = (key,path) => {
@@ -445,7 +473,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const item = nodePath(ctx.activeTreeItem?.() ?? '');
     const child = pendingChild.get(data);
     if (item !== current) {
-      const journal = dates.has(current) || dates.has(item);
+      const journal = isDateKey(current) || isDateKey(item);
       current = item;
       pendingReveal = item.startsWith(notesRoot + '/') || open.has('journals') ? item : '';
       dropped = '';
@@ -519,12 +547,21 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       if (id && id !== currentBoard) ctx.open('structure', 'board:' + id);
       return;
     }
-    if (d.addPage) { showNewPage(ctx,d.addPage); return; }
-    if (d.action === 'newpage') { showNewPage(ctx); return; }
-    if (d.root === workRoot) { showNewPage(ctx,workRoot); return; }
+    if (d.addPage) { showNewPage(ctx,d.addPage,button.ownerDocument); return; }
+    if (d.action === 'newpage') { showNewPage(ctx,'',button.ownerDocument); return; }
+    if (d.root === workRoot) { showNewPage(ctx,workRoot,button.ownerDocument); return; }
     if (d.action) ctx.action(d.action);
     if (d.nav) choose(button, '.nv[data-nav]', () => ctx.open(d.nav as Kind));
     if (d.plan) ctx.open('plan', d.plan);
+    if (d.month || d.moreMonth) {
+      if (d.month) {
+        monthFolds[d.month] = !monthOpen(d.month);
+        fullMonths.delete(d.month);
+        void data.remember('journalMonths',{...monthFolds}).catch(error=>pageError(ctx,error));
+      } else fullMonths.add(d.moreMonth!);
+      preservePosition(paintJournals);
+      return;
+    }
     if (d.date) ctx.open('day', d.date);
     if (d.toggle) toggle(d.toggle);
     if (d.node) {
@@ -532,7 +569,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       const node = nodes.get(d.node);
       if (node && isBranch(node) && (event.target as Element).closest('.tw')) toggle(d.node);
       else if (node?.file) ctx.openFile(node.file);
-      else if (node?.note) choose(button, '.tr[data-node]', () => ctx.open('note', node.note!.id));
+      else if (node?.note) choose(button, '.tr[data-node]', () => {
+        if (event.ctrlKey || event.metaKey) ctx.action('note-tab',node.note!.id);
+        else ctx.open('note',node.note!.id);
+      });
       else toggle(d.node);
     }
   }
@@ -553,8 +593,12 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   }
   function key(event: KeyboardEvent) {
     const row = event.target as HTMLElement;
-    if (!row.dataset.node || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) focusAt(event.key,row.dataset.node);
+    if (!row.dataset.node || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey) return;
+    // A drop can leave the row focused before Obsidian reactivates the dock's key scope.
+    const action = bodyShortcut(event);
+    if (action === 'undo' || action === 'redo') ctx.action(action);
+    else if (event.ctrlKey || event.metaKey) return;
+    else if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key)) focusAt(event.key,row.dataset.node);
     else if (event.key === 'Enter' || event.key === ' ') row.click();
     else return;
     event.preventDefault();
@@ -605,10 +649,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       event.stopPropagation();
       event.dataTransfer!.dropEffect = 'copy';
     }
+    // Scrolling can move the row by a full height before the drop event arrives.
+    const zone = hit(event, row);
     const bounds = body.getBoundingClientRect();
     if (event.clientY < bounds.top + height) body.scrollTop -= height;
     else if (event.clientY > bounds.bottom - height) body.scrollTop += height;
-    const zone = hit(event, row);
     if (highlighted?.row === row && highlighted.zone === zone) return;
     clear();
     row.classList.add(`drop-${zone}`);
@@ -618,14 +663,15 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     }
   }
   function drop(event: DragEvent) {
+    const preview = highlighted;
     clear();
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
     if (!row || !target || detached(target.path)) return;
+    const place = preview?.row === row ? preview.zone : hit(event,row);
     if (external(event)) {
       event.preventDefault();
       event.stopPropagation();
-      const place = hit(event,row);
       const siblings = nodes.get(dirname(target.path))!.children;
       const prior = place === 'b' ? siblings[siblings.indexOf(target)-1] : undefined;
       const label = prior ?? target;
@@ -641,7 +687,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     event.preventDefault();
     const root = host.closest<HTMLElement>('.mi-root');
     root?.focus({preventScroll:true});
-    void moveEntry(ctx,source.path,target.path,hit(event,row)).then(path => {
+    void moveEntry(ctx,source.path,target.path,place).then(path => {
       requestAnimationFrame(() => {
         // The user may already be working elsewhere by the time the move lands.
         if (root?.contains(host.ownerDocument.activeElement))
@@ -694,7 +740,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
 
   function update(paths: ReadonlySet<string>) {
     if (!paths.size) {
-      previous = -1;
+      if (paintedNote !== ctx.selection.note) previous = -1;
       follow();
       paintNotes();
       return;

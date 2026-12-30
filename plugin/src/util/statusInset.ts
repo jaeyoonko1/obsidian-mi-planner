@@ -11,6 +11,7 @@ const windows = new WeakMap<Window, ReturnType<typeof observe>>();
 
 function observe(win: Window) {
   const roots = new Set<HTMLElement>();
+  const tabInsets = new WeakMap<Element, string>();
   let bar: HTMLElement | null = null;
   let frame = 0;
   function schedule() {
@@ -34,16 +35,26 @@ function observe(win: Window) {
     }
     const rect = bar && win.getComputedStyle(bar).visibility === 'visible' ? bar.getBoundingClientRect() : null;
     const updates = Array.from(roots, root => ({
-      root, inset: rect?.height ? bottomOverlap(root.getBoundingClientRect(), rect) : 0,
+      root, bounds: root.getBoundingClientRect(),
     }));
-    for (const {root,inset} of updates) {
+    for (const {root,bounds} of updates) {
+      // Inactive leaves have no box. Keep their last inset until they reappear.
+      if (!bounds.width || !bounds.height) continue;
+      const inset = rect?.height ? bottomOverlap(bounds, rect) : 0;
       const value = inset + 'px';
+      const tabs = root.closest('.workspace-tab-container');
+      if (tabs) tabInsets.set(tabs, value);
       if (root.style.getPropertyValue('--mi-status-inset') !== value) root.style.setProperty('--mi-status-inset', value);
     }
   }
   win.addEventListener('resize', schedule);
   return {
     add(root: HTMLElement) {
+      // Sibling tabs share a viewport. Seed it before the first row window is
+      // built, then measure normally in case the split or status bar moved.
+      const tabs = root.closest('.workspace-tab-container');
+      const inset = tabs && tabInsets.get(tabs);
+      if (inset) root.style.setProperty('--mi-status-inset', inset);
       roots.add(root);
       sizes.observe(root, {box:'border-box'});
       schedule();

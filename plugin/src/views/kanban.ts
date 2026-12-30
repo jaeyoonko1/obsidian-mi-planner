@@ -1,12 +1,12 @@
 import type { Context, Issue, Render } from '../contract';
 import { changeIssues } from '../actions';
-import { moveRank, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile, type Column, type Lane } from '../core/kanban';
+import { cardDragStarted, moveRank, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile, type Column, type Lane } from '../core/kanban';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { parseQuery, runQuery, type Expr, type Query, type Row, type Snapshot, type Status } from '../core/query';
 import { loadRows } from '../data/index';
 import { splitDocument } from '../data/markdown';
 import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
-import { addRow, bindInline, editCell } from './issueInline';
+import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { showDialog } from './structure/dialogs';
 import { bindIssueMenu } from './issueMenu';
 import { escapeHTML as esc, eventTarget, icon, icons, markHTML, typing, viewRoot } from './today';
@@ -103,7 +103,7 @@ function configure(root: HTMLElement, base: Base, save: (next: BoardFile) => Pro
   });
 }
 
-function card(issue: Issue, today: string): string {
+function card(issue: Issue, today: string, mark: string): string {
   const id = esc(issue.id);
   const names = issue.assignee?.trim().split(/\s+/) ?? [];
   const initials = names.length > 1 ? names.slice(0, 2).map(name => [...name][0]).join('') :
@@ -112,10 +112,10 @@ function card(issue: Issue, today: string): string {
   const due = issue.due ? `<div data-kb-field="due"${issue.status !== 'done' && issue.due < today ? ' class="red"' : ''}>${editCell(issue, 'due')}</div>` : '';
   const priority = issue.priority === 'high' || issue.priority === 'low' ?
     `<div data-kb-field="priority">${editCell(issue, 'priority')}</div>` : '';
-  return `<article class="kb-card" data-kb-card="${id}">
+  return `<article class="kb-card"${mark} data-kb-card="${id}">
     <div><button type="button" data-kb-field="key" title="상세 열기">${id}</button>
       <span data-kb-field="mark">${markHTML(issue.mark)}</span><span class="sp"></span>
-      <button class="ib" type="button" aria-label="${id} 이동" title="끌어서 이동 · Space로 위치 선택" draggable="true" data-kb-grip>${icon('grip')}</button></div>
+      <button class="ib" type="button" aria-label="${id} 이동" title="끌어서 이동 · Space로 위치 선택" data-kb-grip>${icon('grip')}</button></div>
     <div data-kb-field="title">${editCell(issue, 'title')}</div>
     ${assignee || due || priority ? `<div class="kb-meta">${assignee}${due}${priority}</div>` : ''}
   </article>`;
@@ -187,6 +187,8 @@ export const renderKanban: Render = (host, ctx, ref) => {
   let saving = false;
   let generation = 0;
   let pending = false;
+  const fill = newIssueFill(root, signal);
+  let createdId = '';
   let savedId = '';
   let focusId = '';
   let announcement = '';
@@ -226,7 +228,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     search.disabled = !valid || invalidRef || !!missingUser(withQuick(query, active), ctx.me);
   }
   bar.addEventListener('mi-query-validity', event => syncSearch((event as CustomEvent).detail.valid), { signal });
-  const filters = mountFilters(bar, ctx, { initial: query, invalidRef, rows: () => rows, apply: q => {
+  const filters = mountFilters(bar, ctx, { results: grid, initial: query, invalidRef, rows: () => rows, apply: q => {
     invalidRef = false;
     savedId = announcement = '';
     query = q;
@@ -239,7 +241,8 @@ export const renderKanban: Render = (host, ctx, ref) => {
     settings.disabled = lane.disabled = !!message || !base || saving;
   }
   function detail(id: string) { ctx.select({ issue: id }); ctx.open('inspector', id); }
-  function afterSave(id: string) {
+  function afterSave(id: string, created: boolean) {
+    if (created) createdId = id;
     announcement = '';
     savedId = id;
     schedule();
@@ -284,11 +287,15 @@ export const renderKanban: Render = (host, ctx, ref) => {
   }
   function visibleRange({ list, rows }: Cell) {
     if (rows.length <= 40) return { start: 0, end: rows.length };
+    const viewport = list.clientHeight;
+    if (!viewport) return;
     const height = stride();
-    const top = Math.min(list.scrollTop / height, Math.max(0, rows.length - list.clientHeight / height));
-    return { start: Math.max(0, Math.floor(top) - 6), end: Math.min(rows.length, Math.ceil(top + list.clientHeight / height) + 6) };
+    const top = Math.min(list.scrollTop / height, Math.max(0, rows.length - viewport / height));
+    return { start: Math.max(0, Math.floor(top) - 4), end: Math.min(rows.length, Math.ceil(top + viewport / height) + 4) };
   }
-  function paint(cell: Cell, { start, end } = visibleRange(cell)) {
+  function paint(cell: Cell, range = visibleRange(cell)) {
+    if (!range) return;
+    const { start, end } = range;
     const { list, rows } = cell;
     if (cell.abort.signal.aborted || composing || editing(cell)) return;
     const today = ctx.today;
@@ -298,7 +305,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     cell.day = today;
     const spacer = (count: number) => count > 0 ? `<div aria-hidden="true" style="height:calc(var(--mi-kb-height) * ${count})"></div>` : '';
     const focused = list.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
-    list.innerHTML = spacer(start) + rows.slice(start, end).map(row => card(row.issue, today)).join('') + spacer(rows.length - end);
+    list.innerHTML = spacer(start) + rows.slice(start, end).map(row => card(row.issue, today, fill.mark(row.issue.id))).join('') + spacer(rows.length - end);
     icons(list);
     if (focused) {
       const handle = findCard(cell, focused)?.querySelector<HTMLElement>('[data-kb-grip]');
@@ -306,11 +313,14 @@ export const renderKanban: Render = (host, ctx, ref) => {
     }
   }
   const resize = new ResizeObserver(entries => {
-    for (const entry of entries) {
-      const cell = elements.get(entry.target);
-      if (cell) paint(cell);
-    }
+    const visible = entries.filter(entry => entry.contentRect.height > 0)
+      .map(entry => elements.get(entry.target)).filter((cell): cell is Cell => !!cell);
+    paintLists(visible);
   });
+  function paintLists(lists: Cell[]) {
+    const windows = lists.map(cell => ({ cell, range: visibleRange(cell) }));
+    for (const { cell, range } of windows) if (range) paint(cell, range);
+  }
   function findCard(cell: Cell, id: string) {
     return cell.list.querySelector<HTMLElement>(`[data-kb-card="${CSS.escape(id)}"]`);
   }
@@ -375,8 +385,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     for (const el of lanes.values()) el.remove();
     cells = next;
     // Read all scroll windows before writing card HTML to avoid a layout per column.
-    const windows = [...cells.values()].map(cell => ({ cell, range: visibleRange(cell) }));
-    for (const { cell, range } of windows) paint(cell, range);
+    paintLists([...cells.values()]);
   }
   function draw() {
     if (signal.aborted || !base) return;
@@ -443,10 +452,17 @@ export const renderKanban: Render = (host, ctx, ref) => {
     if (savedId && !visible.has(savedId)) summary.push(`${savedId} 저장됨 · 현재 조건 밖이에요.`);
     say(summary.join(' · '));
     if (savedId && !visible.has(savedId)) {
-      live.insertAdjacentHTML('beforeend', `<button class="btn" type="button" data-detail="${esc(savedId)}">상세 열기</button>`);
+      live.insertAdjacentHTML('beforeend', `<button class="btn" type="button" data-detail="${esc(savedId)}" aria-label="상세 열기 · 보기">보기</button>`);
     }
     if (!ordered.length && rows.length) live.insertAdjacentHTML('beforeend', '<button type="button" class="btn" data-kb="clear">조건 해제</button>');
-    if (focusId || focused) {
+    if (createdId && rows.some(row => row.issue.id === createdId)) {
+      const cell = [...cells.values()].find(c => c.rows.some(row => row.issue.id === createdId));
+      if (cell) {
+        const el = reveal(cell, cell.rows.findIndex(row => row.issue.id === createdId));
+        if (el) fill.show(el, createdId);
+      }
+      createdId = '';
+    } else if (focusId || focused) {
       const id = focusId || focused;
       const cell = [...cells.values()].find(c => c.rows.some(r => r.issue.id === id));
       if (cell) focus(cell, cell.rows.findIndex(r => r.issue.id === id));
@@ -494,13 +510,10 @@ export const renderKanban: Render = (host, ctx, ref) => {
     }
   }
 
-  function cellFor(event: Event) {
-    const el = eventTarget(event, '[data-kb-column]');
-    return el ? elements.get(el) : undefined;
-  }
-  function begin(event: Event, keyboard: boolean) {
-    const source = cellFor(event);
-    const id = eventTarget(event, '[data-kb-card]')?.dataset.kbCard;
+  function begin(card: HTMLElement, keyboard: boolean) {
+    const column = card.closest('[data-kb-column]');
+    const source = column && elements.get(column);
+    const id = card.dataset.kbCard;
     const issue = source?.rows.find(row => row.issue.id === id)?.issue;
     if (!base || !source || !issue || !error.hidden || saving || composing || move || source.inline.busy()) return;
     const original = ctx.data.read(issue.path).then(text => text ?? new Error('이슈가 없어요.'),
@@ -610,18 +623,20 @@ export const renderKanban: Render = (host, ctx, ref) => {
       await reload();
     }
   }
-  function point(event: DragEvent, m: Move) {
-    const dest = cellFor(event);
+  function point(event: PointerEvent, m: Move) {
+    const target = doc.elementFromPoint(event.clientX, event.clientY);
+    const column = target?.closest('[data-kb-column]');
+    const dest = column && elements.get(column);
     if (!dest || dest.key !== m.source.key) {
       clearMarker();
       if (dest) say('다른 레인으로 옮길 수 없어요. 담당자·우선순위 셀이나 상세의 Step을 변경하세요.');
       return false;
     }
-    const el = eventTarget(event, '[data-kb-card]');
+    const el = target?.closest<HTMLElement>('[data-kb-card]');
     const rect = el?.getBoundingClientRect();
     let anchor = el ? dest.rows.find(row => row.issue.id === el.dataset.kbCard)?.issue : dest.rows.at(-1)?.issue;
     let side: Move['side'] = rect && event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-    if (!el && dest.rows.length > 200 && eventTarget(event, '.kb-list')) {
+    if (!el && dest.rows.length > 200 && target?.closest('.kb-list')) {
       const offset = (event.clientY - dest.list.getBoundingClientRect().top + dest.list.scrollTop) / stride();
       const row = dest.rows[Math.floor(offset)];
       if (row) {
@@ -637,30 +652,81 @@ export const renderKanban: Render = (host, ctx, ref) => {
     }
     return true;
   }
+  // Capture on the stable grid only after the threshold. Until then native controls own the click.
+  let press: { id: number; card: HTMLElement; x: number; y: number } | undefined;
+  let dragged = false;
+  let scrollFrame = 0;
+  function scrollWhileDragging(event: PointerEvent) {
+    win.cancelAnimationFrame(scrollFrame);
+    if (!press || !move || move.keyboard || signal.aborted) return;
+    const bounds = grid.getBoundingClientRect();
+    const { clientX: x, clientY: y } = event;
+    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return;
+    const edge = (position: number, low: number, high: number) =>
+      position < low + 24 ? -10 : position > high - 24 ? 10 : 0;
+    const list = doc.elementFromPoint(x, y)?.closest<HTMLElement>('.kb-list') ?? grid;
+    const rect = list.getBoundingClientRect();
+    const dx = edge(x, bounds.left, bounds.right);
+    const dy = edge(y, rect.top, rect.bottom);
+    if (!dx && !dy) return;
+    const left = grid.scrollLeft, top = list.scrollTop;
+    grid.scrollLeft += dx;
+    list.scrollTop += dy;
+    if (left === grid.scrollLeft && top === list.scrollTop) return;
+    point(event, move);
+    scrollFrame = win.requestAnimationFrame(() => scrollWhileDragging(event));
+  }
+  grid.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || move) return;
+    dragged = false;
+    const card = eventTarget(event, '[data-kb-card]');
+    if (!card || eventTarget(event, '[data-inline-editor], input, textarea, select, [contenteditable=true]')) return;
+    press = { id: event.pointerId, card, x: event.clientX, y: event.clientY };
+  }, { signal });
   grid.addEventListener('dragstart', event => {
-    const grip = eventTarget(event, '[data-kb-grip]');
-    if (!grip || !event.dataTransfer) return;
-    const drag = begin(event, false);
-    if (!drag) { event.preventDefault(); return; }
-    // Virtual scrolling can detach the source handle before dragend bubbles.
-    grip.addEventListener('dragend', () => {
-      if (move === drag) cancel(live.textContent?.startsWith('다른 레인') ? live.textContent : undefined);
-    }, { once: true, signal });
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', drag.issue.id);
+    if (press) event.preventDefault();
   }, { signal });
-  grid.addEventListener('dragover', event => {
-    if (!move || move.keyboard || !point(event, move)) return;
+  win.addEventListener('pointermove', event => {
+    if (press?.id !== event.pointerId) return;
+    if (!move) {
+      if (!cardDragStarted(event.clientX - press.x, event.clientY - press.y)) return;
+      if (!begin(press.card, false)) { press = undefined; return; }
+      dragged = true;
+      grid.setPointerCapture(event.pointerId);
+    }
     event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (move) { point(event, move); scrollWhileDragging(event); }
   }, { signal });
-  grid.addEventListener('drop', event => {
-    if (!move || move.keyboard) return;
-    event.preventDefault();
-    event.stopPropagation();
+  function stopPointer() {
+    if (!press) return;
+    const { id } = press;
+    press = undefined;
+    if (grid.hasPointerCapture(id)) grid.releasePointerCapture(id);
+    if (dragged) cancel();
+  }
+  win.addEventListener('pointerup', event => {
+    if (press?.id !== event.pointerId) return;
+    press = undefined;
+    if (!dragged || !move) return;
     if (point(event, move)) void commitMove(move);
     else cancel('같은 레인 안에서 옮기세요. 다른 레인은 담당자·우선순위나 Step을 변경하세요.');
   }, { signal });
+  grid.addEventListener('click', event => {
+    if (dragged && event.detail) {
+      dragged = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, { signal, capture: true });
+  win.addEventListener('keydown', event => {
+    if (!press || event.key !== 'Escape' || composing || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopPointer();
+  }, { signal, capture: true });
+  win.addEventListener('pointercancel', event => { if (press?.id === event.pointerId) stopPointer(); }, { signal });
+  grid.addEventListener('lostpointercapture', event => { if (press?.id === event.pointerId) stopPointer(); }, { signal });
+  win.addEventListener('blur', stopPointer, { signal });
   host.addEventListener('mi-query-context', () => { filters.refresh(); draw(); }, { signal });
   grid.addEventListener('mi-inline-idle', () => { if (pending) queueMicrotask(draw); }, { signal });
   root.addEventListener('compositionstart', () => { composing = true; }, { signal, capture: true });
@@ -685,14 +751,15 @@ export const renderKanban: Render = (host, ctx, ref) => {
       else if (arrow) keyboardPosition(move, key);
       return;
     }
-    const cell = cellFor(event);
+    const column = eventTarget(event, '[data-kb-column]');
+    const cell = column && elements.get(column);
     const el = eventTarget(event, '[data-kb-card]');
     if (!cell || !el || !eventTarget(event, '[data-kb-grip],[data-kb-field=key]') || key === 'Escape') return;
     const id = el.dataset.kbCard!;
     event.preventDefault();
     event.stopPropagation();
     if (edge) focus(cell, key === 'Home' ? 0 : cell.rows.length - 1);
-    else if (key === ' ') begin(event, true);
+    else if (key === ' ') begin(el, true);
     else if (key === 'Enter') detail(id);
     else if (key === 'F2') el.querySelector<HTMLButtonElement>('[data-kb-field=title] button')?.click();
     else {
@@ -721,7 +788,11 @@ export const renderKanban: Render = (host, ctx, ref) => {
   root.addEventListener('click', event => {
     if (composing || saving) return;
     const btn = eventTarget(event, 'button');
-    if (!btn) return;
+    if (!btn) {
+      const card = eventTarget(event, '[data-kb-card]');
+      if (card && !eventTarget(event, 'a,input,select,textarea,[data-inline-editor]')) detail(card.dataset.kbCard!);
+      return;
+    }
     if (btn.dataset.detail) return detail(btn.dataset.detail);
     if (btn.dataset.kbField === 'key') return detail(btn.closest<HTMLElement>('[data-kb-card]')!.dataset.kbCard!);
     if (btn.dataset.kb === 'reload') { void reload(); return; }
@@ -760,6 +831,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     unsubscribe();
     resize.disconnect();
     win.cancelAnimationFrame(frame);
+    win.cancelAnimationFrame(scrollFrame);
     for (const cell of cells.values()) cell.abort.abort();
   };
 };

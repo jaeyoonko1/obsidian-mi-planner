@@ -18,10 +18,7 @@ function cancel(el: HTMLElement) {
 
 export function slideThumb(thumb: HTMLElement, transform: string) {
   if (thumb.style.transform === transform) return;
-  const from = thumb.style.transform && getComputedStyle(thumb).transform;
-  cancel(thumb);
   thumb.style.transform = transform;
-  if (from) play(thumb, [{ transform: from }, { transform }], M.move);
 }
 
 /** Swap widths in one layout pass. Translate neighbours only, never scale the text. */
@@ -64,6 +61,12 @@ export function journalMotion(main: HTMLElement) {
     const at = kind === 'slide' ? undefined : box(page, date);
     const live = page.classList.contains('jr-month') !== (view === 'month');
     const scroll = live ? [] : [...page.querySelectorAll('.jr-day-body')].map(col => col.scrollTop);
+    // Query running effects together before inserting the picture or changing
+    // the grid. getAnimations() synchronously resolves pending style changes.
+    const targets: Element[] = [page, title];
+    if (live) targets.push(...main.querySelectorAll(':scope > .jr-sheet[hidden]'));
+    const animations = targets.flatMap(el => el.getAnimations());
+    for (const animation of animations) animation.cancel();
     const old = ghosts();
     for (const ghost of old) {
       if (kind !== 'slide' || ghost.dataset.slide !== String(dir) || ghost !== old[old.length - 1]) ghost.remove();
@@ -73,17 +76,14 @@ export function journalMotion(main: HTMLElement) {
     if (!live) {
       ghost.style.transformOrigin = transformOrigin;
       const columns = ghost.querySelectorAll('.jr-day-body');
-      scroll.forEach((top, i) => { columns[i].scrollTop = top; });
+      scroll.forEach((top, i) => { if (top) columns[i].scrollTop = top; });
       if (kind === 'slide') ghost.dataset.slide = String(dir);
-      cancel(page);
     }
     return function after() {
       const next = sheet();
       if (!next) { if (!live) ghost.remove(); return; }
       stay(next);
-      cancel(next);
       if (live) {
-        cancel(page);
         page.classList.add('jr-leaving');
         page.inert = true;
       }
@@ -109,7 +109,6 @@ export function journalMotion(main: HTMLElement) {
           fade.onfinish = () => { stay(page); cancel(page); };
         } else leave(ghost, outgoing, exit);
       }
-      cancel(title);
       const start = kind === 'slide' ? `translateX(calc(var(--jr-u) * ${dir * 18}))` :
         `scale(${dir > 0 ? .9 : 1.1})`;
       play(title, [{ transform: start }, { transform: 'none' }], kind === 'slide' ? M.page : M.zoom);

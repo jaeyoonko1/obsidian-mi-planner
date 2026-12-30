@@ -167,10 +167,9 @@ export function mountTable(block, table, host) {
     const field = fieldAt(pos);
     if (!field) return;
     internal = true;
-    field.focus();
+    field.focus({ preventScroll: true });
     field.select();
     internal = false;
-    field.closest("td, th")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   function save(replay) {

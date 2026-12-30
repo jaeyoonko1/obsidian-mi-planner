@@ -141,7 +141,7 @@ export function mountNoteExcel(block, host) {
     anchor = start;
     active.tabIndex = 0;
     paintSelection();
-    if (focus) active.focus();
+    if (focus) active.focus({ preventScroll: true });
   }
 
   function paintSelection() {
@@ -417,7 +417,7 @@ export function mountNoteExcel(block, host) {
     });
     field = input;
     cell.append(input);
-    input.focus();
+    input.focus({ preventScroll: true });
     input.select();
     if (replacement !== undefined) input.setRangeText(replacement, 0, input.value.length, "end");
   }

@@ -59,8 +59,11 @@ test('마우스 완료 뒤 연속 되돌리기와 찾기, 일반 노트의 기�
     await p.keyboard.type('abc');
     await p.keyboard.press('Control+z');
     await expect(field).not.toHaveValue('abc');
-    await p.keyboard.press('Control+k');
+    await palette(p);
+    await expect(input(p)).toHaveCount(1);
+    await p.keyboard.press('Escape');
     await expect(input(p)).toHaveCount(0);
+    await expect(field).toBeFocused();
     await p.evaluate(async () => {
       const {workspace,vault} = window.app!;
       await workspace.getLeaf('tab').openFile(vault.getFileByPath('일반.md')!,{active:true,state:{mode:'source'}});

@@ -4,7 +4,7 @@ import type { Context, Issue } from '../contract';
 import { addDays, dDay } from '../core/dates';
 import { parseTaskTokens } from '../core/journal/promote';
 import { ISSUE_MARK_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
-import { todayBucket, todayGroups, type TodayBucket } from '../core/today';
+import { todayBucket, todayCounts, todayGroups, todaySummary, type TodayBucket } from '../core/today';
 import { ring } from '../ui/ring';
 import { issueTone } from '../ui/tones';
 import { M, motionOff, play } from '../ui/spring';
@@ -13,7 +13,6 @@ import { offerUndo } from './structure/dialogs';
 import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, dayName, shortDate } from './today';
 import { command, showMenu } from '../ui/menu';
 import { bindIssueMenu, issueMenu } from './issueMenu';
-import { todayPlan } from './statusbar';
 
 const titles = { late:'지남', today:'오늘', week:'이번 주', next:'다음 주', later:'나중에' };
 const buckets = Object.keys(titles) as TodayBucket[];
@@ -141,8 +140,8 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     }
     const issues = leaving.size ? all.map(i => leaving.get(i.id) ?? i) : all;
     const groups = todayGroups(issues,ctx.today,ctx.me,scope,completed);
-    const planned = todayPlan(ctx);
-    scopeButton.title = `오늘 계획 ${planned.length} · 남음 ${planned.filter(i => i.status !== 'done').length}`;
+    const summary = todaySummary(todayCounts(all, ctx.today));
+    scopeButton.title = summary;
     const keep = new Set<string>();
     const label = (scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
     const caption = scopeButton.querySelector('span')!;
@@ -153,7 +152,8 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       const held = editing?.parentElement === grid;
       const collapsed = key === 'later' && !later && !held;
       section.hidden = key !== 'today' && !group.length && !held;
-      head.title = `${titles[key]} ${group.length}개`;
+      if (key === 'today') head.querySelector('span')!.textContent = summary;
+      head.title = key === 'today' ? summary : `${titles[key]} ${group.length}개`;
       if (collapse) collapse.hidden = collapsed;
       const cut = key === 'late' && !more && group.length > 5;
       if (expand) {
@@ -318,9 +318,9 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
         const base = byDay && current.planned > ctx.today ? current.planned : ctx.today;
         const next = addDays(base,1);
         if (current.planned === next) return ctx.notify('이미 내일로 잡혀 있어요');
-        const message = base !== ctx.today ? `${shortDate(next)}로 미뤘어요. 마감일은 그대로예요` :
+        const message = base !== ctx.today ? `${shortDate(next)}로 미뤘어요. 납기는 그대로예요` :
           (current.planned || current.due) > next || !current.planned && !current.due ? '내일 하기로 했어요' :
-          current.due && current.due < next ? '내일로 미뤘어요. 마감일은 그대로예요' : '내일로 미뤘어요';
+          current.due && current.due < next ? '내일로 미뤘어요. 납기는 그대로예요' : '내일로 미뤘어요';
         const order = rows();
         const index = order.indexOf(row);
         const neighbor = order[index+1] ?? order[index-1];

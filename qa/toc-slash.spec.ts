@@ -107,12 +107,16 @@ for (const theme of ['light','dark']) test('WP-43 노트 목차와 / 명령 · '
     await type('표 위치','/');
     await p.keyboard.insertText('표');
     await expect(menu.getByRole('option',{name:'표',exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(menu.getByRole('option',{name:'Excel 표',exact:true})).toHaveAttribute('data-command','excel');
     await screenshot('slash');
     await p.keyboard.press('Enter');
-    await expect(pane.locator('[data-excel-slot] table').first()).toBeVisible();
+    await expect(pane.locator('.note-table textarea').first()).toBeVisible();
+    await expect.poll(() => readFile(file,'utf8')).toContain('| --- |');
+    expect(await readFile(file,'utf8')).not.toContain('mi-excel-table');
     await expect.poll(async () => { try { return JSON.parse(await readFile(settings,'utf8')).slashRecent?.[0]; } catch { return null; } }).toBe('table');
     await type('다음 명령','/');
     await expect(menu.locator('.mi-slash-group').first()).toHaveText('최근');
+    await expect(menu.getByRole('option')).toHaveCount(19);
     await expect(menu.getByRole('option').first()).toHaveAttribute('data-command','table');
     await p.keyboard.press('ArrowUp');
     await expect(menu.getByRole('option').last()).toHaveAttribute('aria-selected','true');
@@ -120,6 +124,11 @@ for (const theme of ['light','dark']) test('WP-43 노트 목차와 / 명령 · '
     await p.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await expect(row('다음 명령')).toContainText('/');
+    await p.keyboard.insertText('엑셀');
+    await expect(menu.getByRole('option',{name:'Excel 표',exact:true})).toHaveAttribute('aria-selected','true');
+    await p.keyboard.press('Enter');
+    await expect(pane.locator('[data-excel-slot] [data-excel-id] table').first()).toBeVisible();
+    await expect.poll(() => readFile(file,'utf8')).toContain('mi-excel-table');
     await scroll.evaluate(el => { el.scrollTop = 0; });
     await screenshot('toc');
     await p.evaluate(async path => {

@@ -1,3 +1,4 @@
+import { placeUndo } from '../../ui/noticeLayout';
 import { bindTopLayerMotion } from '../../ui/motion';
 import type { Context, Data, Issue, Level } from "../../contract";
 import { LEVEL_COLORS, LEVEL_ICONS } from "../../core/structure/definitions";
@@ -17,6 +18,7 @@ export function offerUndo(root: HTMLElement, ctx: Context, message: string): voi
   toast.popover = "manual";
   root.append(toast);
   if (toast.isConnected) toast.showPopover();
+  placeUndo(toast);
   const close = () => {
     unsubscribe();
     clearTimeout(timer);

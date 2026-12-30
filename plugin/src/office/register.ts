@@ -1,3 +1,5 @@
+import { navigateHistory } from '../ui/shortcutHelp';
+import { routePaletteKey } from '../editor/keys';
 import { miNotice } from '../ui/notice';
 import { editorInfoField, editorLivePreviewField, FuzzySuggestModal, MarkdownRenderChild,
   type Plugin, type TFile } from 'obsidian';
@@ -66,7 +68,8 @@ export function installOffice(plugin: Plugin, context: Context) {
   plugin.registerView(type, leaf => {
     // Obsidian's view factory is synchronous. esbuild leaves this initializer lazy in main.js.
     const { PptxView } = require('./view/PptxView') as typeof import('./view/PptxView');
-    const view = new PptxView(leaf);
+    const view = new PptxView(leaf,event => navigateHistory(app,event) ||
+      ((event.code==='KeyK' || event.key.toLowerCase()==='k') && routePaletteKey(event,context)));
     views.add(view);
     view.register(() => { void view.closeDeck().finally(() => views.delete(view)); });
     return view;

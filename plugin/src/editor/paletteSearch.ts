@@ -68,6 +68,19 @@ export function loadPaletteBodies(data:Data): Promise<Bodies> {
 const order = ['노트','기록','이슈','Step','명령'] as const;
 interface Candidate { group:typeof order[number]; key:string; title?:string; haystack:string; path?:string }
 
+const initials = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const titleKeys = new WeakMap<Candidate,{compact:string; initial:string}>();
+function titleMatches(item:Candidate, query:string) {
+  if (!item.title || !query) return false;
+  let keys = titleKeys.get(item);
+  if (!keys) {
+    const compact = norm(item.title).replace(/\s/g,'');
+    const initial = compact.replace(/[가-힣]/g,ch=>initials[Math.floor((ch.charCodeAt(0)-0xac00)/588)]);
+    titleKeys.set(item,keys={compact,initial});
+  }
+  return keys.compact.includes(query) || keys.initial.includes(query);
+}
+
 export function orderedGroups<T extends Candidate>(pages:PalettePage<T>[]) {
   return pages.sort((a,b)=>Number(b.numberQuery)-Number(a.numberQuery) || Number(b.first)-Number(a.first) || order.indexOf(a.group)-order.indexOf(b.group));
 }
@@ -79,6 +92,7 @@ export class PalettePage<T extends Candidate> {
   readonly first: boolean;
   readonly numberQuery:boolean;
   private terms: {text:string; folded:string}[];
+  private compact: string;
   private cursor = 0;
   private verification?: Generator<(T & {hit:BodyHit}) | undefined>;
 
@@ -87,9 +101,10 @@ export class PalettePage<T extends Candidate> {
     this.visible = limit;
     this.group = entries[0].group;
     const text = norm(query.trim());
+    this.compact = text.replace(/\s/g,'');
     this.terms = text.split(/\s+/).filter(Boolean).map(text=>({text,folded:fold(text)}));
     this.exact = text ? entries.find(e=>norm(e.key)===text ||
-      (e.group==='노트' && !!e.title && norm(e.title)===text) ||
+      (!!e.title && norm(e.title)===text) ||
       (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text))) : undefined;
     // A typed ID prefix asks for that kind before notes that mention it.
     this.numberQuery = this.group==='이슈' && /^t-\d/.test(text);
@@ -101,7 +116,7 @@ export class PalettePage<T extends Candidate> {
   advance(bodies?:Bodies, deadline=Infinity): boolean {
     while (this.rows.length<=this.visible && this.cursor<this.entries.length) {
       const item = this.entries[this.cursor++];
-      if (item!==this.exact && this.terms.every(t=>item.haystack.includes(t.text))) this.rows.push(item);
+      if (item!==this.exact && (this.terms.every(t=>item.haystack.includes(t.text)) || titleMatches(item,this.compact))) this.rows.push(item);
     }
     if (!bodies) return false;
     this.verification ??= this.verify(bodies);
@@ -120,7 +135,7 @@ export class PalettePage<T extends Candidate> {
       if (!body || !body.folded || !body.raw || item===this.exact) continue;
       const {raw,folded,html} = body;
       const missing = this.terms.filter(t=>!item.haystack.includes(t.text));
-      if (!missing.length || !missing.every(t=>t.folded && folded.includes(t.folded))) continue;
+      if (!missing.length || titleMatches(item,this.compact) || !missing.every(t=>t.folded && folded.includes(t.folded))) continue;
       let hit:BodyHit | undefined;
       for (const term of missing) {
         const first = findBody(raw,term.text,false,html)[0];

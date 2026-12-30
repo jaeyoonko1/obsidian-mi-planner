@@ -63,6 +63,17 @@ test('Task Q · hidden virtual navigator follows files, respects collapse and re
   await page.evaluate(()=>(window as any).sync());
   assert.equal(await current.getAttribute('data-node'),'MI/노트/부모/하위');
   assert.deepEqual(await page.evaluate(()=>(window as any).saved),[[]]);
+  const add = current.locator('..').locator('.mi-tree-add');
+  await page.mouse.move(1,1);
+  await page.locator('input').focus();
+  const paint = () => add.evaluate(el=>[getComputedStyle(el).opacity,getComputedStyle(el).color]);
+  const [opacity, ink] = await paint();
+  assert.equal(opacity,'0');
+  await current.hover();
+  assert.deepEqual(await paint(),['1',ink]);
+  await add.focus();
+  await page.mouse.move(1,1);
+  assert.deepEqual(await paint(),['1',ink]);
   await page.evaluate(()=>{const w=window as any;w.current='2026-12-15';w.sync();});
   assert.equal(await current.count(),0);
   await page.locator('[data-toggle=journals]').click();
@@ -78,7 +89,8 @@ test('Explorer files share the tree zones, restrictions, dialog and keyboard foc
       tree:{files:new Set(['MI/노트/나.pdf']),folders:new Set()}, plans:new Map(), issues:new Map(),
       journals:new Map(), read:async()=>'', state:(_:string,v:unknown)=>v, listBoardIds:async()=>[] };
     await (window as any).ui.renderNavigator(document.querySelector('#side'), {
-      selection:{}, data, filePath:(file:File)=>file.name, notify:(text:string)=>notices.push(text)
+      selection:{}, data, filePath:(file:File)=>file.name, notify:(text:string)=>notices.push(text),
+      action:(name:string)=>((window as any).actions ??= []).push(name)
     }, 'today');
     const [note,pdf] = document.querySelectorAll<HTMLElement>('[data-node]');
     const transfer = new DataTransfer();
@@ -101,6 +113,38 @@ test('Explorer files share the tree zones, restrictions, dialog and keyboard foc
   await page.waitForSelector('.mi-file-drop',{state:'detached'});
   await page.waitForSelector('[data-node]:focus');
   assert.equal(await page.locator('[data-node].on').count(),0);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  await page.evaluate(()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',
+    {key:'z',ctrlKey:true,isComposing:true,bubbles:true})));
+  assert.deepEqual(await page.evaluate(()=>(window as any).actions),['undo','redo']);
+});
+
+test('a quick drop on a note at the scroll edge keeps the indicated child placement', async t => {
+  const page = await fixture(t, 'src/views/navigator.ts');
+  await page.addStyleTag({content:'#lbody { height:160px; overflow:auto } .nv, .tr { display:block; height:24px } .mi-tree-line {height:24px}'});
+  const result = await page.evaluate(async () => {
+    const side = document.querySelector<HTMLElement>('#side')!;
+    const notes = new Map(Array.from({length:20}, (_,i) => {
+      const id = 'N-' + i;
+      return [id,{id,title:id,path:'MI/노트/'+id+'.md',order:i}];
+    }));
+    const data = {notes, plans:new Map(),issues:new Map(),journals:new Map(),state:(_:string,v:unknown)=>v,
+      read:async()=>'',listBoardIds:async()=>[],tree:{files:new Set(),folders:new Set()}};
+    await (window as any).ui.renderNavigator(side,{selection:{},data,filePath:(file:File)=>file.name},'today');
+    const target = side.querySelectorAll<HTMLElement>('[data-node]')[3];
+    const body = side.querySelector<HTMLElement>('#lbody')!;
+    body.scrollTop = target.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['test'],'자료.htm'));
+    const clientY = target.getBoundingClientRect().top + 12;
+    const drag = (type:string) => target.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:transfer,clientY}));
+    drag('dragover');
+    const inside = target.classList.contains('drop-in');
+    drag('drop');
+    return [inside,document.querySelector('dialog')?.textContent?.includes('아래에 넣어요')];
+  });
+  assert.deepEqual(result,[true,true]);
 });
 
 test('page motion snapshots only visible rows, accepts input immediately and retires interrupted pictures', async t => {
@@ -172,10 +216,10 @@ test('navigator keeps menu order, product colours and virtual note positions acr
     const rows = page.locator('[data-node]');
     assert.ok(await rows.count() < 100);
     await rows.first().press('End');
-    assert.equal(await page.locator('[data-node]:focus .lb').textContent(), '499');
-    assert.ok(Math.abs((await rows.last().boundingBox())!.height - pitch) < .02);
+    await page.waitForFunction(text => document.querySelector('[data-node]:focus .lb')?.textContent === text, '499', {timeout:3000});
+    assert.ok(Math.abs(await page.evaluate(() => [...document.querySelectorAll('[data-node]')].at(-1)!.getBoundingClientRect().height) - pitch) < .02);
     await rows.last().press('Home');
-    assert.equal(await page.locator('[data-node]:focus .lb').textContent(), '0');
+    await page.waitForFunction(text => document.querySelector('[data-node]:focus .lb')?.textContent === text, '0', {timeout:3000});
   }
 });
 
@@ -204,4 +248,61 @@ test('Task Q · PPT choices follow keyboard order and exclude children in a jour
   assert.equal(await choices.count(),2);
   await page.keyboard.press('Enter');
   await page.waitForFunction(()=>(window as any).result==='link');
+});
+
+test('journal months keep seven dates, the active day and remembered folds', async t => {
+  const page = await fixture(t,'src/views/navigator.ts');
+  await page.evaluate(async () => {
+    const w = window as any, side = document.querySelector('#side');
+    const dates = Array.from({length:12},(_,i)=>'2026-12-'+(10+i)).concat('2026-11-01','2026-11-02');
+    const data = {notes:new Map(),plans:new Map(),issues:new Map(),journals:new Map(dates.map(d=>[d,d])),
+      state:(key:string,v:unknown)=>w[key]??v,remember:async (key:string,v:unknown)=>w[key]=v,read:async()=>'',listBoardIds:async()=>[]};
+    w.mount=()=>w.ui.renderNavigator(side,{today:'2026-12-21',selection:{},data,activeTreeItem:()=>w.currentDate??'2026-11-01'},'today');
+    await w.mount();
+  });
+  assert.equal(await page.locator('.mi-journals [data-date]').count(),8);
+  assert.equal(await page.locator('[data-date="2026-11-01"][aria-current=page]').count(),1);
+  await page.getByText('더 보기',{exact:true}).click();
+  assert.equal(await page.locator('.mi-journals [data-date]').count(),13);
+  await page.locator('[data-month="2026-12"]').click();
+  await page.evaluate(()=>(window as any).mount());
+  assert.equal(await page.locator('.mi-journals [data-date]').count(),1);
+  await page.evaluate(()=>{
+    const w = window as any;
+    w.currentDate='2026-12-22';
+    w.ui.updateNavigator(document.querySelector('#side'),new Set());
+  });
+  assert.equal(await page.locator('[data-date="2026-12-22"][aria-current=page]').count(),1);
+});
+
+test('opening a created page focuses the first editable line after it mounts', async t => {
+  const page = await fixture(t,'src/views/pageDialog.ts');
+  const focus = await page.evaluate(async()=>{
+    const w = window as any;
+    const ctx = {data:{},open:()=>{document.body.insertAdjacentHTML('beforeend',
+      '<div class="mi-note" data-note-id="N-1"><div class="le" contenteditable="true"><div class="le-t"><br></div></div></div>');}};
+    await w.ui.focusCreatedNote(document.querySelector('.mi-root'),ctx,'N-1');
+    return document.activeElement?.className;
+  });
+  assert.equal(focus,'le');
+});
+
+test('second request reuses the open dialog', async t => {
+  const page = await fixture(t,'src/views/pageDialog.ts');
+  await page.evaluate(async () => {
+    const w = window as any;
+    document.querySelector('main')!.classList.add('mi-host-content');
+    document.querySelector('aside')!.classList.add('mi-root');
+    document.querySelector('aside')!.setAttribute('style','height:400px');
+    const data = {notes:new Map(),issues:new Map(),plans:new Map(),read:async()=>null,state:(_:string,v:unknown)=>v};
+    w.requestPage=()=>w.ui.showNewPage({today:'2026-12-21',data,notify:console.error});
+    w.requestPage(); w.requestPage();
+  });
+  await page.locator('dialog[open]').first().waitFor();
+  assert.equal(await page.locator('dialog[open]').count(),1);
+  await page.locator('[name=title]').fill('draft');
+  await page.locator('[data-close]').first().focus();
+  await page.evaluate(()=>(window as any).requestPage());
+  assert.equal(await page.locator('[name=title]:focus').inputValue(),'draft');
+  assert.equal(await page.locator('dialog[open]').count(),1);
 });

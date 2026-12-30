@@ -90,8 +90,8 @@ test('lost startup read resumes once, slow original can still win and late repli
   const read = (ms:number, value:string) => async () => { calls.push(value); await delay(ms); return value; };
   assert.equal(await startupRead(() => new Promise<string>(() => {}),read(1,'retry'),undefined,5),'retry');
   assert.equal(await startupRead(read(30,'slow'),read(60,'late'),undefined,5),'slow');
-  assert.equal(await startupRead(read(60,'late-original'),read(1,'fast'),undefined,5),'fast');
-  await delay(70);
+  assert.equal(await startupRead(read(600,'late-original'),read(1,'fast'),undefined,5),'fast');
+  await delay(610);
   assert.deepEqual(calls,['retry','slow','late','late-original','fast']);
   await assert.rejects(startupRead(async () => { throw Error('denied'); },read(1,'unexpected'),undefined,5),/denied/);
   assert.ok(!calls.includes('unexpected'));

@@ -16,8 +16,10 @@ export function plannedTasks<T extends Pick<Issue, 'id' | 'planned'>>(issues: It
   return [...issues].filter(issue => issue.planned === date && !linked.has(issue.id));
 }
 
-export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, linked: Set<string>) {
-  const html = plannedTasks(ctx.data.issues.values(), date, linked).map(issue => {
+const rendered = new WeakMap<HTMLElement, string>();
+
+export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, linked: Set<string>, issues: Issue[]) {
+  const html = plannedTasks(issues, date, linked).map(issue => {
     const done = issue.status === 'done';
     const title = escapeHTML(issue.title);
     const mark = issue.mark === 'star' ? '<span title="중요" class="jr-star">★</span>' :
@@ -26,7 +28,10 @@ export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, link
       <button type="button" data-jr-check data-tooltip-position="left" aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
       <button type="button" data-jr-inspect>${title}${mark}</button></div>`;
   }).join('');
-  if (host.innerHTML !== html) host.innerHTML = html;
+  // SVG and boolean attributes do not round-trip through innerHTML verbatim.
+  if (rendered.get(host) === html) return;
+  rendered.set(host, html);
+  host.innerHTML = html;
   host.hidden = !html;
 }
 

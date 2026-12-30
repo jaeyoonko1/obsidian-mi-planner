@@ -1,13 +1,16 @@
+import { placeUndo } from '../ui/noticeLayout';
 
+import { bindFilterEscape } from './filterEscape';
+import { routePaletteKey } from '../editor/keys';
 import { pushScope } from '../util/keyScope';
 import * as obsidian from 'obsidian';
-import type { RecordFields, Render, Step } from '../contract';
+import type { Issue, RecordFields, Render, Step } from '../contract';
 import { dDay, isDateKey } from '../core/dates';
 import { isStage } from '../core/model';
 import { stepRisk, type StepRisk } from '../core/plan/risk';
 import { splitDocument } from '../data/markdown';
 import { dialog, escapeHtml as h, hydrateIcons, icon, message } from '../import/dialog';
-import { openImport } from '../import/importModal';
+import { emptyProduct, openImport } from '../import/importModal';
 import { stages } from '../import/mapping';
 import { openPack } from '../pack/packModal';
 
@@ -64,6 +67,16 @@ function stateFor(data: object, id: string, saved: () => { filter?: Filter; quer
 
 export const renderPlan: Render = (host, ctx, ref) => {
   const initial = ctx.data.plans.get(ref);
+  if (!initial && !ref) {
+    emptyProduct(host, ctx);
+    function updateEmpty() {
+      if (!ctx.data.plans.size || !host.querySelector('[data-empty-product]')) return;
+      host.innerHTML = '<div class="empty"><button type="button" class="btn">제품 열기</button></div>';
+      host.querySelector('button')!.onclick = () => ctx.open('plan');
+    }
+    updateEmpty();
+    return ctx.data.subscribe(updateEmpty);
+  }
   if (!initial) {
     host.innerHTML = '<div class="empty">Plan을 찾을 수 없어요. 제품 목록에서 다시 여세요.</div>';
     return;
@@ -73,7 +86,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
   let shown: ViewRow[] = [];
   let locations = new Map<string, number>();
   let positions = new Map<string, number>();
-  let issues = new Map<string, { all: number; open: number }>();
+  let issues = new Map<string, { all: Issue[]; open: number }>();
   let risks = new Map<string, StepRisk>();
   let parent = new Map<string, string>();
   let editor: Editor | undefined;
@@ -167,11 +180,86 @@ export const renderPlan: Render = (host, ctx, ref) => {
     issues = new Map();
     for (const issue of ctx.data.issues.values()) {
       if (!issue.step) continue;
-      const count = issues.get(issue.step) ?? { all: 0, open: 0 };
-      count.all++;
+      const count = issues.get(issue.step) ?? { all: [], open: 0 };
+      count.all.push(issue);
       if (issue.status !== 'done') count.open++;
       issues.set(issue.step, count);
     }
+  }
+
+  function stepIssues(step: Step, actions = false) {
+    const linked = issues.get(step.id)?.all ?? [];
+    const inspect = (id: string) => {
+      if (signal.aborted) return;
+      ctx.select({ issue: id });
+      ctx.open('inspector', id);
+    };
+    if (!actions && linked.length === 1) return inspect(linked[0].id);
+    const ui = dialog('연결 이슈', 'box', step.code + ' · ' + step.name);
+    const openAfterClose = (id: string) => {
+      // Let the dialog restore grid focus before the inspector takes it.
+      ui.overlay.addEventListener('close', () => inspect(id), { once: true });
+      ui.close();
+    };
+    ui.content.innerHTML = linked.map(issue =>
+      '<button type="button" class="irow" data-linked="' + h(issue.id) + '">' + h(issue.id + ' · ' + issue.title) + '</button>'
+    ).join('') || '<p class="meta">연결된 이슈가 없어요.</p>';
+    ui.footer.innerHTML = '<button type="button" class="btn" data-link>이슈 연결</button>' +
+      '<button type="button" class="btn pri" data-new>새 이슈</button>';
+    ui.content.addEventListener('click', event => {
+      const id = (event.target as HTMLElement).closest<HTMLElement>('[data-linked]')?.dataset.linked;
+      if (id) openAfterClose(id);
+    });
+    ui.footer.addEventListener('click', event => {
+      const button = (event.target as HTMLElement).closest('button');
+      if (!button) return;
+      const link = button.hasAttribute('data-link');
+      const choices = [...ctx.data.issues.values()].filter(issue => !issue.step);
+      const field = link ? '<label class="mrow">미연결 이슈<select required>' + choices.map(issue =>
+        '<option value="' + h(issue.id) + '">' + h(issue.id + ' · ' + issue.title) + '</option>').join('') + '</select></label>'
+        : '<label class="mrow">이슈 제목<input required></label>';
+      ui.footer.replaceChildren();
+      ui.content.innerHTML = '<form>' + field + '<p class="red" role="alert"></p>' +
+        '<button class="btn pri" type="submit">' + (link ? '연결하기' : '만들기') + '</button></form>';
+      const input = ui.content.querySelector<HTMLInputElement | HTMLSelectElement>('input,select')!;
+      const error = ui.content.querySelector('[role=alert]')!;
+      if (link && !choices.length) error.textContent = '연결할 이슈가 없어요. 창을 닫고 새 이슈를 만드세요.';
+      input.focus();
+      ui.content.querySelector('form')!.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (ui.content.inert) return;
+        ui.busy(true);
+        ui.content.inert = true;
+        try {
+          if (!ctx.data.plans.has(ref) || !(await ctx.data.steps(ref)).some(row => row.id === step.id && row.kind === 'mi')) {
+            throw new Error('Step이 바뀌었어요. 표를 다시 여세요.');
+          }
+          const value = input.value.trim();
+          let id: string;
+          if (link) {
+            const issue = ctx.data.issues.get(value);
+            const text = issue && await ctx.data.read(issue.path);
+            const fields = text && splitDocument(text).fields;
+            if (!issue || !text || !fields || fields.mi_id !== value || fields.mi_type !== 'issue' || fields.step) {
+              throw new Error('이슈가 바뀌었어요. 목록을 다시 여세요.');
+            }
+            await ctx.patchIssue(value, { step: step.id }, { path: issue.path, text });
+            id = value;
+          } else {
+            if (!value) throw new Error('이슈 제목을 입력하세요.');
+            id = (await ctx.createIssue({ title: value, step: step.id })).id;
+          }
+          ui.busy(false);
+          openAfterClose(id);
+        } catch (cause) {
+          ui.busy(false);
+          ui.content.inert = false;
+          error.textContent = message(cause);
+          input.focus();
+        }
+      });
+    }, { once: true });
+    ui.content.querySelector('button')?.focus();
   }
 
   function build(): void {
@@ -196,7 +284,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
       const ready = Number(row.stage) >= 5;
       if (current?.group) { current.group.total++; if (ready) current.group.ready++; }
       const risk = risks.get(row.id);
-      const mine = own(row.owner), linked = (issues.get(row.id)?.all ?? 0) > 0;
+      const mine = own(row.owner), linked = (issues.get(row.id)?.all.length ?? 0) > 0;
       const attention = risk === 'warn' || risk === 'bad';
       if (risk === 'warn') warn++;
       if (risk === 'bad') bad++;
@@ -279,7 +367,8 @@ export const renderPlan: Render = (host, ctx, ref) => {
       + cell(5, dots + '<span class="stg ' + risk + '">' + (stages[Number(row.stage) - 1] ?? '미지정') + '</span>')
       + cell(6, own(row.owner) ? '<b>' + h(row.owner) + '</b>' : h(row.owner))
       + cell(7, '<span class="due ' + (risk === 'bad' ? 'over' : risk === 'warn' ? 'today' : '') + '" title="' + h(row.next_lot) + '">' + h(lot(row, ctx.today)) + '</span>')
-      + cell(8, count ? '<button type="button" class="cnt" tabindex="-1" aria-label="열린 이슈 ' + count + '개">' + count + '</button>' : '<span class="meta">—</span>') + '</div>';
+      + cell(8, '<button type="button" class="cnt" tabindex="-1" aria-label="열린 이슈 ' + count + '개">' + count + '</button>'
+        + '<button type="button" class="ib" tabindex="-1" data-step-actions aria-label="이슈 연결 또는 새 이슈" title="이슈 연결 · 새 이슈">+</button>') + '</div>';
   }
 
   // Reuse matching cell layouts on large jumps while retaining actual row IDs and editable markup.
@@ -344,7 +433,8 @@ export const renderPlan: Render = (host, ctx, ref) => {
     const cursor = state.cursor;
     const entry = cursor && shown[locations.get(cursor.id) ?? -1];
     const text = editor ? 'Enter 저장 · Esc 취소' : entry?.group ? 'Space 펼치기·접기'
-      : !entry || !cursor || !canWrite() || failed || ['code', 'iss'].includes(columns[cursor.col][0]) ? ''
+      : entry && cursor?.col === 8 ? 'Enter 연결 이슈 · Shift+Enter 이슈 연결·만들기'
+      : !entry || !cursor || !canWrite() || failed || cursor.col === 0 ? ''
       : cursor.col === 5 ? '1~6 셋업 단계 · Enter/F2 고치기' : 'Enter/F2 고치기 · 바로 입력하면 덮어써요';
     if (hint.textContent !== text) hint.textContent = text;
     const height = rowHeight();
@@ -574,6 +664,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
     toast.innerHTML = '<span>' + h(previous.code + ' ' + label + ' ' + value(previous) + ' → ' + value(next))
       + '</span><button type="button" class="btn" data-a="undo-cell">되돌리기</button>';
     host.append(toast);
+    placeUndo(toast);
     toastTimer = win.setTimeout(clearToast, 4000);
   }
 
@@ -763,6 +854,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
     if (row.group) { toggle(row.step.id); return; }
     const cell = target.closest<HTMLElement>('[data-col]');
     choose(index, Number(cell?.dataset.col ?? 0));
+    if (button && cell?.dataset.col === '8') stepIssues(row.step, button.hasAttribute('data-step-actions'));
     if (button?.dataset.stage) change(row.step.id, { stage: button.dataset.stage });
   }, { signal });
 
@@ -771,6 +863,10 @@ export const renderPlan: Render = (host, ctx, ref) => {
     startEdit();
   }, { signal });
 
+  bindFilterEscape(search, grid, () => {
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    remember();
+  });
   search.addEventListener('input', event => {
     if ((event as InputEvent).isComposing) return;
     if (!commitEditor()) return;
@@ -797,6 +893,9 @@ export const renderPlan: Render = (host, ctx, ref) => {
     const { Scope } = obsidian;
     const scope = new Scope(app.scope);
     let pushed = false;
+    scope.register(null, null, event => {
+      if (event.target === grid && routePaletteKey(event, ctx)) return false;
+    });
     scope.register([], 'F2', event => {
       if (event.target !== grid || event.isComposing || event.keyCode === 229) return;
       startEdit();
@@ -855,6 +954,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
           || (active === shown.length - 1 && (cursor.col === columns.length - 1 || entry?.group) && !event.shiftKey)) return;
       move(0, event.shiftKey ? -1 : 1, true);
     } else if (key === ' ' && entry?.group) toggle(entry.step.id);
+    else if (key === 'Enter' && entry && !entry.group && cursor?.col === 8) stepIssues(entry.step, event.shiftKey);
     else if (key === 'Enter' || key === 'F2') startEdit();
     else if (/^[1-6]$/.test(key) && entry && !entry.group && cursor?.col === 5) change(entry.step.id, { stage: key });
     else if (key.length === 1 && key !== ' ') startEdit(key);

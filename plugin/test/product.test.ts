@@ -8,7 +8,7 @@ import { Plans } from '../src/data/plans';
 import type { Store } from '../src/data/store';
 import { parseTsv } from '../src/import/clipboard';
 import { detectHeader, guessColumns } from '../src/import/headers';
-import { mapRows, previewImport } from '../src/import/mapping';
+import { defaultRule, mapRows, previewImport } from '../src/import/mapping';
 import { crc32, readZip, safeSegment, writeZip } from '../src/import/zip';
 import { excelDate, type Sheet } from '../src/import/xlsx';
 import { buildPack, packLogPath, packWrites, previewPack, unpack } from '../src/pack/pack';
@@ -26,6 +26,36 @@ function step(code: string, fields: Partial<Step> = {}): Step {
 function sheet(rows: string[][]): Sheet {
   return { name: '합성 Plan', rows, rowNumbers: rows.map((_, index) => index + 1) };
 }
+
+test('loop1 D5 maps Korean process sheets with only a product name', () => {
+  const input = sheet([['Step', '공정명', '장비', 'PPID', '담당자', '비고'], ['001', '검사', 'A', 'B', '합성', '확인']]);
+  const columns = guessColumns(input.rows[0]);
+  assert.deepEqual(columns, { code: 0, name: 1, tool: 2, ppid: 3, owner: 4, note: 5 });
+  const rows = mapRows(input, 0, columns, '제품 A', defaultRule(columns));
+  assert.equal(rows[0].plan, input.name);
+  const preview = previewImport(rows, []);
+  assert.equal(preview.affected, 1);
+  assert.equal(preview.rows[0].kind, 'mi');
+  assert.equal(preview.rows[0].owner, '합성');
+  assert.equal(defaultRule({ method: 0 }), 'method');
+});
+
+test('loop1 D5 accepts every Step header variant and keeps explicit Plan and group columns', () => {
+  for (const [field, variants] of Object.entries({
+    code: ['Step', '스텝', 'Step No', '공정번호'], name: ['공정명', '공정', 'Step명', '이름'],
+    tool: ['장비', '설비'], owner: ['담당자', '담당', 'Owner'], ppid: ['PPID', 'Recipe', '레시피'],
+    note: ['비고', '메모', 'Remark'],
+  })) for (const label of variants) assert.deepEqual(guessColumns([label]), { [field]: 0 }, label);
+  assert.deepEqual(guessColumns(['공정명', '공정 묶음', '공정 Plan', 'Step']), { name: 0, group: 1, plan: 2, code: 3 });
+});
+
+test('loop1 D5 automatic owners apply to new rows without replacing existing assignments', () => {
+  const input = sheet([['Step', '담당자'], ['01', ''], ['02', '합성 신규']]);
+  const rows = mapRows(input, 0, guessColumns(input.rows[0]), '제품 A', 'all-mi');
+  const preview = previewImport(rows, [step('01')], { preserveOwner: true });
+  assert.deepEqual(preview.rows.map(row => row.owner), ['합성 담당', '합성 신규']);
+  assert.equal(previewImport(rows, [step('01')]).rows[0].owner, '');
+});
 
 test('Excel header aliases, carry-forward and first row of a new product', () => {
   const input = sheet([

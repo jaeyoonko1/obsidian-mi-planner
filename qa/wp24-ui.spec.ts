@@ -99,7 +99,7 @@ test('WP-24 주말 숨김은 충돌 초안을 보존하고 저장 후 주말 버
     expect(await readFile(file, 'utf8')).toBe(outside);
 
     await page.clock.resume();
-    await panel.getByRole('button', { name: '내 것으로', exact: true }).click();
+    await panel.getByRole('button', { name: '내 글로 저장', exact: true }).click();
     await expect.poll(() => readFile(file, 'utf8')).toContain('합성 주말 초안');
     await text.locator('.le-t').first().click();
     await page.keyboard.press('Control+End');
@@ -152,8 +152,10 @@ async function toastLayout(toast: Locator) {
       lines,
       panelWidth: Math.round(split.width),
       textWidth: Math.round(text.getBoundingClientRect().width),
-      actionWidth: Math.round(action.width),
-      insidePanel: box.left >= split.left - 1 && box.right <= split.right + 1,
+      actionWidth: button.offsetWidth,
+      centered: Math.abs((box.left + box.right) / 2 - innerWidth / 2) <= 1,
+      fitsPanelWidth: box.width <= split.width,
+      aboveStatus: box.bottom <= document.querySelector('.status-bar')!.getBoundingClientRect().top,
       actionInside: action.left >= box.left && action.right <= box.right &&
         action.top >= box.top && action.bottom <= box.bottom &&
         button.contains(document.elementFromPoint(action.x + action.width / 2, action.y + action.height / 2)),
@@ -191,17 +193,17 @@ test('WP-24 상세 저장 토스트는 300px 패널에서 문구와 되돌리기
       await expect(toast).toBeVisible();
       const short = await toastLayout(toast);
       console.log('WP-24 short toast', width, short);
-      expect(short).toMatchObject({ panelWidth: 300, lines: 1, insidePanel: true, actionInside: true });
+      expect(short).toMatchObject({ panelWidth: 300, lines: 1, centered: true, fitsPanelWidth: true, aboveStatus: true, actionInside: true });
       await expect.poll(() => readFile(path, 'utf8')).toMatch(/due: ["']?2026-12-18/);
 
-      // Use the calendar move copy in the same right-panel layout to exercise wrapping.
+      // The shared stack is centered above the status bar. Keep the inspector's wrapping budget.
       await toast.locator(':scope > span').evaluate(element => {
-        element.textContent = 'T-0512 계획 12/14 → 12/17 · 줄도 옮김 · 납기 그대로';
+        element.textContent = 'T-0512 할 날 12/14 → 12/17 · 줄도 옮김 · 납기 그대로';
       });
       const long = await toastLayout(toast);
       console.log('WP-24 long toast', width, long);
       expect(long.lines).toBeGreaterThan(1);
-      expect(long).toMatchObject({ actionWidth: short.actionWidth, insidePanel: true, actionInside: true });
+      expect(long).toMatchObject({ actionWidth: short.actionWidth, centered: true, fitsPanelWidth: true, aboveStatus: true, actionInside: true });
       const undo = toast.getByRole('button', { name: '되돌리기' });
       await undo.click({ trial: true });
       await undo.press('Enter');

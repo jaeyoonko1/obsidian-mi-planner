@@ -75,8 +75,7 @@ export function mountJournalList({ head, list, view, ctx, signal, flush, report 
     if (a === 'settings') ctx.action('settings');
     if (a === 'plans') {
       const product = steps.find(({step}) => step.owner === ctx.me)?.plan ?? ctx.data.plans.values().next().value;
-      if (product) ctx.open('plan', product.id);
-      else ctx.notify('열 수 있는 제품이 없어요. 제품을 먼저 가져오세요.');
+      ctx.open('plan', product?.id);
     }
     if (step && plan && button.classList.contains('today-step')) {
       ctx.select({ step, plan });

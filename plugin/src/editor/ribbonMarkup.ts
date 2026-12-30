@@ -32,7 +32,9 @@ const styles = '<div class="stylegrid">'+styleButtons+'</div>'+button('styles','
 export const taskButtons = big('promote','up','할일로')+col(small('star','star'),small('urgent','bang'));
 const home = group('클립보드',clipboard)+group('글꼴',font,'fontgrp')+group('단락',paragraph)+group('스타일',styles)+
   group('할일',taskButtons,'opt')+'<button type="button" data-more class="rb more" title="할일" aria-label="할일 도구">•••</button>';
-const insert = group('표 · 배치',big('table','table')+big('chart','chart')+big('columns','cols'))+
+const plainTable = '<button type="button" class="rb big" data-plain-table aria-label="일반 표">'+
+  glyph('table')+'<span class="lbl">일반 표</span></button>';
+const insert = group('표 · 배치',plainTable+big('table','table')+big('chart','chart')+big('columns','cols'))+
   group('개체',big('image','img')+big('link','link')+big('html','code'))+group('MI',big('child','file')+big('step','box'));
 const table = group('행 · 열',col(small('row-above','rowin',true),small('row-below','rowin',true))+
   col(small('col-left','colin',true),small('col-right','colin',true))+big('delete','del'))+
@@ -45,7 +47,7 @@ const labels = {home:'홈',insert:'삽입',table:'표',view:'보기'};
 const ids = Object.keys(panes) as (keyof typeof panes)[];
 const barGroup = (name:string, ...commands:RibbonId[]) =>
   '<div class="jr-tool-group"><span>'+name+'</span>'+commands.map(id => button(id)).join('')+'</div>';
-const tableChoices = button('table')+'<button type="button" data-cmd="table" data-value="plain">일반 표</button>';
+const tableChoices = '<button type="button" data-cmd="table" data-value="plain">일반 표</button>'+button('table');
 export const barMenus = {
   tables:tableChoices,
   grid:barGroup('행 · 열','row-above','row-below','col-left','col-right','delete')+

@@ -5,6 +5,10 @@ export type Lane = 'none' | 'assignee' | 'product' | 'priority';
 export type Column = { id: string; name: string; statuses: readonly Status[]; wip: number | null };
 export type BoardFile = { v: 1; columns: readonly Column[]; lane: Lane; rank: readonly string[] };
 
+export function cardDragStarted(dx: number, dy: number): boolean {
+  return Math.hypot(dx, dy) >= 4;
+}
+
 const statuses = Object.keys(ISSUE_STATUS_LABELS) as Status[];
 const keys = new Intl.Collator('en', { numeric: true });
 const named = (value: unknown): value is string => typeof value === 'string' && !!value.trim();

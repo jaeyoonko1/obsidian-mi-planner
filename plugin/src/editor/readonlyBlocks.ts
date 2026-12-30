@@ -35,6 +35,7 @@ export function renderReadonly(row: RawRow, interactive = false, withToc = false
       (block.kind === 'code' && /^ {0,3}(?:\x60{3,}|~{3,})mi-excel-chart[ \t]*(?:\r\n?|\n|$)/.test(block.src)))) {
     return '<div class="le-l blk mi-excel" tabindex="-1" data-excel-slot data-row="' + row.id + '"></div>';
   }
+  if (block?.kind === 'hr') return '<div class="le-l blk" data-row="' + row.id + '"><hr></div>';
   let content: string;
   let label: string;
   if (!block) {

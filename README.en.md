@@ -163,7 +163,7 @@ Every screenshot was captured in Obsidian using synthetic DEMO data.
 | :--- | :--- |
 | ![Monthly journal with weekdays across the top and today's entries](design/screens/10-월간가로-다크.png) | ![Monthly journal with weekdays on the left and the day panel open](design/screens/11-월간세로-라이트.png) |
 
-1. **Switch views** — Open **Journal (일지)** in the sidebar and use `일 | 주 | 월` (day, week, month) at the top, or `Alt+1`, `Alt+2`, `Alt+3`. `PageUp` and `PageDown` move by one period. `T` returns to today.
+1. **Switch views** — Open **Journal (일지)** in the sidebar and use `일 | 주 | 월` (day, week, month) at the top, or `Alt+1`, `Alt+2`, `Alt+3`. `PageUp` and `PageDown` move by one period. `T` returns to today. While editing, use `Alt+PageUp` or `Alt+PageDown` to change dates. Cycle line marks with `Ctrl+1`. In notes, `Alt+1` also cycles marks.
 2. **Switch layouts** — In the month view, weekdays start across the top. Press `V` to put them on the left. The journal remembers your choice. Hiding weekends also affects the week view.
 3. **Read and write** — Select a day to open a panel you can type in right away. Double-click to open the day view. `Esc` saves and closes. If saving fails, the draft stays open.
 4. **Make a task** — Right-click a line and choose **할 일로 만들기**, or press `Ctrl+Shift+Enter`.

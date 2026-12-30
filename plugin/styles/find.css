@@ -135,3 +135,9 @@ body .mi-root.mi-palette-panel {
 .mi-root .pal .dot { width:calc(var(--jr-u) * 6); height:calc(var(--jr-u) * 6); margin:0 calc(var(--jr-u) * 5); background:var(--mi-muted); }
 .mi-root .pal .pi.on .dot { background:currentColor; }
 .mi-root .pal .empty { margin:0; padding:calc(var(--jr-u) * 14) calc(var(--jr-u) * 12) calc(var(--jr-u) * 18); color:var(--mi-muted); }
+
+.mi-root .le .le-l.mi-palette-hit,
+.mi-root .le.mi-palette-hit {
+  background-color: var(--mi-sel, var(--background-modifier-hover));
+  transition: none;
+}

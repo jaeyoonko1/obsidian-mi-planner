@@ -69,7 +69,13 @@
   color: var(--mi-meta-fg);
 }
 
-.mi-root .mi-issues tbody tr.sel {
+.mi-root :is(.mi-issues tbody tr, .kb-card, .str, .ir)[data-new-issue] {
+  background-color: var(--mi-sel);
+  transition: none;
+}
+
+.mi-root .mi-issues tbody tr.sel,
+.mi-root .mi-issues tbody tr[aria-current=true] {
   background: var(--mi-sel);
 }
 
@@ -84,6 +90,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Let the comparison and its buttons extend below the edited row. */
+.mi-root .mi-issues tbody td:has(> [data-inline-editor]),
+.mi-root .mi-issues tbody td > [data-inline-editor] {
+  overflow: visible;
 }
 
 .mi-root .mi-issues button:is([data-issue-sort], .mi-issues-key) {

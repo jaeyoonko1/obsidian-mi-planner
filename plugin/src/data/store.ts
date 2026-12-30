@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { App } from 'obsidian';
 import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from '../contract';
-import { todayInSeoul } from '../core/dates';
+import { draftPath } from './drafts';
+import { backupPath } from './backup';
 import { inNoteTree } from '../core/noteTree';
 import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
@@ -237,8 +238,8 @@ export class Store {
     }
   }
 
-  async backup(path: string, text: string, id: string): Promise<void> {
-    const backup = `MI/보관/${todayInSeoul()}/${id}/${path}`;
+  async backup(path: string, text: string, _id: string): Promise<void> {
+    const backup = backupPath(path, folder => !!this.app.vault.getAbstractFileByPath?.(folder) || !!this.app.vault.getFileByPath(folder + '/' + path));
     await this.replace(backup, null, text);
   }
 
@@ -293,6 +294,13 @@ export class Store {
     return this.enqueue(() => this.commitQueued(label, submitted, undefined, undefined, detail));
   }
 
+  async quarantineDrafts(bytes: string) {
+    await this.enqueueState(async () => {
+      await this.backup('drafts.json',bytes,randomUUID());
+      await this.replace(draftPath,bytes,'{}');
+    });
+  }
+
   async saveDraft(label: string, draft: unknown): Promise<void> {
     await this.recordRecovery(randomUUID(), { label, draft });
   }
@@ -333,7 +341,7 @@ export class Store {
     const paths = new Set<string>();
     for (const write of writes) {
       assertVaultPath(write.path);
-      if (write.path === RECOVERY_PATH || write.path.startsWith('MI/보관/')) {
+      if (write.path === draftPath || write.path === RECOVERY_PATH || write.path.startsWith('MI/보관/')) {
         throw new Error(`내부 복구 경로에는 편집 내용을 저장할 수 없어요. (${write.path})`);
       }
       if (paths.has(write.path)) throw new Error(`한 작업에 같은 파일을 두 번 쓸 수 없어요. (${write.path})`);

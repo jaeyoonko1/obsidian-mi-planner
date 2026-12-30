@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { moveRank, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile } from '../src/core/kanban';
+import { cardDragStarted, moveRank, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile } from '../src/core/kanban';
+
+test('loop1 D1 starts a card drag at four CSS pixels in any direction', () => {
+  assert.equal(cardDragStarted(0, 0), false);
+  assert.equal(cardDragStarted(-3, 2), false);
+  assert.equal(cardDragStarted(0, -4), true);
+  assert.equal(cardDragStarted(4, 0), true);
+  assert.equal(cardDragStarted(-3, -3), true);
+});
 
 function defaults(): BoardFile {
   const result = parseKanban(null);

@@ -13,15 +13,16 @@
 .mi-root .mi-plan .gr {overflow-anchor:none}
 .mi-root .mi-plan .gr .grh,
 .mi-root .mi-plan .gr .grr {
-  min-width:calc(var(--mi-px-6) + var(--mi-px-80) * 2 + var(--mi-px-110) + var(--mi-px-88) + var(--mi-px-92) + var(--mi-px-140) + var(--mi-px-54) + var(--mi-px-86) + var(--mi-px-40));
+  min-width:calc(var(--mi-px-6) + var(--mi-px-80) * 2 + var(--mi-px-110) + var(--mi-px-88) + var(--mi-px-92) + var(--mi-px-140) + var(--mi-px-54) + var(--mi-px-86) + var(--mi-px-72));
   box-sizing:border-box;
 }
 @container (max-width:800px) {
   .mi-root .mi-plan .gr .grh, .mi-root .mi-plan .gr .grr {
-    min-width:calc(var(--mi-px-6) + var(--mi-px-72) + var(--mi-px-100) + var(--mi-px-30) + var(--mi-px-80) + var(--mi-px-128) + var(--mi-px-50) + var(--mi-px-84) + var(--mi-px-36));
+    min-width:calc(var(--mi-px-6) + var(--mi-px-72) + var(--mi-px-100) + var(--mi-px-30) + var(--mi-px-80) + var(--mi-px-128) + var(--mi-px-50) + var(--mi-px-84) + var(--mi-px-72));
   }
 }
 .mi-root .mi-plan .grr {contain:strict}
+.mi-root .mi-plan .grr .c-iss {padding-inline:var(--mi-px-4);gap:var(--mi-px-2)}
 .mi-root .mi-plan .grr .cell {contain:layout style paint}
 .mi-root .mi-plan-window::before,
 .mi-root .mi-plan-window::after {content:"";display:block;pointer-events:none}

@@ -1,0 +1,93 @@
+// Native textarea selections have no DOM Range. Only multi-line cells need
+// a mirror to locate the wrapped line containing the active end.
+function cellCaret(field: HTMLTextAreaElement, box: DOMRect, height: number): DOMRect {
+  if (box.height < height*2) return box;
+  const doc = field.ownerDocument, style = doc.defaultView!.getComputedStyle(field);
+  const copy = doc.createElement('div');
+  Object.assign(copy.style,{position:'fixed',visibility:'hidden',pointerEvents:'none',top:'0',
+    width:field.clientWidth+'px',boxSizing:'border-box',padding:style.padding,font:style.font,
+    letterSpacing:style.letterSpacing,lineHeight:style.lineHeight,whiteSpace:style.whiteSpace,
+    wordBreak:style.wordBreak,overflowWrap:style.overflowWrap});
+  const offset = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd;
+  const marker = doc.createElement('span');
+  marker.textContent = '\u200b';
+  copy.append(field.value.slice(0,offset),marker,field.value.slice(offset));
+  doc.body.append(copy);
+  const y = marker.getBoundingClientRect().top-copy.getBoundingClientRect().top;
+  copy.remove();
+  return new DOMRect(box.left,box.top+y-field.scrollTop,0,height);
+}
+
+// Measure after the browser has moved a native caret or the editor has replaced a row.
+// One pending frame per editor keeps key repeat independent of scroll animation.
+export function followCaret(root: HTMLElement, rect: (range: Range) => DOMRect, signal: AbortSignal) {
+  const doc = root.ownerDocument, win = doc.defaultView!;
+  let frame = 0;
+  function reveal() {
+    frame = 0;
+    const active = doc.activeElement;
+    if (!active || !root.contains(active)) return;
+    let box: DOMRect;
+    let line: Element;
+    if (active === root) {
+      const selection = doc.getSelection();
+      if (!selection?.focusNode || !root.contains(selection.focusNode)) return;
+      const range = doc.createRange();
+      range.setStart(selection.focusNode,selection.focusOffset);
+      range.collapse(true);
+      box = rect(range);
+      const node = selection.focusNode;
+      line = (node.nodeType === 1 ? node as Element : node.parentElement)?.closest('.le-t') ?? root;
+      if (!box.height) box = line.getBoundingClientRect();
+    } else {
+      if (!active.matches('textarea,td,th,input,[contenteditable=true]') || !active.closest('[data-excel-slot]')) return;
+      line = active;
+      box = active.getBoundingClientRect();
+    }
+    const height = parseFloat(win.getComputedStyle(line).lineHeight) || box.height;
+    if (line instanceof win.HTMLTextAreaElement) box = cellCaret(line,box,height);
+    const grid = line.closest<HTMLElement>('.note-table-scroll,[data-excel-visible]');
+    if (grid) {
+      const frame = grid.getBoundingClientRect();
+      const left = box.left < frame.left ? box.left-frame.left : Math.max(0,box.right-frame.left-grid.clientWidth);
+      const top = box.top < frame.top ? box.top-frame.top : Math.max(0,box.bottom-frame.top-grid.clientHeight);
+      if (left || top) {
+        const prior = grid.scrollTop;
+        grid.scrollBy({left,top,behavior:'instant'});
+        box.y -= grid.scrollTop-prior;
+      }
+    }
+    let scroller = root.parentElement;
+    while (scroller && !scroller.matches('.mi-root')) {
+      if (/^(auto|scroll)$/.test(win.getComputedStyle(scroller).overflowY) &&
+          scroller.scrollHeight > scroller.clientHeight) break;
+      scroller = scroller.parentElement;
+    }
+    if (!scroller || scroller.matches('.mi-root')) return;
+    const bounds = scroller.getBoundingClientRect();
+    let top = Math.max(0,bounds.top), bottom = Math.min(win.innerHeight,bounds.top+scroller.clientHeight);
+    const bar = root.closest('.col-root,.mi-jr')?.querySelector('.mi-ribbon:not([hidden])') ??
+      root.closest('.mi-editor')?.querySelector('.mi-ribbon');
+    if (bar) {
+      const r = bar.getBoundingClientRect();
+      if (r.height && bar.matches('.mi-ribbon-mini')) bottom = Math.min(bottom,r.top);
+      else if (r.height) top = Math.max(top,r.bottom);
+    }
+    const status = doc.querySelector('.status-bar')?.getBoundingClientRect();
+    if (status?.height && status.top > top) bottom = Math.min(bottom,status.top);
+    const margin = Math.max(0,Math.min(2*height,(bottom-top-box.height)/2));
+    const delta = box.top < top+margin ? box.top-top-margin :
+      box.bottom > bottom-margin ? box.bottom-bottom+margin : 0;
+    if (delta) scroller.scrollBy({top:delta,behavior:'instant'});
+  }
+  function schedule() {
+    if (!frame && !signal.aborted) frame = win.requestAnimationFrame(reveal);
+  }
+  // Explicit jumps (TOC, search) position the editor themselves. Cell focus can move independently.
+  root.addEventListener('focusin',event=>{ if (event.target !== root) schedule(); },{capture:true,signal});
+  for (const event of ['keydown','input','beforeinput','compositionend']) {
+    root.addEventListener(event,schedule,{capture:true,signal});
+  }
+  signal.addEventListener('abort',()=>win.cancelAnimationFrame(frame),{once:true});
+  return schedule;
+}

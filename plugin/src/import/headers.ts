@@ -8,9 +8,9 @@ export type Columns = Partial<Record<Field, number>>;
 export const fieldKeys = Object.keys(fields) as Field[];
 
 const aliases: Record<Field, string> = {
-  code: 'code,stepid,stepcode,stepno,stepnumber,stepseq,step#,스텝id,스텝코드,스텝번호,step번호,공정코드,공정번호,oper',
-  name: 'name,stepname,stepdesc,stepdescription,스텝명,스텝이름,step명,step이름,step설명,스텝설명,공정스텝,이름,description,desc,operationname',
-  group: 'group,module,모듈,공정,process,area,processarea,공정영역,공정묶음,part,bay,영역,파트',
+  code: 'code,stepid,stepcode,stepno,stepnumber,stepseq,스텝id,스텝코드,스텝번호,step번호,공정코드,공정번호,oper',
+  name: 'name,stepname,stepdesc,stepdescription,스텝명,스텝이름,step명,step이름,step설명,스텝설명,공정스텝,공정명,공정,이름,description,desc,operationname',
+  group: 'group,module,모듈,process,area,processarea,공정영역,공정묶음,part,bay,영역,파트',
   method: 'method,mitype,방식,검사/계측,type,검사방식,계측방식',
   tool_group: 'toolgroup,eqpgrp,equipmentgroup,eqgroup,eqpgroup,설비그룹,설비군',
   tool: 'tool,eqp,eqpid,설비,장비,equipment',
@@ -20,7 +20,7 @@ const aliases: Record<Field, string> = {
   next_lot: 'nextlot,lot,다음lot,lot도착,arrival',
   note: 'note,notes,remark,remarks,comment,comments,memo,비고,메모,참고',
   product: 'product,device,item,제품,제품명,품목,디바이스',
-  plan: 'plan,processplan,planname,flow,route,공정plan,공정플랜,플랜,플랜명,공정명',
+  plan: 'plan,processplan,planname,flow,route,공정plan,공정플랜,플랜,플랜명',
 };
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const lookup = new Map(fieldKeys.flatMap(field => aliases[field].split(',').map(alias => [normalize(alias), field] as const)));

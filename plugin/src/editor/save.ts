@@ -1,7 +1,11 @@
-import type { Data, HistoryDetail, Write } from '../contract';
+import { createIssuePage } from '../actions';
+import { separateFrontmatter } from '../core/markdown/serialize';
+import { todayInSeoul } from '../core/dates';
+import type { Context, Data, HistoryDetail, Write } from '../contract';
 
 export type TableReplay = 'undo' | 'redo';
 export interface EditorData extends Data {
+  columnInput?(draft: Draft | undefined, state: SaveStatus): void;
   commit(label: string, writes: Write[], replay?: TableReplay | HistoryDetail): Promise<void>;
 }
 type FileText = string | null;
@@ -15,7 +19,7 @@ interface SaveOptions {
   commit(before: FileText, after: string, replay?: TableReplay): Promise<void>;
   apply(text: FileText): void;
   status(state: SaveStatus): void;
-  recover(draft?: Draft): void;
+  recover(draft?: Draft, state?: SaveStatus): void;
   delay?: number;
 }
 
@@ -36,9 +40,11 @@ export class EditorSave {
     this.before = options.draft ? options.draft.before : options.initial;
     this.text = options.draft ? options.draft.text : options.initial;
     if (options.draft) {
-      if (options.initial === this.text) this.adopt(options.initial);
-      else if (options.initial !== this.before) this.conflict(options.initial);
-      else this.setState('failed');
+      if (options.initial === this.text) {
+        this.before = options.initial;
+        this.setState('saved');
+      }
+      else this.conflict(options.initial);
     }
   }
 
@@ -47,7 +53,7 @@ export class EditorSave {
 
   private setState(state: SaveStatus): void {
     this.state = state;
-    this.options.recover(this.dirty ? { before: this.before, text: this.text! } : undefined);
+    this.options.recover(this.dirty || state === 'conflict' ? { before: this.before, text: this.text! } : undefined,state);
     if (!this.closed) this.options.status(state);
   }
 
@@ -100,7 +106,10 @@ export class EditorSave {
       const actual = await this.options.read();
       if (this.closed || this.running || check !== this.checkVersion) return;
       if (actual === this.before) {
-        if (this.state === 'conflict') this.setState(this.dirty ? 'failed' : 'saved');
+        if (this.state === 'conflict') {
+          if (!this.dirty) this.adopt(actual);
+          else if (actual !== this.outside) this.conflict(actual);
+        }
       } else if (!this.dirty || this.text === actual) this.adopt(actual);
       else this.conflict(actual);
     } catch {
@@ -170,6 +179,14 @@ export class EditorSave {
     return true;
   }
 
+  async keepBoth(write: (mine:string, outside:FileText)=>Promise<FileText>): Promise<void> {
+    if (this.state !== 'conflict' || this.text === null || this.running) return;
+    const version = this.version;
+    const result = await write(this.text,this.outside);
+    if (this.version === version) this.adopt(result);
+    else this.conflict(result);
+  }
+
   useOutside(): void {
     if (this.state === 'conflict') this.adopt(this.outside);
   }
@@ -180,10 +197,28 @@ export class EditorSave {
   }
 }
 
+const closing = new WeakMap<object, Map<string, Promise<unknown>>>();
+
+// An editor saves after its pane is gone. Reopening the file must read what that save wrote.
+export function closingSave(scope: object, path: string, save: Promise<unknown>): void {
+  const paths = closing.get(scope) ?? new Map<string, Promise<unknown>>();
+  closing.set(scope, paths);
+  const pending: Promise<unknown> = Promise.allSettled([paths.get(path), save]).then(() => {
+    if (paths.get(path) === pending) paths.delete(path);
+  });
+  paths.set(path, pending);
+}
+
+export async function closedSave(scope: object, path: string): Promise<void> {
+  await closing.get(scope)?.get(path);
+}
+
 interface RecoveryEntry { draft?: Draft; claimed: boolean }
 const recovered = new WeakMap<object, Map<string, RecoveryEntry[]>>();
 
 export function recoverEditorDraft(scope: object, path: string) {
+  const registry = (scope as Partial<Data>).drafts;
+  if (registry) return registry.open(path);
   let paths = recovered.get(scope);
   if (!paths) {
     paths = new Map();
@@ -206,7 +241,7 @@ export function recoverEditorDraft(scope: object, path: string) {
   paths.set(path, queue);
   return {
     draft: prior?.draft,
-    update(draft?: Draft): void {
+    update(draft?: Draft, _state?: SaveStatus): void {
       entry.draft = draft;
       if (retired && !entry.claimed) updateQueue();
     },
@@ -215,4 +250,35 @@ export function recoverEditorDraft(scope: object, path: string) {
       updateQueue();
     },
   };
+}
+
+export async function keepBoth(ctx: Context,path: string,mine: string,outside: FileText): Promise<FileText> {
+  const at = Date.now();
+  const time = new Date(at + 9*3600000).toISOString().slice(11,19);
+  const {body} = separateFrontmatter(mine);
+  if (path.startsWith('MI/일지/')) {
+    const base = outside ?? separateFrontmatter(mine).header;
+    const end = base.includes('\r\n') ? '\r\n' : '\n';
+    const text = base + (base.endsWith('\n') ? '' : end) + '내 글 ' + time + end + body;
+    await ctx.data.commit('일지 두 글 남기기',[{path,expected:outside,text}]);
+    return text;
+  }
+  const folder = path.startsWith('MI/노트/') ? path.slice(0,path.lastIndexOf('/')) : 'MI/노트';
+  const name = path.slice(path.lastIndexOf('/')+1,-3);
+  const title = name + ' (내 글 ' + todayInSeoul(at) + ' ' + time.replace(/:/g,'') + ')';
+  let available = title;
+  for (let n=2; await ctx.data.read(folder+'/'+available+'.md') !== null; n++) available = title + ' ('+n+')';
+  const note = await createIssuePage(ctx,available,folder,'',undefined,body);
+  ctx.notify(note.title + ' 노트에 내 글을 남겼어요.');
+  return ctx.data.read(path);
+}
+
+export function saveLabel(active:string, entries: Iterable<{path:string; state:SaveStatus}>, fallback:string) {
+  let selected: {path:string; state:SaveStatus} | undefined;
+  for (const entry of entries) {
+    if (entry.state === 'saved') continue;
+    if (!selected || (entry.path === active && selected.path !== active) ||
+        (entry.path === selected.path && selected.state === 'saving')) selected = entry;
+  }
+  return selected ? (selected.state === 'saving' ? '저장 중' : '저장 안 됨') + ' · ' + selected.path.split('/').pop() : fallback;
 }

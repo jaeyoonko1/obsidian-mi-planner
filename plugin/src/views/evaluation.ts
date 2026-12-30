@@ -1,3 +1,5 @@
+import { emptyProduct } from '../import/importModal';
+import { placeUndo } from '../ui/noticeLayout';
 import { Menu } from 'obsidian';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import type { Render } from '../contract';
@@ -149,6 +151,10 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     controls?.close();
     controls=undefined;
     page.querySelector('.eval-toast')?.remove();
+    if (!data.plans.size && !db.evaluations.length) {
+      emptyProduct(main,ctx);
+      return;
+    }
     const model=evaluationApi(db,changed);
     const api={...model,
       createEvaluation(input:Parameters<typeof model.createEvaluation>[0]) {
@@ -175,6 +181,7 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
         button.onclick=()=>{toast.remove();run(Promise.resolve().then(()=>action.run()));};
         toast.append(message,button);
         page.append(toast);
+        placeUndo(toast);
         setTimeout(()=>toast.remove(),options.ms??8000);
       }});
     const article=doc.createElement('div');
@@ -225,6 +232,7 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     })());
   },true);
   const unsubscribe=data.subscribe(path=>{
+    if (data.plans.size && main.querySelector('[data-empty-product]')) run(draw());
     if (path===EVAL_PATH&&!writing&&revision===saved) run(refresh(false));
   });
   await draw();

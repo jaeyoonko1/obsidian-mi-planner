@@ -1,8 +1,9 @@
-import type { Context } from '../contract';
+import type { Context, Issue } from '../contract';
 import { addDays, isDateKey, isoWeek } from '../core/dates';
 import { journalPath } from '../core/journal/link';
 import { formatJournalRef, parseJournalRef, type JournalPlace } from '../core/journal/view';
 import { editorBookmark, flushEditor, mountEditor } from '../editor/LineEditor';
+import { workspaceBlocked } from '../editor/keys';
 import { drawDayTasks, journalRecord } from './journalDayTasks';
 import { selectWeekColumn } from './journalMotion';
 import type { JournalBar } from './journalContract';
@@ -67,6 +68,7 @@ export function mountJournalDays(options: {
   let active = '';
   let current: JournalPlace;
   let generation = 0;
+  let refreshVersion = 0;
 
   function record(date: string) {
     const path = ctx.data.journals.get(date);
@@ -103,6 +105,10 @@ export function mountJournalDays(options: {
     if (!section || eventTarget(event, 'button, input, a, .jr-day-tasks')) return;
     choose(section.dataset.day!);
     if (eventTarget(event, '.le, .le-l, [contenteditable], .ftb, .le-link-popup')) return;
+    focusEnd(section);
+  }, { signal });
+
+  function focusEnd(section: HTMLElement) {
     const root = section.querySelector<HTMLElement>('.le');
     if (!root) return;
     const first = root.querySelector<HTMLButtonElement>('[data-editor=first]');
@@ -110,7 +116,7 @@ export function mountJournalDays(options: {
     // Route the padding below a short editor through LineEditor's own end-of-page handler.
     root.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true,
       clientY: root.getBoundingClientRect().bottom + 1 }));
-  }, { signal });
+  }
 
   function remove(date: string, day: Day) {
     mounted.delete(date);
@@ -201,21 +207,31 @@ export function mountJournalDays(options: {
 
   function refresh() {
     if (!current || current.view === 'month') return;
+    const version = ++refreshVersion;
     if (current.view === 'day') drawStrip();
+    const byDay = new Map<string, Issue[]>();
+    if (current.view === 'week') {
+      for (const issue of ctx.data.issues.values()) {
+        if (!mounted.has(issue.planned)) continue;
+        const group = byDay.get(issue.planned) ?? [];
+        group.push(issue);
+        byDay.set(issue.planned, group);
+      }
+    }
     for (const [date, day] of mounted) {
       if (day.section.hidden) continue;
       day.section.classList.toggle('now', date === ctx.today);
       day.section.classList.toggle('past', date < ctx.today);
       if (current.view !== 'week') continue;
       void record(date).then(info => {
-        if (mounted.get(date) !== day || current.view !== 'week') return;
-        drawDayTasks(day.tasks, ctx, date, info.linked);
+        if (version !== refreshVersion || mounted.get(date) !== day || current.view !== 'week') return;
+        drawDayTasks(day.tasks, ctx, date, info.linked, byDay.get(date) ?? []);
         day.section.classList.toggle('empty-day', !info.hasText && day.tasks.hidden);
       }).catch(report);
     }
   }
 
-  function show(place: JournalPlace) {
+  function show(place: JournalPlace, restore = true) {
     const request = ++generation;
     current = place;
     records.clear();
@@ -253,7 +269,8 @@ export function mountJournalDays(options: {
       scroll();
       void Promise.allSettled(dates.map(key => mounted.get(key)!.ready)).then(scroll);
     }
-    if (selected.bookmark) {
+    if (restore && selected.bookmark && !workspaceBlocked(doc) &&
+        (doc.activeElement === doc.body || host.closest('.mi-root')?.contains(doc.activeElement))) {
       selected.editor.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
       selected.bookmark();
     }
@@ -293,5 +310,26 @@ export function mountJournalDays(options: {
     doc.getSelection()?.collapse(first, 0);
   }
 
-  return { show, flush, refresh, focusFirst };
+  async function focusBlank(date: string, last: boolean) {
+    const day = mounted.get(date);
+    const request = generation;
+    const pane = host.closest('.mi-root');
+    const before = doc.activeElement;
+    if (!day || (before !== doc.body && !pane?.contains(before)) ||
+        before?.closest('.jr-pane, .jr-tools, .mi-welcome, [data-inline-editor]')) return;
+    await day.ready;
+    if (signal.aborted || generation !== request || day.section.hidden || !day.section.getClientRects().length ||
+        workspaceBlocked(doc) || (ctx.activeHtml && !ctx.activeHtml(host)) ||
+        (doc.activeElement !== before && doc.activeElement !== pane && doc.activeElement !== doc.body)) return;
+    const blank = !last && [...day.editor.querySelectorAll<HTMLElement>('.le-l.k-p.m-none:not(:has(.tchip)) > .le-t')]
+      .find(line => !line.textContent);
+    if (blank) {
+      blank.closest<HTMLElement>('.le')!.focus({ preventScroll: true });
+      doc.getSelection()?.collapse(blank, 0);
+    } else focusEnd(day.section);
+    const anchor = doc.getSelection()?.anchorNode;
+    if (anchor && day.editor.contains(anchor)) (anchor instanceof Element ? anchor : anchor.parentElement)?.closest('.le-l')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  return { show, flush, refresh, focusFirst, focusBlank };
 }

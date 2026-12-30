@@ -1,4 +1,7 @@
-import { pushScope } from './util/keyScope';
+import { filterEscape } from './views/filterEscape';
+import { bufferFirstInput, readyForFirstInput } from './editor/newNoteFocus';
+import { navigateHistory, shortcutHelp } from './ui/shortcutHelp';
+import { inOwnerWindow, pushScope } from './util/keyScope';
 import { miNotice } from './ui/notice';
 import { remote, shell, webFrame, webUtils } from 'electron';
 import { openExternalLink } from './editor/links';
@@ -38,7 +41,8 @@ import { getStepIndex, invalidatePalette, openPalette, type PaletteCommand } fro
 import { renderEvaluation } from './views/evaluation';
 import { resetKey, wheelZoom, zoomScreen } from './util/wheelZoom';
 import { renderPlan } from './views/plan';
-import { renderStatusbar } from './views/statusbar';
+import { saveLabel, type SaveStatus } from './editor/save';
+import { draftNotice, renderStatusbar } from './views/statusbar';
 import { renderStructure } from './views/structure';
 import { renderTasks } from './views/tasks';
 
@@ -103,8 +107,6 @@ class Mount {
     this.draw(ref);
   }
 
-  get journalRef() { return this.ref; }
-
   goJournal(ref: string): boolean {
     const view = this.slot?.querySelector('.mi-jr');
     if (!view) return false;
@@ -119,10 +121,14 @@ class Mount {
   draw(ref: string): void {
     // Refresh a board being loaded in place, but open its creation dialog only on request.
     this.ref = this.kind === 'structure' && ref.startsWith('board-new:') ? '' : ref;
-    if (this.kind === 'note') this.notePath = this.host.context.data.notes.get(ref)?.path;
     this.paintDensity();
     const { slot } = this;
     if (!slot || !this.host.ready) return;
+    if (this.kind === 'note') {
+      if (!ref) return; // TextFileView.onOpen runs before setState supplies the file.
+      if (ref.endsWith('.md')) this.ref = ref = this.host.refForPath('note',ref);
+      this.notePath = this.host.context.data.notes.get(ref)?.path;
+    }
     if (this.kind === 'inspector') this.detailSelection = this.host.context.selection;
     const welcome = this.host.welcome;
     if (welcome && this.root && !isDock(this.kind) &&
@@ -186,7 +192,7 @@ class Mount {
   }
 
   refreshQuery(): void {
-    if (this.kind === 'issues' || this.kind === 'kanban') {
+    if (this.kind === 'issues' || this.kind === 'kanban' || this.kind === 'tasks') {
       this.slot?.firstElementChild?.dispatchEvent(new Event('mi-query-context'));
     }
   }
@@ -203,8 +209,9 @@ class Mount {
     for (const item of this.root?.querySelectorAll<HTMLElement>('[data-nav]') ?? []) {
       const selected = item.dataset.nav === kind;
       item.classList.toggle('on', selected);
-      if (selected) item.setAttribute('aria-current', 'page');
-      else item.removeAttribute('aria-current');
+      if (selected) {
+        if (!item.hasAttribute('aria-current')) item.setAttribute('aria-current', 'page');
+      } else item.removeAttribute('aria-current');
     }
   }
 
@@ -251,19 +258,22 @@ class MiView extends ItemView {
   readonly mount: Mount;
   constructor(leaf: WorkspaceLeaf, readonly kind: Kind, host: NativeHost) {
     super(leaf);
+    // Obsidian skips non-navigable ItemViews when saving and traversing leaf history.
+    this.navigation = !isDock(kind);
     this.mount = new Mount(kind, host, this.contentEl);
   }
   getViewType(): string { return viewType(this.kind); }
   getDisplayText(): string { return views[this.kind].label; }
   getIcon(): string { return views[this.kind].icon; }
   getState(): Record<string, unknown> {
-    return { ...super.getState(), ref: isJournal(this.kind) ? this.mount.journalRef : this.ref };
+    return { ...super.getState(), ref: this.ref };
   }
   async setState(state: Record<string, unknown>, result: ViewStateResult): Promise<void> {
     const request = ++this.stateRequest;
     await super.setState(state, result);
     if (request !== this.stateRequest) return;
     const ref = readRef(state);
+    if (this.ref && ref !== this.ref) result.history = true;
     if (isBoardRequest(this.kind, ref)) {
       this.ref = '';
       this.mount.draw(ref);
@@ -298,7 +308,7 @@ class MiFileView extends TextFileView {
   readonly mount: Mount;
   constructor(leaf: WorkspaceLeaf, readonly kind: 'day' | 'note' | 'plan', private readonly host: NativeHost) {
     super(leaf);
-    this.allowNoFile = kind === 'day';
+    this.allowNoFile = kind === 'day' || kind === 'plan';
     this.mount = new Mount(kind, host, this.contentEl);
   }
   getViewType(): string { return viewType(this.kind); }
@@ -325,6 +335,7 @@ class MiFileView extends TextFileView {
   }
   getState(): Record<string, unknown> { return { ...super.getState(), ref: this.currentRef() }; }
   async setState(state: Record<string, unknown>, result: ViewStateResult): Promise<void> {
+    if (this.file && state.file && state.file !== this.file.path) result.history = true;
     this.ref = readRef(state);
     await super.setState(state, result);
     this.mount.show(this.currentRef());
@@ -366,6 +377,7 @@ class HtmlFileView extends FileView {
   constructor(leaf:WorkspaceLeaf, private readonly host:NativeHost) {
     super(leaf);
     this.contentEl.addClass('mi-root','mi-host-content');
+    this.register(host.bindKeys(this.contentEl,'note'));
   }
   getViewType() { return htmlFileType; }
   getIcon() { return 'code'; }
@@ -444,6 +456,7 @@ export class NativeHost {
   private saveFailed = false;
   private disposed = false;
   private pendingPalette = false;
+  private pendingNote?: string;
   private pressedPane: Element | null = null;
   private lastJournal?: { ref: string; on: string };
 
@@ -476,6 +489,9 @@ export class NativeHost {
     this.finder = new FindController(ctx,()=>this.ready,id=>this.open('note',id));
     this.status = plugin.addStatusBarItem();
     this.status.classList.add('mi-root', 'mi-status');
+    const deckStatus = () => this.paintStatus();
+    this.status.ownerDocument.addEventListener('mi-deck-status',deckStatus);
+    plugin.register(()=>this.status.ownerDocument.removeEventListener('mi-deck-status',deckStatus));
   }
 
   private get app(): NativeApp { return this.plugin.app; }
@@ -507,6 +523,8 @@ export class NativeHost {
     };
     const onWorkspaceKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      // Native history restores a leaf with BODY focused after replacing its view.
+      if (event.altKey && activeMiTab() && canRouteBodyKey(doc,event) && navigateHistory(this.app,event)) return false;
       const action = bodyShortcut(event);
       if (action && (this.ready || action === 'palette') && activeMiTab() && canRouteBodyKey(doc,event)) {
         if (action === 'palette' && event.repeat) return;
@@ -523,7 +541,13 @@ export class NativeHost {
     const workspaceScope = new Scope(app.scope);
     workspaceScope.register(null, null, onWorkspaceKey);
     let pushed = false;
+    // A press moves focus itself. Recovering in between returns the caret to the pane being left.
+    let pressing = false;
     const syncWorkspaceScope = () => {
+      if (this.disposed) return;
+      const view = app.workspace.activeLeaf?.view;
+      if (!pressing && doc.activeElement === doc.body && this.ready && (view instanceof MiView || view instanceof MiFileView) &&
+          view.containerEl.ownerDocument === doc && !workspaceBlocked(doc)) view.mount.focus();
       const needed = (doc.activeElement === doc.body && !!activeMiTab() && !workspaceBlocked(doc)) ||
         (this.ready && blank());
       if (needed === pushed) return;
@@ -540,18 +564,32 @@ export class NativeHost {
     });
     plugin.registerDomEvent(doc, 'pointerdown', event => {
       this.pressedPane = (event.target as Element).closest('.workspace-leaf');
+      pressing = true;
     }, true);
+    // A native drag ends the press with pointercancel instead of pointerup.
+    for (const type of ['pointerup', 'pointercancel'] as const) {
+      plugin.registerDomEvent(doc, type, () => { pressing = false; queueMicrotask(syncWorkspaceScope); }, true);
+    }
     // A redraw while another window had focus left the scope unregistered.
     plugin.registerDomEvent(doc.defaultView!, 'focus', syncWorkspaceScope);
     // A theme can move the status bar without resizing it.
     plugin.registerEvent(app.workspace.on('css-change', () => refreshStatusInset(doc)));
     // Closing a modal can leave BODY active without dispatching focusin.
     plugin.registerDomEvent(doc, 'focusout', event => {
-      if (!event.relatedTarget) queueMicrotask(syncWorkspaceScope);
+      if (event.relatedTarget) return;
+      // Chromium reports BODY and a null relatedTarget until focus enters a sandboxed frame.
+      if (activeMiTab()?.containerEl.querySelector('.mi-html iframe') || doc.querySelector('.mi-html iframe:hover'))
+        doc.defaultView!.setTimeout(syncWorkspaceScope, 0);
+      else queueMicrotask(syncWorkspaceScope);
     });
     plugin.registerEvent(app.workspace.on('layout-change', syncWorkspaceScope));
     plugin.registerEvent(app.workspace.on('active-leaf-change', syncWorkspaceScope));
     // Chrome may omit focusout when a focused descendant is removed.
+    const removed = new MutationObserver(records => {
+      if (doc.activeElement === doc.body && records.some(record => record.removedNodes.length)) syncWorkspaceScope();
+    });
+    removed.observe(doc.body, { childList: true, subtree: true });
+    plugin.register(() => removed.disconnect());
     plugin.registerDomEvent(doc.defaultView!, 'keydown', onWorkspaceKey, true);
     plugin.register(() => {
       if (pushed) app.keymap.popScope(workspaceScope);
@@ -613,7 +651,7 @@ export class NativeHost {
     }));
     plugin.registerEvent(app.workspace.on('file-open', () => {
       this.checkPeek();
-      const leaf = app.workspace.getMostRecentLeaf(app.workspace.rootSplit);
+      const leaf = this.mainLeaf();
       if (leaf) this.banner(leaf);
       if (this.ready) {
         const kind = this.activeKind();
@@ -622,8 +660,11 @@ export class NativeHost {
     }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', leaf => {
       this.checkPeek();
+      this.paintStatus();
       if (leaf && !(leaf.view instanceof MiView || leaf.view instanceof MiFileView)) this.pendingPalette = false;
       const kind = this.activeKind();
+      if (!this.ready && this.pressedPane && leaf?.view instanceof MiFileView && leaf.view.kind === 'note' && leaf.view.file)
+        this.pendingNote = leaf.view.file.path;
       if (this.ready && leaf?.view instanceof MiFileView && leaf.view.kind === 'note') {
         const ref = readRef(leaf.getViewState().state ?? {});
         if (this.context.data.notes.has(ref)) this.selectNote(ref);
@@ -690,6 +731,10 @@ export class NativeHost {
       redo: path => { dismissUndo(this.context); return this.track(data.redo(path)); },
     };
     Object.assign(this.context, actions(this.context));
+    if (data.drafts) {
+      const refreshNotice = draftNotice(this.status.ownerDocument,this.context,data.drafts.paths);
+      data.drafts.changed = () => { this.paintStatus(); refreshNotice?.(); };
+    }
     const prior = data.state<Selection>('lastSelection', {});
     if (prior?.issue && data.issues.has(prior.issue)) this.selection = prior;
     this.unsubscribe = data.subscribe(path => {
@@ -714,8 +759,14 @@ export class NativeHost {
   welcome?: HTMLElement;
 
   rememberJournal(mount: Mount, ref: string): void {
-    const active = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.view;
+    const active = this.mainLeaf()?.view;
     if (!(active instanceof MiView) || active.mount !== mount) return;
+    // Keep the previous ref in getState until Obsidian snapshots this date change.
+    if (active.getState().ref !== ref) {
+      this.run(active.leaf.setViewState({type:active.getViewType(),state:{ref}}).then(()=>{
+        for (const view of this.mounts) view.refreshNavigator(new Set());
+      }));
+    }
     this.lastJournal = { ref, on: this.context.today };
     for (const view of this.mounts) view.refreshNavigator(new Set());
     this.app.workspace.requestSaveLayout();
@@ -742,14 +793,19 @@ export class NativeHost {
     }
     if (previous.issue !== this.selection.issue || previous.note !== this.selection.note ||
       previous.step !== this.selection.step || previous.plan !== this.selection.plan) this.refresh('inspector');
-    const initial = this.options.settings().start === 'plan' && this.context.data.plans.size ? 'plan' : 'today';
+    const initial = this.options.settings().start === 'plan' ? 'plan' : 'today';
     const saved = data.state<{kind:Kind,ref:string,journal?:{ref:string;on:string}}|null>('lastView', null);
     if (saved?.journal?.on === this.context.today && typeof saved.journal.ref === 'string') this.lastJournal = saved.journal;
     const canRestore = saved && typeof saved.ref === 'string' && kinds.includes(saved.kind) && !isDock(saved.kind)
-      && (saved.kind !== 'plan' || data.plans.has(saved.ref))
+      && (saved.kind !== 'plan' || !saved.ref || data.plans.has(saved.ref))
       && (saved.kind !== 'day' || isDateKey(saved.ref))
       && (saved.kind !== 'note' || data.notes.has(saved.ref) || data.issues.has(saved.ref));
-    if (!firstRun && saved && canRestore) {
+    const requested = this.pendingNote;
+    this.pendingNote = undefined;
+    if (requested && data.notes.has(requested)) await this.open('note',requested);
+    else if (requested && this.typeFor(requested)==='note') await this.open('note',requested);
+    else if (requested && inNoteTree(requested)) await this.source(requested);
+    else if (!firstRun && saved && canRestore) {
       if ((isJournal(saved.kind) || saved.kind === 'day') && saved.journal && !this.lastJournal) await this.open('day', this.context.today);
       else await this.open(saved.kind, saved.kind === 'structure' ? '' : saved.ref);
     } else {
@@ -772,11 +828,15 @@ export class NativeHost {
   }
 
   async open(kind: Kind, ref = '', newTab = false): Promise<void> {
-    if (!this.ready) return;
+    if (!this.ready) {
+      if (kind==='note' && ref && !this.disposed) this.pendingNote = ref;
+      return;
+    }
     const { workspace } = this.app;
     if (kind === 'inspector') return this.showPeek(ref);
     if (kind === 'navigator') { await workspace.ensureSideLeaf(viewType(kind), 'left', { reveal: true }); return; }
     const { data, today } = this.context;
+    if (kind === 'note' && ref.endsWith('.md')) ref = this.refForPath('note',ref);
     const quick = kind === 'today' && ref === 'quick-add';
     if (kind === 'day' && !newTab) {
       kind = 'today';
@@ -793,17 +853,20 @@ export class NativeHost {
     if (kind === 'day' && !isDateKey(ref)) ref = today;
     const path = kind === 'plan' ? data.plans.get(ref)?.path : kind === 'note' ? data.notes.get(ref)?.path ?? data.issues.get(ref)?.path ?? ref : kind === 'day' ? data.journals.get(ref) : undefined;
     const file = path ? this.app.vault.getFileByPath(path) : null;
-    if ((kind === 'note' || kind === 'plan') && !file) {
+    if ((kind === 'note' || (kind === 'plan' && (ref || data.plans.size))) && !file) {
       this.context.notify(kind === 'plan' ? '열 수 있는 Plan이 없어요. 제품을 가져오세요.' : '노트 파일을 찾을 수 없어요. 목록을 다시 확인하세요.');
       return;
     }
-    const list = page ? ['mi-today', 'mi-week', 'mi-month'].flatMap(type => workspace.getLeavesOfType(type))
-      : newTab ? [] : workspace.getLeavesOfType(viewType(kind));
-    const recent = workspace.getMostRecentLeaf(workspace.rootSplit);
+    const list = newTab ? [] : page ? ['mi-today', 'mi-week', 'mi-month'].flatMap(type => workspace.getLeavesOfType(type))
+      : workspace.getLeavesOfType(viewType(kind));
+    const recent = this.mainLeaf();
     const surface = (item: WorkspaceLeaf) => item.view.containerEl.querySelector<HTMLElement>(
       '.mi-host-content > .mi-root > #host > .view:not(.mi-ghost)');
     const enter = recent && pageMotion(surface(recent), this.activeKind(), kind);
-    const leaf = page && recent && list.includes(recent) ? recent : list.find(candidate => {
+    // Ordinary MI navigation participates in one leaf's native history. Respect pinned and explicit new tabs.
+    const reuse = !newTab && recent && !recent.getViewState().pinned &&
+      (recent.view instanceof MiView || recent.view instanceof MiFileView);
+    const leaf = reuse ? recent : list.find(candidate => {
       const state = candidate.getViewState().state;
       if (file) return state?.file === file.path;
       return !isFileView(kind) || state?.ref === ref;
@@ -816,10 +879,14 @@ export class NativeHost {
     }
     await workspace.revealLeaf(leaf);
     // The palette may have opened while startup was restoring the saved tab.
-    const paletteOpen = !!leaf.view.containerEl.ownerDocument.querySelector('.mi-palette input');
-    workspace.setActiveLeaf(leaf, { focus: !paletteOpen });
+    const doc = leaf.view.containerEl.ownerDocument;
+    const preserveFocus = !!doc.querySelector('.mi-palette input') || page && (
+      !!doc.querySelector('.modal-container, dialog[open], .prompt') ||
+      !leaf.view.containerEl.contains(doc.activeElement) && isEditing(doc.activeElement));
+    workspace.setActiveLeaf(leaf, { focus: !preserveFocus });
     enter?.(surface(leaf));
-    if (!paletteOpen && (leaf.view instanceof MiView || leaf.view instanceof MiFileView)) leaf.view.mount.focus();
+    if (!preserveFocus && (leaf.view instanceof MiView || leaf.view instanceof MiFileView)) leaf.view.mount.focus();
+    if (kind === 'note' && file && !preserveFocus) readyForFirstInput(leaf.view.containerEl, file.path);
     if (kind === 'note' && data.notes.has(ref)) this.selectNote(ref);
     else if (kind !== 'note' && this.selection.note) this.select(this.priorToNote);
     if (page) {
@@ -952,7 +1019,11 @@ export class NativeHost {
     const path = state.state?.file;
     const source = this.sourceLeaves.get(leaf);
     if (source && source !== path) this.sourceLeaves.delete(leaf);
-    if (!this.ready || state.type !== 'markdown' || typeof path !== 'string' || source === path) return state;
+    if (state.type !== 'markdown' || typeof path !== 'string' || source === path) return state;
+    if (!this.ready) {
+      if (this.pressedPane && inNoteTree(path)) this.pendingNote = path;
+      return state;
+    }
     const kind = this.typeFor(path);
     return kind ? { ...state, type: viewType(kind), state: { ...state.state, ref: this.refForPath(kind, path) } } : state;
   }
@@ -983,9 +1054,16 @@ export class NativeHost {
     });
   }
 
-  private activeTreeItem(): string {
+  // getMostRecentLeaf tests layout visibility across every tab, even when
+  // the active leaf already belongs to the main workspace.
+  private mainLeaf() {
     const ws = this.app.workspace;
-    const tab = ws.getMostRecentLeaf(ws.rootSplit)?.getViewState();
+    const active = ws.activeLeaf;
+    return active && active.getRoot() === ws.rootSplit ? active : ws.getMostRecentLeaf(ws.rootSplit);
+  }
+
+  private activeTreeItem(): string {
+    const tab = this.mainLeaf()?.getViewState();
     if (!tab) return '';
     const ref = readRef(tab.state ?? {});
     if (tab.type === 'mi-day') return ref;
@@ -1021,7 +1099,7 @@ export class NativeHost {
   }
 
   activeKind(): Kind | '' {
-    const active = this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit)?.getViewState().type;
+    const active = this.mainLeaf()?.getViewState().type;
     const kind = kinds.find(kind => viewType(kind) === active) ?? '';
     return isJournal(kind) || kind === 'day' ? 'today' : kind;
   }
@@ -1179,8 +1257,18 @@ export class NativeHost {
 
   private paintStatus(): void {
     if (!this.ready) return;
-    this.status.dataset.density = this.density;
-    renderStatusbar(this.status, this.context, this.density, this.saving ? '저장 중' : this.saveFailed ? '저장 실패' : '저장됨');
+    if (this.status.dataset.density !== this.density) this.status.dataset.density = this.density;
+    const ws = this.app.workspace;
+    const tab = this.mainLeaf()?.getViewState();
+    const date = parseJournalRef(readRef(tab?.state ?? {}))?.date;
+    const active = String(tab?.state?.file ?? (date && this.data?.journals.get(date)) ?? '');
+    const states = [...this.context.data.drafts?.states ?? []].map(({path,state})=>({path,state}));
+    for (const leaf of ws.getLeavesOfType('mi-office-pptx')) {
+      const deck = (leaf.view as {saveStatus?:{path:string;state:SaveStatus}}).saveStatus;
+      if (deck) states.push(deck);
+    }
+    const fallback = this.saving ? '저장 중' : this.saveFailed ? '저장 실패' : '저장됨';
+    renderStatusbar(this.status, this.context, this.density, saveLabel(active,states,fallback));
   }
 
   private async track<T>(promise: Promise<T>): Promise<T> {
@@ -1229,7 +1317,7 @@ export class NativeHost {
       case 'back': this.selection = this.history.pop() ?? {}; this.refresh('inspector'); break;
       case 'palette':
         this.pendingPalette = false;
-        openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined);
+        inOwnerWindow(this.viewDocument(),()=>openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined));
         break;
       case 'clear-sample':
         this.run(clearSample(ctx.data, examples).then(count => {
@@ -1261,10 +1349,11 @@ export class NativeHost {
         else ctx.open('today', 'quick-add');
         break;
       }
-      case 'issue-page': showIssuePage(ctx); break;
+      case 'issue-page': showIssuePage(ctx,undefined,false,this.viewDocument()); break;
       case 'child-plain': this.newNote(ref, undefined, true); break;
       case 'newhtml': this.newNote(ref, 'html'); break;
       case 'newnote': this.newNote(ref); break;
+      case 'note-tab': if (ref) this.run(this.open('note',ref,true)); break;
       case 'left': this.app.workspace.leftSplit.toggle(); break;
       case 'right':
         if (this.app.workspace.getLeavesOfType(viewType('inspector')).length) this.app.workspace.rightSplit.toggle();
@@ -1284,7 +1373,8 @@ export class NativeHost {
         const pane = workspace.containerEl.ownerDocument.activeElement?.closest('.workspace-leaf') ?? this.pressedPane;
         const inside = !pane || pane.contains(leaf?.view.containerEl ?? null);
         // An offer on screen is always the latest change, even when it did not touch this day's journal.
-        const offer = name === 'undo' && inside && leaf?.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button');
+        const offer = name === 'undo' && inside && (leaf?.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button') ??
+          workspace.containerEl.querySelector<HTMLButtonElement>('.mi-root:has(> #side) > .toast.show button'));
         if (offer) { offer.click(); break; }
         const page = inside ? leaf?.view.containerEl.querySelector<HTMLElement>('.mi-jr:not(.mi-ghost)') : undefined;
         const place = parseJournalRef(page?.dataset.ref ?? '');
@@ -1293,7 +1383,7 @@ export class NativeHost {
         this.run(afterActions(ctx.data, () => ctx.data[name](scope)).then(() => ctx.refresh()));
         break;
       }
-      case 'help': this.help(); break;
+      case 'help': inOwnerWindow(this.viewDocument(),()=>this.help()); break;
       case 'zoom': zoomScreen(this.app, webFrame.getZoomLevel(), Number(ref)); break;
       case 'zoom-reset': this.app.commands?.executeCommandById('window:reset-zoom'); break;
       case 'theme': {
@@ -1304,8 +1394,17 @@ export class NativeHost {
     }
   }
 
+  private viewDocument(): Document {
+    const ws = this.app.workspace;
+    return (ws.activeLeaf ?? ws.getMostRecentLeaf(ws.rootSplit))?.view.containerEl.ownerDocument ?? ws.containerEl.ownerDocument;
+  }
+
   private newNote(folder?: string, page?: 'html', plain = false): void {
-    const modal = new Modal(this.app);
+    const doc = this.viewDocument();
+    const existing = doc.querySelector<HTMLInputElement>('.mi-new-note input');
+    if (existing) { existing.focus(); return; }
+    const modal = inOwnerWindow(doc,()=>new Modal(this.app));
+    modal.containerEl.classList.add('mi-new-note');
     modal.containerEl.classList.add('mi-overlay');
     modal.setTitle(page ? '새 HTML 페이지' : '새 노트');
     const form = modal.contentEl.createEl('form');
@@ -1329,23 +1428,30 @@ export class NativeHost {
         }).finally(() => { button.disabled = false; }));
         return;
       }
+      const buffer = !page ? bufferFirstInput(input,message=>this.context.notify(message)) : undefined;
       this.run(this.context.newNote(input.value, undefined, folder, page).then(note => {
         modal.close();
+        buffer?.open(note.path);
         this.context.open('note', note.id);
-      }).finally(() => { button.disabled = false; }));
+      },error=>{ buffer?.failed(); throw error; }).finally(() => { button.disabled = false; }));
     });
-    modal.open();
+    inOwnerWindow(doc,()=>modal.open());
     input.focus();
   }
 
   private help(): void {
+    const existing = this.viewDocument().querySelector<HTMLElement>('.mi-shortcut-help .modal-content');
+    if (existing) { existing.focus(); return; }
     const modal = new Modal(this.app);
-    modal.containerEl.classList.add('mi-overlay');
+    modal.containerEl.classList.add('mi-overlay','mi-shortcut-help');
+    modal.contentEl.tabIndex = -1;
     modal.setTitle('MI 단축키');
     const list = modal.contentEl.createEl('ul');
     for (const [key, , label] of shortcuts) list.createEl('li', { text: `${hotkeyLabel(key)} · ${label}` });
-    for (const text of ['Alt+2 / Alt+3 · 주 / 월 보기', 'Alt+PageUp / Alt+PageDown · 이전 / 다음', 'Alt+Home · 오늘', 'Ctrl+마우스 휠 · 화면 확대 / 축소 (Ctrl+0 · 원래 크기)']) {
-      list.createEl('li', { text });
+    for (const [section,rows] of Object.entries(shortcutHelp)) {
+      modal.contentEl.createEl('h3',{text:section});
+      const group = modal.contentEl.createEl('ul');
+      for (const text of rows) group.createEl('li',{text});
     }
     modal.open();
   }
@@ -1424,6 +1530,11 @@ export class NativeHost {
     const abort = new AbortController();
     const capture = { capture: true, signal: abort.signal };
     trackComposition(root, abort.signal);
+    // Let Structure and column editors handle their local arrows before history.
+    root.addEventListener('keydown', event => {
+      if (event.altKey && !(event.target as Element).closest('dialog,[role=dialog],.modal-container') &&
+          !root.ownerDocument.querySelector('dialog:modal,.modal-container,.prompt')) navigateHistory(this.app,event);
+    }, {signal:abort.signal});
     const palette = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && root.contains(event.target) && event.target.hasAttribute('data-inline-input') &&
           (event.isComposing || event.keyCode === 229 || event.target.hasAttribute('data-inline-composing')) &&
@@ -1435,25 +1546,30 @@ export class NativeHost {
       if (root.contains(root.ownerDocument.activeElement) && routePaletteKey(event, this.context)) return false;
     };
     scope.register(null, null, palette);
-    root.addEventListener('keydown', palette, capture);
-    // Closing a native menu can leave the pane focused before its scope is active.
-    if (isJournal(kind)) root.addEventListener('keydown', event => {
+    // Plan and other nested scopes can consume insert-link before the root receives keydown.
+    root.ownerDocument.defaultView!.addEventListener('keydown', palette, capture);
+    // Closing a menu or activating a new note can leave focus ahead of Obsidian's scope.
+    if (isJournal(kind) || kind === 'navigator') root.addEventListener('keydown', event => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       // Some keyboard layouts report Shift+Slash separately from the '?' binding.
-      if (!isEditing(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey &&
+      if (isJournal(kind) && !isEditing(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey &&
           (event.key === '?' || (event.shiftKey && event.code === 'Slash' && event.key === '/'))) {
         event.preventDefault();
         event.stopPropagation();
         this.action('help');
         return;
       }
-      if (event.target !== root || root.ownerDocument.activeElement !== root) return;
+      if (event.target !== root.ownerDocument.activeElement || isEditing(event.target) ||
+          (kind === 'navigator' ? workspaceBlocked(root.ownerDocument) : event.target !== root)) return;
       const action = bodyShortcut(event);
       if (action !== 'undo' && action !== 'redo') return;
       event.preventDefault();
       event.stopPropagation();
       this.action(action);
     }, capture);
+    scope.register([], 'Escape', event => {
+      if (root.contains(event.target as Node) && filterEscape(event)) return false;
+    });
     scope.register([], 'F2', event => {
       if (event.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLElement)) return;
       // Keep F2 in the pane scope. A second app.scope would mask every other MI binding.

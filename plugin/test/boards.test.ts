@@ -161,6 +161,16 @@ test("0.3.0 selection is imported only for a missing default view", () => {
   assert.equal(state({structureBoards: {byBoard: {default: {cursor: "", selected: []}}}}).cursor, "");
 });
 
+test("a new default board prefers the live cursor while lastSelection is still queued", () => {
+  const data = {
+    state: (key: string, fallback: unknown) => key === "lastSelection" ? {issue:"T-1012"} : fallback,
+    issues: new Map(["T-1012","T-1028"].map(id => [id,issue(id)])),
+  } as unknown as Data;
+  const view = boardState(data, false, "T-1028").byBoard.default;
+  assert.equal(view.cursor, "T-1028");
+  assert.deepEqual(view.selected, ["T-1028"]);
+});
+
 test("trash rejects a new child or a swapped child after confirmation", () => {
   const tree = buildTree([issue("a"),issue("b","a")]);
   assert.throws(() => confirmedBranch(tree,["a"],["a"]), /바뀌/);

@@ -1,5 +1,5 @@
 export type Mark = '' | ' ' | 'x' | '*' | '!';
-export type LineKind = 'p' | 'b' | 'n' | 'h1' | 'h2' | 'h3';
+export type LineKind = 'p' | 'b' | 'n' | 'h1' | 'h2' | 'h3' | 'quote';
 
 export interface Line {
   depth: number;
@@ -31,16 +31,22 @@ export function adoptTaskLink(line: Line): boolean {
   return true;
 }
 
+// A dotted calendar date at the start of a paragraph is not a list counter.
+export const numberedDate = /^\d{4}\.\s+\d{1,2}\.\s+\d{1,2}(?:\.|\s|$)/;
+
 export function parseLine(raw: string): Line {
   const indent = /^[ \t]*/.exec(raw)![0];
   let text = raw.slice(indent.length);
   const line = newLine({ depth: Math.floor(indent.replace(/\t/g, '  ').length / 2) });
   const heading = /^(#{1,3})(?:[ \t]+|$)/.exec(text);
   const list = /^([-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.exec(text);
-  if (heading) {
+  if (text.startsWith('> ')) {
+    line.kind = 'quote';
+    text = text.slice(2);
+  } else if (heading) {
     line.kind = ('h' + heading[1].length) as LineKind;
     text = text.slice(heading[0].length);
-  } else if (list) {
+  } else if (list && !numberedDate.test(text)) {
     line.kind = /^\d/.test(list[1]) ? 'n' : 'b';
     if (line.kind === 'n') line.number = Number.parseInt(list[1], 10);
     text = text.slice(list[0].length);
@@ -65,7 +71,7 @@ export function standalonePresentation(raw: string): string | undefined {
 export function buildLine(line: Line): string {
   const kind = line.mark && line.kind !== 'n' ? 'b' : line.kind;
   const prefix = kind === 'b' ? '- ' : kind === 'n' ? line.number + '. ' :
-    kind === 'p' ? '' : '#'.repeat(Number(kind.slice(1))) + ' ';
+    kind === 'p' ? '' : kind === 'quote' ? '> ' : '#'.repeat(Number(kind.slice(1))) + ' ';
   const marker = line.mark ? '[' + line.mark + '] ' : '';
   const link = line.mark && line.link ? (line.text ? ' ' : '') + '[[' + line.link + ']]' : '';
   return '  '.repeat(line.depth) + prefix + marker + line.text + link;

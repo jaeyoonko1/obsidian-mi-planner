@@ -222,7 +222,7 @@ test('WP49 월간 · 요약 중복 제거, n개 더, 날짜 창과 탭 안 이�
     await expect(popup).toHaveCount(0);
     await expect(openDay(page, today)).toBeFocused();
     const issue = cell(page, monday).locator('button.it[draggable=true][data-iss=T-0512]');
-    await expect(issue).toHaveAttribute('title', /계획.*T-0512/);
+    await expect(issue).toHaveAttribute('title', /할 날.*T-0512/);
     await issue.click();
     const leaf = page.locator('.workspace-leaf-content:visible').filter({has: page.locator('.mi-jr[data-view=month]:visible')});
     await expect(leaf.getByRole('dialog', {name:'MI 상세'}).locator('.itop .mono')).toHaveText('T-0512');
@@ -240,7 +240,7 @@ test('WP49 월간 · 납기 표시를 끌면 계획과 연결 줄만 이동하�
     await expect(flag).toHaveAttribute('title', /납기.*T-0512/);
     await expect(flag).not.toHaveClass(/\blate\b/);
     await expect(flag.locator('.mi-ring')).toBeVisible();
-    await expect(flag).toHaveAccessibleName(/^마감 · 납기 · T-0512 · 진행/);
+    await expect(flag).toHaveAccessibleName(/^납기 · T-0512 · 진행/);
     await expect(flag.locator('[data-cal-icon=flag] svg')).toBeVisible();
     await expect(main(page).locator('.jr-month:not(.mi-ghost) .it.done [data-cal-icon=flag]')).toHaveCount(0);
     await flag.dragTo(openDay(page, '2026-12-17'));
@@ -419,7 +419,7 @@ test('WP49 월간 · 저장 충돌 시 닫기와 달 이동을 막고 초안과 
     } finally {
       await page.clock.resume();
     }
-    await panel(page).getByRole('button', { name: '내 것으로', exact: true }).click();
+    await panel(page).getByRole('button', { name: '내 글로 저장', exact: true }).click();
     await expect.poll(() => readFile(path, 'utf8')).toContain('합성 충돌 초안');
     await main(page).locator('[data-jr-nav=next]').click();
     await expect(heading(page)).toHaveText('1월 2027년');

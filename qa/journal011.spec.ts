@@ -136,7 +136,7 @@ test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·�
     const rows = view.locator('.today-task');
     await expect(view.locator('[data-a=scope]')).toContainText('내 담당');
     await expect.poll(() => view.locator('[data-group] .today-section').evaluateAll(nodes => nodes.map(el => el.getAttribute('title'))))
-      .toEqual(['지남 1개','오늘 5개','이번 주 1개','다음 주 1개','나중에 2개']);
+      .toEqual(['지남 1개','이월 1 · 오늘 4','이번 주 1개','다음 주 1개','나중에 2개']);
     expect(await ids(view.locator('[data-bucket=late]'))).toEqual(['T-0520']);
     expect((await ids(view.locator('[data-bucket=today]'))).sort()).toEqual(['T-0509','T-0510','T-0511','T-0512','T-0517']);
     expect(await ids(view.locator('[data-bucket=week]'))).toEqual(['T-0513']);
@@ -259,7 +259,9 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
     });
     await test.step('구조 상태', async () => {
       await open(page, 'structure');
-      await structure.locator('.mi-structure-title').click();
+      await structure.locator('.lvi').click();
+      await expect(structure).toHaveClass(/\bcur\b/);
+      await page.keyboard.press('F2');
       await rename(structure.locator('[data-title-input]'), '비교 평가 3차');
       await check('비교 평가 3차', 'done');
       await open(page, 'structure');
@@ -274,7 +276,7 @@ test('B10 할일 목록 · 6개 필터와 필드 검색, 메모 호버, J/K/X/En
     const tasks = await open(page, 'tasks');
     const rows = tasks.locator('#tl2 .ir');
     const expected = {
-      open: [520, 510, 509, 511, 512, 513, 518, 521, 522], today: [520, 510, 509, 511, 517],
+      open: [520, 510, 509, 511, 512, 513, 518, 521, 522], today: [520, 510, 509, 511],
       week: [520, 510, 509, 511, 512, 513], over: [520], mark: [520, 510, 513], done: [517],
     };
     for (const [filter, matches] of Object.entries(expected)) {

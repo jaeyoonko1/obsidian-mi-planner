@@ -146,7 +146,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
     if (file) items.push({ title: '기본 앱으로 열기', glyph: 'open', run: () => ctx.openFile(file,true) });
     if (!leaf && !detached) items.push(
       { title: '새 하위 노트', glyph: 'plus', run: () => newChild(ctx, path) },
-      { title: '새 하위 페이지', glyph: 'sub', run: () => showNewPage(ctx, path) },
+      { title: '새 하위 페이지', glyph: 'sub', run: () => showNewPage(ctx, path, doc) },
     );
     if (note) items.push({ title: '노트 아이콘 변경', glyph: 'star',
       run: async () => openNoteIconPicker(ctx, note.id, await liveRow()) });

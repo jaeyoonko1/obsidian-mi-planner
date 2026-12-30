@@ -54,9 +54,11 @@ export function createNoteToc(stack: HTMLElement, ctx: Context, signal: AbortSig
       frame = 0;
       const ribbon = layout.parentElement?.querySelector<HTMLElement>(':scope > .mi-ribbon');
       const inset = (ribbon?.offsetHeight ?? 0) + 12;
+      const height = scroller.clientHeight;
+      if (!height) return;
       layout.style.setProperty('--mi-toc-top',inset + 'px');
-      layout.style.setProperty('--mi-toc-height',Math.max(0,scroller.clientHeight - inset - 12) + 'px');
-      if (!rail.offsetWidth || collapsed) return;
+      layout.style.setProperty('--mi-toc-height',Math.max(0,height - inset - 12) + 'px');
+      if (rail.hidden || collapsed || !rail.offsetWidth) return;
       if (jumped && jumped.top === scroller.scrollTop) return highlight(jumped.id);
       jumped = undefined;
       const top = scroller.getBoundingClientRect().top + inset;

@@ -3,6 +3,13 @@
 .mi-root .ir button.tt {border:0; background:none; box-shadow:none; color:inherit; text-align:left; font:inherit; height:var(--mi-h-tag)}
 .mi-root .ir.done button.tt {color:var(--mi-meta-fg)}
 .mi-root #tl2 {border-top:var(--mi-px-1) solid var(--mi-line)}
+/* Leave all titles searchable and printable while skipping distant row layout. */
+@media screen {
+  .mi-root #tl2.mi-long-list .ir:not(:has([data-inline-editor])) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: var(--mi-row);
+  }
+}
 .mi-root .mi-virtual-space {height:calc(var(--mi-virtual-rows) * var(--mi-row))}
 .mi-root .mi-task-preview {white-space:pre-line; pointer-events:none; overflow-wrap:anywhere}
 .mi-root .wk > .pane {border-left:var(--mi-px-1) solid var(--mi-line)}

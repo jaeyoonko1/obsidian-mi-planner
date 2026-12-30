@@ -50,6 +50,7 @@ function appearance(target: Locator) {
     return {
       label: el.tagName + '.' + el.className,
       link: el.matches('.lk,.wl,.idl,a'),
+      card: el.matches('.kb-card[data-kb-card]'),
       styles: result,
     };
   });
@@ -168,11 +169,11 @@ for (const theme of ['dark', 'light']) {
         const targets = [...content, ...side, ...inspector];
         const baseline = await Promise.all(targets.map(appearance));
         for (const [i, target] of targets.entries()) {
-          const { styles, link, label: control } = baseline[i];
+          const { styles, link, card, label: control } = baseline[i];
           const label = view + ' ' + control;
           const changes = await hoverDiff(p, target, styles);
           expect(changes.filter(prop => prop !== 'background-color'), label).toEqual([]);
-          expect(styles.cursor, label).toBe(link ? 'pointer' : 'default');
+          expect(styles.cursor, label).toBe(card ? 'grab' : link ? 'pointer' : 'default');
         }
       }
     }, theme, 'normal');

@@ -79,19 +79,20 @@ function checkedText(text: string): string {
   return text;
 }
 
-export function importWrites(plan: Plan, snapshot: Snapshot | undefined, rows: Step[], source: RecordFields): Write[] {
+export function importWrites(plan: Plan, snapshot: Snapshot | undefined, rows: Step[], source: RecordFields | null): Write[] {
   const columns = importColumns(rows, snapshot?.table.columns ?? PLAN_COLUMNS);
   const eol = snapshot?.table.lineEnding ?? '\n';
   parsePlanRows(columns, rows.map(row => columns.map(key => row[key] ?? '')));
   if (!snapshot) {
     const sidecar = plan.plan + '.steps.tsv';
     const text = frontmatter({ mi_type: 'plan', mi_id: plan.id, product: plan.productId, plan: plan.plan,
-      mi_pack: { owner: plan.owner, ver: plan.packVer }, source, steps_file: sidecar });
+      mi_pack: { owner: plan.owner, ver: plan.packVer }, ...(source && { source }), steps_file: sidecar });
     return [
       { path: plan.path.slice(0, plan.path.lastIndexOf('/') + 1) + sidecar, text: formatTsv(columns, rows, '\n'), expected: null },
       { path: plan.path, text: checkedText(text), expected: null },
     ];
   }
+  if (!source) throw new Error('기존 Plan을 바꾸려면 가져올 파일을 선택하세요.');
   const updated = patchHeader(snapshot.original, 'source', source);
   if (!snapshot.sidecar) {
     const sidecar = plan.path.slice(plan.path.lastIndexOf('/') + 1).replace(/\.md$/i, '.steps.tsv');

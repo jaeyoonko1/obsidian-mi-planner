@@ -34,10 +34,11 @@ test('slash needs a line boundary or whitespace and editable prose at the caret'
 
 test('slash matches Korean and English by quality, then recency and default order', () => {
   const ids = (query:string, recent:string[] = []) => slashMatches(query,recent).map(c => c.id);
-  assert.equal(ids('').length,18);
+  assert.equal(ids('').length,19);
   assert.equal(ids('수식')[0],'math');
   assert.deepEqual(ids('', ['table','h3']).slice(0,4), ['table','h3','h1','h2']);
   for (const q of ['표','TaBlE']) assert.equal(ids(q)[0], 'table');
+  for (const q of ['엑셀','excel']) assert.equal(ids(q)[0], 'excel');
   for (const q of ['제목1','제목 1','H1']) assert.deepEqual(ids(q), ['h1']);
   for (const q of ['할일','todo','check']) assert.equal(ids(q)[0], 'check');
   assert.deepEqual(ids('링크',['issue','note']), ['link','issue','note']);

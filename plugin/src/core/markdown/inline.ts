@@ -1,6 +1,7 @@
 import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from './sanitize';
 import { inlineMath, mathBlocks } from './math';
-import { standalonePresentation } from './lines';
+import { segment } from './blocks';
+import { numberedDate, standalonePresentation } from './lines';
 import { presentationPath } from './fileLink';
 
 export interface Style {
@@ -25,7 +26,7 @@ const atomCode = /^\x60([^\x60\n]+)\x60/;
 
 export interface SourceSpan { start: number; end: number }
 const displayMath = (text: string) => text.includes('$$') && mathBlocks([text]).length > 0;
-export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
+export function styledChars(text: string, spans?: SourceSpan[], syntax?: number[]): StyledChar[] {
   if (displayMath(text)) return text.split('').map((ch, start) => {
     spans?.push({ start, end: start + 1 });
     return { ch, style: emptyStyle };
@@ -55,7 +56,7 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
       i = end;
       continue;
     }
-    if (ch === '\\' && text[i + 1] && '\\*\x60~=<[]>!#-.+_)|'.includes(text[i + 1])) {
+    if (ch === '\\' && text[i + 1] && ('\\*\x60~=<[]>!#-.+_)|'.includes(text[i + 1]) || (i === 0 && /[ \t]/.test(text[i + 1])))) {
       tokens.push({ raw: text.slice(i, i + 2), text: text[i + 1] });
       i += 2;
       continue;
@@ -132,6 +133,10 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
   let style = { ...emptyStyle };
   let offset = 0;
   for (const token of tokens) {
+    if (syntax && (token.closed || token.atom && token.atom.kind !== 'math' ||
+        (!token.atom && token.text !== undefined && token.raw.startsWith('\\')))) {
+      syntax.push(offset);
+    }
     if (token.closed) style = { ...style, ...token.style };
     else {
       const value = token.text ?? token.raw;
@@ -149,25 +154,43 @@ export function styledChars(text: string, spans?: SourceSpan[]): StyledChar[] {
 export const plainText = (text: string): string => styledChars(text).map(char => char.ch).join('');
 
 export function escapePlain(text: string): string {
-  if (displayMath(text)) return text;
-  if (text.includes('$')) {
-    const math = inlineMath(text);
-    if (math.length) {
-      let offset = 0, result = '';
-      for (const span of math) {
-        result += escapeLiteral(text.slice(offset, span.start)) + text.slice(span.start, span.end);
-        offset = span.end;
-      }
-      return result + escapeLiteral(text.slice(offset));
-    }
+  if (!text || displayMath(text)) return text;
+  let result = text;
+  if (/^[ \t]/.test(text)) result = '\\' + text;
+  else if (!numberedDate.test(text) && /^\d{1,9}[.)](?:[ \t]|$)/.test(text)) {
+    result = text.replace(/^(\d+)/,'$1\\');
+  } else if (/^[>|#+*\-_=~\x60<]/.test(text) && segment(text).blocks[0]?.kind !== 'p') {
+    result = '\\' + text;
   }
-  return escapeLiteral(text);
-}
-
-function escapeLiteral(text: string): string {
-  // Protect only characters that can start inline syntax and accidental block prefixes.
-  return text.replace(/\\(?!\$)|[*\x60~=<>\[\]]/g, '\\$&').replace(/^( *)(?=[#!+] |-(?: |$))/, '$1\\')
-    .replace(/^(\d+)\.(?= )/, '$1\\.');
+  // Protect consumed syntax only. Escaping a code span may expose new
+  // delimiters inside it, so tokenize the result again when necessary.
+  if (!/[\\*\x60~=<[]/.test(result)) return result;
+  let escapes = new Set<number>();
+  if (result !== text) escapes.add(result.indexOf('\\'));
+  for (;;) {
+    const syntax: number[] = [];
+    const chars = styledChars(result,undefined,syntax);
+    if (!syntax.length || chars.map(char=>char.ch).join('') === text) return result;
+    const add = new Set(syntax.filter(i=>!escapes.has(i)));
+    for (const i of add) {
+      if (result[i] !== '\\' || result[i-1] === '\\') continue;
+      let j = i+1;
+      while (result[j] === '\\' && !escapes.has(j)) j++;
+      // Preserve the parity of a final escaped dollar (literal currency).
+      if (result[j] === '$' && (j-i)%2) j--;
+      for (let k=i+1;k<j;k++) add.add(k);
+    }
+    if (!add.size) return result;
+    let next = '';
+    const protectedAt = new Set<number>();
+    for (let i=0; i<result.length; i++) {
+      if (escapes.has(i) || add.has(i)) protectedAt.add(next.length);
+      if (add.has(i)) next += '\\';
+      next += result[i];
+    }
+    result = next;
+    escapes = protectedAt;
+  }
 }
 
 function same(a: Style, b: Style): boolean {
@@ -237,7 +260,11 @@ export function serializeInline(source: readonly StyledChar[]): string {
       text += open.slice(common).reverse().map(item => item.close).join('') + next.slice(common).map(item => item.open).join('');
     }
     open = next;
-    text += run.atom && run.atom.label === run.text ? run.atom.raw : escapePlain(run.text);
+    if (run.atom && run.atom.label === run.text) text += run.atom.raw;
+    else {
+      const literal = escapePlain(run.text);
+      text += text && /^\\[ \t]/.test(literal) ? literal.slice(1) : literal;
+    }
   }
   return text + open.reverse().map(item => item.close).join('');
 }

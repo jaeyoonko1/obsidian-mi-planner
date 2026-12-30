@@ -63,14 +63,28 @@ export const MI_ICONS = {
 export type MiIcon = keyof typeof MI_ICONS;
 type MiIconSize = "xs" | "s" | "lg";
 
-export function setMiIcon(target: HTMLElement, icon: MiIcon, size?: MiIconSize): void {
-  setIcon(target, `lucide-${MI_ICONS[icon]}`);
-  const svg = target.querySelector("svg");
-  if (svg === null) return;
+const templates = new Map<string, SVGElement>();
+const painted = new WeakMap<HTMLElement, { key: string; svg: SVGElement }>();
 
-  svg.classList.add("i");
-  if (size) svg.classList.add(size);
-  svg.setAttribute("aria-hidden", "true");
+export function setMiIcon(target: HTMLElement, icon: MiIcon, size?: MiIconSize): void {
+  const key = icon + ':' + (size ?? '');
+  const previous = painted.get(target);
+  if (previous?.key === key && target.firstChild === previous.svg) return;
+  let template = templates.get(key);
+  if (!template) {
+    const holder = target.ownerDocument.createElement('span');
+    setIcon(holder, 'lucide-' + MI_ICONS[icon]);
+    const svg = holder.querySelector('svg');
+    if (!svg) return;
+    svg.classList.add('i');
+    if (size) svg.classList.add(size);
+    svg.setAttribute('aria-hidden', 'true');
+    template = svg;
+    templates.set(key, template);
+  }
+  const svg = target.ownerDocument.importNode(template, true);
+  target.replaceChildren(svg);
+  painted.set(target, { key, svg });
 }
 
 let installed: Set<string> | undefined;

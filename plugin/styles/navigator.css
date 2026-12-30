@@ -155,10 +155,12 @@
 @media (min-width: 2400px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 340px; } }
 @media (min-width: 3300px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 440px; } }
 
-/* Every transparent accessory was its own compositing effect. A clear ink costs no layer in a long list. */
-.mi-root #side #lbody .mi-tree-line :is(.mi-tree-add, .tr[aria-expanded] .tw) {
+/* Keep the add button's ink stable when interaction.css reveals it by opacity. */
+.mi-root #side .mi-tree-add { color: var(--mi-muted); }
+/* Clear ink avoids a compositing layer for each disclosure arrow in a long list. */
+.mi-root #side #lbody .mi-tree-line .tr[aria-expanded] .tw {
   opacity: 1;
   color: transparent;
   transition: none;
 }
-.mi-root #side #lbody .mi-tree-line:is(:hover, :focus-within) :is(.mi-tree-add, .tr[aria-expanded] .tw) { color: var(--mi-muted); }
+.mi-root #side #lbody .mi-tree-line:is(:hover, :focus-within) .tr[aria-expanded] .tw { color: var(--mi-muted); }

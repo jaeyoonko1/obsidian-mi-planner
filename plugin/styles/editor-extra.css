@@ -3,11 +3,35 @@
 .mi-root .mi-note [data-note-title] { flex: 1; margin: 0; }
 .mi-root .mi-editor [hidden] { display: none; }
 .mi-root .mi-editor .le { font: inherit; }
+/* A spanning day can fill the grid's bottom padding. Keep the scroll
+   allowance inside the editable column, away from adjacent day previews. */
+.mi-root .mi-jr :is(.jr-day.selected,.mi-month-edit) .jr-editor .mi-editor .le {
+  padding-block-end: calc(2 * var(--jr-text-line, 1lh));
+}
+textarea.mi-first-input {
+  position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
+  width: var(--mi-px-1); height: var(--mi-px-1);
+}
+textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var(--layer-modal); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);
   color: var(--mi-check-ink);
 }
 .mi-root .mi-editor .mbox.done svg.i { stroke-width: var(--mi-px-3); }
+.mi-root .mi-editor :is(.le,.note-table,.note-table-cell,.note-excel-field,[data-excel-slot],.note-excel-grid td):focus {
+  outline: none !important;
+}
+.mi-root .mi-editor .note-table-cellbox[data-editing] .note-table-cell:focus,
+.mi-root .mi-editor .note-excel-field:focus { box-shadow: none; }
+.mi-root .mi-editor .k-quote .le-t {
+  border-inline-start: var(--mi-px-2) solid var(--mi-muted);
+  padding-inline-start: var(--mi-pad);
+}
+.mi-root .mi-editor .le-l > hr { flex: 1; border-top: var(--mi-px-1) solid var(--mi-line); }
+.mi-root .mi-editor .le-m:has(> .bul, > .lnum) { cursor: grab; touch-action: none; }
+.mi-root .mi-editor .le-m:has(> .bul, > .lnum):active { cursor: grabbing; }
+.mi-root .mi-editor [data-line-drop="before"] { box-shadow: inset 0 var(--mi-px-2) var(--mi-link-fg); }
+.mi-root .mi-editor [data-line-drop="after"] { box-shadow: inset 0 calc(-1 * var(--mi-px-2)) var(--mi-link-fg); }
 .mi-root .mi-editor .le-f:focus-visible { opacity: 1; }
 .mi-root .mi-editor .le-f { transform: rotate(90deg); }
 .mi-root .mi-editor .le-f.closed { transform: none; }
@@ -34,7 +58,7 @@
 .mi-root .mi-editor .le-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-6); padding: var(--mi-px-8) var(--mi-pad); background: var(--mi-bg-input); }
 .mi-root .mi-editor .le-conflict span { color: var(--mi-error-fg); margin-inline-end: var(--mi-px-4); }
 .mi-root .mi-editor .le-compare { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--mi-px-8); padding: var(--mi-px-8) var(--mi-pad); }
-.mi-root .mi-editor .le-compare section { min-width: 0; border: var(--mi-px-1) solid var(--mi-line); padding: var(--mi-px-8); }
+.mi-root .mi-editor .le-compare section { min-width: 0; max-height: var(--mi-px-300); overflow: auto; border: var(--mi-px-1) solid var(--mi-line); padding: var(--mi-px-8); }
 .mi-root .mi-editor :is(.le-compare,.blkbox) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mi-root .mi-editor .blkbox { min-width: 0; }
 .mi-root .mi-editor .blkbox .blkcap { width: var(--mi-pct-100); border-width: 0 0 var(--mi-px-1); text-align: start; }

@@ -1,3 +1,4 @@
+import { bindFilterEscape } from './filterEscape';
 import type { Context } from '../contract';
 import { bindDateInputs } from './panelPopover';
 import { isDateKey } from '../core/dates';
@@ -11,7 +12,7 @@ import {
 import { loadFilters, saveFilters } from '../data/index';
 import { bindTopLayerMotion } from '../ui/motion';
 
-export type FilterHost = { initial: Query; invalidRef?: boolean; rows: () => readonly Row[]; apply: (q: Query) => void };
+export type FilterHost = { results: HTMLElement; initial: Query; invalidRef?: boolean; rows: () => readonly Row[]; apply: (q: Query) => void };
 
 const facets: Record<Facet, string> = {
   project: '프로젝트', product: '제품', status: '상태', assignee: '담당자',
@@ -563,6 +564,10 @@ export function mountFilters(
     applyBasic();
   }
 
+  values.tabIndex = -1;
+  bindFilterEscape(textInput, host.results, setBasicText);
+  bindFilterEscape(expression, host.results, applyExpression);
+  bindFilterEscape(valueSearch, values, paintValues);
   el.addEventListener('compositionstart', event => {
     composing = event.target as HTMLElement;
     syncValidity();

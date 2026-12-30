@@ -2,7 +2,7 @@
 import type { Data, Write } from '../contract';
 import { rowsOf } from '../core/markdown/columns';
 import { columnDocument, columnText, layoutFor, layoutMeta, verified, type Columns, type Layout, type LayoutMeta } from '../core/markdown/columnLayout';
-import { recoverEditorDraft, type TableReplay } from './save';
+import { recoverEditorDraft, type Draft, type SaveStatus, type TableReplay } from './save';
 
 export interface Frame {
   columns: Columns;
@@ -19,6 +19,8 @@ export class ColumnSession {
   private expected: string;
   private readonly key: string;
   private readonly recovery;
+  private readonly live = new Map<number,string>();
+  outside: string | null = null;
   private readonly drafts = new Map<number, string>();
   private readonly past: Frame[] = [];
   private readonly future: Frame[] = [];
@@ -38,7 +40,8 @@ export class ColumnSession {
     const draft = this.recovery.draft;
     this.expected = draft?.before ?? text;
     this.unsaved = !!draft && draft.text !== text;
-    this.conflict = this.unsaved && this.expected !== text;
+    this.conflict = this.unsaved;
+    this.outside = text;
     if (!this.conflict) this.expected = text;
     this.frame = this.parse(draft?.text ?? text);
     this.lastLayout = JSON.stringify(this.meta());
@@ -65,12 +68,43 @@ export class ColumnSession {
   get prefix() { return this.header; }
   get text() {
     const { columns, ids } = this.frame;
-    const parts = columns.parts.map((part, i) => this.drafts.get(ids[i]) ?? part);
+    const parts = columns.parts.map((part, i) => this.live.get(ids[i]) ?? this.drafts.get(ids[i]) ?? part);
     return columnText(this.header, { ...columns, parts });
   }
 
-  private recover() {
-    this.recovery.update(this.failed || this.conflict ? { before: this.expected, text: this.text } : undefined);
+  input(id: number, draft: Draft | undefined, state: SaveStatus) {
+    if (this.retired) return;
+    if (draft) this.live.set(id,draft.text);
+    else {
+      this.live.delete(id);
+      this.drafts.delete(id);
+    }
+    this.recover(state);
+  }
+
+  private recover(state: SaveStatus = 'pending') {
+    const pending = this.failed || this.conflict || this.live.size > 0;
+    this.recovery.update(pending ? {before:this.expected,text:this.text} : undefined,
+      this.conflict ? 'conflict' : this.failed ? 'failed' : pending ? state : 'saved');
+  }
+
+  async resolve(choice: 'mine' | 'outside' | 'both', copy?: (mine:string,outside:string|null)=>Promise<string|null>) {
+    await this.drain();
+    if (!this.conflict && !this.failed) return;
+    const mine = this.text;
+    const observed = this.conflict ? this.outside : this.expected;
+    const actual = await this.data.read(this.path);
+    if (actual !== observed) {
+      this.outside = actual;
+      this.conflict = true;
+      this.recover();
+      this.status('');
+      throw Error('바깥 글이 다시 바뀌었어요. 비교한 뒤 다시 고르세요.');
+    }
+    if (choice === 'mine') await this.data.commit('노트 초안 저장',[{path:this.path,expected:actual,text:mine}]);
+    if (choice === 'both') await copy!(mine,actual);
+    if (this.text !== mine) throw Error('초안이 바뀌었어요. 다시 확인하세요.');
+    if (!await this.refresh(true)) throw Error('원문이 없어요. 초안을 확인하고 내 글로 저장하세요.');
   }
 
   close() {
@@ -139,6 +173,7 @@ export class ColumnSession {
       } catch (error) {
         const actual = await this.data.read(this.path);
         if (actual !== text) {
+          this.outside = actual;
           this.conflict = actual !== this.expected;
           throw error;
         }
@@ -204,6 +239,7 @@ export class ColumnSession {
     this.lastLayout = JSON.stringify(this.meta());
     this.past.length = this.future.length = 0;
     this.drafts.clear();
+    this.live.clear();
     this.unsaved = this.conflict = this.layoutFailed = false;
     this.recover();
     return true;

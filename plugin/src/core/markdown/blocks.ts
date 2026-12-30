@@ -1,4 +1,4 @@
-import { parseLine } from './lines';
+import { numberedDate, parseLine } from './lines';
 
 type BlockKind = 'p' | 'h' | 'list' | 'code' | 'comment' | 'table' | 'quote' | 'hr' | 'deep' | 'html';
 export interface Block { kind: BlockKind; src: string; gap: string }
@@ -21,14 +21,15 @@ const rule = /^ {0,3}(?:([-*_])(?:[ \t]*\1){2,}[ \t]*|={3,}[ \t]*)$/;
 const heading = /^[ \t]*#{1,3}(?:[ \t]|$)/;
 const deep = /^[ \t]*#{4,}(?:[ \t]|$)/;
 const quote = /^ {0,3}>/;
-const list = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+const listPrefix = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+const isList = (line: string) => listPrefix.test(line) && !numberedDate.test(line.trimStart());
 const tableStart = /^\s*\|/;
 const htmlStart = /^ {0,3}<(?:\/?(?:script|style|iframe|object|table|div|details|section|pre|svg|form|ul|ol|video|audio|picture)\b|[!?])/i;
 const pipe = (value: string) => /(^|[^\\])(?:\\\\)*\|/.test(value.replace(/\x60+[^\x60]*\x60+/g, ''));
 const delimiter = (value: string) => /^(?:\s*\|)?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(value);
 const startsOther = (value: string) =>
   fence.test(value) || quote.test(value) || heading.test(value) || deep.test(value) ||
-  list.test(value) || value.trimStart().startsWith('<!--') || htmlStart.test(value);
+  isList(value) || value.trimStart().startsWith('<!--') || htmlStart.test(value);
 
 function blockEnd(lines: PhysicalLine[], i: number): { end: number; kind: BlockKind } {
   const line = lines[i].src;
@@ -61,9 +62,9 @@ function blockEnd(lines: PhysicalLine[], i: number): { end: number; kind: BlockK
   if (rule.test(line)) return { end, kind: 'hr' };
   if (deep.test(line)) return { end, kind: 'deep' };
   if (heading.test(line)) return { end, kind: 'h' };
-  if (list.test(line)) {
+  if (isList(line)) {
     const first = parseLine(line);
-    while (lines[end + 1] && list.test(lines[end + 1].src) && !rule.test(lines[end + 1].src)) {
+    while (lines[end + 1] && isList(lines[end + 1].src) && !rule.test(lines[end + 1].src)) {
       const next = parseLine(lines[end + 1].src);
       if (next.depth <= first.depth && next.kind !== first.kind) break;
       end++;
@@ -100,7 +101,7 @@ export const joinBlocks = ({ pre, blocks, rest }: Segments): string =>
 
 interface ListItem { type: 'ol' | 'ul'; mark: string | null; text: string; kids: ListItem[] }
 function parseListLine(raw: string) {
-  if (!list.test(raw)) return null;
+  if (!isList(raw)) return null;
   const line = parseLine(raw);
   return { ind: /^[ \t]*/.exec(raw)![0].replace(/\t/g, '  ').length,
     type: (line.kind === 'n' ? 'ol' : 'ul') as ListItem['type'],

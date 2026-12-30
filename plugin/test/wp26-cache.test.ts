@@ -21,7 +21,7 @@ function fixture(t: TestContext, files: File[], snapshot: unknown) {
   const app = {
     vault: {
       adapter: {
-        exists: async (path: string) => path !== 'MI/.mi/state.json',
+        exists: async (path: string) => path === indexPath || path === 'MI' || path === 'MI/.mi' || path === 'MI/.mi/cache',
         read: async (path: string) => {
           internalReads.push(path);
           return typeof snapshot === 'string' ? snapshot : JSON.stringify(snapshot);

@@ -1,7 +1,7 @@
 import type { FileSystemAdapter, TFile, Vault } from 'obsidian';
 import { readFileSync } from 'node:fs';
-import { todayInSeoul } from '../../core/dates';
-import { createHash, randomUUID } from 'node:crypto';
+import { backupPath } from '../../data/backup';
+import { createHash } from 'node:crypto';
 import { isZip } from './signature';
 
 export interface OfficePolicy { edit: boolean; copy: boolean; export: boolean; cache: boolean }
@@ -18,6 +18,15 @@ export class ProtectedDocument extends Error {
   constructor() { super('보호된 문서'); }
 }
 
+export class BrokenDocument extends Error {
+  constructor() { super('파일이 깨졌어요. 원본을 다시 복사하세요.'); }
+}
+
+function containerError(head: Uint8Array) {
+  return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((byte,i) => head[i] === byte)
+    ? new ProtectedDocument() : new BrokenDocument();
+}
+
 const providers = new Map<string,OfficeSource>();
 export function registerOfficeSource(source: OfficeSource): () => void {
   if (!source.id || source.id === 'vault' || providers.has(source.id)) throw new Error('문서 소스 ID를 확인하세요.');
@@ -28,7 +37,7 @@ export function registerOfficeSource(source: OfficeSource): () => void {
 export function resolveOfficeSource(file: OfficeFileRef, head: Uint8Array, fallback: OfficeSource): OfficeSource {
   for (const source of providers.values()) if (source.matches(file,head.slice())) return source;
   if (fallback.matches(file,head)) return fallback;
-  throw new ProtectedDocument();
+  throw containerError(head);
 }
 
 const revisionOf = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -55,7 +64,7 @@ export async function ensureParent(vault: Vault, path: string) {
 }
 
 async function backup(vault: Vault, file: OfficeFileRef, data: Uint8Array) {
-  const path = 'MI/보관/'+todayInSeoul()+'/'+randomUUID()+'/'+file.path;
+  const path = backupPath(file.path, folder => !!vault.getAbstractFileByPath(folder) || !!vault.getFileByPath(folder + '/' + file.path));
   await ensureParent(vault,path);
   await vault.createBinary(path,new Uint8Array(data).buffer);
 }
@@ -84,7 +93,9 @@ function createVaultSource(vault: Vault, initial?: Uint8Array): OfficeSource {
     async open(file) {
       const bytes = initial ?? await read(vault,file);
       initial = undefined;
-      if (!this.matches(file,bytes)) throw new ProtectedDocument();
+      if (!this.matches(file,bytes)) throw containerError(bytes);
+      // Bit zero in the ZIP local header's general purpose flags marks an encrypted entry.
+      if (bytes[6] & 1) throw new ProtectedDocument();
       return { bytes, policy:{edit:true,copy:true,export:true,cache:true}, revision:revisionOf(bytes) };
     },
     async save(file,bytes,revision) {

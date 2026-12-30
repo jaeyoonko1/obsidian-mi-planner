@@ -1,11 +1,12 @@
 // Adapted from MI_Planner f04aa8c, web/js/note-columns.js:69-664.
+import { readyForFirstInput } from './newNoteFocus';
 import { pushScope } from '../util/keyScope';
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { columnText } from '../core/markdown/columnLayout';
 import { Menu, Scope, type App } from 'obsidian';
 import { command, showMenu } from '../ui/menu';
 import type { Context } from '../contract';
-import type { EditorData } from './save';
+import { closedSave, closingSave, keepBoth, type EditorData } from './save';
 import { MAX_COLUMNS, MAX_ROWS, rowsOf } from '../core/markdown/columns';
 import { addRowBelow, deleteColumn, insertColumn, mergeTarget, moveLine, rowIndexOf,
   widthsAfterDelete, widthsAfterInsert, type Layout } from '../core/markdown/columnLayout';
@@ -42,6 +43,7 @@ function lineIndex(row: Element): number {
 }
 
 export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: string): Promise<() => void> {
+  await closedSave(ctx.data, path);
   const original = await ctx.data.read(path);
   if (original === null) return mountEditor(host, ctx, path);
   const doc = host.ownerDocument;
@@ -62,6 +64,16 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   const toast = root.querySelector<HTMLElement>('.col-toast')!;
   const action = (id: string) => bar.querySelector<HTMLButtonElement>('[data-column-action="' + id + '"]')!;
   const retry = action('retry');
+  const conflict = doc.createElement('div');
+  conflict.className = 'mi-editor';
+  conflict.hidden = true;
+  conflict.innerHTML = '<div class="le-conflict"><span>저장 안 됨</span>' +
+    '<button type="button" class="btn" data-column-action="mine">내 글로 저장</button>' +
+    '<button type="button" class="btn" data-column-action="outside">바깥 글 쓰기</button>' +
+    '<button type="button" class="btn" data-column-action="both">둘 다 남기기</button></div>' +
+    '<div class="le-compare"><section><h3>내 편집</h3><pre></pre></section><section><h3>바깥 변경</h3><pre></pre></section></div>';
+  // The outline shares a row with the note, so the comparison goes above both.
+  (stack.closest('.mi-toc-layout') ?? stack).before(conflict);
   const session = new ColumnSession(ctx.data, path, original, message);
   const shape = () => rowsOf(session.frame.columns.separators);
   const active = () => session.frame.focus;
@@ -77,7 +89,13 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
 
   function message(text: string) {
     if (closed()) return;
-    status.textContent = session.conflict ? '다른 곳에서 바뀌었어요. 초안을 복사한 뒤 최신 본문을 여세요.' :
+    conflict.hidden = !session.conflict && !session.failed;
+    if (!conflict.hidden) {
+      const versions = conflict.querySelectorAll('pre');
+      versions[0].textContent = session.text;
+      versions[1].textContent = session.outside ?? '파일이 없어요.';
+    }
+    status.textContent = session.conflict ? '다른 곳에서 바뀌었어요. 두 글을 비교하세요.' :
       session.layoutFailed ? '배치를 저장하지 못했어요. 다시 저장하세요.' : text;
     retry.hidden = !session.conflict && !session.failed && !session.layoutFailed;
     retry.textContent = session.conflict ? '초안 복사 후 최신 본문 열기' : '다시 저장';
@@ -156,6 +174,12 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const listeners = new Set<(changed: string) => void>();
     const data: EditorData = {
       ...ctx.data,
+      drafts: undefined,
+      columnInput: (draft,state) => {
+        if (!alive) return;
+        session.input(id,draft,state);
+        if (session.conflict || session.failed) message('');
+      },
       read: async file => file === path ? session.frame.columns.parts[session.frame.ids.indexOf(id)] ?? null : ctx.data.read(file),
       commit: (label, writes, replay) => alive ? session.commit(id, label, writes, typeof replay === 'string' ? replay : undefined) : Promise.reject(new Error('편집기를 닫았어요.')),
       state: (name, fallback) => ctx.data.state(key(name), fallback),
@@ -300,7 +324,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         focus(active());
       }
       await session.persist();
-      if (!session.layoutFailed) message(undo ? '변경을 되돌렸어요.' : '변경을 다시 실행했어요.');
+      if (!session.layoutFailed) message('');
     });
   }
 
@@ -456,6 +480,16 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     else if (id === 'merge' || id === 'drop') {
       panel?.querySelectorAll<HTMLElement>('[aria-pressed]').forEach(choice => choice.setAttribute('aria-pressed', String(el === choice)));
     } else if (id === 'cancel') closePanel(true);
+    else if (id === 'mine' || id === 'outside' || id === 'both') void run(async () => {
+      stack.inert = true;
+      try {
+        await flush();
+        await session.resolve(id,(mine,outside)=>keepBoth(ctx,path,mine,outside));
+        for (const cell of cells.splice(0)) cell.close();
+        await arrange();
+        message('');
+      } finally { stack.inert = false; }
+    },true);
     else if (id === 'retry') void run(async () => {
       if (session.conflict) {
         await flush();
@@ -543,7 +577,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     else if (!event.defaultPrevented && ctrl && !event.altKey && (pressed.toLowerCase() === 'z' || event.code === 'KeyZ')) task = () => void history(!event.shiftKey);
     else if (event.altKey && event.shiftKey && !ctrl && structural[pressed]) {
       task = () => void run(() => structure(structural[pressed], index));
-    } else if (event.altKey && !event.shiftKey && (pressed === 'ArrowLeft' || pressed === 'ArrowRight')) {
+    } else if (event.altKey && (ctrl || cells.length > 1) && !event.shiftKey && (pressed === 'ArrowLeft' || pressed === 'ArrowRight')) {
       const to = index + (pressed === 'ArrowLeft' ? -1 : 1);
       task = () => {
         if (!cells[to]) return message('이 방향에는 단이 없어요.');
@@ -647,6 +681,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   setMode(false);
   message('');
   scheduleSync();
+  readyForFirstInput(host,path);
   return () => {
     abort.abort();
     unsubscribe();
@@ -655,9 +690,9 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     flushes.delete(host);
     root.remove();
     // Keep adapters alive until pending images and debounced text have entered the parent queue.
-    void work.then(flush).finally(() => {
+    closingSave(ctx.data, path, work.then(flush).finally(() => {
       session.close();
       for (const cell of cells) cell.close();
-    });
+    }));
   };
 }

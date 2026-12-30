@@ -14,6 +14,8 @@ test('physical keys match exact modifiers, including Korean layouts and IME', ()
   assert.equal(key('KeyC', { metaKey: true }), undefined);
   assert.equal(key('KeyJ', { key: 'ㅓ' }, true), 'justify');
   assert.equal(key('KeyK', {}, true), 'link');
+  assert.equal(key('KeyK'), 'link');
+  assert.equal(key('KeyK', {shiftKey:true}, true), undefined);
   assert.equal(key('KeyM', {}, true), 'newSlide');
   assert.equal(key('KeyZ', {}, true), 'undo');
   assert.equal(key('KeyG', {}, true), undefined);

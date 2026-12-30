@@ -60,7 +60,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     void move().then(() => {
       if (signal.aborted) return;
       redraw();
-      offerUndo(view, ctx, `${id} 계획 ${from} → ${shortDate(day)} · 줄도 옮김 · 납기 그대로`);
+      offerUndo(view, ctx, `${id} 할 날 ${from} → ${shortDate(day)} · 줄도 옮김 · 납기 그대로`);
     }, report).finally(() => { busy = false; });
   }, { signal });
 }

@@ -32,7 +32,7 @@ interface BoardState {
 }
 
 const sessions = new WeakMap<Data, BoardState>();
-export function boardState(data: Data, refresh = false): BoardState {
+export function boardState(data: Data, refresh = false, liveIssue?: string): BoardState {
   const cached = sessions.get(data);
   if (cached && !refresh) return cached;
   const saved = data.state<Partial<BoardState>>("structureBoards", {});
@@ -45,7 +45,8 @@ export function boardState(data: Data, refresh = false): BoardState {
   if (!state.byBoard.default) {
     // 0.3 kept the cursor in the shared selection, separate from folds and mode.
     const view = boardView(data.state("structureView", {}), true);
-    const prior = data.state<{ issue?: string }>("lastSelection", {})?.issue;
+    // Keyboard navigation can be ahead of queued lastSelection writes.
+    const prior = liveIssue ?? data.state<{ issue?: string }>("lastSelection", {})?.issue;
     if (!view.cursor && prior && data.issues.has(prior)) {
       view.cursor = prior;
       view.selected = [prior];

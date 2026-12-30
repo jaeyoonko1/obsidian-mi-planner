@@ -20,10 +20,10 @@ import { button } from './markup';
 const marks = { '': 'none', ' ': 'todo', x: 'done', '*': 'star', '!': 'urgent' };
 const check = '<svg class="i xs" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 
-function marker(row: EditableRow): string {
+function marker(row: EditableRow, journal: boolean): string {
   const mark = row.mark;
   if (mark === ' ' || mark === 'x') return button('done', mark === 'x' ? check : '',
-    ' class="mbox' + (mark === 'x' ? ' done' : '') + '" title="Ctrl+1 표시 순환 · Ctrl+Enter 완료" aria-label="' +
+    ' class="mbox' + (mark === 'x' ? ' done' : '') + '" title="' + (journal ? 'Ctrl+1' : 'Ctrl+1 또는 Alt+1') + ' 표시 순환 · Ctrl+Enter 완료" aria-label="' +
     (mark === 'x' ? '완료 해제' : '완료') + '"');
   if (mark === '*' || mark === '!') return button('done', mark === '*' ? '★' : '!',
     ' class="' + (mark === '*' ? 'mstar' : 'murg') + '" aria-label="완료"');
@@ -146,7 +146,7 @@ export async function changeJournalRows(ctx: Context, path: string, model: Docum
       const expected = await data.read(issue.path);
       const fields = expected && readIssueHeader(data,expected);
       if (!expected || !fields || fields.mi_id !== issue.id || fields.mi_type !== 'issue' ||
-          (fields.planned ?? '') !== issue.planned) throw Error('할 일이 바뀌었어요. 계획일을 다시 확인하세요.');
+          (fields.planned ?? '') !== issue.planned) throw Error('할 일이 바뀌었어요. 할 날을 다시 확인하세요.');
       if (issue.planned !== planned) writes.push({path:issue.path,expected,fields:{planned,updated:new Date().toISOString()}});
     }
     appendLines(dest,lines.map(({src,eol})=>({text:src.startsWith(indent) ? src.slice(indent.length) : src,end:eol})));
@@ -175,7 +175,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
     const chip = row.link ? button('issue', row.link, ' class="tchip" draggable="true" data-issue="' + row.link +
       '"') : '';
     const issue = journal && row.link && ctx.data.issues.get(row.link);
-    const mark = issue ? taskMarker(issue,tone(ctx.data,issue)) : marker(row);
+    const mark = issue ? taskMarker(issue,tone(ctx.data,issue)) : marker(row, journal);
     // A separate non-editable sibling after the text adds two Chromium caret stops.
     return '<div class="le-l k-' + row.kind + ' m-' + marks[row.mark] + '"' + attrs + '>' + foldButton +
       '<span class="le-m" contenteditable="false">' + mark + (journal ? promoteButton(row) : '') +

@@ -158,7 +158,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
     if (index === doc.rows.length - 1) doc.rows.push(makeRow());
     host.redraw();
     const node = own.find(item => item.row === row)?.el;
-    (node?.querySelector<HTMLElement>('td[tabindex="0"],textarea') ?? node?.querySelector('button') ?? node)?.focus();
+    (node?.querySelector<HTMLElement>('td[tabindex="0"],textarea') ?? node?.querySelector('button') ?? node)?.focus({preventScroll:true});
     return row;
   }
   function remove(row: RawRow) {

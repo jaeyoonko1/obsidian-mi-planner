@@ -106,7 +106,8 @@
   overscroll-behavior: contain;
 }
 .mi-root .kb-card {
-  cursor: default;
+  user-select: none;
+  cursor: grab;
   height: var(--mi-kb-height);
   border-bottom: var(--mi-px-6) solid var(--mi-bg-side);
   border-radius: var(--mi-r-surface);

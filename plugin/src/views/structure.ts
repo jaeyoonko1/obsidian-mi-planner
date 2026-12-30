@@ -1,3 +1,4 @@
+import { bindFilterEscape } from './filterEscape';
 import { stringifyYaml } from "obsidian";
 import type { Data, Issue, Plan, Render, Step, Write } from "../contract";
 import { nextSequentialId } from "../core/ids";
@@ -15,7 +16,7 @@ import { groupMenu, rowMenu, type AddPosition } from "./structure/menu";
 import { copyIssues, jsonObject, readDefinitions, snapshotIssue, stepRefs, trashBranch } from "./structure/records";
 import { bindIcons, boardBarHtml, dueLabel, esc, levelIcon, mark, patchRow, statusRing, structureMarkup, syncBoardHeaders, tool } from "./structure/render";
 import { allIssueColumns, attachMembers, boardColumns, boardState, boardView, columns, moveBoard, widths, type BoardView, type Mode } from "./structureBoards";
-import { addRow, bindInline, editCell } from "./issueInline";
+import { addRow, bindInline, editCell, newIssueFill } from "./issueInline";
 
 export { icon };
 export { notifyError, offerUndo, showDialog } from "./structure/dialogs";
@@ -35,7 +36,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
   const data = ctx.data;
   const listeners = new AbortController();
   const stateRoot = host.closest<HTMLElement>(".mi-root") ?? host;
-  const session = boardState(data);
+  const session = boardState(data, false, ctx.selection.issue);
   const previous = states.get(stateRoot);
   const route = /^board:([^:]+)(?::(.+))?$/.exec(ref);
   const createScope = /^board-new:(personal|department)$/.exec(ref)?.[1] as BoardScope | undefined;
@@ -74,6 +75,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
   const stats = new Map<string, { done: number; total: number }>();
   let windowStart = 0;
   let windowSize = 0;
+  let measured = false;
   const slots: HTMLElement[] = [];
   let detail: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
@@ -93,11 +95,32 @@ export const renderStructure: Render = (host, ctx, ref) => {
   const childButton = inlineArea.querySelector<HTMLButtonElement>("[data-inline-child]")!;
   let inlineParent = "";
   let groupController: AbortController | undefined;
+  body.addEventListener("click", event => {
+    const title = (event.target as HTMLElement).closest<HTMLElement>(".mi-structure-title");
+    if (!title || !event.detail || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const id = title.dataset.inlineId!;
+    if (view.cursor === id && view.selected.size === 1 && view.selected.has(id)) return;
+    event.stopPropagation();
+    choose(id);
+    scroller.focus({ preventScroll: true });
+  }, options);
+  const fill = newIssueFill(body, listeners.signal);
+  function showCreated(id: string) {
+    if (!active()) return;
+    if (!contiguous.includes(id)) return fill.outside(ctx, id);
+    reveal(id);
+    const row = body.querySelector<HTMLElement>('[data-issue="' + CSS.escape(id) + '"]');
+    if (row) fill.show(row, id);
+  }
+  function inlineSaved(id: string, created: boolean) {
+    offerUndo(stateRoot, ctx, id + " 저장");
+    if (created) queueMicrotask(() => showCreated(id));
+  }
   const inline = bindInline(host, ctx, {
     titleFocus: scroller,
     defaults: () => ({}),
     create: values => createInline(values, inlineParent),
-    saved: id => { offerUndo(stateRoot, ctx, id + " 저장"); },
+    saved: inlineSaved,
   }, listeners.signal);
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
@@ -138,12 +161,12 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const selected = view.selected.has(issue.id);
     return '<div class="str lv' + (level ? levels.indexOf(level) : 3) + (selected ? " sel" : "") +
       (view.cursor === issue.id ? " cur" : "") + (issue.status === "done" ? " done" : "") +
-      '" data-issue="' + esc(issue.id) + '" draggable="true" style="--mi-lvl:' + depth + '">' +
+      '"' + fill.mark(issue.id) + ' data-issue="' + esc(issue.id) + '" draggable="true" style="--mi-lvl:' + depth + '">' +
       '<button type="button" class="grip" data-action="grip" draggable="true" aria-label="' + esc(issue.id) + ' 배치 이동">' + icon("grip") + '</button><div class="nm">' +
       (kids ? '<button type="button" class="tw' + (folds.has(issue.id) ? "" : " open") + '" data-action="fold" aria-label="' +
         (folds.has(issue.id) ? "펼치기" : "접기") + '" aria-expanded="' + !folds.has(issue.id) + '">' + icon("chev") + '</button>' : '<span class="tw"></span>') +
       levelIcon(level) +
-      editCell(issue, "title").replace('class="mi-inline-cell tt"', 'class="mi-inline-cell t mi-structure-title" data-inline-dblclick') +
+      editCell(issue, "title").replace('class="mi-inline-cell tt"', 'class="mi-inline-cell t mi-structure-title"') +
       mark(issue) + (parentLevel && level && parentLevel.rank >= level.rank ?
         '<span class="inv" title="상위보다 수준이 높거나 같아요" aria-label="역순 수준">⤴</span>' : "") +
       '<span class="mi-inline-fields mi-structure-inline-fields">' + editCell(issue, "assignee") + editCell(issue, "priority") + '</span></div>' +
@@ -165,11 +188,16 @@ export const renderStructure: Render = (host, ctx, ref) => {
   function drawRows(force = false): void {
     if (body.querySelector("[data-inline-editor], [data-inline-held]")) return;
     const dense = entries.length > 200;
-    const height = parseFloat(host.ownerDocument.defaultView?.getComputedStyle(host).getPropertyValue("--mi-srh") ?? "") || 26;
+    const viewport = dense ? scroller.clientHeight : 0;
+    if (dense && !viewport) {
+      if (force) windowSize = -1;
+      return;
+    }
+    const height = dense ? parseFloat(getComputedStyle(host).getPropertyValue("--mi-srh")) || 26 : 1;
     // Shift by one overscan block at a time, keeping at least half a block
     // beyond each visible edge even when scrolling back across a boundary.
-    const overscan = 8;
-    const size = dense ? Math.min(entries.length, Math.ceil(scroller.clientHeight / height) + 2 * overscan) : entries.length;
+    const overscan = 4;
+    const size = dense ? Math.min(entries.length, Math.ceil(viewport / height) + 2 * overscan) : entries.length;
     const block = dense ? Math.floor(scroller.scrollTop / height / overscan - 0.5) : 0;
     const first = Math.min(entries.length - size, Math.max(0, block * overscan));
     const last = first + size;
@@ -220,7 +248,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
         bindInline(group, ctx, {
           defaults: () => ({}),
           create: values => createInline(values, view.focus, { key, value: group.dataset.inlineGroup! }),
-          saved: id => offerUndo(stateRoot, ctx, id + " 저장"),
+          saved: inlineSaved,
         }, groupController.signal);
       }
     }
@@ -240,6 +268,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const search = bar.querySelector<HTMLInputElement>("[data-board-search]");
     if (!search || host.ownerDocument.activeElement !== search) {
       bar.innerHTML = boardBarHtml(all, scope, view);
+      bindFilterEscape(bar.querySelector<HTMLInputElement>("[data-board-search]")!, scroller);
     }
     const matchesLayout = (defaults: number[]) => view.columns.length === defaults.length &&
       view.columns.every((key, i) => key === defaults[i] && view.widths[key] === widths[key]);
@@ -395,7 +424,9 @@ export const renderStructure: Render = (host, ctx, ref) => {
     bindIcons(toolbar);
     updateSelection();
     inlineArea.hidden = !boardReady || view.mode === "class" && entries.some(entry => "footer" in entry);
-    drawRows(true);
+    // For the first large board, let ResizeObserver supply the actual viewport
+    // before paint. Explicit jumps and scroll restoration need the spacers now.
+    if (measured || entries.length <= 200 || direct || view.scroll || view.left || body.childElementCount) drawRows(true);
     if (boardReady && view.cursor && !ctx.selection.note && !inline.busy() && !busy && host.getClientRects().length) syncSelection();
   }
 
@@ -673,6 +704,8 @@ export const renderStructure: Render = (host, ctx, ref) => {
       }, "불러오기");
     const input = dialog.querySelector("input")!;
     const choicesBox = dialog.querySelector<HTMLElement>(".mi-board-choices")!;
+    choicesBox.tabIndex = -1;
+    bindFilterEscape(input, choicesBox);
     const draw = () => {
       const query = input.value.toLowerCase().trim();
       choicesBox.innerHTML = choices.filter(issue => (issue.id + " " + issue.title).toLowerCase().includes(query))
@@ -770,6 +803,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     if (view.mode === "class") setFolded(new Set([...folds].filter(key => key !== bucket(added, grouping))));
     redraw();
     choose(added.id, true);
+    showCreated(added.id);
     edit(added.id, added);
   }
 
@@ -841,6 +875,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     }, "이동");
     const input = dialog.querySelector<HTMLInputElement>("[data-move-query]")!;
     const list = dialog.querySelector<HTMLSelectElement>("select")!;
+    bindFilterEscape(input, list);
     const rejected = new Set(branchIds(tree, ids));
     const draw = () => {
       const query = input.value.trim().toLowerCase();
@@ -1104,7 +1139,11 @@ export const renderStructure: Render = (host, ctx, ref) => {
     }
   }, options);
   scroller.addEventListener("scroll", () => { view.scroll = scroller.scrollTop; view.left = scroller.scrollLeft; persist(); drawRows(); }, options);
-  const resize = new ResizeObserver(() => drawRows());
+  const resize = new ResizeObserver(([entry]) => {
+    if (!entry.contentRect.height) return;
+    measured = true;
+    drawRows();
+  });
   resize.observe(scroller);
   let redrawQueued = false;
   const unsubscribe = data.subscribe(path => {
@@ -1225,9 +1264,9 @@ export const renderStructure: Render = (host, ctx, ref) => {
   function restore(): void {
     if (!active()) return;
     redraw();
-    scroller.scrollTop = view.scroll;
-    scroller.scrollLeft = view.left;
-    drawRows();
+    if (view.scroll) scroller.scrollTop = view.scroll;
+    if (view.left) scroller.scrollLeft = view.left;
+    if (view.scroll) drawRows();
     if (direct) reveal(direct);
     const child = newChildEdit.get(data);
     if (child && child.id === direct) {
@@ -1264,7 +1303,12 @@ export const renderStructure: Render = (host, ctx, ref) => {
   if (data.plans.size > 0) void stepRefs(data).then(result => {
     if (!active()) return;
     links = result;
-    if (!inline.busy() && entries.some(item => "issue" in item && links.has(item.issue.step))) drawRows(true);
+    // The step lookup only changes the trailing text, never the row or its controls.
+    for (const button of body.querySelectorAll<HTMLElement>('[data-action="step"]')) {
+      const link = links.get(button.title);
+      if (link && button.lastChild?.nodeType === Node.TEXT_NODE)
+        button.lastChild.nodeValue = link.plan.plan + " · " + link.step.code;
+    }
   }, error => { if (active()) notifyError(ctx, error); });
   return () => {
     const focused = host.ownerDocument.activeElement;

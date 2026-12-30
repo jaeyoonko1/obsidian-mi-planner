@@ -199,3 +199,22 @@ test('an issue ID prefix lists issues before notes that mention it', () => {
   assert.deepEqual(groups('T-05'),['이슈','노트']);
   assert.deepEqual(groups('t-value'),['노트','이슈']);
 });
+
+test('compact titles and Korean initials keep literal matches first without duplicate body hits', () => {
+  const rows = ['검 출 력 비교', '검출력', '검출 력', 'ㄱㅊㄹ'].map((title,i)=>({
+    group:'노트' as const, key:String(i), title, path:String(i), haystack:title
+  }));
+  for (const [query,expected] of [['검출력',['1','0','2']],['ㄱㅊㄹ',['3','0','1','2']],['ㄱ ㅊ ㄹ',['0','1','2','3']]] as const) {
+    const page = new PalettePage(rows,query,8);
+    page.advance(new Map([['0',{raw:'검출력',folded:'검출력',html:false}]]));
+    assert.deepEqual(page.rows.map(row=>row.key),expected);
+  }
+});
+
+test('a body match retains its position on line 49 of 66', () => {
+  const raw = Array.from({length:66},(_,i)=>i===48?'test Needle885 here':'other').join('\n');
+  const page = new PalettePage([{key:'1',group:'노트',path:'test',haystack:''}],'needle885',8);
+  page.advance(new Map([['test',{raw,folded:raw.toLowerCase(),html:false}]]));
+  const hit = page.rows[0].hit!;
+  assert.deepEqual([hit.line,hit.row,hit.start,hit.end],[49,48,5,14]);
+});

@@ -1,4 +1,6 @@
+import { placeNotice } from './noticeLayout';
 import { Notice } from 'obsidian';
+import { inOwnerWindow } from '../util/keyScope';
 import type { HistoryNotice } from '../contract';
 
 export const historyNotice: HistoryNotice = (message, action) => {
@@ -20,19 +22,12 @@ export const historyNotice: HistoryNotice = (message, action) => {
 
 /** Keep native dismissal and timeouts, but stack only our own notices below the workspace. */
 export function miNotice(message: string | DocumentFragment, duration?: number): Notice {
-  const notice = new Notice(message, duration);
+  // Settings can remain activeWindow after the user returns to a workspace.
+  const active = (window as Window & {activeWindow?:Window}).activeWindow;
+  const owner = active?.document?.querySelector('.workspace') ?? document;
+  const notice = inOwnerWindow(owner, () => new Notice(message, duration));
   const item = notice.messageEl?.closest<HTMLElement>('.notice') ?? notice.containerEl;
   if (!item) return notice;
-  const doc = item.ownerDocument;
-  let stack = doc.body.querySelector<HTMLElement>(':scope > .mi-notices');
-  if (!stack) {
-    stack = doc.createElement('div');
-    stack.className = 'mi-root mi-notices';
-    stack.setAttribute('role', 'status');
-    doc.body.append(stack);
-  }
-  // Pressing a key again repeats the message, not the stack.
-  for (const old of [...stack.children]) if (old.textContent === item.textContent) old.remove();
-  stack.append(item);
+  placeNotice(item);
   return notice;
 }

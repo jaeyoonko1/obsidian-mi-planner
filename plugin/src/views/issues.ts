@@ -10,7 +10,7 @@ import { bindTopLayerMotion } from '../ui/motion';
 import { command, showMenu } from '../ui/menu';
 import { bindIssueMenu } from './issueMenu';
 import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
-import { addRow, bindInline, editCell } from './issueInline';
+import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { eventTarget, icons, inspect, viewRoot } from './today';
 
 const columns: readonly { field: Sort['field'] | 'labels'; name: string }[] = [
@@ -126,6 +126,8 @@ export const renderIssues: Render = (host, ctx, ref) => {
   let outsideMarkup = '';
   const selected = new Set<string>();
   const pendingSaved = new Set<string>();
+  const fill = newIssueFill(view, signal);
+  let createdId = '';
   let outside: string[] = [];
 
   view.classList.add('mi-issues');
@@ -192,14 +194,15 @@ export const renderIssues: Render = (host, ctx, ref) => {
   const inline = bindInline(inlineRoot, ctx, {
     defaults: () => ({ level: 'issue', status: 'todo' }),
     create: values => ctx.createIssue(values),
-    saved(id) {
+    saved(id, created) {
+      if (created) createdId = id;
       pendingSaved.add(id);
       queueLoad();
       queueRender();
     },
   }, signal);
   const filters = mountFilters(filterEl, ctx, {
-    initial: query,
+    results: scroll, initial: query,
     invalidRef: !initial.ok,
     rows: () => rows,
     apply(next) {
@@ -246,7 +249,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
 
   function renderRow(row: Row, index: number): string {
     const { issue, projectName, projectId, ref: step } = row;
-    return `<tr data-issue="${esc(issue.id)}" aria-rowindex="${index + 2}">
+    return `<tr${fill.mark(issue.id)} data-issue="${esc(issue.id)}" aria-rowindex="${index + 2}"${issue.id === focusId ? ' aria-current="true"' : ''}>
       <td><input type="checkbox" data-issue-pick="${esc(issue.id)}" aria-label="${esc(issue.id)} 선택"></td>
       <td><button type="button" class="mi-issues-key" data-issue-detail="${esc(issue.id)}">${esc(issue.id)}</button></td>
       <td>${editCell(issue, 'title')}</td>
@@ -265,18 +268,19 @@ export const renderIssues: Render = (host, ctx, ref) => {
 
   function renderRows() {
     if (signal.aborted || inline.busy() || body.querySelector('input:not([type=checkbox]), select, textarea, [contenteditable=true]')) return;
+    const reveal = createdId && !pendingSaved.has(createdId) ? results.findIndex(row => row.issue.id === createdId) : -1;
     let first = 0;
     let end = results.length;
     if (end > 200) {
       const height = measure.getBoundingClientRect().height;
       if (!height) return;
       const visible = Math.max(0, scroll.clientHeight - head.offsetHeight);
-      const top = Math.min(scroll.scrollTop / height, Math.max(0, end - visible / height));
+      const top = Math.min(reveal >= 0 ? reveal : scroll.scrollTop / height, Math.max(0, end - visible / height));
       first = Math.max(0, Math.floor(top) - overscan);
       end = Math.min(end, Math.ceil(top + visible / height) + overscan);
     }
     const key = `${first}:${end}:${drawVersion}`;
-    if (rendered === key) return;
+    if (rendered === key && reveal < 0) return;
     rendered = key;
     const oldCell = doc.activeElement?.closest<HTMLTableCellElement>('tbody td');
     const focused = oldCell?.closest<HTMLTableRowElement>('tr[data-issue]')?.dataset.issue;
@@ -286,6 +290,10 @@ export const renderIssues: Render = (host, ctx, ref) => {
     body.innerHTML = spacer(first) + results.slice(first, end).map((row, index) => renderRow(row, first + index)).join('') + spacer(results.length - end);
     table.setAttribute('aria-rowcount', String(results.length + 1));
     icons(body);
+    if (reveal >= 0) {
+      const row = body.querySelector<HTMLElement>('[data-issue="' + CSS.escape(createdId) + '"]');
+      if (row) { fill.show(row, createdId); focusId = createdId; createdId = ''; }
+    }
     paintSelection();
     if (focused) {
       const same = [...body.rows].find(row => row.dataset.issue === focused);
@@ -312,12 +320,13 @@ export const renderIssues: Render = (host, ctx, ref) => {
       for (const id of pendingSaved) {
         if (!loadedIds.has(id)) continue;
         pendingSaved.delete(id);
+        if (createdId === id && !resultIds.has(id)) createdId = '';
         if (!resultIds.has(id) && !outside.includes(id)) outside.push(id);
       }
     }
     outside = outside.filter(id => ctx.data.issues.has(id) && !resultIds.has(id));
     const markup = outside.length ? `<span>저장했어요. 현재 조건에 포함되지 않아요.</span>
-      ${outside.map(id => `<button class="btn" type="button" data-issue-detail="${esc(id)}">${esc(id)} 상세 열기</button>`).join('')}
+      ${outside.map(id => `<button class="btn" type="button" data-issue-detail="${esc(id)}" aria-label="${esc(id)} 상세 열기 · 보기">${esc(id)} <span>보기</span></button>`).join('')}
       <button class="btn" type="button" data-issues="dismiss-outside">닫기</button>` : '';
     if (outsideMarkup !== markup) {
       outsideMarkup = markup;
@@ -523,7 +532,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     current: () => body.querySelector(`tr[data-issue="${CSS.escape(focusId)}"]`) ??
       body.querySelector<HTMLInputElement>('[data-issue-pick]:checked')?.closest('tr') ??
       body.querySelector('tr[data-issue]'),
-    choose: id => { focusId = id; },
+    choose: focusRow,
     menu(issue, row, event) {
       if (selected.size < 2 || !selected.has(issue.id)) return false;
       const ids = [...selected];
@@ -540,11 +549,38 @@ export const renderIssues: Render = (host, ctx, ref) => {
       return true;
     },
   });
+  function focusRow(id: string) {
+    if (id === focusId) return;
+    body.querySelector('tr[aria-current]')?.removeAttribute('aria-current');
+    focusId = id;
+    body.querySelector(`tr[data-issue="${CSS.escape(id)}"]`)?.setAttribute('aria-current', 'true');
+  }
   scroll.addEventListener('focusin', event => {
     const id = eventTarget(event, 'tr[data-issue]')?.dataset.issue;
-    if (id) focusId = id;
+    if (id) focusRow(id);
   }, { signal });
   scroll.addEventListener('focusout', queueRender, { signal });
+  const pane = view.closest<HTMLElement>('.mi-root') ?? view;
+  pane.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey ||
+        event.metaKey || event.shiftKey || !results.length || bulk || inline.busy()) return;
+    if (event.target !== pane && event.target !== scroll &&
+        (!eventTarget(event, 'tr[data-issue]') || eventTarget(event, '[data-inline-editor], input:not([type=checkbox]), select, textarea, [contenteditable]'))) return;
+    const key = event.key.toLowerCase();
+    if (!['j', 'k', 'arrowdown', 'arrowup'].includes(key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const index = results.findIndex(row => row.issue.id === focusId);
+    const next = Math.max(0, Math.min(results.length - 1, index + (key === 'j' || key === 'arrowdown' ? 1 : -1)));
+    const id = results[next].issue.id;
+    scroll.focus({ preventScroll: true });
+    if (!body.querySelector(`tr[data-issue="${CSS.escape(id)}"]`)) {
+      scroll.scrollTop = next * measure.offsetHeight;
+      renderRows();
+    }
+    focusRow(id);
+    body.querySelector('tr[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, { signal });
   scroll.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.target !== scroll || event.key !== 'Enter') return;
     const id = results.some(row => row.issue.id === focusId) ? focusId : results[0]?.issue.id;

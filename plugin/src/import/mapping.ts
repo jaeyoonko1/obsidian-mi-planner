@@ -7,6 +7,7 @@ import { excelDate, type Sheet } from './xlsx';
 
 export const stages = ['계획', '샘플 대기', '레시피 작성', '검증', 'PRP 연동', '안정'];
 export type KindRule = 'method' | 'all-mi' | 'group-code';
+export const defaultRule = (columns: Columns): KindRule => columns.method === undefined ? 'all-mi' : 'method';
 export type Result = 'new' | 'changed' | 'same' | 'missing' | 'review';
 type ImportRow = {
   row: number; product: string; plan: string; group: string; code: string; kind: 'proc' | 'mi';
@@ -83,7 +84,7 @@ function blankStep(id: string, code: string, kind: 'mi' | 'proc'): Step {
     owner: '', next_lot: '', note: '' };
 }
 
-export function previewImport(incoming: readonly ImportRow[], existing: readonly Step[]) {
+export function previewImport(incoming: readonly ImportRow[], existing: readonly Step[], options: { preserveOwner?: boolean } = {}) {
   const results: PreviewRow[] = [];
   const rows = new Map(existing.map(row => [row.id, { ...row }]));
   const byCode = new Map<string, Step>();
@@ -122,6 +123,7 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
     }
     const id = current?.id ?? nextRandomId('S', candidate => rows.has(candidate));
     const row: Step = { ...(current ?? blankStep(id, code, kind)), ...patch, id, kind, code };
+    if (current && options.preserveOwner) row.owner = current.owner;
     if (!current && kind === 'proc' && !row.name) row.name = group || code;
     delete row.stale;
     const differences: string[] = [];

@@ -33,7 +33,7 @@
 .mi-root .mog {
   position: relative;
   display: grid;
-  height: 100%;
+  min-height: 100%;
   padding: 0 var(--mi-month-inset) var(--mi-month-inset);
   font-size: calc(var(--jr-u) * 13);
   line-height: 1.5;

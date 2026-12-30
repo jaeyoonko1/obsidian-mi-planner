@@ -1,4 +1,6 @@
 import { Menu } from 'obsidian';
+import { IssueEdit } from '../actions';
+import { chooseIssueValue } from './issueConflict';
 import type { Context, Issue } from '../contract';
 import { addDays, dateChoices } from '../core/dates';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
@@ -8,7 +10,7 @@ import { offerUndo, showDialog } from './structure/dialogs';
 import { eventTarget, inspect, notifyError, shortDate, toggleIssue } from './today';
 
 const missing = '이슈가 없어졌어요. 목록을 확인하세요.';
-const dates = { planned: '하기로 한 날', due: '마감일' };
+const dates = { planned: '할 날', due: '납기' };
 type Actions = {
   toggle(current: Issue): void; tomorrow(current: Issue): void; inspect?(current: Issue): void; remove(): void;
   edit(field: InlineField): void; patch(fields: Partial<Issue>, message: string): void;
@@ -52,7 +54,7 @@ export function issueMenu(ctx: Context, issue: Issue, row: HTMLElement, actions:
   choices('우선순위', 'priority', ISSUE_PRIORITY_LABELS, '우선순위를 바꿨어요');
   for (const field of ['planned', 'due'] as const) {
     submenu(menu, dates[field], row, sub => {
-      const save = (value: string) => actions.patch({ [field]: value }, dates[field] + '을 바꿨어요');
+      const save = (value: string) => actions.patch({ [field]: value }, field === 'due' ? '납기를 바꿨어요' : '할 날을 바꿨어요');
       for (const [date, label] of dateChoices(field, ctx.today)) {
         item(sub, date ? label + ' · ' + shortDate(date) : label, current => {
           if (current[field] !== date) save(date);
@@ -108,6 +110,7 @@ export function bindIssueMenu(root: HTMLElement, ctx: Context, signal: AbortSign
     if (options.menu?.(issue, row, event)) return;
     options.choose?.(id);
 
+    const baseline = new IssueEdit(ctx,issue);
     async function write(operation: () => Promise<void>) {
       if (options.beforeWrite) await options.beforeWrite();
       if (!ctx.data.issues.has(id)) throw new Error(missing);
@@ -116,7 +119,7 @@ export function bindIssueMenu(root: HTMLElement, ctx: Context, signal: AbortSign
     }
     function patch(fields: Partial<Issue>, message: string) {
       return write(async () => {
-        await ctx.patchIssue(id, fields);
+        if (!await baseline.save(fields,(mine,outside)=>chooseIssueValue(view,mine,outside))) return;
         offerUndo(undoHost, ctx, message);
       });
     }

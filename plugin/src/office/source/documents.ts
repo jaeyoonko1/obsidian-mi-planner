@@ -56,5 +56,5 @@ export async function exportOffice(app: App, loaded: LoadedDeck, index?: number)
   }
 }
 
-export function listFiles(app: App) { return app.vault.getFiles(); }
+export function listFiles(app: App) { return app.vault.getFiles().filter(file => !file.path.startsWith('MI/보관/')); }
 export function imageBytes(app: App, file: TFile) { return app.vault.readBinary(file); }

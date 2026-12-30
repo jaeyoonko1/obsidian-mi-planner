@@ -41,6 +41,17 @@ function rowsAsTable(base: PlanTable, rows: ViewStep[]): PlanTable {
   return { ...base, columns: [...columns], rows: steps };
 }
 
+export function checkedTsv(path: string, text: string): PlanTable {
+  try { return parseTsv(text); }
+  catch (cause) {
+    const message = cause instanceof Error ? cause.message : '';
+    const line = Number(/row (\d+)/.exec(message)?.[1] ?? 0) + 1;
+    const reason = line === 1 ? '열 이름과 중복을 확인하세요.' :
+      message.includes('cell count') ? '열 개수가 달라요. 탭 구분을 확인하세요.' : 'Step 번호 중복과 구분, 단계를 확인하세요.';
+    throw Object.assign(Error(path + ' ' + line + '행 · ' + reason), { cause });
+  }
+}
+
 function parseTsv(text: string): PlanTable {
   const lines = text.split(/\r?\n/);
   if (lines[lines.length - 1] === '') lines.pop();
@@ -123,7 +134,7 @@ export class Plans {
       const writePath = path.slice(0, path.lastIndexOf('/') + 1) + sidecar;
       const original = await this.store.read(writePath);
       if (original === null) throw new Error(`Plan Step 파일을 찾을 수 없어요. (${writePath})`);
-      entry = { path, writePath, original, document: text, prefix: '', table: parseTsv(original), tsv: true };
+      entry = { path, writePath, original, document: text, prefix: '', table: checkedTsv(writePath, original), tsv: true };
     } else {
       const leading = /^(?:[ \t]*\r?\n)*/.exec(body)![0];
       entry = { path, writePath: path, original: text, document: text, prefix: prefix + leading, table: parsePlanTable(body), tsv: false };

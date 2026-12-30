@@ -5,7 +5,7 @@ import { splitDocument } from '../data/markdown';
 import { dialog, escapeHtml as h, hydrateIcons, icon, message } from './dialog';
 import { parseClipboard } from './clipboard';
 import { detectHeader, fields, fieldKeys, guessColumns, type Columns, type Field } from './headers';
-import { mapRows, previewImport, targetKey, type KindRule, type Result } from './mapping';
+import { defaultRule, mapRows, previewImport, targetKey, type KindRule, type Result } from './mapping';
 import { frontmatter, importWrites, pathSegment, snapshotPlan, type Snapshot } from './planFile';
 import { parseXlsx, type Sheet } from './xlsx';
 
@@ -83,6 +83,41 @@ async function importTarget(ctx: Context, product: string, name: string): Promis
   return { plan: { id, path: directory + name + '.md', productId, productName: product, plan: name, owner: ctx.me, packVer }, productWrite };
 }
 
+export function emptyProduct(host: HTMLElement, ctx: Context) {
+  host.innerHTML = '<div class="empty" data-empty-product><p>제품을 가져오거나 새로 만드세요.</p>' +
+    '<button type="button" class="btn pri" data-import>엑셀에서 가져오기</button> ' +
+    '<button type="button" class="btn" data-create>빈 제품 만들기</button></div>';
+  host.querySelector('[data-import]')!.addEventListener('click', () => openImport(ctx));
+  host.querySelector('[data-create]')!.addEventListener('click', () => {
+    if (!ctx.me.trim()) { ctx.notify('설정에서 내 이름을 입력한 뒤 만드세요.'); return; }
+    const ui = dialog('빈 제품 만들기', 'box');
+    ui.content.innerHTML = '<form><label class="mrow">제품 이름<input required maxlength="140"></label>' +
+      '<p class="red" role="alert"></p><button class="btn pri" type="submit">만들기</button></form>';
+    const input = ui.content.querySelector('input')!;
+    input.focus();
+    ui.content.querySelector('form')!.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (ui.content.inert) return;
+      ui.content.inert = true;
+      ui.busy(true);
+      try {
+        const { plan, productWrite } = await importTarget(ctx, input.value.trim(), 'Plan');
+        if (!productWrite) throw new Error('이미 있는 제품이에요. 다른 이름을 입력하세요.');
+        await ctx.data.commit('빈 제품 만들기', [productWrite, ...importWrites(plan, undefined, [], null)]);
+        ui.busy(false);
+        ui.close();
+        ctx.open('plan', plan.id);
+        ctx.refresh();
+      } catch (error) {
+        ui.busy(false);
+        ui.content.inert = false;
+        ui.content.querySelector('[role=alert]')!.textContent = message(error);
+        input.focus();
+      }
+    });
+  });
+}
+
 export function openImport(ctx: Context, planId?: string): void {
   const initial = planId ? ctx.data.plans.get(planId) : undefined;
   if (!ctx.me.trim()) { ctx.notify('설정에서 내 이름을 입력한 뒤 가져오세요.'); return; }
@@ -93,6 +128,9 @@ export function openImport(ctx: Context, planId?: string): void {
   let columns: Columns = {}, rule: KindRule = 'method', fileName = '', fileSize = 0;
   let productDefault = initial?.productName ?? '', target = '', error = '', loading = false;
   let pending: Pending | undefined;
+  let invalid = '';
+  let ownerExplicit = false;
+  let protectedOwner = false;
   let revision = 0;
   let category: Result | '' = '', page = 0;
 
@@ -101,15 +139,15 @@ export function openImport(ctx: Context, planId?: string): void {
   const mapHeader = () => {
     columns = guessColumns(controls());
     score = Object.keys(columns).length;
-    // Personal assignments and setup progress require explicit mapping.
-    delete columns.owner;
+    // Existing assignments require an explicit mapping on re-import.
+    ownerExplicit = protectedOwner = false;
     delete columns.stage;
   };
   const scan = () => {
     const header = detectHeader(current()?.rows ?? []);
     headerIndex = header.index;
     mapHeader();
-    rule = 'method';
+    rule = defaultRule(columns);
     target = '';
   };
 
@@ -141,7 +179,7 @@ export function openImport(ctx: Context, planId?: string): void {
         + '<div class="mrow"><span>열 지정</span><div class="maps">' + fieldKeys.map(field =>
           '<div><label for="mi-import-' + field + '">' + fields[field] + '</label><select class="mono" id="mi-import-' + field
           + '" data-column="' + field + '" data-focus="col-' + field + '"><option value="">지정 안 함</option>'
-          + headers.map((value, index) => value?.trim() ? '<option value="' + index + '"' + (columns[field] === index ? ' selected' : '')
+          + headers.map((value, index) => value?.trim() ? '<option value="' + index + '"' + (columns[field] === index && !(field === 'owner' && protectedOwner) ? ' selected' : '')
             + '>' + h(value) + ' (' + (index + 1) + '열)</option>' : '').join('') + '</select></div>').join('')
         + '<div><b>기타 열 ' + headers.filter((name, index) => name?.trim() && !Object.values(columns).includes(index)).length
         + '</b><span class="meta">가져오기 메모로 보존</span></div></div></div>'
@@ -163,15 +201,27 @@ export function openImport(ctx: Context, planId?: string): void {
         + (entries.length > pageSize ? '<div class="cnts mi-product-pages"><button type="button" class="btn" data-page="-1"'
           + (page ? '' : ' disabled') + '>이전</button><span class="meta">' + (page + 1) + ' / ' + Math.ceil(entries.length / pageSize)
           + '</span><button type="button" class="btn" data-page="1"' + ((page + 1) * pageSize >= entries.length ? ' disabled' : '') + '>다음</button></div>' : '') : '')
-      + (sheet ? '<div class="meta">제품·Plan·Step 코드로 맞춰요. 셋업과 담당은 직접 지정할 때만 바뀌어요. 이슈 연결은 유지하고 빠진 Step은 파일에 없음으로 표시해요.</div>' : '')
+      + (sheet ? '<div class="meta">제품·Plan·Step 코드로 맞춰요. 기존 셋업과 담당은 직접 지정할 때만 바뀌어요. 이슈 연결은 유지하고 빠진 Step은 파일에 없음으로 표시해요.</div>' : '')
       + (loading ? '<div class="meta" role="status">미리보기를 준비 중이에요.</div>' : '')
-      + (error ? '<div class="banner red" role="alert">' + h(error) + '</div>' : '');
+      + (error && !invalid ? '<div class="banner red" role="alert">' + h(error) + '</div>' : '');
     ui.footer.innerHTML = '<span class="meta">반영 전에는 아무것도 저장하지 않아요. 반영 후에는 되돌릴 수 있어요.</span><span class="sp"></span>'
       + '<button type="button" class="btn" data-close>취소</button><button type="button" class="btn pri" data-apply'
       + (pending?.preview.changed && !loading ? '' : ' disabled') + '>' + (pending?.preview.affected ?? 0) + '개 반영</button>';
     hydrateIcons(ui.content);
     ui.content.scrollTop = scrollTop;
-    if (focusKey) Array.from(ui.content.querySelectorAll<HTMLElement>('[data-focus]'))
+    const field = invalid && ui.content.querySelector<HTMLElement>('[data-focus="' + invalid + '"]');
+    if (field && error) {
+      const reason = ui.content.ownerDocument.createElement('span');
+      reason.className = 'red';
+      reason.id = 'mi-import-problem';
+      reason.setAttribute('role', 'alert');
+      reason.textContent = error;
+      field.after(reason);
+      field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-describedby', reason.id);
+      field.focus();
+      reason.scrollIntoView({ block: 'nearest' });
+    } else if (focusKey) Array.from(ui.content.querySelectorAll<HTMLElement>('[data-focus]'))
       .find(element => element.dataset.focus === focusKey)?.focus({ preventScroll: true });
   }
 
@@ -182,20 +232,43 @@ export function openImport(ctx: Context, planId?: string): void {
     category = '';
     page = 0;
     loading = !!sheet;
-    error = '';
+    error = invalid = '';
+    protectedOwner = false;
     render();
     if (!sheet) return;
     try {
+      invalid = 'col-code';
       if (columns.code === undefined) throw new Error('Step 코드 열을 지정하세요.');
       const rows = mapRows(sheet, headerIndex, columns, productDefault, rule);
+      if (!rows.length) { invalid = 'header'; throw new Error('머리글 아래에 데이터가 없어요. 머리글 줄을 확인하세요.'); }
+      if (!rows.some(row => row.code)) throw new Error('Step 코드가 비어 있어요. 코드가 있는 열을 지정하세요.');
       const targets = distinctTargets(rows);
       const initialKey = initial ? targetKey(initial.productName, initial.plan) : '';
       if (!targets.has(target)) target = targets.has(initialKey) ? initialKey : targets.size === 1 ? [...targets.keys()][0] : '';
       const selected = targets.get(target);
-      if (!selected) throw new Error(targets.size ? '반영할 제품과 Plan을 선택하세요.' : '제품 이름과 머리글을 확인하세요.');
+      invalid = targets.size ? 'target' : 'product';
+      if (!selected) throw new Error(targets.size ? '반영할 제품과 Plan을 선택하세요.' : '제품 이름을 입력하세요.');
+      if (!pathSegment(selected.product)) {
+        invalid = columns.product === undefined ? 'product' : 'col-product';
+        throw new Error('파일에 쓸 수 있는 제품 이름을 입력하세요.');
+      }
+      invalid = 'target';
       const resolved = await importTarget(ctx, selected.product, selected.plan);
       if (ticket !== revision || !ui.overlay.open) return;
-      pending = { ...resolved, preview: previewImport(rows.filter(row => targetKey(row.product, row.plan) === target), resolved.snapshot?.rows ?? []) };
+      const incoming = rows.filter(row => targetKey(row.product, row.plan) === target);
+      const previous = resolved.snapshot?.rows ?? [];
+      const preview = previewImport(incoming, previous, { preserveOwner: !ownerExplicit });
+      protectedOwner = !ownerExplicit && previous.length > 0 && !preview.results.some(row => row.result === 'new');
+      pending = { ...resolved, preview };
+      invalid = '';
+      if (!preview.changed && !preview.results.some(row => row.result === 'review')) {
+        error = '바뀐 Step이 없어요. 반영할 제품과 Plan을 확인하세요.';
+        invalid = 'target';
+      } else if (!preview.changed && preview.results.length && preview.results.every(row => row.result === 'review')) {
+        error = preview.results[0].detail;
+        invalid = error.includes('구분') ? 'rule' : error.includes('셋업') ? 'col-stage'
+          : error.includes('다음 Lot') ? 'col-next_lot' : 'col-code';
+      }
     } catch (failure) {
       if (ticket === revision) error = message(failure);
     } finally {
@@ -207,7 +280,7 @@ export function openImport(ctx: Context, planId?: string): void {
     const ticket = ++revision;
     pending = undefined;
     loading = true;
-    error = '';
+    error = invalid = '';
     render();
     try {
       if (file.size > 128 * 1024 * 1024 || !/\.xlsx$/i.test(file.name)) throw new Error('128MB 이하의 .xlsx 파일을 고르세요.');
@@ -297,14 +370,17 @@ export function openImport(ctx: Context, planId?: string): void {
         revision++;
         pending = undefined;
         loading = false;
+        invalid = 'header';
         error = '표시된 행 번호를 입력하세요.';
         render();
         return;
       }
       headerIndex = index;
       mapHeader();
+      rule = defaultRule(columns);
     } else if (input.dataset.column) {
       const field = input.dataset.column as Field;
+      if (field === 'owner') ownerExplicit = true;
       delete columns[field];
       if (input.value !== '') {
         const index = Number(input.value);
@@ -341,6 +417,7 @@ export function openImport(ctx: Context, planId?: string): void {
       revision++;
       pending = undefined;
       loading = false;
+      invalid = '';
       error = message(failure);
       render();
     }
