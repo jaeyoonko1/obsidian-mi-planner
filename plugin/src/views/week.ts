@@ -31,15 +31,17 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     event.dataTransfer.setData(DRAG_TYPE, id);
     event.dataTransfer.setData('text/plain', id);
   }, { signal });
-  view.addEventListener('dragover', event => {
+  const over = (event: DragEvent) => {
     const day = eventTarget(event, '[data-day]');
     if (!day || busy || (!drag && !event.dataTransfer?.types.includes(DRAG_TYPE))) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     if (day !== highlighted) highlight(day);
-  }, { signal });
+  };
+  view.addEventListener('dragenter', over, {signal});
+  view.addEventListener('dragover', over, {signal});
   view.addEventListener('dragleave', event => {
-    if (!highlighted?.contains(event.relatedTarget as Node | null)) highlight(null);
+    if (highlighted?.contains(event.target as Node) && !highlighted.contains(event.relatedTarget as Node | null)) highlight(null);
   }, { signal });
   view.addEventListener('dragend', () => { drag = ''; highlight(null); }, { signal });
   view.addEventListener('drop', event => {
@@ -68,7 +70,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
   }, { signal });
 }
 
-export async function collectWeek(host:HTMLElement, ctx:Context, date:string) {
+export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me = ctx.me) {
   const { data } = ctx;
   const path = (n:number) => reportFolder + '/' + reportTitle(date,n) + '.md';
   async function create(n:number) {
@@ -79,7 +81,7 @@ export async function collectWeek(host:HTMLElement, ctx:Context, date:string) {
       loadSteps(ctx),
     ]);
     const products = new Map(steps.map(({step,plan})=>[step.id,plan.productName]));
-    const body = weekReport(date,data.issues.values(),new Map(entries),products);
+    const body = weekReport(date,data.issues.values(),new Map(entries),products,me);
     const note = await createIssuePage(ctx,reportTitle(date,n),reportFolder,'',undefined,body);
     await focusCreatedNote(host,ctx,note.id);
     const shell = host.ownerDocument.querySelector<HTMLElement>('.mi-note[data-note-id="'+CSS.escape(note.id)+'"]');

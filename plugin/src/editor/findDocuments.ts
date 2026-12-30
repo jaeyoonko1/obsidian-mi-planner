@@ -52,7 +52,7 @@ export const lineEditors = new WeakMap<HTMLElement,FindEditor>();
 export const openingSource = new Set<string>();
 
 export interface HitGroup {
-  id: string; path: string; title: string; before: string; hash: string; hits: BodyHit[];
+  date?: string; id: string; path: string; title: string; before: string; hash: string; hits: BodyHit[];
 }
 
 export class BodySearch {
@@ -76,8 +76,11 @@ export class BodySearch {
     const notes = [...this.data.notes.values()];
     // A metadata refresh can reinsert the edited note at the end of Data.notes.
     if (!current) notes.sort((a,b)=>a.path < b.path ? -1 : a.path > b.path ? 1 : a.id.localeCompare(b.id));
+    const journals = new Map<string,string>();
+    if (!current) for (const [date,path] of this.data.journals ?? []) journals.set(path,date);
     const candidates = current ? [notes.find(n=>n.path===current.path) ??
-      {id:'',title:'일지',path:current.path,page:undefined}] : notes;
+      {id:'',title:'일지',path:current.path,page:undefined}] : [...notes,...[...journals].map(([path,date])=>
+        ({id:'jr/'+date,title:'일지 '+date,path,page:undefined}))];
     const open = new Map(editorsFor(this.data).map(editor=>[editor.path,editor]));
     for (let i=0;i<candidates.length;i+=8) {
       const batch = await Promise.all(candidates.slice(i,i+8).map(async note=>{
@@ -98,7 +101,10 @@ export class BodySearch {
           }
         }
         const hits = findBody(before,query,sensitive,note.page==='html');
-        if (hits.length) return {id,path,title,before,hash:sha256(before),hits};
+        const date = journals.get(path);
+        // Global replacement remains note-only. Local journal edits keep their day-scoped undo.
+        if (date) for (const hit of hits) hit.reason = '일지';
+        if (hits.length) return {id,path,title,before,hash:sha256(before),hits,date};
       }));
       if (generation!==this.generation) return;
       for (const group of batch) if (group) groups.push(group);

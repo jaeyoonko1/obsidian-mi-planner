@@ -73,7 +73,9 @@ export async function showHistory(host:HTMLElement, ctx:Context, path:string) {
     selected = null;
     restore.disabled = copy.disabled = true;
     lines.textContent = '읽는 중…';
-    const text = await data.read(versions[Number(button.dataset.version)].path);
+    const archive = versions[Number(button.dataset.version)].path;
+    // An open list may outlive the background rename.
+    const text = await data.read(archive) ?? (archive.endsWith('.bak') ? null : await data.read(archive+'.bak'));
     if (token !== request || !dialog.open) return;
     if (text === null) throw Error('보관 파일이 없어요. 다른 글을 선택하세요.');
     const cell = (line:string|null) => '<span>' + esc(line ?? '') + '</span>';

@@ -1,3 +1,5 @@
+import { quickFields } from '../actions';
+import { taskPreview } from '../core/journal/promote';
 import type { Context, Issue } from '../contract';
 import { isDateKey } from '../core/dates';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
@@ -228,6 +230,8 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   }
 
   function problem(current: Edit, text: string, review: boolean): void {
+    const preview = current.box.querySelector<HTMLElement>('[data-quick-preview]');
+    if (preview) preview.hidden = true;
     current.failed = true;
     current.review = review;
     current.box.querySelector<HTMLElement>('.mi-inline-problem')!.hidden = false;
@@ -241,8 +245,10 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
         composing.has(current.input)) return;
     const raw = current.input.value;
     let value: string;
+    let quick: Partial<Issue> | undefined;
     try {
-      value = current.field === 'title' ? singleLine(raw) : raw.trim();
+      if (current.input.hasAttribute('data-quick-title')) quick = quickFields(ctx,raw);
+      value = current.field === 'title' ? singleLine(quick?.title ?? raw) : raw.trim();
       if ((current.field === 'due' || current.field === 'planned') && (current.input.validity.badInput || value && !isDateKey(value))) {
         throw new Error(current.field === 'planned' ? '할 날을 확인하세요.' : '납기 날짜를 확인하세요.');
       }
@@ -250,7 +256,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       problem(current, (error as Error).message, false);
       return;
     }
-    if (value === current.initial) { finish(current, restoreFocus); return; }
+    if (value === current.initial && (!quick || Object.keys(quick).length === 1)) { finish(current, restoreFocus); return; }
     current.saving = true;
     current.box.setAttribute('aria-busy', 'true');
     const hadFocus = doc.activeElement === current.input;
@@ -266,7 +272,8 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
         return;
       }
       if (signal.aborted || edit !== current) return;
-      await ctx.patchIssue(current.id, { [current.field]: value }, latest);
+      if (quick && base.text !== latest.text) throw new Error('이슈가 바뀌었어요. 최신 값을 확인한 뒤 다시 입력하세요.');
+      await ctx.patchIssue(current.id, quick ?? { [current.field]: value }, latest);
       if (!signal.aborted) finish(current, restoreFocus, current.id);
     } catch (error) {
       if (!signal.aborted) problem(current, error instanceof Error ? error.message :
@@ -344,7 +351,8 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     const trigger = row.querySelector<HTMLButtonElement>('[data-inline-create]');
     let values: Partial<Issue>;
     try {
-      values = { ...options.defaults(), title: singleLine(title.value) };
+      const quick = quickFields(ctx,singleLine(title.value));
+      values = { ...options.defaults(), ...quick, title: singleLine(quick.title ?? '') };
       for (const input of controls) {
         const field = input.dataset.inlineInput as InlineField;
         if (field === 'title' || !fields.includes(field)) continue;
@@ -455,12 +463,18 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   const changed = (event: Event) => {
     const input = event.target as Control;
     if (edit?.input === input) {
+      if (input.hasAttribute('data-quick-title')) {
+        const preview = edit.box.querySelector<HTMLElement>('[data-quick-preview]')!;
+        preview.textContent = taskPreview(input.value,ctx.today);
+        preview.hidden = !preview.textContent;
+      }
       if (input.value === edit.initial) { edit.release?.(); edit.release = undefined; }
       else edit.release ??= edit.data.drafts?.pendingField(edit.path);
       return;
     }
     if (!owner(input) || !input.matches('[data-inline-add] [data-inline-input]')) return;
     dirty.add(input);
+    if (input.dataset.inlineInput === 'title') message(input.closest('[data-inline-add]')!,taskPreview(input.value,ctx.today));
     const field = input.dataset.inlineInput as InlineField;
     const chip = input.closest('[data-inline-add]')!.querySelector<HTMLButtonElement>(`[data-inline-option="${field}"]`);
     if (chip) chip.textContent = input.value.trim() ? labelOf(field, input.value.trim()) : labels[field];

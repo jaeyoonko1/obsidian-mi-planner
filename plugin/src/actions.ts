@@ -407,10 +407,18 @@ function tokenFields(ctx: Context, tokens: TaskTokens): Partial<Issue> {
   const epic = tokens.epic && [...ctx.data.issues.values()].find(issue => issue.level === 'epic' && (issue.id === tokens.epic || issue.title === tokens.epic));
   if (tokens.epic && !epic) throw new Error('에픽을 찾을 수 없어요. 번호나 제목을 확인하세요.');
   return {
-    title: tokens.title, requester: tokens.requester ?? '', due: tokens.due ?? '',
-    mark: tokens.urgent ? 'urgent' : '', priority: tokens.urgent ? 'high' : 'normal',
-    parent: epic ? epic.id : '', fields: tokens.product ? { f_product: tokens.product } : {},
+    title: tokens.title,
+    ...(tokens.requester && {requester:tokens.requester}),
+    ...(tokens.due && {due:tokens.due}),
+    ...(tokens.labels && {labels:tokens.labels}),
+    ...(tokens.urgent && {mark:'urgent', priority:'high'}),
+    ...(epic && {parent:epic.id}),
+    ...(tokens.product && {fields:{f_product:tokens.product}}),
   };
+}
+
+export function quickFields(ctx:Context, text:string):Partial<Issue> {
+  return tokenFields(ctx,parseTaskTokens(text,ctx.today));
 }
 
 export function quickAdd(ctx: Context, text: string, defaultMark: '' | 'star' = '', planned = ctx.today, due = ''): Promise<Issue> {

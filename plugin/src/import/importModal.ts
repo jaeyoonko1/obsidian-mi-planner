@@ -1,4 +1,3 @@
-import { emptyAction } from '../ui/empty';
 
 import type { Context, Plan, RecordFields, Write } from '../contract';
 import { nextRandomId } from '../core/ids';
@@ -86,18 +85,13 @@ async function importTarget(ctx: Context, product: string, name: string): Promis
   return { plan: { id, path: directory + name + '.md', productId, productName: product, plan: name, owner: ctx.me, packVer }, productWrite };
 }
 
-export function emptyProduct(host: HTMLElement, ctx: Context) {
-  host.innerHTML = '<div data-empty-product>' +
-    emptyAction('엑셀에서 가져오거나 빈 제품을 만들어 시작하세요.','제품 추가','data-add-product aria-expanded="false"') +
-    '<p class="meta">' + Object.values(planTerms).map(h).join('<br>') + '</p>' +
-    '<div data-choices hidden><button type="button" class="btn" data-import>엑셀에서 가져오기</button>' +
-    '<button type="button" class="btn" data-create>빈 제품 만들기</button></div></div>';
-  const add = host.querySelector<HTMLButtonElement>('[data-add-product]')!;
-  const choices = host.querySelector<HTMLElement>('[data-choices]')!;
-  add.onclick = () => {
-    choices.hidden = !choices.hidden;
-    add.setAttribute('aria-expanded', String(!choices.hidden));
-  };
+export function emptyProduct(host: HTMLElement, ctx: Context, evaluation = false) {
+  const prompt = evaluation ? '제품에서 평가를 시작해요. 제품을 추가한 뒤 평가 만들기를 누르세요.'
+    : '제품을 추가하거나 엑셀에서 Step을 가져오세요.';
+  host.innerHTML = '<div data-empty-product><div class="empty mi-empty-action"><span>' + prompt + '</span>' +
+    '<div data-choices><button type="button" class="btn pri" data-create data-add-product>제품 추가</button>' +
+    '<button type="button" class="btn" data-import>엑셀에서 가져오기</button></div></div>' +
+    (evaluation ? '' : '<p class="meta">' + Object.values(planTerms).map(h).join('<br>') + '</p>') + '</div>';
   host.querySelector('[data-import]')!.addEventListener('click', () => openImport(ctx));
   host.querySelector('[data-create]')!.addEventListener('click', () => {
     if (!ctx.me.trim()) { ctx.notify('설정에서 내 이름을 입력한 뒤 만드세요.'); return; }
@@ -138,7 +132,7 @@ export function openImport(ctx: Context, planId?: string): void {
   let sheets: Sheet[] = [], selectedSheet = 0, headerIndex = 0, score = 0;
   let columns: Columns = {}, rule: KindRule = 'method', fileName = '', fileSize = 0;
   let productDefault = initial?.productName ?? '', target = '', error = '', loading = false;
-  let sourceKey = '', newName = '';
+  let sourceKey = '', newName = '', placement = '';
   let pending: Pending | undefined;
   let invalid = '';
   let ownerExplicit = false;
@@ -160,13 +154,14 @@ export function openImport(ctx: Context, planId?: string): void {
     headerIndex = header.index;
     mapHeader();
     rule = defaultRule(columns);
-    sourceKey = target = '';
+    sourceKey = target = placement = '';
   };
 
   function render(): void {
     const sheet = current();
     const headers = controls();
-    const result = pending?.preview.results ?? [];
+    const preview = pending?.preview;
+    const result = preview?.results ?? [];
     const counts = pending?.preview.counts ?? { new: 0, changed: 0, same: 0, missing: 0, review: 0 };
     const edits = counts.new + counts.changed;
     const applyLabel = !edits && pending?.preview.changed ? '파일에 없음 표시' : edits + '개 반영';
@@ -216,6 +211,14 @@ export function openImport(ctx: Context, planId?: string): void {
           + (target === 'new' ? '<input data-new-plan data-focus="new-plan" aria-label="새 Plan 이름" placeholder="새 Plan 이름" maxlength="140" value="' + h(newName) + '">' : '')
           + (choices.suggestion && choices.existing.get(target) !== choices.suggestion ? '<span class="meta" data-suggestion>시트와 이름이 같은 ' + h(choices.suggestion) + ' Plan도 있어요.</span>' : '') : '')
         + '</div></div>'
+        + (preview ? '<div class="mrow"><span>공정 묶음</span><div class="cnts" data-destinations>'
+          + (preview.unknown ? '<label>묶음 없는 새 행 ' + preview.unknown + '개 <select data-placement data-focus="placement">'
+            + '<option value="">미분류</option><option value="estimate"' + (placement === 'estimate' ? ' selected' : '') + '>공정 행·코드로 추정</option>'
+            + preview.choices.map(group => '<option value="group:' + h(group.code) + '"' + (placement === 'group:' + group.code ? ' selected' : '') + '>' + h(group.label) + '</option>').join('')
+            + '</select></label>' : '')
+          + '<span class="meta">미분류 ' + preview.noGroup + ' · 셋업 없음 ' + preview.noStage + '</span>'
+          + preview.destinations.map(group => '<span class="tnum">· ' + h(group.label) + ' ' + group.before + ' → ' + group.after + '</span>').join('')
+          + '</div></div>' : '')
         + '<div class="mrow"><span>결과</span><div class="cnts">' + categories.map(key =>
           '<button type="button" class="chip' + (category === key ? ' on' : '') + '" data-category="' + key + '" data-focus="result-' + key
           + '" aria-pressed="' + (category === key) + '">' + labels[key] + ' ' + counts[key] + '</button>').join('') + '</div></div>'
@@ -306,7 +309,8 @@ export function openImport(ctx: Context, planId?: string): void {
       if (ticket !== revision || !ui.overlay.open) return;
       const incoming = rows.filter(row => targetKey(row.product, row.plan) === sourceKey);
       const previous = resolved.snapshot?.rows ?? [];
-      const preview = previewImport(incoming, previous, { preserveOwner: !ownerExplicit });
+      const preview = previewImport(incoming, previous, { preserveOwner: !ownerExplicit,
+        estimate: placement === 'estimate', fallback: placement.startsWith('group:') ? placement.slice(6) : undefined });
       protectedOwner = !ownerExplicit && previous.length > 0 && !preview.results.some(row => row.result === 'new');
       pending = { ...resolved, preview };
       invalid = '';
@@ -416,7 +420,7 @@ export function openImport(ctx: Context, planId?: string): void {
     pending = undefined;
     ui.footer.querySelector<HTMLButtonElement>('[data-apply]')!.disabled = true;
     if (event.type === 'compositionstart' || (event as InputEvent).isComposing) return;
-    if (input.hasAttribute('data-product')) { productDefault = input.value.trim(); target = ''; }
+    if (input.hasAttribute('data-product')) { productDefault = input.value.trim(); target = placement = ''; }
     else newName = input.value.trim();
     previewTimer = setTimeout(() => {
       if (ticket === revision && ui.overlay.open) void recalculate(true);
@@ -433,6 +437,7 @@ export function openImport(ctx: Context, planId?: string): void {
       if (file) void receive(file);
       return;
     }
+    placement = input.hasAttribute('data-placement') ? input.value : '';
     if (input.hasAttribute('data-header')) {
       const index = current().rowNumbers.indexOf(Number(input.value));
       if (index < 0) {
@@ -459,7 +464,7 @@ export function openImport(ctx: Context, planId?: string): void {
     } else if (input.hasAttribute('data-rule')) rule = input.value as KindRule;
     else if (input.hasAttribute('data-source')) { sourceKey = input.value; target = ''; }
     else if (input.hasAttribute('data-target')) target = input.value;
-    else return;
+    else if (!input.hasAttribute('data-placement')) return;
     void recalculate();
   });
   ui.content.addEventListener('dragover', event => { if ((event.target as HTMLElement).closest('[data-drop]')) event.preventDefault(); });

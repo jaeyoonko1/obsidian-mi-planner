@@ -587,6 +587,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (d.toggle) toggle(d.toggle);
     if (d.node) {
       if (dropped) { dropped = ''; previous = -1; paintNotes(); }
+      openedFromTree = d.node;
       const node = nodes.get(d.node);
       if (node && isBranch(node) && (event.target as Element).closest('.tw')) toggle(d.node);
       else if (node?.file) ctx.openFile(node.file);
@@ -611,6 +612,22 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (old) old.tabIndex = -1;
     focusPath = row.dataset.node;
     row.tabIndex = 0;
+  }
+  // Opening a note focuses its view root. Keep the tree shortcut until the user moves on.
+  let openedFromTree = '';
+  function trackPointer(event: PointerEvent) {
+    const row = (event.target as Element).closest<HTMLElement>('[data-node]');
+    openedFromTree = row && host.contains(row) ? row.dataset.node! : '';
+  }
+  function treeShortcut(event: KeyboardEvent) {
+    if (!['F2','Delete'].includes(event.key) || event.defaultPrevented || event.repeat ||
+        event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target as HTMLElement;
+    const path = host.contains(target) ? target.dataset.node :
+      target.matches('.mi-root') && target.querySelector('.mi-note') &&
+      nodes.get(openedFromTree)?.note?.id === ctx.selection.note ? openedFromTree : '';
+    const row = path && findRow(path);
+    if (row) showPageMenu(ctx,path,event,row);
   }
   function key(event: KeyboardEvent) {
     const row = event.target as HTMLElement;
@@ -819,6 +836,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   host.addEventListener('click', click);
   host.addEventListener('dragstart', start);
   host.addEventListener('focusin', focus);
+  host.ownerDocument.addEventListener('pointerdown', trackPointer, true);
+  host.ownerDocument.defaultView?.addEventListener('keydown', treeShortcut, true);
   host.addEventListener('keydown', key);
   host.addEventListener('contextmenu', menu);
   host.addEventListener('dragover', over);
@@ -835,6 +854,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     host.removeEventListener('click', click);
     host.removeEventListener('dragstart', start);
     host.removeEventListener('focusin', focus);
+    host.ownerDocument.removeEventListener('pointerdown', trackPointer, true);
+    host.ownerDocument.defaultView?.removeEventListener('keydown', treeShortcut, true);
     host.removeEventListener('keydown', key);
     host.removeEventListener('contextmenu', menu);
     host.removeEventListener('dragover', over);

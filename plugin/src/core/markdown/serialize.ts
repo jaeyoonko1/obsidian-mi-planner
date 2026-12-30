@@ -6,7 +6,11 @@ export interface EditableRow extends Line {
   id: number; src: string; sig: string; eol: string; type: 'line';
   callout?: string; quoteGap?: string;
 }
-export interface RawRow { id: number; src: string; eol: string; type: 'raw'; block: Block | null; physical: number }
+export interface RawRow {
+  id: number; src: string; eol: string; type: 'raw'; block: Block | null; physical: number;
+  beforeGap?:string; afterGap?:string;
+  original?: { src:string; previous?:number; next?:number };
+}
 export type Row = EditableRow | RawRow;
 export interface DocumentModel { header: string; eol: string; rows: Row[] }
 
@@ -47,21 +51,38 @@ export function readDocument(text: string): DocumentModel {
     rows.push({ id: ++nextId, src: body, eol: '', type: 'raw', block: null, physical: physicalLines(body).length });
   } else {
     addPhysical(pre + rest);
-    for (const block of blocks) {
+    let beforeGap: string | undefined;
+    for (const [index,block] of blocks.entries()) {
       const ending = /^(?:\r\n|\r|\n)/.exec(block.gap)?.[0] || '';
       if (block.kind === 'p' || block.kind === 'h' || block.kind === 'list' ||
           (block.kind === 'quote' && physicalLines(block.src).every(line => line.src.startsWith('> ')))) {
         addPhysical(block.src + ending);
       } else {
         rows.push({ id: ++nextId, src: block.src, eol: ending, type: 'raw', block,
-          physical: physicalLines(block.src).length });
+          physical: physicalLines(block.src).length, beforeGap });
       }
-      const gap = block.gap.slice(ending.length);
+      beforeGap = undefined;
+      let gap = block.gap.slice(ending.length);
       const last = rows.at(-1);
-      if (last?.type === 'line' && last.kind === 'quote' && /^(?:\r\n|\r|\n)$/.test(gap)) last.quoteGap = gap;
+      const next = blocks[index+1];
+      if (last && next && /^[\r\n]+$/.test(gap) && (needsSpace(block) || needsSpace(next))) {
+        // Keep additional user-authored blank rows and their line endings in source order.
+        if (last.type==='raw' && needsSpace(block)) {
+          last.afterGap = /^(?:\r\n|\r|\n)/.exec(gap)![0];
+          gap = gap.slice(last.afterGap.length);
+        } else {
+          beforeGap = /(?:\r\n|\r|\n)$/.exec(gap)![0];
+          gap = gap.slice(0,-beforeGap.length);
+        }
+      }
+      if (!beforeGap && last?.type === 'line' && last.kind === 'quote' && /^(?:\r\n|\r|\n)$/.test(gap)) last.quoteGap = gap;
       else addPhysical(gap);
     }
   }
+  rows.forEach((row,i)=>{
+    if (row.type==='raw' && row.block && needsSpace(row.block))
+      row.original = {src:row.src,previous:rows[i-1]?.id,next:rows[i+1]?.id};
+  });
   return { header, eol: (/\r\n|\r|\n/.exec(body || header)?.[0] || eol), rows };
 }
 
@@ -84,11 +105,32 @@ export function quoteSeparator(row: Row, next: Row | undefined, eol: string): st
   return buildLine(next) !== next.sig || buildLine(row) !== row.sig ? row.eol || eol : '';
 }
 
+function needsSpace(block:Block) {
+  return (block.kind==='table' && /[\r\n]/.test(block.src)) ||
+    (block.kind==='code' && /^ {0,3}(?:\x60{3,}|~{3,})mi-excel-/.test(block.src)) ||
+    block.kind==='html' || block.kind==='hr';
+}
+
+// A structural gap belongs to the boundary, not an editable row. Preserve tight legacy
+// boundaries until one of their neighbours changes, including a newly inserted block.
+export function rowSeparator(row:Row,next:Row|undefined,eol:string):string {
+  const quote = quoteSeparator(row,next,eol);
+  if (quote || !next || (row.type==='line' && next.type==='line')) return quote;
+  if (row.type==='raw' && row.afterGap) return row.afterGap;
+  if (next.type==='raw' && next.beforeGap) return next.beforeGap;
+  const changed = (item:Row,side:'previous'|'next',other:Row) =>
+    item.type==='raw' && item.block && needsSpace(item.block) &&
+    (item.original?.src!==item.src || item.original[side]!==other.id ||
+      (other.type==='line' && !other.src && !!other.text));
+  if (!changed(row,'next',next) && !changed(next,'previous',row)) return '';
+  return rowSource(row).trim() && rowSource(next).trim() ? eol : '';
+}
+
 export function writeDocument(doc: DocumentModel): string {
   const body = doc.rows.map((row, index) => {
     const source = rowSource(row);
     const ending = row.eol || (index === doc.rows.length - 1 || /[\r\n]$/.test(source) ? '' : doc.eol);
-    return source + ending + quoteSeparator(row,doc.rows[index+1],doc.eol);
+    return source + ending + rowSeparator(row,doc.rows[index+1],doc.eol);
   }).join('');
   const join = body && doc.header.length > 1 && !/[\r\n]$/.test(doc.header) ? doc.eol : '';
   return doc.header + join + body;
@@ -98,7 +140,7 @@ export function physicalIndex(rows: readonly Row[], index: number): number {
   let physical = 0;
   for (let i = 0; i < index; i++) {
     const row = rows[i];
-    physical += row.type === 'raw' ? row.physical : 1 + Number(!!quoteSeparator(row,rows[i+1],'\n'));
+    physical += (row.type === 'raw' ? row.physical : 1) + Number(!!rowSeparator(row,rows[i+1],'\n'));
   }
   return physical;
 }

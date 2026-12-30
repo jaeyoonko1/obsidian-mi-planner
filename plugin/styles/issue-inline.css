@@ -110,6 +110,7 @@
   height: var(--mi-h-tag);
   font: inherit;
 }
+.mi-root .mi-inline-editor > [data-quick-preview],
 .mi-root .mi-inline-problem {
   position: absolute;
   inset-block-start: var(--mi-pct-100);

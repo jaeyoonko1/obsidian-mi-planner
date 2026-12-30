@@ -1,3 +1,4 @@
+import { objectParticle } from '../core/korean';
 
 import { readZip, safeSegment } from './zip';
 
@@ -9,7 +10,7 @@ export interface Sheet {
 }
 
 function xml(bytes: Uint8Array | undefined, path: string, parser: DOMParser): Document {
-  if (!bytes) throw new Error('엑셀 파일에서 ' + path + '을 찾을 수 없어요.');
+  if (!bytes) throw new Error('엑셀 파일에서 ' + path + objectParticle(path) + ' 찾을 수 없어요. 파일을 확인하세요.');
   const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('엑셀 XML 형식을 확인하세요.');
   const doc = parser.parseFromString(source, 'application/xml');

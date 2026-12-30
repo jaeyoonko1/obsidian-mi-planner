@@ -252,7 +252,8 @@ export function recoverEditorDraft(scope: object, path: string) {
   };
 }
 
-export async function keepBoth(ctx: Context,path: string,mine: string,outside: FileText): Promise<FileText> {
+export async function keepBoth(ctx: Context,path: string,mine: string,outside: FileText,
+  copied?: (note:{id:string;title:string})=>void): Promise<FileText> {
   const at = Date.now();
   const time = new Date(at + 9*3600000).toISOString().slice(11,19);
   const {body} = separateFrontmatter(mine);
@@ -269,7 +270,7 @@ export async function keepBoth(ctx: Context,path: string,mine: string,outside: F
   let available = title;
   for (let n=2; await ctx.data.read(folder+'/'+available+'.md') !== null; n++) available = title + ' ('+n+')';
   const note = await createIssuePage(ctx,available,folder,'',undefined,body);
-  ctx.notify(note.title + ' 노트에 내 글을 남겼어요.');
+  copied?.(note);
   return ctx.data.read(path);
 }
 

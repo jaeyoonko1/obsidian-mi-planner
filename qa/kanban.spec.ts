@@ -81,7 +81,7 @@ test('WP38 lane draft survives an external assignee change', async ({}, info) =>
     }, assignee);
     await assign('합성 담당');
     await open(p);
-    await expect(card(p, 'T-0509').locator('[data-kb-field=assignee]')).toHaveText('합담');
+    await expect(card(p, 'T-0509').locator('[data-kb-field=assignee]')).toHaveText('합성 담당');
     await board(p).locator('[data-kb-lane]').selectOption('assignee');
     const lane = board(p).locator('[data-kb-column][aria-label^="합성 담당"]').first();
     const input = lane.locator('[data-inline-input=title]');
@@ -173,22 +173,23 @@ test('WP38 column mapping lanes WIP', async ({}, info) => {
     const heads = board(p).locator('[data-kb-head]');
     await expect(heads).toHaveCount(3);
     const header = board(p).locator('[data-kb-head=doing]');
-    await expect(header.locator('.kb-count')).toHaveText('3 / 2');
-    await expect(header.locator('.kb-count')).toHaveClass(/\bwarn\b/);
+    await expect(header.locator('.kb-count')).toHaveText('3개 표시 · 전체 3 / 2');
+    await expect(header.locator('.kb-count .warn')).toHaveText('전체 3 / 2');
     await expect(header).toHaveAttribute('title', /표시 3건 · 전체 3건.*초과/);
     await expect(column(p, 'doing').locator('[data-inline-open]')).toHaveText('+ 이슈 만들기');
     for (const mode of ['assignee', 'product', 'priority', 'none']) {
       await board(p).getByLabel('스윔레인').selectOption(mode);
       await expect(board(p).locator('[data-kb-mode]')).toHaveAttribute('data-kb-mode', mode);
       expect(await ids(p)).toEqual(all);
-      await expect(header.locator('.kb-count')).toHaveText('3 / 2');
+      await expect(header.locator('.kb-count')).toHaveText('3개 표시 · 전체 3 / 2');
     }
     for (const [label, expected] of [['납기 지남', ['T-0520']], ['내 담당', []],
       ['미완료', all.filter(id => id !== 'T-0517')], ['중요·긴급', ['T-0510', 'T-0513', 'T-0520']]] as const) {
       const button = board(p).locator('[data-quick]').filter({ hasText: label });
       await button.click();
       expect(await ids(p)).toEqual(expected);
-      await expect(header.locator('.kb-count')).toHaveText('3 / 2');
+      const shown = await column(p,'doing').locator('[data-kb-card]').count();
+      await expect(header.locator('.kb-count')).toHaveText(shown+'개 표시 · 전체 3 / 2');
       await expect(header).toHaveAttribute('title', /표시 \d건 · 전체 3건/);
       await button.click();
       expect(await ids(p)).toEqual(all);

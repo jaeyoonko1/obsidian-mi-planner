@@ -322,6 +322,7 @@ test('S10 · xlsx 시트·머리글·열 지정·5분류·보존·재가져오�
     await expect(dialog.locator('[data-column=ppid]')).toHaveValue('');
     await dialog.locator('[data-column=ppid]').selectOption('6');
     await expect(dialog.locator('[data-category]')).toHaveText(['새로 1','바뀜 1','같음 1','파일에 없음 19','확인 필요 2']);
+    await expect(dialog.locator('[data-placement]')).toHaveValue('');
     await dialog.locator('[data-category=review]').click();
     await expect(dialog.locator('tbody')).toContainText('같은 Step 코드');
     await expect(dialog.locator('tbody')).toContainText('Step 코드가 비어');
@@ -337,8 +338,8 @@ test('S10 · xlsx 시트·머리글·열 지정·5분류·보존·재가져오�
     expect(after[stepFile]).toContain('S-28JT97\t300010\t2D INSP\tmi\t광학 검사\tOP\tOP-12\tRVL_06\t4\t나\t2026-12-17');
     expect(after[stepFile]).toMatch(/S-[A-Z0-9]{6}\t300040\t합성 계측/);
     expect(after[stepFile].match(/\t300040\t/g)).toHaveLength(1);
-    expect(after[stepFile].indexOf('300040')).toBeGreaterThan(after[stepFile].indexOf('300030'));
-    expect(after[stepFile].indexOf('300040')).toBeLessThan(after[stepFile].indexOf('400000'));
+    // A blank group cell cannot inherit the preceding Step's process.
+    expect(after[stepFile].indexOf('300040')).toBeLessThan(after[stepFile].indexOf('100000'));
     expect(after[product+'/R12A.md']).toContain('공정흐름_합성.xlsx');
     for (const path of [product+'/R12B.steps.tsv',product+'/R12B.md','MI/이슈/T-0509.md']) expect(after[path]).toBe(before[path]);
     await expect(view.locator('[data-step="S-M9S346"] .mi-plan-stale')).toHaveText('파일에 없음');
@@ -446,7 +447,7 @@ test('S11 · 담당자 ZIP 내보내기 → 별도 수신자 미리보기·보�
       const target = product+'/'+file;
       expect(after[target]).toBe(Buffer.from(bytes).toString());
       if (before[target] !== after[target]) {
-        const original = backups.find(key => key.replaceAll('\\','/').endsWith('/'+target));
+        const original = backups.find(key => key.replaceAll('\\','/').endsWith('/'+target+'.bak'));
         expect(original).toBeTruthy();
         expect(await readFile(join(archive,original!),'utf8')).toBe(before[target]);
       }
@@ -501,7 +502,7 @@ test('S8 · 10행 연속 셋업 입력을 500ms 동안 모아 한 번 기록', a
     }, ids);
     await expect.poll(() => readFile(join(root,stepFile),'utf8')).toBe(expected);
     const archive = join(root,'MI/보관');
-    const copies = (await readdir(archive,{recursive:true})).filter(path => path.replaceAll('\\','/').endsWith('/'+stepFile));
+    const copies = (await readdir(archive,{recursive:true})).filter(path => path.replaceAll('\\','/').endsWith('/'+stepFile+'.bak'));
     expect(copies).toHaveLength(1);
     expect(await readFile(join(archive,copies[0]),'utf8')).toBe(before);
   });

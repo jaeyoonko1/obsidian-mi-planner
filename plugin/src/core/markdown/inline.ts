@@ -270,7 +270,10 @@ export function serializeInline(source: readonly StyledChar[]): string {
 }
 
 function idHtml(text: string): string {
-  return escapeHtml(text).replace(/\b(?:T-\d{4,}|S-[0-9A-Z]{4,})\b/g, id =>
+  return escapeHtml(text)
+    .replace(/(?<![\w-])\d+(?:[.,]\d+)*[ \t]+(?:[nµμumckMGT]?m²?|[µμumkMGT]?s|[km]?g|[kMGT]?Hz|[mµμk]?[AVW]|°C|%|[kMGT]?B)(?![a-zA-Z])/g,
+      '<span class="mi-unit">$&</span>')
+    .replace(/\b(?:T-\d{4,}|S-[0-9A-Z]{4,})\b/g, id =>
     '<button type="button" class="idl" data-link="' + id + '" title="Ctrl+클릭으로 열기">' + id + '</button>');
 }
 

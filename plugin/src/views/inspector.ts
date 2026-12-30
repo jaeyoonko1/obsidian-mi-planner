@@ -1,3 +1,5 @@
+import { parseLine } from '../core/markdown/lines';
+import { plainText } from '../core/markdown/inline';
 import { issueDueDays } from '../core/today';
 import { bodyShortcut } from '../editor/keys';
 import { IssueEdit } from '../actions';
@@ -62,7 +64,11 @@ async function journalMentions(data: Data, today: string, issue = "", step = "")
     const doc = splitJournal(text);
     const line = step ? doc.lines.find(line => hasReference(line.text, step))
       : doc.lines.find(line => issueReference(line.text, issue));
-    return line ? { date, text: line.text.trim().replace(/^[-+*]\s+/, "") } : null;
+    if (!line) return null;
+    const row = parseLine(line.text);
+    const mark = { ' ': '○ ', x: '✓ ', '*': '★ ', '!': '! ', '': '' }[row.mark];
+    const label = plainText(row.text).trim() || data.issues.get(row.link)?.title || row.link;
+    return { date, text: mark + label };
   });
 }
 async function linkedNotes(data: Data, issue: string, step: string): Promise<Note[]> {

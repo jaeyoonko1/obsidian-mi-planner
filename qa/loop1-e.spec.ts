@@ -111,6 +111,12 @@ test('E1 E4 E5 E10 · fields, modal ownership, creation and help',async({},info)
     if (editing) { await box.dblclick(); await p.keyboard.press('Control+a'); }
     else await box.click();
     await p.keyboard.press('Control+k');
+    if (!editing) {
+      // A selected shape is not text, so Ctrl+K searches (0.8.13).
+      await palette(p).press('Escape');
+      await expect(palette(p)).toHaveCount(0);
+      continue;
+    }
     await expect(p.locator('.modal-title:visible')).toHaveText('링크');
     await expect(palette(p)).toHaveCount(0);
     await p.locator('.modal-container .modal-header-button:has(.lucide-x):visible').click();
@@ -176,7 +182,7 @@ test('E1 E4 E5 E10 · fields, modal ownership, creation and help',async({},info)
   await p.keyboard.insertText('하위 첫 글');
   await expect.poll(()=>readFile(join(vault,'MI/노트/출발/하위 합성.md'),'utf8')).toContain('하위 첫 글');
   await p.evaluate(()=>window.app!.commands.executeCommandById('mi-planner:help'));
-  for (const text of ['Alt+1','T · 오늘','V · 축','Alt+←','Ctrl+1','글을 편집하거나 선택한 경우에만 링크 삽입','마우스 뒤로']) await expect(p.locator('.mi-overlay .modal-content')).toContainText(text);
+  for (const text of ['Alt+1','T · 일지에서 오늘로','V · 축','Alt+←','Ctrl+1','글을 편집하거나 선택한 경우에만 링크 삽입','마우스 뒤로']) await expect(p.locator('.mi-overlay .modal-content')).toContainText(text);
 }));
 
 test('E7 E8 · note, link, journal date, back, back, forward and undo',async({},info)=>run(info,'dark',async p=>{

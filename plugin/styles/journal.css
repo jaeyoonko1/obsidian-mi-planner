@@ -8,7 +8,7 @@
   font: 400 calc(var(--jr-u) * 14)/1.5 var(--mi-font);
   letter-spacing: -.006em;
 }
-.mi-root .mi-jr :is(.jr-day, .jr-raw, .jr-strip, .jr-day-tasks, .jr-ribbon, [data-jr-weekend], [data-jr-report])[hidden] { display: none !important; }
+.mi-root .mi-jr :is(.jr-day, .jr-raw, .jr-strip, .jr-day-tasks, .jr-ribbon, [data-jr-weekend], [data-jr-report], [data-jr-scope])[hidden] { display: none !important; }
 /* A hidden sheet keeps its styles, so coming back costs one frame instead of a full restyle. */
 .mi-root .mi-jr .jr-main > .jr-sheet[hidden] {
   position: absolute; inset: var(--jr-header) 0 0; height: auto; visibility: hidden; content-visibility: hidden; pointer-events: none;
@@ -33,7 +33,7 @@
 .mi-root .mi-jr .jr-right { justify-content: flex-end; min-width: 0; }
 .mi-root .mi-jr .jr-tools { min-width: 0; }
 .mi-root .mi-jr :is(.jr-left, .jr-nav, .jr-seg, .jr-strip, .jr-day-head, .jr-day-tasks) button,
-.mi-root .mi-jr :is([data-jr-more], [data-jr-weekend], [data-jr-report]) {
+.mi-root .mi-jr :is([data-jr-more], [data-jr-weekend], [data-jr-report], [data-jr-scope]) {
   display: grid; place-items: center; flex: none; height: calc(var(--jr-u) * 30); padding: 0; margin: 0; background: none;
   border: 0; border-radius: calc(var(--jr-u) * 7); box-shadow: none; color: var(--mi-text-2); font: inherit; letter-spacing: inherit;
 }
@@ -41,8 +41,8 @@
 .mi-root .mi-jr :is(.jr-left, .jr-nav, [data-jr-more]) svg:is(.i, .svg-icon) { display: block; width: calc(var(--jr-u) * 17); height: calc(var(--jr-u) * 17); stroke-width: 1.75; }
 .mi-root .mi-jr .jr-nav svg.i { width: calc(var(--jr-u) * 18); height: calc(var(--jr-u) * 18); }
 .mi-root .mi-jr [data-jr-todo][aria-expanded=true] { color: var(--mi-accent); }
-.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report], .jr-strip button):hover { background: var(--mi-hover); }
-.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report]):active { background: var(--mi-press); }
+.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report], [data-jr-scope], .jr-strip button):hover { background: var(--mi-hover); }
+.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report], [data-jr-scope]):active { background: var(--mi-press); }
 .mi-root .mi-jr .jr-seg {
   position: relative; display: grid; grid-template-columns: repeat(3, var(--jr-segment));
   background: color-mix(in srgb, var(--mi-press) 75%, transparent); border-radius: calc(var(--jr-u) * 9); padding: calc(var(--jr-u) * 2);
@@ -81,13 +81,14 @@
 .mi-root .mi-jr .jr-head h1 span { display: inline-block; white-space: normal; font-weight: 400; color: var(--mi-muted); margin-left: .32em; }
 .mi-root .mi-jr .jr-ctl { gap: calc(var(--jr-u) * 10); }
 .mi-root .mi-jr .jr-nav { gap: 0; }
-.mi-root .mi-jr :is([data-jr-weekend], [data-jr-report], .jr-nav [data-jr-nav=today]) { width: auto; padding: 0 calc(var(--jr-u) * 10); font-weight: 500; white-space: nowrap; }
+.mi-root .mi-jr :is([data-jr-weekend], [data-jr-report], [data-jr-scope], .jr-nav [data-jr-nav=today]) { width: auto; padding: 0 calc(var(--jr-u) * 10); font-weight: 500; white-space: nowrap; }
 .mi-root .mi-jr .jr-strip { position: relative; display: flex; gap: calc(var(--jr-u) * 2); margin-right: calc(var(--jr-u) * 6); }
 .mi-root .mi-jr .jr-strip > i, .mi-root .mi-jr .jr-strip button { width: calc(var(--jr-u) * 38); height: calc(var(--jr-u) * 50); border-radius: calc(var(--jr-u) * 9); }
 .mi-root .mi-jr .jr-strip > i { position: absolute; top: 0; left: 0; background: var(--mi-press); }
 .mi-root .mi-jr .jr-strip button {
   position: relative; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--jr-u) * 1); color: var(--mi-text);
 }
+.mi-root .mi-jr .jr-strip button > * { pointer-events: none; }
 .mi-root .mi-jr .jr-strip small { font-size: calc(var(--jr-u) * 11.5); line-height: calc(var(--jr-u) * 15); color: var(--mi-muted); }
 .mi-root .mi-jr .jr-strip b { font-size: calc(var(--jr-u) * 15); line-height: calc(var(--jr-u) * 20); font-weight: 500; font-variant-numeric: tabular-nums; }
 .mi-root .mi-jr .jr-strip .now b { color: var(--mi-accent); }
@@ -125,13 +126,13 @@
 .mi-root .mi-jr [data-layout=day] .jr-day-head button:hover { background: var(--mi-hover); }
 .mi-root .mi-jr [data-layout=day] .jr-day-head span { color: var(--mi-muted); margin-left: calc(var(--jr-u) * 8); font-size: calc(var(--jr-u) * 13); font-weight: 400; }
 
-.mi-root .mi-jr .jr-days[data-layout=week] { display: flex; padding: 0 calc(var(--jr-u) * 14) calc(var(--jr-u) * 14); }
+.mi-root .mi-jr .jr-days[data-layout=week] { display: flex; overflow-x: auto; padding: 0 calc(var(--jr-u) * 14) calc(var(--jr-u) * 14); }
 .mi-root .mi-jr [data-layout=week] .jr-day {
-  position: relative; flex: 1 1 0; min-width: max(var(--mi-px-110), calc(var(--jr-u) * 110)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
+  position: relative; flex: 1 1 0; min-width: max(var(--mi-px-140), calc(var(--jr-u) * 140)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
   border-radius: calc(var(--jr-u) * 14); font-size: calc(var(--jr-u) * 13.5);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day.selected {
-  flex-grow: 1.08; font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
+  flex-grow: 1.08; min-width: max(var(--mi-px-152), calc(var(--jr-u) * 152)); font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day:not(.selected):hover { background: color-mix(in srgb, var(--mi-hover) 45%, transparent); }
 .mi-root .mi-jr [data-layout=week] .jr-day:not([hidden], .selected) + .jr-day:not(.selected)::before {
@@ -205,10 +206,13 @@
   .mi-root .mi-jr .jr-top { --jr-segment: calc(var(--jr-u) * 36); }
   .mi-root .mi-jr :is(.jr-left button, [data-jr-more]) { width: calc(var(--jr-u) * 26); }
 }
+.mi-root .mi-jr [data-jr-scope] { grid-auto-flow: column; gap: var(--mi-px-4); color: var(--mi-muted); }
+.mi-root .mi-jr [data-layout=week] .mi-unit { white-space: nowrap; }
+.mi-root .mi-jr .jr-strip button.drop-in,
 .mi-root .mi-jr .jr-day.drop-in { background: var(--mi-hover); border-radius: calc(var(--jr-u) * 12); box-shadow: inset 0 0 0 1.5px var(--mi-accent); }
 
 @container jr-main (width < calc(600em / 14)) {
-  .mi-root .mi-jr [data-jr-report] { display: none; }
+  .mi-root .mi-jr :is([data-jr-report], [data-jr-scope]) { display: none; }
 }
 
 .mi-root dialog.mi-week-report.mi-structure-dialog { width: min(var(--mi-vw-92), var(--mi-px-440)); }

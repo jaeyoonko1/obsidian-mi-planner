@@ -5,6 +5,7 @@ import { setMiIcon, type MiIcon } from '../ui/icons';
 import { offerUndo } from './structure';
 import { editCell } from './issueInline';
 import { bindIssueMenu } from './issueMenu';
+import { editorFailure, JournalSaveFailure } from '../editor/conflictNotice';
 import { flushEditor } from '../editor/LineEditor';
 
 export const escapeHTML = (text: string): string => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -34,6 +35,10 @@ export function typing(event: KeyboardEvent): boolean {
 }
 
 export function notifyError(ctx: Context, error: unknown): void {
+  if (error instanceof JournalSaveFailure) {
+    for (const path of error.paths) editorFailure(ctx,path,error.message);
+    return;
+  }
   ctx.notify(error instanceof Error ? error.message : '저장하지 못했어요. 파일을 확인하고 다시 시도하세요.');
 }
 

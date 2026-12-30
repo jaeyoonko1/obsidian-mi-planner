@@ -128,3 +128,8 @@ test('valid limit-length queries survive view transitions', () => {
     assert.deepEqual(parse(formatQuery(q)), q);
   }
 });
+
+test('I4 · issue text accepts compact words and initial consonants',()=>{
+  const input=[{...rows[0],issue:{...rows[0].issue,title:'임계값 28→35 검증'}}];
+  for(const text of ['ㅇㄱㄱ 28','임계값28']) assert.deepEqual(ids('text ~ "'+text+'"','나',input),[a]);
+});

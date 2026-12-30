@@ -141,3 +141,14 @@
 
 .mi-root .mi-structure .st { contain: strict; overflow-anchor: none; }
 .mi-root .mi-structure .str { contain: layout paint style; }
+
+.mi-root .mi-structure [data-structure-help] { display: none; }
+.mi-root .mi-structure .str .mi-structure-inline-fields { flex-shrink: 0; }
+@media (max-height: 720px), (max-width: 1060px) {
+  .mi-root .mi-structure [data-structure-help] { display: inline-flex; }
+  .mi-root .mi-structure:not(.mi-show-keys):has([data-structure-inline]:not([hidden])) > .hint { display: none; }
+  .mi-root .mi-structure [data-structure-toolbar] > :is(.tb,.vh) {
+    padding-block: var(--mi-px-3);
+    min-height: var(--mi-h-md);
+  }
+}

@@ -33,7 +33,7 @@ export interface EditControllerOptions {
 	 * canvas takes the keyboard again here; leaving focus on the box that is
 	 * about to be re-rendered would strand the arrow keys.
 	 */
-	onReturnToShape?: () => void;
+	onReturnToShape?: (edited?: boolean) => void;
 }
 
 /**
@@ -234,8 +234,9 @@ export class EditController {
 			// PowerPoint's Escape leaves text editing and keeps the shape selected;
 			// it does not throw the typing away, which is what a revert here would do.
 			event.preventDefault();
+			const edited = this.hasInput;
 			this.commit();
-			this.options.onReturnToShape?.();
+			this.options.onReturnToShape?.(edited);
 			return;
 		}
 		this.handleTextKey(event);

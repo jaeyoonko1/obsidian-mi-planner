@@ -1,3 +1,4 @@
+import { objectParticle } from '../core/korean';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -106,16 +107,26 @@ export class Store {
     });
   }
 
+  async attachmentMatches(path: string, expectedHash: string): Promise<boolean> {
+    return !!await this.unchangedAttachment(path, expectedHash);
+  }
+
+  private async unchangedAttachment(path: string, expectedHash: string) {
+    assertVaultPath(path);
+    if (!path.startsWith('MI/첨부/')) throw new Error('첨부 파일 경로를 확인하세요.');
+    const file = this.app.vault.getFileByPath(path);
+    if (!file) return false;
+    const {mtime, size} = file.stat;
+    const hash = sha256(new Uint8Array(await this.app.vault.readBinary(file)));
+    if (hash !== expectedHash || this.app.vault.getFileByPath(path) !== file ||
+        file.stat.mtime !== mtime || file.stat.size !== size) return false;
+    return file;
+  }
+
   trashUnchangedAttachment(path: string, expectedHash: string): Promise<boolean> {
     return this.enqueue(async () => {
-      assertVaultPath(path);
-      if (!path.startsWith('MI/첨부/')) throw new Error('첨부 파일 경로를 확인하세요.');
-      const file = this.app.vault.getFileByPath(path);
+      const file = await this.unchangedAttachment(path, expectedHash);
       if (!file) return false;
-      const {mtime, size} = file.stat;
-      const hash = sha256(new Uint8Array(await this.app.vault.readBinary(file)));
-      if (hash !== expectedHash || this.app.vault.getFileByPath(path) !== file ||
-          file.stat.mtime !== mtime || file.stat.size !== size) return false;
       await this.app.vault.trash(file, false);
       return true;
     });
@@ -260,7 +271,7 @@ export class Store {
 
   async backup(path: string, text: string, _id: string): Promise<void> {
     this.typing.clear(path);
-    const backup = backupPath(path, folder => !!this.app.vault.getAbstractFileByPath?.(folder) || !!this.app.vault.getFileByPath(folder + '/' + path));
+    const backup = backupPath(path, folder => !!this.app.vault.getAbstractFileByPath?.(folder) || !!this.app.vault.getFileByPath(folder + '/' + path + '.bak'));
     await this.replace(backup, null, text);
   }
 
@@ -586,7 +597,7 @@ export class Store {
       // A replay scoped to one file is the page on screen, where the change itself is visible.
       if (typeof path !== 'string' && (entry.listAction || applied.some(change => journalFile.test(change.path)))) {
         const what = entry.listAction ?? entry.label;
-        const particle = (what.charCodeAt(what.length - 1) - 0xac00) % 28 ? '을' : '를';
+        const particle = objectParticle(what);
         if (backwards && to === this.future) {
           this.historyNotice?.(what + particle + ' 되돌렸어요.', {
             label: '다시 실행', run: () => this.replay(this.future, this.past, false, entry),

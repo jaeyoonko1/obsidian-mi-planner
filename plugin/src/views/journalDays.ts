@@ -2,6 +2,7 @@ import type { Context, Issue } from '../contract';
 import { addDays, isDateKey, isoWeek } from '../core/dates';
 import { journalPath } from '../core/journal/link';
 import { formatJournalRef, parseJournalRef, type JournalPlace } from '../core/journal/view';
+import { JournalSaveFailure } from '../editor/conflictNotice';
 import { editorBookmark, flushEditor, mountEditor } from '../editor/LineEditor';
 import { workspaceBlocked } from '../editor/keys';
 import { drawDayTasks, journalRecord } from './journalDayTasks';
@@ -194,6 +195,7 @@ export function mountJournalDays(options: {
       const button = buttons[i] ?? strip.appendChild(doc.createElement('button'));
       button.type = 'button';
       button.dataset.jrOpen = key;
+      button.dataset.day = key;
       button.ariaLabel = journalTitle({ view: 'day', date: key });
       button.ariaPressed = String(key === date);
       button.classList.toggle('now', key === ctx.today);
@@ -262,7 +264,9 @@ export function mountJournalDays(options: {
     activate(date);
     refresh();
     host.scrollTop = 0;
-    if (view === 'week' && getComputedStyle(host).flexDirection === 'column') {
+    if (view === 'week' && getComputedStyle(host).flexDirection !== 'column') {
+      selected.section.scrollIntoView({ block:'nearest', inline:'nearest' });
+    } else if (view === 'week') {
       const scroll = () => {
         if (request !== generation || signal.aborted || current.date !== date) return;
         host.scrollTop = selected.section.offsetTop - host.offsetTop;
@@ -289,11 +293,12 @@ export function mountJournalDays(options: {
 
   async function flush() {
     remember();
-    const saved = await Promise.all([...mounted.values()].map(async day => {
+    const saved = await Promise.all([...mounted].map(async ([date,day]) => {
       await day.ready;
-      return flushEditor(day.editor);
+      return await flushEditor(day.editor) ? '' : journalPath(date);
     }));
-    if (!saved.every(Boolean)) throw new Error('일지를 저장하지 못했어요. 저장 상태를 확인하고 다시 시도하세요.');
+    const failed = saved.filter(Boolean);
+    if (failed.length) throw new JournalSaveFailure(failed);
   }
 
   async function focusFirst(date: string, preferBlank = false) {

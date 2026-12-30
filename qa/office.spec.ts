@@ -170,7 +170,7 @@ test('WP-48 · 열기, 수정, 노트, 템플릿, 보호와 충돌', async ({},i
     await close();
     await open('basic.pptx');
     await expect(slide).toContainText('합성 편집 확인');
-    const backups = await page.evaluate(()=>window.app!.vault.getFiles().filter(f=>/^MI\/보관\/[^/]+\/[^/]+\/basic\.pptx$/.test(f.path)).map(f=>f.path));
+    const backups = await page.evaluate(()=>window.app!.vault.getFiles().filter(f=>/^MI\/보관\/[^/]+\/[^/]+\/basic\.pptx\.bak$/.test(f.path)).map(f=>f.path));
     expect(backups).toHaveLength(1);
     expect(await readFile(join(root,backups[0]))).toEqual(Buffer.from(basic));
     await edit('충돌 시 유지');

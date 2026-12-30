@@ -1,6 +1,6 @@
 import type { Step as ViewStep } from '../contract';
 import { isStage, type Step } from '../core/model';
-import { PLAN_COLUMNS, parsePlanRows, parsePlanTable, type PlanTable } from '../core/plan/table';
+import { PLAN_COLUMNS, parsePlanRows, parsePlanTable, withStepGuide, type PlanTable } from '../core/plan/table';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 import type { Store } from './store';
 import { Conflict } from './conflict';
@@ -200,14 +200,18 @@ export class Plans {
       }
       let updated: Loaded;
       if (base.tsv) {
-        await this.store.commitQueued('Plan 저장', [{ path: base.writePath, text, expected: base.original }]);
-        updated = { ...base, original: text, table };
+        const document = withStepGuide(base.document,base.writePath.split('/').at(-1)!);
+        await this.store.commitQueued('Plan 저장', [
+          { path: base.writePath, text, expected: base.original },
+          ...(document === base.document ? [] : [{ path: base.path, text: document, expected: base.document }]),
+        ]);
+        updated = { ...base, original: text, table, document };
       } else {
         const writePath = base.path.replace(/\.md$/i, '.steps.tsv');
         const sidecar = writePath.slice(writePath.lastIndexOf('/') + 1);
         const fields = splitDocument(base.document, this.yaml).fields;
         const memo = table.remainder.replace(/^\r?\n/, '');
-        const document = replaceFrontmatter(base.prefix + memo, { ...fields, steps_file: sidecar }, this.yaml);
+        const document = withStepGuide(replaceFrontmatter(base.prefix + memo, { ...fields, steps_file: sidecar }, this.yaml),sidecar);
         await this.store.commitQueued('Plan Step 파일 전환', [
           { path: writePath, text, expected: null },
           { path: base.path, text: document, expected: base.document },

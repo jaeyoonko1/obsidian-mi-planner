@@ -91,7 +91,7 @@ test('주간 드래그 뒤 추가 클릭 없이 계획일과 일지 복원 후 �
     const issue = () => readFile(join(root,'MI/이슈/T-0509.md'),'utf8');
     const day = () => readFile(join(root,'MI/일지/2026/2026-12-15.md'),'utf8');
     const original = await day();
-    await week.locator('[draggable=true][data-iss=T-0509]').dragTo(week.locator('[data-day="2026-12-16"]'),{targetPosition:{x:72,y:16}});
+    await week.locator('[draggable=true][data-iss=T-0509]').dragTo(week.locator('.jr-day[data-day="2026-12-16"]'),{targetPosition:{x:72,y:16}});
     await expect.poll(issue).toMatch(/planned: ["']?2026-12-16/);
     await expect.poll(day).not.toContain('[[T-0509]]');
     await expect(week.locator('.toast button')).toBeVisible();
@@ -126,7 +126,17 @@ for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 
       return [data.issues.size, data.plans.size, window.app!.vault.getMarkdownFiles().filter(file =>
         file.path.startsWith('MI/제품/') && file.name === '_제품.md').length];
     });
-    if (!sample) return expect.poll(counts).toEqual([0,0,0]);
+    if (!sample) {
+      const hint=p.locator('.mi-start-hint');
+      await expect(hint).toContainText('첫 줄 쓰기');
+      await hint.getByText('다음').click();
+      await expect(hint).toContainText('할 일 만들기');
+      await hint.getByText('다음').click();
+      await expect(hint).toContainText('Ctrl+K');
+      await p.keyboard.press('Control+k');
+      await expect(hint).toHaveCount(0);
+      return expect.poll(counts).toEqual([0,0,0]);
+    }
     await expect.poll(counts).toEqual([21,4,3]);
     await p.evaluate(async () => {
       const app = window.app!;
@@ -134,6 +144,7 @@ for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 
       const id = Object.keys(app.commands.commands).find(id => app.commands.commands[id].name === 'MI: 예시 데이터 치우기');
       if (!id || !(app.commands as any).executeCommandById(id)) throw Error('예시 치우기 명령 누락');
     });
+    await p.locator('.mi-sample-confirm').getByRole('button',{name:'휴지통으로 옮기기',exact:true}).click();
     // Each file goes to the system trash in turn.
     await expect.poll(counts, {timeout:30000}).toEqual([1,0,0]);
     expect(await readFile(join(root,'MI/이슈/T-0509.md'),'utf8')).toContain('수정본');

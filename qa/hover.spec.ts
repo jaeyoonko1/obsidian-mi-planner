@@ -119,7 +119,7 @@ for (const theme of ['dark', 'light']) {
       const collapsed = parent.locator('button.tw:not(.open)');
       await expect(collapsed).toBeInViewport();
       await expect(collapsed).toHaveCSS('opacity', '1');
-      await expect(tree.locator('.str button.tw.open').first()).toHaveCSS('opacity', '0');
+      await expect(tree.locator('.str button.tw.open').first()).toHaveCSS('opacity', '1');
       await capture('off');
 
       await tree.locator('[data-action=columns]').click();

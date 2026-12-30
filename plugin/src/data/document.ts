@@ -1,5 +1,18 @@
 import type { Data, RecordFields } from '../contract';
 
+export function propertyLocation(text:string, field?:'mi_id', markedLine?:number):string {
+  const lines = text.split(/\r\n?|\n/);
+  if (!/^\uFEFF?---[ \t]*$/.test(lines[0])) return '머리말';
+  const end = lines.findIndex((line,i)=>i>0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
+  if (end<2) return '머리말';
+  const properties = lines.slice(1,end);
+  const index = field ? properties.findIndex(line=>/^mi_id\s*:/.test(line)) : markedLine;
+  // A YAML parser can point to EOF or the next key when a flow value isn't closed.
+  if (index !== undefined && index>=0 && index<properties.length &&
+      (field || !properties.slice(0,index).some(line=>/:\s*[\[{][^\]}]*$/.test(line)))) return (index+2)+'행';
+  return end===2 ? '2행' : '2~'+end+'행';
+}
+
 export type Yaml = { parse(text: string): unknown; stringify(fields: RecordFields): string };
 
 export function splitDocument(text: string, yaml: Yaml): { prefix: string; body: string; fields: RecordFields } {

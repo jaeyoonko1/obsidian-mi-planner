@@ -1,3 +1,4 @@
+import { tomorrowKey } from './issueMenu';
 import type { Context, Issue } from '../contract';
 import { splitDocument, taskLines } from '../core/journal/link';
 import { ring } from '../ui/ring';
@@ -36,6 +37,9 @@ export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, link
 }
 
 export function bindDayTasks(host: HTMLElement, ctx: Context, signal: AbortSignal, flush: () => Promise<void>, report: (error: unknown) => void) {
+  host.addEventListener('keydown', event => {
+    tomorrowKey(event,ctx,host,eventTarget(event,'.jr-day-tasks [data-iss]')?.dataset.iss,flush);
+  },{signal});
   host.addEventListener('click', event => {
     const button = eventTarget(event, '[data-jr-check], [data-jr-inspect]');
     if (!button) return;

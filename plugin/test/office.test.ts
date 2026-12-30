@@ -54,7 +54,7 @@ test('기본 소스는 첫 저장만 보관하고 동일 크기·시각의 충�
   assert.equal(files.size,2);
   const backup = [...files.keys()].find(x=>x.startsWith('MI/보관/'))!;
   assert.match(backup,/보관\/\d{4}-\d{2}-\d{2}\//);
-  assert.ok(backup.endsWith('/'+file.path));
+  assert.ok(backup.endsWith('/'+file.path+'.bak'));
   assert.deepEqual(files.get(backup),basic);
   const outside = basic.slice();
   outside[100] ^= 1;
@@ -157,7 +157,7 @@ test('원본 보관은 날짜와 작업 ID 아래에서 같은 이름의 하위 
   files.set(nested.path,basic);
   const opened = await openOffice(vault,nested);
   await opened.save(basic);
-  assert.ok([...files.keys()].some(path=>/^MI\/보관\/\d{4}-\d{2}-\d{2}\/[^/]+\/노트\/연습\.pptx$/.test(path)));
+  assert.ok([...files.keys()].some(path=>/^MI\/보관\/\d{4}-\d{2}-\d{2}\/[^/]+\/노트\/연습\.pptx\.bak$/.test(path)));
 });
 
 test('WP-57 · a live Office file follows rename and exact creation rejects duplicate names',async()=>{

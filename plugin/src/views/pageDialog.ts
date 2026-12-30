@@ -1,6 +1,7 @@
+import { createIssuePage, quickFields } from '../actions';
+import { taskPreview } from '../core/journal/promote';
 import { bufferFirstInput, focusStart } from '../editor/newNoteFocus';
 import type { Context, Issue, Note, RecordFields } from '../contract';
-import { createIssuePage } from '../actions';
 import { addDays } from '../core/dates';
 import { nextSequentialId } from '../core/ids';
 import { assertMove, dirname, logicalPath, nodePath, notesRoot, noteTree, treePath } from '../core/noteTree';
@@ -141,7 +142,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   const folders = '<div data-folders><label class="mi-dialog-label">폴더 경로<input name="folder" aria-label="폴더 경로" value="' +
     esc(logicalPath(folder)) + '" placeholder="없는 폴더는 새로 만들어요"></label><div class="page-folders" role="group" aria-label="폴더 고르기"></div></div>';
   const taskAction = !task && !folder ? '<button type="button" class="btn ghost" data-new-task>이슈와 노트 만들기 <kbd>Alt+N</kbd></button>' : '';
-  const dialog = showDialog(host, heading, title + (create ? values : '') + (!existing && !task ? kinds : '') +
+  const dialog = showDialog(host, heading, title + (create ? '<div class="meta" role="status" data-quick-preview></div>' + values : '') + (!existing && !task ? kinds : '') +
     modes + folders + '<div class="page-preview" aria-live="polite"></div>' +
     (existing ? '<p class="meta">지금 위치 · ' + esc(existing.path) + '</p>' :
       '<p class="meta">분류를 바꿔도 페이지는 자동으로 이동하지 않아요. 위치 변경으로 옮기세요.</p>') + taskAction,
@@ -166,7 +167,9 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
     if (!submitting && ok.disabled && (event.target as Element).closest('[data-close]')) dialog.close();
   });
   function draft(): Partial<Issue> {
-    return issue ?? { id: draftId, title: input.value.trim(), planned: state.planned, fields: props };
+    if (issue) return issue;
+    const quick = create ? quickFields(ctx,input.value) : {title:input.value.trim()};
+    return { id:draftId, ...quick, planned:state.planned, fields:{...props,...quick.fields} };
   }
   function destination() {
     const target = placement(state.mode, path.value, today, draft(), config, type, plan);
@@ -180,13 +183,15 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
     picker.hidden = state.mode !== 'folder';
     ok.disabled = true;
     try {
+      if (create) dialog.querySelector('[data-quick-preview]')!.textContent = taskPreview(input.value,today);
       const target = destination();
-      const name = input.value.trim() ? pageName(input.value) : '제목';
+      const title = create ? draft().title ?? '' : input.value.trim();
+      const name = title ? pageName(title) : '제목';
       const missing = previewFolders(target.folder, nodes);
       const next = target.folder + '/' + (existing && existing.path !== nodePath(existing.path) ? name + '/' : '') + name + (state.kind === 'ppt' ? '.pptx' : '.md');
       preview.innerHTML = '<span class="meta">' + target.by + '</span><strong>' + esc(next) + '</strong>' +
         (missing.length ? '<span>새 폴더 ' + missing.length + '개 · ' + esc(missing.join(' › ')) + '</span>' : '');
-      ok.disabled = submitting || !input.value.trim();
+      ok.disabled = submitting || !title;
     } catch (error) {
       preview.textContent = error instanceof Error ? error.message : '폴더 경로를 확인하세요.';
     }
@@ -250,7 +255,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
     submitting = true;
     let buffer: ReturnType<typeof bufferFirstInput> | undefined;
     try {
-      const title = pageName(input.value);
+      const title = pageName(create ? draft().title ?? '' : input.value);
       const presentation = !task && state.kind === 'ppt';
       if (presentation && (!ctx.office || ctx.officeEnabled === false)) throw Error('프레젠테이션 편집기를 켠 뒤 다시 시도하세요.');
       let target = pageFolder(destination().folder);

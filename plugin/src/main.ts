@@ -1,3 +1,4 @@
+import { installTooltips } from './ui/tooltips';
 import { miNotice } from './ui/notice';
 import { Component, MarkdownRenderChild, MarkdownView, Plugin, type FileSystemAdapter } from 'obsidian';
 import { commandHistory } from './core/tocSlash';
@@ -12,10 +13,10 @@ import { NativeHost } from './host';
 import { MiSettingTab, readSettings, type MiSettings } from './settings';
 import { installBundledThemes } from './setup/themes';
 import { isNewer } from './setup/update';
-import { createWelcome, finishTrust } from './setup/wizard';
+import { createWelcome, finishTrust, startHint } from './setup/wizard';
 import { applyMotion } from './ui/spring';
 import { watchTheme } from './util/themeClass';
-import { insertSample } from './setup/sampleFiles';
+import { insertSample, sampleCount, usedSample } from './setup/sampleFiles';
 import examples from 'mi:sample';
 import { installExplorer } from './views/explorer';
 import { installDragFlag } from './ui/dragFlag';
@@ -60,18 +61,26 @@ export default class MiPlannerPlugin extends Plugin {
     watchTheme(this);
     const { workspace } = this.app;
     const documents = this.motionDocuments;
+    const tooltips = new Map<Document, () => void>();
     const bind = (doc: Document) => {
       if (documents.has(doc)) return;
       documents.add(doc);
+      tooltips.set(doc, installTooltips(doc));
       applyMotion(doc, this.miPreferences.advancedMotion);
     };
     bind(workspace.containerEl.ownerDocument);
     workspace.iterateAllLeaves(leaf => { bind(leaf.view.containerEl.ownerDocument); });
     this.registerEvent(workspace.on('window-open', (_, win) => bind(win.document)));
-    this.registerEvent(workspace.on('window-close', (_, win) => { documents.delete(win.document); }));
+    this.registerEvent(workspace.on('window-close', (_, win) => {
+      tooltips.get(win.document)?.();
+      tooltips.delete(win.document);
+      documents.delete(win.document);
+    }));
     this.register(() => {
       documents.forEach(doc => applyMotion(doc, true));
       documents.clear();
+      tooltips.forEach(dispose => dispose());
+      tooltips.clear();
     });
     const dir = this.manifest.dir ? join((this.app.vault.adapter as FileSystemAdapter).getBasePath(), this.manifest.dir) : '';
     const updates = new UpdateBadge(this, dir, () => this.miPreferences,
@@ -92,7 +101,7 @@ export default class MiPlannerPlugin extends Plugin {
     const runRibbon = registerRibbon(host.context, () => this.miPreferences, change => this.update(change));
     for (const id of Object.keys(ribbonCommands) as RibbonId[]) {
       this.addCommand({ id: 'ribbon-' + id, name: '서식 리본 · ' + ribbonCommands[id][0],
-        checkCallback: checking => runRibbon(id,checking) });
+        checkCallback: checking => runRibbon(id,checking) }).name = 'MI: 서식 리본 · ' + ribbonCommands[id][0];
     }
     this.registerMarkdownCodeBlockProcessor('mi-excel-table', (source, element) => renderExcelCodeBlock(source, element));
     this.registerMarkdownCodeBlockProcessor('mi-toc', (source, element, context) => {
@@ -129,11 +138,14 @@ export default class MiPlannerPlugin extends Plugin {
       update: change => this.update(change),
       openStructure: () => host.context.open('structure'),
       openLink: url => host.action('open-link', url),
+      usedSample: () => host.ready && usedSample(host.context.data),
+      sampleCount: () => host.ready ? sampleCount(host.context.data, examples) : Promise.resolve(0),
+      removeSample: doc => host.removeSample(doc),
       addSample: async () => {
         if (!host.ready) throw Error('Index not ready');
         const count = await insertSample(host.context.data,examples);
         if (count) host.refresh();
-        miNotice(count ? `예시 파일 ${count}개를 넣었어요. 명령 팔레트에서 예시 데이터 치우기를 실행할 수 있어요.` : '이미 모든 예시가 있어요. 파일을 바꾸지 않았어요.');
+        miNotice(count ? `예시 파일 ${count}개를 넣었어요. 설정에서 예시를 치울 수 있어요.` : '이미 모든 예시가 있어요. 파일을 바꾸지 않았어요.');
       },
       rebuild: async () => {
         if (!this.miPreferences.firstRunDone) throw new Error('첫 실행 설정을 먼저 완료하세요.');
@@ -168,10 +180,17 @@ export default class MiPlannerPlugin extends Plugin {
           if (sample) await insertSample(host.context.data, examples);
           await this.prepareGuide();
           await this.update({firstRunDone:true,name:options.name,start:options.start,density:options.density});
+          const form = host.welcome;
           host.welcome = undefined;
+          if (!sample) {
+            const guide = startHint(this.app.workspace.containerEl.ownerDocument, host.context.data, () => { host.welcome = undefined; });
+            host.welcome = guide.hint;
+            form?.replaceWith(guide.hint);
+            this.register(guide.finish);
+          }
           host.refresh('today');
           await host.showStart(true);
-          if (sample) miNotice('예시를 넣었어요. 명령 팔레트에서 “MI: 예시 데이터 치우기”로 치울 수 있어요.');
+          if (sample) miNotice('예시를 넣었어요. 설정에서 예시를 치울 수 있어요.');
         });
         void this.loadIndex().then(async () => {
           if (this.unloaded) return;

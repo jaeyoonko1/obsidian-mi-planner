@@ -2,7 +2,7 @@ import { Menu } from 'obsidian';
 import { quickAdd } from '../actions';
 import type { Context, Issue } from '../contract';
 import { addDays, dDay } from '../core/dates';
-import { parseTaskTokens } from '../core/journal/promote';
+import { taskPreview } from '../core/journal/promote';
 import { ISSUE_MARK_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { todayBucket, todayCounts, todayGroups, todaySummary, type TodayBucket } from '../core/today';
 import { ring } from '../ui/ring';
@@ -10,14 +10,13 @@ import { issueTone } from '../ui/tones';
 import { M, motionOff, play } from '../ui/spring';
 import { addRow, bindInline, editCell, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
-import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, dayName, shortDate } from './today';
+import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, shortDate } from './today';
 import { command, showMenu } from '../ui/menu';
 import { bindIssueMenu, issueMenu } from './issueMenu';
 
 const titles = { late:'지남', today:'오늘', week:'이번 주', next:'다음 주', later:'나중에' };
 const buckets = Object.keys(titles) as TodayBucket[];
-const guide = '<b>~내일</b> 날짜  <b>@이름</b> 요청한 사람  <b>제품:이름</b>  <b>!</b> 긴급';
-const dateError = '날짜를 읽지 못했어요. ~내일이나 ~12/30처럼 적어 주세요';
+const guide = '<b>~금</b> 납기  <b>@이름</b> 요청  <b>!</b> 긴급  <b>#라벨</b>  <b>제품:이름</b>';
 
 function when({due,planned}: Issue, bucket: TodayBucket, today: string): string {
   const date = planned > today ? planned : due;
@@ -115,6 +114,10 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     row.scrollIntoView({block:'nearest'});
     if (inspect && ctx.selection.issue !== selected) ctx.select({issue:selected});
   }
+  list.closest('.jr-list')?.addEventListener('mi-restore-task',event=>{
+    const row = nodes.get((event as CustomEvent<string>).detail);
+    if (row && row.getClientRects().length) select(row,false);
+  },{signal});
   function draw() {
     if (signal.aborted) return;
     const active = doc.activeElement?.closest<HTMLElement>('[data-iss]');
@@ -140,7 +143,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     }
     const issues = leaving.size ? all.map(i => leaving.get(i.id) ?? i) : all;
     const groups = todayGroups(issues,ctx.today,ctx.me,scope,completed);
-    const summary = todaySummary(todayCounts(all, ctx.today));
+    const summary = todaySummary(todayCounts(all, ctx.today, ctx.me, scope));
     scopeButton.title = summary;
     const keep = new Set<string>();
     const label = (scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
@@ -239,7 +242,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   }
   function remember() {
     draw();
-    void ctx.data.remember('todayScope',{...scope}).catch(report);
+    void ctx.data.remember('todayScope',{...scope}).then(() => ctx.refresh()).catch(report);
   }
   scopeButton.addEventListener('click', () => {
     const menu = new Menu();
@@ -406,7 +409,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       else if (key === 'enter' && event.shiftKey) ctx.open('note',[...ctx.data.notes.values()].find(n=>n.issue===issue.id)?.id ?? issue.id);
       else if (key === 'enter') run.inspect();
       else if (key === ' ' || key === 'x') { if (!event.repeat) run.toggle(); }
-      else if (key === 't' || event.code === 'KeyT') run.tomorrow(issue,true);
+      else if (key === 't' || event.code === 'KeyT') { if (!event.repeat) run.tomorrow(issue); }
       else if (key === 'delete') { if (!event.repeat) run.remove(); }
       else return;
     } else return;
@@ -415,18 +418,8 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   },{signal});
 
   function updateHint() {
-    const parts = input.value.split(/\s+/);
-    const bad = parts.find(s=>s.startsWith('~') && s.length>1 && !/^~(오늘|내일|모레|\d{1,2}\/\d{1,2})$/.test(s));
-    try {
-      const t = parseTaskTokens(input.value,ctx.today);
-      const date = t.due;
-      const text = [date && `${+date.slice(5,7)}월 ${+date.slice(8)}일 ${dayName(date)}요일`, t.requester && t.requester + ' 요청',
-        t.product && '제품 ' + t.product, t.epic && '에픽 ' + t.epic, t.urgent && '긴급'].filter(Boolean).join(', ');
-      hint.innerHTML = bad ? `<span class="today-late">${esc(bad)}</span> ${dateError}` : text ? '<b>'+esc(text)+'</b>' : guide;
-    } catch (error) {
-      if (!(error instanceof Error) || !error.message.includes('날짜')) throw error;
-      hint.innerHTML = `<span class="today-late">${esc(parts.find(s=>s.startsWith('~')) ?? '')}</span> ${dateError}`;
-    }
+    const text = taskPreview(input.value,ctx.today);
+    hint.innerHTML = text ? '<b>'+esc(text)+'</b>' : guide;
     hint.title = hint.textContent ?? '';
   }
   let composing = false;

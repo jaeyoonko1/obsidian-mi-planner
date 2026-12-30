@@ -1237,7 +1237,7 @@ test('WP25-6 전체 바꾸기 · 도중 보관 실패와 후속 편집 보호',a
     await p.evaluate(path=>{
       const vault=window.app!.vault,create=vault.create.bind(vault);
       vault.create=async(file,...args)=>{
-        if(file.startsWith('MI/보관/')&&file.endsWith('/'+path)) throw Error('합성 보관 실패');
+        if(file.startsWith('MI/보관/')&&file.endsWith('/'+path+'.bak')) throw Error('합성 보관 실패');
         return create(file,...args);
       };
     },secondNote);

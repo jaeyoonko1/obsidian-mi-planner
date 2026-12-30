@@ -1,3 +1,4 @@
+import { tomorrowKey } from './issueMenu';
 import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
 import { stringifyYaml } from "obsidian";
@@ -174,7 +175,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       '<div class="meta clv">' + esc(level?.name ?? issue.level) + '</div><div class="mi-structure-status"><button type="button" class="stc" data-action="status" aria-label="' +
       esc(issue.id) + (issue.status === "done" ? ' 완료 해제' : ' 완료') + '" aria-pressed="' + (issue.status === "done") + '">' + statusRing(issue.status) +
       ISSUE_STATUS_LABELS[issue.status] + (summary ? '<span class="meta tnum">' + summary.done + '/' + summary.total + '</span>' : "") +
-      '</button>' + editCell(issue, "status").replace(/>[^<]*<\/button>$/, '>⌄</button>') +
+      '</button>' + editCell(issue, "status").replace(/>[^<]*<\/button>$/, '>▾</button>') +
       '</div><div class="path cpath">' + esc(actualPath.map(item => item.title).join(" › ") || "최상위") + '</div>' +
       '<div>' + (issue.step ? '<button type="button" class="pslink" data-action="step" title="' + esc(issue.step) + '">' +
         icon("box") + esc(linked ? linked.plan.plan + " · " + linked.step.code : issue.step) + '</button>' : '<span class="meta">—</span>') +
@@ -498,7 +499,10 @@ export const renderStructure: Render = (host, ctx, ref) => {
     if (!created) return;
     const input = body.querySelector<HTMLInputElement>('[data-title-input]');
     const undo = data.captureUndo?.(created.path);
-    if (!input || !undo) return;
+    if (!input) return;
+    input.dataset.quickTitle = '';
+    input.insertAdjacentHTML('afterend','<span class="mi-inline-feedback" role="status" data-quick-preview hidden></span>');
+    if (!undo) return;
     input.addEventListener("keydown", event => {
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || input.hasAttribute("data-inline-composing") ||
           input.value !== created.title || input.readOnly || !active()) return;
@@ -1015,6 +1019,13 @@ export const renderStructure: Render = (host, ctx, ref) => {
 
   host.addEventListener("click", event => {
     const target = event.target as HTMLElement;
+    const help = target.closest('[data-structure-help]');
+    if (help) {
+      const expanded = help.getAttribute('aria-expanded') !== 'true';
+      help.setAttribute('aria-expanded',String(expanded));
+      host.classList.toggle('mi-show-keys',expanded);
+      return;
+    }
     if (target.closest("[data-inline-child]")) {
       inlineParent = inlineParent ? "" : view.cursor;
       updateSelection();
@@ -1184,6 +1195,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const id = view.cursor;
     const index = contiguous.indexOf(id);
     const cursor = tree.nodes.get(id);
+    if (index >= 0 && tomorrowKey(event,ctx,host,id)) return;
     const go = (next?: string) => { if (next) { choose(next, true); reveal(next); } };
     if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === "z") history(event.shiftKey);
     else if (key === "Delete") requestDelete();
@@ -1331,6 +1343,6 @@ export const renderStructure: Render = (host, ctx, ref) => {
     resize.disconnect();
     unsubscribe();
     for (const dialog of Array.from(host.querySelectorAll<HTMLDialogElement>("dialog.mi-structure-dialog"))) dialog.close();
-    host.classList.remove("mi-structure");
+    host.classList.remove("mi-structure","mi-show-keys");
   };
 };

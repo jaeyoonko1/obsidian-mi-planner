@@ -8,7 +8,7 @@ import { formatQuery, runQuery, type Query, type Row, type Sort } from '../core/
 import { loadRows } from '../data/index';
 import { bindTopLayerMotion } from '../ui/motion';
 import { command, showMenu } from '../ui/menu';
-import { bindIssueMenu } from './issueMenu';
+import { bindIssueMenu, tomorrowKey } from './issueMenu';
 import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
 import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { eventTarget, icons, inspect, viewRoot } from './today';
@@ -577,6 +577,16 @@ export const renderIssues: Render = (host, ctx, ref) => {
     focusId = id;
     body.querySelector(`tr[data-issue="${CSS.escape(id)}"]`)?.setAttribute('aria-current', 'true');
   }
+  scroll.addEventListener('mi-read-issue',event=>{
+    Object.assign((event as CustomEvent).detail,{issue:focusId,checked:[...selected]});
+  },{signal});
+  scroll.addEventListener('mi-restore-issue',event=>{
+    const {issue,checked} = (event as CustomEvent<{issue:string;checked:string[]}>).detail;
+    const ids = new Set(results.map(row=>row.issue.id));
+    if (ids.has(issue)) focusRow(issue);
+    for (const id of checked) if (ids.has(id)) selected.add(id);
+    paintSelection();
+  },{signal});
   scroll.addEventListener('focusin', event => {
     const id = eventTarget(event, 'tr[data-issue]')?.dataset.issue;
     if (id) focusRow(id);
@@ -589,6 +599,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     if (event.target !== pane && event.target !== scroll &&
         (!eventTarget(event, 'tr[data-issue]') || eventTarget(event, '[data-inline-editor], input:not([type=checkbox]), select, textarea, [contenteditable]'))) return;
     const key = event.key.toLowerCase();
+    if (tomorrowKey(event,ctx,view,eventTarget(event,'tr[data-issue]')?.dataset.issue ?? focusId)) return;
     if (!['j', 'k', 'arrowdown', 'arrowup'].includes(key)) return;
     event.preventDefault();
     event.stopPropagation();

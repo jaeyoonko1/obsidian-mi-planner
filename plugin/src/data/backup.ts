@@ -1,12 +1,46 @@
 import { sha256 } from '../core/hash';
-import { todayInSeoul } from '../core/dates';
+import type { Vault } from 'obsidian';
+import { isDateKey, todayInSeoul } from '../core/dates';
+
+export function legacyBackup(path:string):boolean {
+  const match = /^MI\/보관\/(\d{4}-\d\d-\d\d)\/([^/]+)\/(.+)$/.exec(path);
+  if (!match || !isDateKey(match[1]) || !/\.(?:md|html?|pptx?|xlsx?|tsv|json)$/i.test(match[3])) return false;
+  const folder = match[2], name = match[3].split('/').pop()!;
+  if (/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(folder)) return true;
+  if (!/^(?:[01]\d|2[0-3])[0-5]\d[0-5]\d /.test(folder)) return false;
+  const label = folder.slice(7);
+  return label === name || label.replace(/ \(\d+\)$/,'') === name;
+}
+
+// The suffix is the checkpoint. A restart can safely rescan a partially migrated folder.
+export function migrateBackups(vault:Vault, stopped:()=>boolean) {
+  const files = vault.getFiles();
+  let index = 0;
+  async function batch(deadline:IdleDeadline) {
+    if (stopped()) return;
+    for (let n=0; index<files.length && n<32 && (!n || deadline.timeRemaining()>1); n++) {
+      const file = files[index++], path = file.path;
+      if (!legacyBackup(path)) continue;
+      const target = path+'.bak';
+      try {
+        if (vault.getAbstractFileByPath(target) || await vault.adapter.exists(target)) continue;
+        if (stopped()) return;
+        if (file.path === path && vault.getFileByPath(path) === file) await vault.rename(file,target);
+      } catch (error) {
+        console.warn('MI Planner left an archive in its previous location.',error);
+      }
+    }
+    if (index<files.length && !stopped()) requestIdleCallback(batch,{timeout:500});
+  }
+  requestIdleCallback(batch,{timeout:500});
+}
 
 export function backupPath(path: string, exists: (folder: string) => boolean, at = Date.now()): string {
   const time = new Date(at + 9 * 3600000).toISOString().slice(11,19).replace(/:/g,'');
   const base = 'MI/보관/' + todayInSeoul(at) + '/' + time + ' ' + path.split('/').pop();
   let folder = base;
   for (let n = 2; exists(folder); n++) folder = base + ' (' + n + ')';
-  return folder + '/' + path;
+  return folder + '/' + path + '.bak';
 }
 
 // Only consecutive successful saves of our own text share a window.
@@ -33,8 +67,10 @@ export interface ArchiveFile { path:string; stat:{mtime:number;size:number} }
 export function archiveVersions(path:string, files:ArchiveFile[]) {
   const result = [];
   for (const file of files) {
-    if (!file.path.startsWith('MI/보관/') || !file.path.endsWith('/' + path)) continue;
-    const folder = file.path.slice(0,-path.length-1).split('/');
+    if (!file.path.startsWith('MI/보관/')) continue;
+    const original = file.path.replace(/\.bak$/,'');
+    if (!original.endsWith('/' + path)) continue;
+    const folder = original.slice(0,-path.length-1).split('/');
     if (folder.length !== 4) continue;
     const time = /^(\d\d)(\d\d)(\d\d) /.exec(folder[3]);
     const stamp = time ? time.slice(1).join(':') : new Date(file.stat.mtime + 9*3600000).toISOString().slice(11,19);

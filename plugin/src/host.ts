@@ -73,6 +73,17 @@ interface HostOptions {
   update(change: Partial<MiSettings>): Promise<void>;
 }
 
+// Positions live on individual Obsidian back/forward entries, never in vault settings.
+const scrollAreas = '.mi-note [data-editor-host], .jr-days:not(.mi-ghost), .jr-list, .jr-days:not(.mi-ghost) .jr-day-body, .mi-issues-scroll, .kb-grid, .kb-list, .mi-structure .st, .mi-plan .gr, #tl2';
+type ViewPosition = {
+  scroll: {top:number; left:number; day?:string}[];
+  issue?:string;
+  checked?:string[];
+  card?:string;
+  task?:string;
+  caret?:{day?:string; line:number; offset:number};
+};
+
 class Mount {
   private cleanup?: Cleanup;
   private version = 0;
@@ -83,6 +94,92 @@ class Mount {
   private unbind?: () => void;
   private ref = '';
   private detailSelection?: Selection;
+  private lastCard?:string;
+  private lastCaret?:ViewPosition['caret'];
+  private restoring?:AbortController;
+
+  private caret() {
+    const root = this.root;
+    const selection = root?.ownerDocument.getSelection();
+    if (!root || !selection?.rangeCount || !root.contains(selection.focusNode)) return;
+    const node = selection.focusNode!;
+    const text = (node.nodeType === 1 ? node as Element : node.parentElement)?.closest('.le-t');
+    const editor = text?.closest('.le');
+    if (!text || !editor) return;
+    const range = root.ownerDocument.createRange();
+    range.selectNodeContents(text);
+    range.setEnd(node,selection.focusOffset);
+    return {day:editor.closest<HTMLElement>('.jr-day')?.dataset.day,
+      line:[...editor.querySelectorAll('.le-t')].indexOf(text),offset:range.toString().length};
+  }
+
+  position():ViewPosition | undefined {
+    const root = this.root;
+    if (!root || isDock(this.kind)) return;
+    const areas = [...root.querySelectorAll<HTMLElement>(scrollAreas)];
+    if (!areas.length) return;
+    const scroll = areas.map(area=>({
+      top:area.scrollTop, left:area.scrollLeft, day:area.closest<HTMLElement>('.jr-day')?.dataset.day,
+    }));
+    const position: ViewPosition = {scroll,caret:this.caret() ?? this.lastCaret,card:this.lastCard,
+      task:root.querySelector<HTMLElement>('.mi-jr[data-history=list] .jr-pane [aria-selected=true]')?.dataset.iss};
+    root.querySelector('.mi-issues-scroll')?.dispatchEvent(new CustomEvent('mi-read-issue',{detail:position}));
+    return position;
+  }
+
+  restore(position?:ViewPosition) {
+    const root = this.root;
+    if (!root || !position?.scroll) return;
+    this.restoring?.abort();
+    const controller = this.restoring = new AbortController();
+    const {signal} = controller;
+    const win = root.ownerDocument.defaultView!;
+    // A slow read or a virtual list may finish after the history callback. User input always wins.
+    const cancel = () => controller.abort();
+    for (const type of ['wheel','pointerdown','keydown'] as const) root.addEventListener(type,cancel,{signal,capture:true});
+    let frames = 0;
+    const apply = () => {
+      if (signal.aborted || !root.isConnected) return;
+      const areas = [...root.querySelectorAll<HTMLElement>(scrollAreas)];
+      const {caret,issue,checked,card,task} = position;
+      const editor = caret && root.querySelector<HTMLElement>(caret.day ?
+        '.jr-days:not(.mi-ghost) [data-day="'+CSS.escape(caret.day)+'"] .le' : '.mi-note .le');
+      const lines = editor?.querySelectorAll<HTMLElement>('.le-t');
+      const pending = !areas.length || root.querySelector('.mi-issues-scroll[aria-busy=true]') ||
+        (caret && !lines?.length) || (this.kind === 'plan' && !root.querySelector('.gr [data-row]')) ||
+        (this.kind === 'kanban' && !root.querySelector('.kb-list')) ||
+        (isJournal(this.kind) && areas.length < position.scroll.length) ||
+        (frames < 6 && areas.some((area,i)=>(position.scroll[i]?.top ?? 0) > area.scrollHeight-area.clientHeight+1));
+      if (++frames < 45 && (frames < 3 || pending)) { win.requestAnimationFrame(apply); return; }
+      if (issue || checked?.length) root.querySelector('.mi-issues-scroll')?.dispatchEvent(new CustomEvent('mi-restore-issue',{detail:position}));
+      if (task) root.querySelector('.jr-list')?.dispatchEvent(new CustomEvent('mi-restore-task',{detail:task}));
+      else if (caret && editor && lines?.length) {
+        const line = lines[Math.min(caret.line,lines.length-1)];
+        const walker = root.ownerDocument.createTreeWalker(line,4);
+        let offset = caret.offset;
+        let node = walker.nextNode();
+        while (node && offset > node.textContent!.length) { offset -= node.textContent!.length; node = walker.nextNode(); }
+        editor.focus({preventScroll:true});
+        root.ownerDocument.getSelection()?.collapse(node ?? line,node ? offset : line.childNodes.length);
+      }
+      const scroll = () => areas.forEach((el,index)=>{
+        const day = el.closest<HTMLElement>('.jr-day')?.dataset.day;
+        const saved = day ? position.scroll.find(item=>item.day === day) : position.scroll[index];
+        if (!saved) return;
+        el.scrollTop = saved.top;
+        el.scrollLeft = saved.left;
+      });
+      scroll();
+      // The editor may reveal its initial caret on the frame following focus.
+      win.requestAnimationFrame(()=>{
+        if (signal.aborted) return;
+        scroll();
+        if (card) root.querySelector<HTMLElement>('[data-kb-card="'+CSS.escape(card)+'"] [data-kb-grip]')?.focus({preventScroll:true});
+        cancel();
+      });
+    };
+    win.requestAnimationFrame(apply);
+  }
 
   constructor(readonly kind: Kind, private readonly host: NativeHost, private readonly container: HTMLElement) {}
 
@@ -91,6 +188,13 @@ class Mount {
     this.container.addClass('mi-host-content');
     const root = this.container.createDiv({ cls: 'mi-root', attr: { tabindex: '-1' } });
     this.root = root;
+    if (this.kind === 'kanban') root.addEventListener('focusin',event=>{
+      const target = event.target as HTMLElement;
+      if (target !== root) this.lastCard = target.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard;
+    });
+    if (this.kind === 'note' || isJournal(this.kind)) root.addEventListener('focusout',event=>{
+      if ((event.target as HTMLElement).matches('.le')) this.lastCaret = this.caret() ?? this.lastCaret;
+    });
     if (isJournal(this.kind)) root.addEventListener('mi-journal-place', event => {
       this.ref = (event as CustomEvent<string>).detail;
       this.host.rememberJournal(this, this.ref);
@@ -144,6 +248,8 @@ class Mount {
       }
       this.navigatorData = this.host.context.data;
     }
+    this.lastCaret = undefined;
+    this.lastCard = undefined;
     const current = ++this.version;
     this.cleanup?.();
     this.cleanup = undefined;
@@ -208,8 +314,11 @@ class Mount {
   updateActive(kind: Kind | ''): void {
     if (this.kind !== 'navigator') return;
     if (this.slot) {
+      const plan = kind === 'plan' ? this.host.activePlanRef() : '';
+      if (this.slot.dataset.screen === kind && this.slot.dataset.activePlan === plan &&
+          kind !== 'note' && kind !== 'structure' && kind !== 'today') return;
       this.slot.dataset.screen = kind;
-      this.slot.dataset.activePlan = kind === 'plan' ? this.host.activePlanRef() : '';
+      this.slot.dataset.activePlan = plan;
     }
     this.refreshNavigator(new Set());
     for (const item of this.root?.querySelectorAll<HTMLElement>('[data-nav]') ?? []) {
@@ -246,6 +355,7 @@ class Mount {
   }
 
   close(): void {
+    this.restoring?.abort();
     this.version++;
     this.navigatorData = undefined;
     this.cleanup?.();
@@ -274,6 +384,11 @@ class MiView extends ItemView {
   getState(): Record<string, unknown> {
     return { ...super.getState(), ref: this.ref };
   }
+  override getEphemeralState() { return { ...super.getEphemeralState(), miPosition:this.mount.position() }; }
+  override setEphemeralState(state:unknown) {
+    super.setEphemeralState(state);
+    this.mount.restore((state as {miPosition?:ViewPosition} | null)?.miPosition);
+  }
   async setState(state: Record<string, unknown>, result: ViewStateResult): Promise<void> {
     const request = ++this.stateRequest;
     await super.setState(state, result);
@@ -291,7 +406,9 @@ class MiView extends ItemView {
   async onOpen(): Promise<void> {
     if (this.kind === 'kanban') this.tabHeader()?.classList.add('mi-kanban-tab');
     this.mount.attach();
-    this.mount.show(this.ref);
+    // Obsidian calls setState after onOpen. Drawing an empty ref here would
+    // mount the day editors before the requested week or month arrives.
+    if (isDock(this.kind)) this.mount.show(this.ref);
   }
   async onClose(): Promise<void> {
     if (this.kind === 'kanban') this.tabHeader()?.classList.remove('mi-kanban-tab');
@@ -351,6 +468,11 @@ class MiFileView extends TextFileView {
     }
   }
   getState(): Record<string, unknown> { return { ...super.getState(), ref: this.currentRef() }; }
+  override getEphemeralState() { return { ...super.getEphemeralState(), miPosition:this.mount.position() }; }
+  override setEphemeralState(state:unknown) {
+    super.setEphemeralState(state);
+    this.mount.restore((state as {miPosition?:ViewPosition} | null)?.miPosition);
+  }
   async setState(state: Record<string, unknown>, result: ViewStateResult): Promise<void> {
     if (this.file && state.file && state.file !== this.file.path) result.history = true;
     this.ref = readRef(state);
@@ -369,7 +491,7 @@ class MiFileView extends TextFileView {
   clear(): void { this.document = ''; }
   override async save(clear?: boolean): Promise<void> { if (clear) this.clear(); }
   private currentRef(): string { return this.file && this.host.refForPath(this.kind, this.file.path) || this.ref; }
-  async onOpen(): Promise<void> { this.mount.attach(); this.mount.show(this.currentRef()); }
+  async onOpen(): Promise<void> { this.mount.attach(); }
   async onClose(): Promise<void> { this.syncTab(true); this.mount.close(); }
 }
 
@@ -382,11 +504,12 @@ export function restoredTab(state: TabState): TabState {
   if (!state.type?.startsWith('mi-') || (state.icon && !state.icon.endsWith('ghost') && state.title && state.title !== state.type)) return state;
   const kind = kinds.find(kind => viewType(kind) === state.type);
   const html = state.type === htmlFileType;
-  if (!kind && !html) return state;
+  const deck = state.type === 'mi-office-pptx';
+  if (!kind && !html && !deck) return state;
   const file = state.state?.file;
-  const name = typeof file === 'string' && (html || kind && isFileView(kind))
-    ? file.split('/').pop()?.replace(/\.(html?|md)$/i,'') : '';
-  const {label,icon} = kind ? views[kind] : {label:'HTML',icon:'code'};
+  const name = typeof file === 'string' && (deck || html || kind && isFileView(kind))
+    ? file.split('/').pop()?.replace(/\.(html?|md|p[op]tx)$/i,'') : '';
+  const {label,icon} = kind ? views[kind] : deck ? {label:'PPT',icon:'presentation'} : {label:'HTML',icon:'code'};
   return { ...state, title: name || label, icon };
 }
 class HtmlFileView extends FileView {
@@ -664,7 +787,7 @@ export class NativeHost {
         if (!this.ready || (command.id === 'remove-image-embed' && !selectedImageAction(this.context))) return false;
         if (command.id === 'choose-note-icon' && !this.noteButton()) return false;
         if (command.id === 'toggle-note-branches' && !this.branchButton()) return false;
-        if (command.id.startsWith('find-body') && !this.finder.available()) return false;
+        if (command.id === 'find-body' && !this.finder.available()) return false;
         if (!checking) command.run();
         return true;
       } });
@@ -751,7 +874,7 @@ export class NativeHost {
       await this.track(promise);
       if (this.disposed || !/할 일로 만들기|다음 날로 옮기기|노트 트리 편집/.test(label)) return;
       const last = data.captureUndo?.();
-      if (last?.label === label) undoToast(this.context, label, () => this.track(last.run()));
+      if (last?.label === label) undoToast(this.context, label.replace(/할 일로 만들기$/, '할 일로 만들었어요.'), () => this.track(last.run()));
     };
     if (this.context.office) data.tree?.setPresentationGuard(this.context.office.flush);
     this.data = { ...data,
@@ -789,6 +912,28 @@ export class NativeHost {
   private stateRef(kind: Kind): string {
     const [leaf] = this.app.workspace.getLeavesOfType(viewType(kind));
     return readRef(leaf?.getViewState().state ?? {});
+  }
+
+  async removeSample(doc: Document): Promise<void> {
+    let cancelled = false;
+    const count = await clearSample(this.context.data, examples, total => new Promise<boolean>(resolve => {
+      const modal = doc.createElement('dialog');
+      modal.className = 'mi-root mi-sample-confirm';
+      modal.setAttribute('aria-label', '예시 치우기');
+      modal.createEl('h3', { text: '예시 파일 ' + total + '개를 휴지통으로 옮길까요?' });
+      modal.createEl('p', { text: '직접 쓰거나 수정한 파일은 그대로 남아요.' });
+      const actions = modal.createDiv({cls:'mf'});
+      actions.createEl('button', {text:'취소',cls:'btn',attr:{type:'button'}}).onclick = () => modal.close();
+      actions.createEl('button', {text:'휴지통으로 옮기기',cls:'btn pri',attr:{type:'button'}}).onclick = () => modal.close('trash');
+      modal.onclose = () => {
+        cancelled = modal.returnValue !== 'trash';
+        modal.remove();
+        resolve(!cancelled);
+      };
+      doc.body.append(modal);
+      modal.showModal();
+    }));
+    if (!cancelled) this.context.notify(count ? `예시 파일과 빈 폴더 ${count}개를 휴지통으로 옮겼어요. 수정한 파일은 남겼어요.` : '치울 예시 파일이 없어요.');
   }
 
   welcome?: HTMLElement;
@@ -895,6 +1040,7 @@ export class NativeHost {
     const list = newTab ? [] : page ? ['mi-today', 'mi-week', 'mi-month'].flatMap(type => workspace.getLeavesOfType(type))
       : workspace.getLeavesOfType(viewType(kind));
     const recent = this.mainLeaf();
+    recent?.view.containerEl.ownerDocument.dispatchEvent(new Event('mi-navigation'));
     const surface = (item: WorkspaceLeaf) => item.view.containerEl.querySelector<HTMLElement>(
       '.mi-host-content > .mi-root > #host > .view:not(.mi-ghost)');
     const enter = recent && pageMotion(surface(recent), this.activeKind(), kind);
@@ -1363,13 +1509,10 @@ export class NativeHost {
       case 'back': this.selection = this.history.pop() ?? {}; this.refresh('inspector'); break;
       case 'palette':
         this.pendingPalette = false;
+        this.welcome?.dispatchEvent(new Event('mi-palette-open'));
         inOwnerWindow(this.viewDocument(),()=>openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined));
         break;
-      case 'clear-sample':
-        this.run(clearSample(ctx.data, examples).then(count => {
-          ctx.notify(count ? `예시 파일과 빈 폴더 ${count}개를 휴지통으로 옮겼어요. 수정한 파일은 남겼어요.` : '치울 예시 파일이 없어요.');
-        }));
-        break;
+      case 'clear-sample': this.run(this.removeSample(this.viewDocument())); break;
       case 'step-link': openPalette(this.app, ctx, this.commands(), this.density, ref || ctx.selection.issue); break;
       case 'import': openImport(ctx, activePlan); break;
       case 'packin': openPack(ctx, 'in', activePlan); break;
@@ -1452,7 +1595,12 @@ export class NativeHost {
         const place = parseJournalRef(page?.dataset.ref ?? '');
         const list = (inside && leaf?.getViewState().type === 'mi-tasks') || page?.dataset.history === 'list';
         const scope = list ? {list:true} as const : place ? journalPath(place.date) : undefined;
-        this.run(afterActions(ctx.data, () => ctx.data[name](scope)).then(() => ctx.refresh()));
+        const board = inside && leaf?.view.containerEl.querySelector('.mi-kanban');
+        this.run(afterActions(ctx.data, async () => {
+          const changed = board && name === 'undo' && ctx.data.captureUndo?.();
+          await ctx.data[name](scope);
+          if (board && changed) board.dispatchEvent(new Event('mi-undo'));
+        }).then(() => ctx.refresh()));
         break;
       }
       case 'help': inOwnerWindow(this.viewDocument(),()=>this.help()); break;
@@ -1574,9 +1722,9 @@ export class NativeHost {
       command('density', '밀도 바꾸기', 'rows', 'density', 'Ctrl Shift .'), command('theme', '테마 바꾸기 (라이트/다크)', 'moon', 'theme'),
       command('left', '왼쪽 사이드바 접기/펴기', 'pl', 'left', '['), command('right', '오른쪽 상세 접기/펴기', 'pr', 'right', ']'),
       ...(register || this.finder.available() ? [
-        { id:'find-body', title:'현재 본문 찾기와 바꾸기', glyph:'search' as const, hint:'Ctrl F', run:()=>this.finder.command(false) },
-        { id:'find-body-all', title:'전체 노트 본문 찾기', glyph:'search' as const, hint:'Ctrl Shift F', run:()=>this.finder.command(true) },
+        { id:'find-body', title:'현재 본문 찾기와 바꾸기', glyph:'search' as const, hint:'Ctrl F', run:()=>this.finder.command(false,this.viewDocument()) },
       ] : []),
+      { id:'find-body-all', title:'전체 노트 본문 찾기', glyph:'search' as const, hint:'노트와 일지', run:()=>this.finder.command(true,this.viewDocument()) },
       ...(register || remove ? [image] : []),
       command('undo', '되돌리기', 'undo', 'undo'), command('redo', '다시 실행', 'undo', 'redo'),
       command('clear-sample', '예시 데이터 치우기', 'trash', 'clear-sample'),
@@ -1672,12 +1820,13 @@ export class NativeHost {
       if (isJournal(kind) && event.target instanceof HTMLElement) {
         // A completed row can disappear, leaving BODY focused for the next Ctrl+Z.
         const page = event.target.closest<HTMLElement>('.mi-jr');
-        if (page) page.dataset.history = event.target.closest('.jr-pane, .jr-day-tasks') ? 'list' : 'day';
+        if (page) page.dataset.history = event.target.closest('.jr-pane, .jr-day-tasks, .mi-month-list') || event.target.matches('[data-day-panel]') ? 'list' : 'day';
       }
       if (!pushed) { pushed = true; pushScope(this.app, scope, root); }
     };
     const leave = () => { if (pushed) { pushed = false; this.app.keymap.popScope(scope); } };
-    root.addEventListener('focusin', enter, {signal: abort.signal});
+    // Capture: a click flushes the editor's microtask before focusin bubbles here, which would put this scope on top.
+    root.addEventListener('focusin', enter, {signal: abort.signal, capture: true});
     root.addEventListener('focusout', event => { if (!root.contains(event.relatedTarget as Node | null)) leave(); }, {signal: abort.signal});
     return () => { abort.abort(); leave(); };
   }

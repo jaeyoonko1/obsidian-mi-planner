@@ -289,8 +289,9 @@ test('O-22 Data persists 9,549-row TSV on 30 measured saves', async ({}, info) =
     expect(measured.count).toBe(9549);
     expect(measured.totals).toHaveLength(30);
     expect(measured.nativeWrites).toHaveLength(30);
-    expect(measured.planReindexes).toBe(0);
-    expect(await disk(vault, planPath)).toBe(initialPlan);
+    // The first edit of an empty Plan body adds one line that points to the Step file.
+    expect(measured.planReindexes).toBe(1);
+    expect((await disk(vault, planPath)).startsWith(initialPlan.trimEnd())).toBe(true);
     const tsv = await disk(vault, tsvPath);
     const lines = tsv.trimEnd().split('\n');
     expect(lines).toHaveLength(9550);

@@ -152,7 +152,7 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     controls=undefined;
     page.querySelector('.eval-toast')?.remove();
     if (!data.plans.size && !db.evaluations.length) {
-      emptyProduct(main,ctx);
+      emptyProduct(main,ctx,true);
       return;
     }
     const model=evaluationApi(db,changed);

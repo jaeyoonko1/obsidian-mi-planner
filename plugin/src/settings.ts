@@ -35,7 +35,7 @@ export interface MiSettings {
 
 export const DENSITIES: Record<Density, string> = { compact: '촘촘', normal: '보통', cozy: '여유' };
 const LINE_SPACINGS: Record<LineSpacing, string> = { compact: '촘촘', normal: '보통', cozy: '넓게' };
-export const STARTS: Record<Start, string> = { today: '오늘', plan: '제품' };
+export const STARTS: Record<Start, string> = { today: '일지', plan: '제품 · Step' };
 
 /** Row pitch in px at the normal text size. Density and wide screens scale it. */
 export const LINE = { min: 18, max: 48, normal: 24 };
@@ -128,6 +128,9 @@ interface SettingActions {
   update(change: Partial<MiSettings>): Promise<void>;
   openStructure(): void;
   openLink(url: string): void;
+  usedSample(): boolean;
+  sampleCount(): Promise<number>;
+  removeSample(doc: Document): Promise<void>;
   addSample(): Promise<void>;
   rebuild(): Promise<void>;
   notify(message: string): void;
@@ -175,15 +178,25 @@ export class MiSettingTab extends PluginSettingTab {
       });
     };
     segment('시작 화면','볼트를 열 때 처음 볼 화면을 고르세요.',STARTS,current.start,start => actions.update({start}));
-    new Setting(containerEl).setName('예시 데이터').setDesc('이미 있는 파일은 그대로 두고 빠진 예시를 추가합니다.')
-      .addButton(button => button.setButtonText('예시 다시 넣기').onClick(async () => {
-        button.setDisabled(true);
-        try { await actions.addSample(); }
-        catch (error) {
-          console.error('MI Planner sample insertion failed.',error);
-          actions.notify('예시를 넣지 못했어요. 색인과 쓰기 권한을 확인한 뒤 다시 시도하세요.');
-        } finally { button.setDisabled(false); }
-      }));
+    const samples = new Setting(containerEl).setName('예시 데이터').setDesc('이미 있는 파일은 그대로 두고 빠진 예시를 추가합니다.');
+    const add = samples.controlEl.createEl('button',{attr:{type:'button'}});
+    const clear = samples.controlEl.createEl('button',{text:'예시 치우기',attr:{type:'button'}});
+    const refreshSamples = async (operation?: () => Promise<void>) => {
+      add.disabled = clear.disabled = true;
+      try {
+        if (operation) await operation();
+        clear.disabled = !await actions.sampleCount();
+      } catch (error) {
+        console.error('MI Planner sample operation failed.', error);
+        actions.notify('예시 파일을 확인하지 못했어요. 색인과 쓰기 권한을 확인한 뒤 다시 시도하세요.');
+      } finally {
+        add.textContent = actions.usedSample() ? '예시 다시 넣기' : '예시 넣기';
+        add.disabled = false;
+      }
+    };
+    add.onclick = () => void refreshSamples(actions.addSample);
+    clear.onclick = () => void refreshSamples(() => actions.removeSample(containerEl.ownerDocument));
+    void refreshSamples();
     heading('화면');
     const css = (this.app as unknown as {customCss?:{theme:string; setTheme?(name:string):void}}).customCss;
     if (typeof css?.setTheme === 'function') {

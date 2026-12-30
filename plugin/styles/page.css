@@ -24,7 +24,7 @@
 .mi-root .mi-page-menu button:disabled { color: var(--mi-dim); cursor: default; }
 .mi-root .mi-page-menu button.red { color: var(--mi-error-fg); }
 .mi-root .mi-page-menu .i { color: var(--mi-muted); }
-.mi-root input.mi-page-rename { position: fixed; inset: auto; margin: 0; min-width: var(--mi-px-110); height: var(--mi-h-md); }
+.mi-root input.mi-page-rename { border: none; box-shadow: none !important; background: var(--mi-bg-input); color: var(--mi-text); border-radius: var(--mi-r-ctl); position: fixed; inset: auto; margin: 0; min-width: var(--mi-px-110); height: var(--mi-h-md); }
 .mi-root dialog.mi-page-dialog { width: var(--mi-px-640); }
 .mi-root .page-options { display: flex; gap: var(--mi-px-4); flex-wrap: wrap; }
 .mi-root .page-options button[aria-pressed=true],

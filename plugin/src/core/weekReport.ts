@@ -26,13 +26,14 @@ function sectionText(section:Section) {
 }
 
 export function weekReport(date:string, issues:Iterable<Issue>, journals:ReadonlyMap<string,string>,
-  products:ReadonlyMap<string,string> = new Map()):string {
+  products:ReadonlyMap<string,string> = new Map(), me = ''):string {
   const { monday, sunday } = isoWeek(date);
   const end = addDays(sunday,7);
   const thisWeek = (key:string) => key >= monday && key <= sunday;
   const nextWeek = (key:string) => key > sunday && key <= end;
   const done:Section = new Map(), open:Section = new Map(), blocked:Section = new Map(), next:Section = new Map();
-  const listed = new Set<string>();
+  const todo:Section = new Map();
+  const excluded = new Set<string>();
   const days = Array.from({length:7}, (_,i)=>addDays(monday,i)).map(day=>{
     const { lines } = splitDocument(journals.get(day) ?? '');
     return { day, lines, tasks:taskLines(lines) };
@@ -40,44 +41,33 @@ export function weekReport(date:string, issues:Iterable<Issue>, journals:Readonl
   const linked = new Set(days.flatMap(({tasks})=>[...tasks.values()].map(task=>task.id).filter(Boolean)));
   for (const issue of issues) {
     const { id, title, planned, due, status, step } = issue;
+    if (me && issue.assignee !== me) { excluded.add(id); continue; }
     const timestamp = issue.updated || issue.created || '';
     const at = Date.parse(timestamp);
     // The file format has no separate completion timestamp.
     const touched = Number.isFinite(at) && thisWeek(todayInSeoul(at));
     const product = products.get(step) ?? '';
-    const text = title + ' [[' + id + ']]';
+    const text = title + ' [[' + id + ']]' + (me ? '' : ' · ' + (issue.assignee || '담당 미지정'));
     if (status === 'done') {
       if (!touched && !(linked.has(id) && !timestamp)) continue;
       append(done,product,text);
-      listed.add(id);
       continue;
     }
     const details = text + ' · ' + ISSUE_STATUS_LABELS[status] + ' · 납기 ' + (due || '미정');
     if (touched || thisWeek(planned) || linked.has(id) || status === 'hold' && thisWeek(due)) {
-      append(status === 'hold' ? blocked : open,product,details);
-      listed.add(id);
+      append(status === 'hold' ? blocked : status === 'doing' || touched ? open : todo,product,details);
     }
     if (nextWeek(planned) || nextWeek(due)) {
       append(next,product,details + (planned ? ' · 할 날 ' + planned : ''));
-      listed.add(id);
     }
   }
   const records:string[] = [];
   for (const {day,lines,tasks} of days) {
-    const items:string[] = [];
-    const link = ' [[' + day + ']]';
-    lines.forEach(({text},index)=>{
-      if (!text.trim()) return;
-      const task = tasks.get(index);
-      if (task && listed.has(task.id)) return;
-      if (task && !task.id && task.title) {
-        const completed = task.mark === '[x]';
-        append(completed ? done : open,'',task.title + link + (completed ? '' : ' · 할 일 · 납기 미정'));
-      } else items.push('- ' + text.trim() + link);
-    });
-    if (items.length) records.push('### ' + day + '\n' + items.join('\n'));
+    // Copy physical lines as one block. Re-listing a line loses indentation and splits tables.
+    const items = lines.filter((_,index) => !excluded.has(tasks.get(index)?.id ?? '')).map(line => line.text);
+    if (items.some(line => line.trim())) records.push('### [[' + day + ']]\n' + items.join('\n'));
   }
   return ['## 한 일\n' + sectionText(done), '## 진행 중\n' + sectionText(open),
-    '## 막힌 일\n' + sectionText(blocked), '## 다음 주\n' + sectionText(next),
+    '## 할 일\n' + sectionText(todo), '## 막힌 일\n' + sectionText(blocked), '## 다음 주\n' + sectionText(next),
     '## 이번 주 기록\n' + (records.join('\n\n') || '없음')].join('\n\n') + '\n';
 }

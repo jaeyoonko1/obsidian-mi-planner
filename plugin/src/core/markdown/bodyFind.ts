@@ -3,7 +3,7 @@ import { columnDocument } from './columnLayout';
 import { isExcelBlock, readExcelBlock } from './excelBlock';
 import { cellText, parseNoteTable } from './excel/note-table-model.js';
 import { escapePlain, plainText, runs, styledChars, type SourceSpan } from './inline';
-import { readDocument, separateFrontmatter, type EditableRow } from './serialize';
+import { readDocument, rowSeparator, separateFrontmatter, type EditableRow } from './serialize';
 
 export interface BodyHit {
   column: number; row: number; line: number; start: number; end: number;
@@ -145,7 +145,8 @@ export function findBody(source: string, query: string, matchCase: boolean, html
           });
         }
       }
-      if (item.type === 'line' && item.quoteGap) { offset += item.quoteGap.length; line++; }
+      const gap = rowSeparator(item,doc.rows[row+1],doc.eol);
+      if (gap) { offset += gap.length; line++; }
       offset += item.src.length + item.eol.length;
       line += item.type === 'line' ? 1 : item.physical;
     });

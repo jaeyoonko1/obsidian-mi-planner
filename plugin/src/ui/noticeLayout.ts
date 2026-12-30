@@ -2,6 +2,7 @@
 const paneUndo = new WeakMap<Document,HTMLElement>();
 
 function arrange(doc:Document, stack:HTMLElement | null) {
+  if (paneUndo.has(doc) || stack?.querySelector('button')) doc.dispatchEvent(new Event('mi-navigation'));
   const undo = paneUndo.get(doc);
   const visible = undo?.isConnected && undo.getClientRects().length ? undo : undefined;
   if (!visible && !stack) return;
@@ -13,13 +14,28 @@ function arrange(doc:Document, stack:HTMLElement | null) {
   const spacing = parseFloat(win.getComputedStyle((visible ?? stack)!).getPropertyValue('--mi-px-8')) || 0;
   const height = (visible?.offsetHeight ?? 0) + (stack?.offsetHeight ?? 0) + 2*spacing;
   const rows = '.le-l, tr, [role=row], [data-iss], [data-issue], [data-node], .tr';
-  const row = doc.activeElement?.closest(rows) ?? doc.querySelector('.mi-root :is('+rows+'):hover') ??
+  const focus = doc.getSelection()?.focusNode;
+  const caret = (focus?.nodeType===1 ? focus as Element : focus?.parentElement)?.closest('.le-l');
+  const row = doc.activeElement?.closest(rows) ?? caret ?? doc.querySelector('.mi-root :is('+rows+'):hover') ??
     doc.querySelector('.mi-root .cell.act, .mi-root .le-current, .mi-root [role=row][aria-selected=true]');
-  const bounds = row?.getBoundingClientRect();
+  let bounds = row?.getBoundingClientRect();
+  if (row===caret && focus && bounds && bounds.height>height) {
+    const range = doc.createRange();
+    range.setStart(focus,doc.getSelection()!.focusOffset);
+    range.collapse(true);
+    const line = range.getBoundingClientRect();
+    if (line.height) bounds = line;
+  }
   if (bounds && win.innerHeight - bounds.bottom < inset + height && bounds.top > height)
     inset = Math.max(inset,win.innerHeight - bounds.top);
   if (visible) visible.style.bottom = 'calc('+inset+'px + '+gap+')';
   if (stack) stack.style.bottom = 'calc('+(inset+(visible?.offsetHeight ?? 0))+'px + '+gap+' * '+(visible?2:1)+')';
+}
+
+// Promotion can replace the selected row after the notice has been attached.
+export function followEditorNotice(doc:Document) {
+  const stack = doc.body.querySelector<HTMLElement>(':scope > .mi-notices:not(:empty)');
+  if (stack || paneUndo.get(doc)?.isConnected) arrange(doc,stack);
 }
 
 export function placeUndo(toast:HTMLElement) {

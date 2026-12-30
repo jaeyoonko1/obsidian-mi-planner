@@ -1,3 +1,4 @@
+import { matchesKeys, searchKeys } from '../core/searchText';
 import type { Data } from '../contract';
 import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 import { escapeHtml } from '../core/markdown/sanitize';
@@ -68,21 +69,18 @@ export function loadPaletteBodies(data:Data): Promise<Bodies> {
 const order = ['노트','기록','이슈','Step','명령'] as const;
 interface Candidate { group:typeof order[number]; key:string; title?:string; haystack:string; path?:string }
 
-const initials = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
-const titleKeys = new WeakMap<Candidate,{compact:string; initial:string}>();
+const titleKeys = new WeakMap<Candidate,ReturnType<typeof searchKeys>>();
 function titleMatches(item:Candidate, query:string) {
   if (!item.title || !query) return false;
   let keys = titleKeys.get(item);
-  if (!keys) {
-    const compact = norm(item.title).replace(/\s/g,'');
-    const initial = compact.replace(/[가-힣]/g,ch=>initials[Math.floor((ch.charCodeAt(0)-0xac00)/588)]);
-    titleKeys.set(item,keys={compact,initial});
-  }
-  return keys.compact.includes(query) || keys.initial.includes(query);
+  if (!keys) titleKeys.set(item,keys=searchKeys(item.title));
+  return matchesKeys(keys,query);
 }
 
 export function orderedGroups<T extends Candidate>(pages:PalettePage<T>[]) {
   return pages.sort((a,b)=>Number(b.numberQuery)-Number(a.numberQuery) || Number(b.first)-Number(a.first) ||
+    Number(b.lineFirst)-Number(a.lineFirst) ||
+    (a.lineFirst && b.lineFirst ? Number(b.group==='기록')-Number(a.group==='기록') : 0) ||
     Number(b.phraseFirst)-Number(a.phraseFirst) || order.indexOf(a.group)-order.indexOf(b.group));
 }
 
@@ -93,6 +91,7 @@ export class PalettePage<T extends Candidate> {
   readonly first: boolean;
   readonly numberQuery:boolean;
   private phrase: string;
+  lineFirst = false;
   phraseFirst = false;
   private terms: {text:string; folded:string}[];
   private compact: string;
@@ -137,20 +136,27 @@ export class PalettePage<T extends Candidate> {
   private *verify(bodies:Bodies) {
     // Verify complete phrases before spending the page budget on scattered terms.
     const matched = new Set<T>();
-    if (this.terms.length>1) {
+    if (this.phrase) {
+      const partial: (T & {hit:BodyHit})[] = [];
       const phrase = fold(this.phrase);
+      if (!phrase) return;
       for (const item of this.entries) {
         const body = item.path && bodies.get(item.path);
         if (!body || !body.raw || !body.folded?.includes(phrase) || item===this.exact ||
             this.terms.every(t=>item.haystack.includes(t.text)) || titleMatches(item,this.compact)) continue;
         yield undefined;
-        const hit = findBody(body.raw,this.phrase,false,body.html)[0];
+        const hits = findBody(body.raw,this.phrase,false,body.html);
+        if (!hits.length) continue;
+        matched.add(item);
+        this.phraseFirst = this.terms.length > 1;
+        const hit = hits.find(h=>norm(h.text.trim())===this.phrase);
         if (hit) {
-          matched.add(item);
-          this.phraseFirst = true;
+          this.lineFirst = true;
           yield {...item,hit};
-        }
+        } else partial.push({...item,hit:hits[0]});
       }
+      yield* partial;
+      if (this.terms.length===1) return;
     }
     for (const item of this.entries) {
       if (matched.has(item)) continue;

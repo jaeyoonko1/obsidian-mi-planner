@@ -52,7 +52,7 @@ for (const theme of ['light','dark']) {
       const settings = await popup;
       await expect(settings.locator('.mi-settings .setting-item-heading .setting-item-name')).toHaveText(
         ['시작','화면','편집','이슈와 일지','자료와 업데이트']);
-      await expect(settings.getByRole('button',{name:'예시 다시 넣기'})).toBeVisible();
+      await expect(settings.getByRole('button',{name:'예시 넣기'})).toBeVisible();
       await settings.close();
     },theme,'normal');
   });

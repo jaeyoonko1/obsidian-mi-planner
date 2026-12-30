@@ -122,7 +122,7 @@ export function installOffice(plugin: Plugin, context: Context) {
       context.notify(error instanceof Error ? error.message : 'PPT를 만들지 못했어요. 위치를 확인하세요.');
     }
   }
-  plugin.addCommand({id:'office-new',name:'새 프레젠테이션',callback:()=>void prompt()});
+  plugin.addCommand({id:'office-new',name:'새 프레젠테이션',callback:()=>void prompt()}).name = 'MI: 새 프레젠테이션';
   plugin.addCommand({id:'office-template',name:'템플릿으로 새로 만들기',callback:async () => {
     const { listFiles } = await import('./source/documents');
     const templates = listFiles(app).filter(file=>file.extension.toLowerCase()==='potx');
@@ -132,7 +132,7 @@ export function installOffice(plugin: Plugin, context: Context) {
       getItemText(file:TFile) { return file.path; }
       onChooseItem(file:TFile) { void prompt(file); }
     }(app).open();
-  }});
+  }}).name = 'MI: 템플릿으로 새로 만들기';
 
   async function open(target:string, source:string, created?:TFile) {
     const [path,ref] = target.split('#');

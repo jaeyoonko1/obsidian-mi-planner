@@ -1,6 +1,6 @@
 
 import type { Data, Plan, RecordFields, Step, Write } from '../contract';
-import { PLAN_COLUMNS, parsePlanRows, parsePlanTable, type PlanTable } from '../core/plan/table';
+import { PLAN_COLUMNS, parsePlanRows, parsePlanTable, withStepGuide, type PlanTable } from '../core/plan/table';
 import { splitDocument } from '../data/markdown';
 import { importColumns } from './mapping';
 import { safeSegment } from './zip';
@@ -89,7 +89,7 @@ export function importWrites(plan: Plan, snapshot: Snapshot | undefined, rows: S
       mi_pack: { owner: plan.owner, ver: plan.packVer }, ...(source && { source }), steps_file: sidecar });
     return [
       { path: plan.path.slice(0, plan.path.lastIndexOf('/') + 1) + sidecar, text: formatTsv(columns, rows, '\n'), expected: null },
-      { path: plan.path, text: checkedText(text), expected: null },
+      { path: plan.path, text: checkedText(withStepGuide(text,sidecar)), expected: null },
     ];
   }
   if (!source) throw new Error('기존 Plan을 바꾸려면 가져올 파일을 선택하세요.');
@@ -101,13 +101,13 @@ export function importWrites(plan: Plan, snapshot: Snapshot | undefined, rows: S
     const text = splitDocument(patchHeader(updated, 'steps_file', sidecar)).prefix + snapshot.leading + memo;
     return [
       { path: plan.path.slice(0, plan.path.lastIndexOf('/') + 1) + sidecar, text: formatTsv(columns, rows, eol), expected: null },
-      { path: plan.path, text: checkedText(text), expected: snapshot.original },
+      { path: plan.path, text: checkedText(withStepGuide(text,sidecar)), expected: snapshot.original },
     ];
   }
   const tsvEol = snapshot.sidecar.original.includes('\r\n') ? '\r\n' : '\n';
   return [
     { path: snapshot.sidecar.path, text: formatTsv(columns, rows, tsvEol), expected: snapshot.sidecar.original },
-    { path: plan.path, text: updated, expected: snapshot.original },
+    { path: plan.path, text: checkedText(withStepGuide(updated,snapshot.sidecar.path.split('/').at(-1)!)), expected: snapshot.original },
   ];
 }
 

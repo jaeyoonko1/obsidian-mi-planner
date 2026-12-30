@@ -35,7 +35,8 @@ import { caret, editable, insertMathBlock, keyAction, removeSelection, renumber,
 import { completeLink, completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
 import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles } from './paste';
 import { offerPpt, registerPptTarget } from './pptDrop';
-import { closedSave, closingSave, EditorSave, keepBoth, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
+import { conflictFeedback, editorFailure } from './conflictNotice';
+import { closedSave, closingSave, EditorSave, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
 import { atVisualEdge, followRows, placeSelection, readSelection, rowText, withFocus } from './selection';
 import { button, completionMarkup, editorMarkup } from './lineEditor/markup';
 import { changeJournalRows, noteTask, promoteButton, promoteRows, promotionTargets, renderEditorRows, richText,
@@ -321,7 +322,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   function writeActiveRow(index: number): string {
     const prior = model.rows[index-1], active = model.rows[index];
-    if (prior?.type === 'line' && prior.kind === 'quote' || active.type === 'line' && active.kind === 'quote') {
+    if (prior?.type === 'raw' || model.rows[index+1]?.type === 'raw' ||
+        prior?.kind === 'quote' || active.type === 'line' && active.kind === 'quote') {
       activeRowBytes = undefined;
       return writeDocument(model);
     }
@@ -413,12 +415,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       // The top layer escapes transformed panes and scrolling month panels in the owning window.
       const opening = !op.matches(':popover-open');
       if (opening) op.showPopover();
-      const gap = 4;
+      const gap = Math.ceil(rect.height/3);
       const below = view.innerHeight - rect.bottom - pad - gap;
       const aboveCaret = rect.top - pad - gap;
       op.style.maxWidth = Math.max(0,view.innerWidth - pad * 2) + 'px';
       op.style.maxHeight = 'min(var(--mi-px-400), ' + Math.max(0,aboveCaret,below) + 'px)';
-      const upward = op.offsetHeight > below && aboveCaret > below;
+      // Prefer a scrollable list below once several choices fit.
+      const upward = below < Math.min(op.offsetHeight,rect.height*7) && aboveCaret > below;
+      op.style.maxHeight = 'min(var(--mi-px-400), ' + Math.max(0,upward ? aboveCaret : below) + 'px)';
       op.style.left = Math.max(pad,Math.min(rect.left,view.innerWidth - op.offsetWidth - pad)) + 'px';
       op.style.top = Math.max(pad,Math.min(view.innerHeight - op.offsetHeight - pad,
         upward ? rect.top - op.offsetHeight - gap : rect.bottom + gap)) + 'px';
@@ -1470,12 +1474,17 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         break;
       case 'complete': if (enabled()) chooseCompletion(Number(control.dataset.option)); break;
       case 'retry': void save.flush(); break;
-      case 'mine': void save.flush(true); break;
-      case 'outside': save.useOutside(); break;
-      case 'both': {
+      case 'mine': case 'outside': case 'both': {
+        const choice = control.dataset.editor;
+        const feedback = conflictFeedback(ctx,path,choice);
         conflict.inert = true;
-        void save.keepBoth((mine,outside)=>keepBoth(ctx,path,mine,outside))
-          .catch(error=>notify(error,'두 글을 남기지 못했어요. 원문을 확인하세요.'))
+        const resolve = async () => {
+          if (choice === 'mine') await save.flush(true);
+          else if (choice === 'outside') save.useOutside();
+          else await save.keepBoth(feedback.copy);
+          if (save.state==='saved') feedback.done();
+        };
+        void resolve().catch(error=>notify(error,'글을 저장하지 못했어요. 원문을 확인하세요.'))
           .finally(()=>{ conflict.inert = false; });
         break;
       }
@@ -1737,7 +1746,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       star:line?.mark === '*', urgent:line?.mark === '!', fold:folds.size>0,
       h1:line?.kind === 'h1', h2:line?.kind === 'h2', h3:line?.kind === 'h3', body:line?.kind === 'p',
     };
-    return {style,pressed};
+    return {style,pressed, linked:!!line && !!lineIssue(line) && range?.start.index === range?.end.index};
   }
   function foldAll() {
     const expand = shown.some(item => item.closed);
@@ -2042,7 +2051,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     clearTimeout(slowSaveTimer);
     recovery.retire();
     closingSave(ctx.data, path, save.close().then(ok => {
-      if (!ok) ctx.notify('편집 내용을 저장하지 못했어요. 파일을 다시 열어 복구하세요.');
+      if (!ok && !editorData.columnInput) editorFailure(ctx,path);
     }));
     if (mountedFlushes.get(host) === flush) mountedFlushes.delete(host);
     shell.remove();

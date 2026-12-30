@@ -182,8 +182,9 @@ function numberField(
 	tooltip: string,
 	value: () => number | null,
 	onChange: (value: number) => void,
+	length = true,
 ): RibbonItem {
-	return { kind: "number", label, tooltip, width: "4.5em", value, onChange };
+	return { kind: "number", label, tooltip, length, width: length ? "6.5em" : "4.5em", value, onChange };
 }
 
 export function buildTabs(host: RibbonHost): RibbonTab[] {
@@ -794,7 +795,7 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 						numberField("Y", t("cmd.posY"), () => geometryState(host.ctx())?.y ?? null, (y) => host.run((ctx) => setGeometry(ctx, { y }, "Set position"))),
 						numberField("W", t("cmd.sizeW"), () => geometryState(host.ctx())?.w ?? null, (w) => host.run((ctx) => setGeometry(ctx, { w }, "Set size"))),
 						numberField("H", t("cmd.sizeH"), () => geometryState(host.ctx())?.h ?? null, (h) => host.run((ctx) => setGeometry(ctx, { h }, "Set size"))),
-						numberField("°", t("cmd.rotation"), () => geometryState(host.ctx())?.rotation ?? null, (rotation) => host.run((ctx) => setGeometry(ctx, { rotation }, "Set rotation"))),
+						numberField("°", t("cmd.rotation"), () => geometryState(host.ctx())?.rotation ?? null, (rotation) => host.run((ctx) => setGeometry(ctx, { rotation }, "Set rotation")), false),
 					],
 				},
 			],

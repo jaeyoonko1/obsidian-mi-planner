@@ -60,10 +60,10 @@ test('loop2 E1–4 · Plan destination, preview, counts, undo and first-use guid
     }
     await apply.click();
     await expect(toast).toContainText('새로 2 · 바뀜 1 · 같음 1');
+    expect(await readFile(join(product,'R12A.md'),'utf8')).toContain('Step 표는 같은 폴더의 R12A.steps.tsv에 있어요.');
     const result = await steps('R12A');
     const codes = result.trimEnd().split(/\r?\n/).map(row=>row.split('\t')[1]);
-    expect(codes.slice(2,5)).toEqual(['100010','100015','100020']);
-    expect(codes.at(-1)).toBe('Z99');
+    expect(codes.slice(1,6)).toEqual(['100015','Z99','100000','100010','100020']);
     expect(result).toMatch(/\t100010\t[^\n]*\tR2\t/);
     expect(await steps('R12B')).toBe(sibling);
     await toast.locator('button').click();
@@ -80,6 +80,7 @@ test('loop2 E1–4 · Plan destination, preview, counts, undo and first-use guid
     await apply.click();
     await expect(view.locator('[data-plan].on')).toHaveText('TestPlan');
     await expect(toast).toContainText('새로 4 · 바뀜 0 · 같음 0');
+    expect(await readFile(join(product,'TestPlan.md'),'utf8')).toContain('Step 표는 같은 폴더의 TestPlan.steps.tsv에 있어요.');
     expect(await steps('TestPlan')).toContain('\t100015\t');
     await toast.locator('button').click();
     await expect(view.locator('[data-plan].on')).toHaveText(/R12[AB]/);

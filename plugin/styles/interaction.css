@@ -54,7 +54,7 @@
 }
 
 /* Preserve the layout slot and keyboard target while the accessory is hidden. */
-.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
+.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip,
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
 }
@@ -184,6 +184,10 @@ body.mi-motion-off :is(.mi-root.mi-shelf, .mi-root.mi-find, .mi-root.mi-palette-
   background-color: var(--mi-bg-elev, var(--background-primary)) !important;
 }
 
+body.theme-light .mi-root :is(.jr-list .today-mark.star, .mi-jr .jr-day-tasks .jr-star, .mstar, .mk.star) {
+  color: color-mix(in srgb, var(--mi-orange), var(--mi-text) 46%);
+}
+
 /* The container owns the ring when a field is part of a composite control. */
 .mi-root :is(.srch, .cell.act, .find-head, .pq) input:focus,
 .mi-root .mi-editor .note-table:focus-within:has(td:focus, .note-excel-field:focus) {
@@ -229,6 +233,7 @@ body.mi-motion-off :is(.mi-root.mi-shelf, .mi-root.mi-find, .mi-root.mi-palette-
 .mi-root [data-empty-product] [data-choices]:not([hidden]) {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: var(--mi-px-8);
 }
 .mi-root .mi-plan-empty:has(.mi-empty-action) { padding: 0; }
@@ -336,3 +341,17 @@ body .mi-root :is(.toast, .eval-toast, .notice) button {
 .mi-root .mi-jr .jr-list-head h2 { font-size: var(--mi-jr-heading); }
 .mi-root .mi-jr [data-layout=day] .jr-day.selected { font-size: var(--mi-jr-lead); }
 @container jr (min-width: 720px) { .mi-root .mi-jr .jr-head h1 { font-size: var(--mi-jr-date); } }
+
+dialog.mi-root.mi-sample-confirm:not([open]) { display: none; }
+dialog.mi-root.mi-sample-confirm[open] {
+  display: block; position: fixed; flex: none; width: fit-content; height: fit-content; min-height: 0; margin: auto; padding: var(--mi-px-20);
+  border-radius: var(--mi-r-ctl); border: var(--mi-px-1) solid var(--mi-line);
+  background: var(--mi-bg-elev); color: var(--mi-text);
+}
+.mi-sample-confirm .mf { display: flex; justify-content: flex-end; gap: var(--mi-px-8); }
+
+.mi-root .mi-start-hint {
+  display: flex; align-items: center; gap: var(--mi-px-8); padding: var(--mi-px-8) var(--mi-px-12);
+  background: var(--mi-bg-side); border-bottom: var(--mi-px-1) solid var(--mi-line); font-size: var(--mi-t-sm);
+}
+.mi-root .mi-start-hint [role=status] { flex: 1; }

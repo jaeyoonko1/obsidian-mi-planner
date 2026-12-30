@@ -344,6 +344,13 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         });
         return rows;
       });
+      // Exact lines in either group precede excerpts from the other group.
+      if ([...pages.values()].some(page=>page.lineFirst)) {
+        const phrase = norm(query);
+        const rank = (entry: Entry) => !entry.hit ? (entry.expand ? 3 : 0) :
+          norm(entry.hit.text.trim())===phrase ? 1 : 2;
+        current.sort((a,b)=>rank(a)-rank(b));
+      }
       // A mixed group can contain both kinds. Keep scattered hits behind every visible phrase.
       if (/\s/.test(query) && [...pages.values()].some(page=>page.phraseFirst)) {
         const phrase = norm(query);

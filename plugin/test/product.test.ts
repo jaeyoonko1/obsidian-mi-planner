@@ -39,12 +39,12 @@ test('loop2 Excel destination is independent of the sheet and scoped to its prod
   assert.equal(importTargets({product:'다른 제품',plan:'D'}, plans, plans[0]).preferred, targetKey('다른 제품','D'));
 });
 
-test('loop2 new Steps follow numeric neighbours across process groups and ambiguous codes append', () => {
+test('I1 · opt-in estimates use numeric neighbours and leave ambiguous codes unclassified', () => {
   const current = [step('100000',{kind:'proc'}),step('100010'),step('100030'),step('900000',{kind:'proc'}),step('900010')];
   const input = sheet([['Step','PPID'],['100010',''],['100030','R'],['700010',''],['100020',''],['?','']]);
   const mapped = mapRows(input, 0, guessColumns(input.rows[0]), '제품', 'all-mi');
-  const preview = previewImport(mapped,current);
-  assert.deepEqual(preview.rows.map(r=>r.code),['100000','100010','100020','100030','700010','900000','900010','?']);
+  const preview = previewImport(mapped,current,{estimate:true});
+  assert.deepEqual(preview.rows.map(r=>r.code),['?','100000','100010','100020','100030','700010','900000','900010']);
   assert.deepEqual(preview.counts,{new:3,changed:1,same:1,missing:2,review:0});
   assert.equal(preview.affected,6);
   assert.equal(previewImport(mapped,preview.rows).changed,false);
@@ -94,7 +94,7 @@ test('Excel header aliases, carry-forward and first row of a new product', () =>
   const rows = mapRows(input, header.index, guessColumns(input.rows[header.index]), '', 'method');
   assert.deepEqual(rows.map(row => [row.product, row.plan, row.group, row.code]), [
     ['제품 A', 'Plan 1', '묶음 1', '010020'],
-    ['제품 A', 'Plan 1', '묶음 1', '010030'],
+    ['제품 A', 'Plan 1', '', '010030'],
     ['제품 B', '합성 Plan', '', '010040'],
   ]);
   assert.equal(rows[0].patch.name, '검사');
@@ -139,7 +139,7 @@ test('Excel allocates and retains distinct process groups, and stamps missing ro
   const second = previewImport(mapped, first.rows);
   const third = previewImport([{ ...mapped[0], problem: '오류' }], first.rows);
   assert.deepEqual(first.rows.map(row => [row.kind, row.code]), [
-    ['proc', 'A'], ['mi', '10'], ['mi', '11'], ['proc', 'B'], ['mi', '20'],
+    ['mi', '11'], ['proc', 'A'], ['mi', '10'], ['proc', 'B'], ['mi', '20'],
   ]);
   assert.equal(second.changed, false);
   assert.equal(third.changed, false);
@@ -305,4 +305,57 @@ test('Product pack preview checks local changes and retains optimistic snapshots
   assert.deepEqual(writes.slice(0, -1).map(write => 'expected' in write && write.expected), ['로컬 Step 변경', null, '이전 파일']);
   const allSame = await previewPack(pack, async path => pack.files.get(path.slice(prefix.length)) ?? null);
   assert.deepEqual(allSame.entries.map(item => item.status), ['same', 'same', 'same']);
+});
+
+test('I1 · blank group cells stay unclassified even between explicit assignments', () => {
+  const current = [step('100000',{kind:'proc',name:'A'}),step('100010'),step('600000',{kind:'proc',name:'B'})];
+  const input = sheet([['Step','공정 묶음','셋업'],['710000','B','1'],['710001','',''],['710002','A',''],['710003','','2'],['100010','','4']]);
+  const rows = mapRows(input,0,guessColumns(input.rows[0]),'제품','all-mi');
+  const before = previewImport(rows,current);
+  assert.deepEqual(before.rows.map(s=>s.code),['710001','710003','100000','100010','710002','600000','710000']);
+  assert.equal(before.noGroup,2);
+  assert.equal(before.noStage,2);
+  assert.match(before.results[0].detail,/600000 B · 열/);
+  assert.match(before.results[1].detail,/미분류 · 없음/);
+  const chosen = previewImport(rows,current,{fallback:'600000'});
+  assert.deepEqual(chosen.rows.map(s=>s.code),['100000','100010','710002','600000','710000','710001','710003']);
+  assert.deepEqual(chosen.destinations.map(g=>[g.label,g.before,g.after]),[['100000 A',1,2],['600000 B',0,3]]);
+  assert.equal(chosen.noGroup,0);
+  assert.equal(previewImport(rows,chosen.rows).changed,false);
+});
+
+test('I1 · estimate is opt-in and accounts for all 550 rows', () => {
+  const current = [step('600000',{kind:'proc'}),step('600010'),step('900000',{kind:'proc'})];
+  const rows = mapRows(sheet([['Step'],...Array.from({length:550},(_,i)=>[String(710000+i)])]),0,{code:0},'제품','all-mi');
+  const preview = previewImport(rows,current);
+  assert.equal(preview.noGroup,550);
+  assert.equal(preview.noStage,550);
+  assert.equal(preview.rows[550].code,'600000');
+  const guessed = previewImport(rows,current,{estimate:true});
+  assert.equal(guessed.destinations[0].after,551);
+  assert.match(guessed.results[0].detail,/추정/);
+});
+
+test('I10 · only whitespace-only Plan bodies get a sidecar pointer',async()=>{
+  const {withStepGuide}=await import('../src/core/plan/table');
+  const header='---\r\nplan: A\r\n---\r\n';
+  const result=withStepGuide(header,'A.steps.tsv');
+  assert.equal(result,header+'Step 표는 같은 폴더의 A.steps.tsv에 있어요. Excel이나 메모장으로 열 수 있어요.\r\n');
+  assert.equal(withStepGuide(result,'A.steps.tsv'),result);
+  assert.equal(withStepGuide(header+'메모','A.steps.tsv'),header+'메모');
+});
+
+test('I11 · object particles follow the last syllable',async()=>{
+  const {objectParticle}=await import('../src/core/korean');
+  for(const word of ['시트','할 일로 만들기','페이지']) assert.equal(objectParticle(word),'를');
+  for(const word of ['통합 문서함','시트 목록','공유 문자열']) assert.equal(objectParticle(word),'을');
+});
+
+test('I1 · a new Plan can place blank rows in a group defined later in that sheet',()=>{
+  const rows=mapRows(sheet([['Step','group'],['10',''],['20','A']]),0,{code:0,group:1},'제품','all-mi');
+  const preview=previewImport(rows,[]);
+  assert.deepEqual(preview.choices,[{code:'A',label:'A'}]);
+  const assigned=previewImport(rows,[],{fallback:'A'});
+  assert.deepEqual(assigned.rows.map(row=>row.code),['A','10','20']);
+  assert.equal(assigned.noGroup,0);
 });

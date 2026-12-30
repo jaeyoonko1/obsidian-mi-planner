@@ -185,7 +185,7 @@ safety('탭 닫기, 원본 보관과 되돌리기, 외부 변경 보호', async 
   await close(page);
   await expect(async () => expect(await xml(root,'합성.pptx')).toContain('닫기 직전')).toPass({timeout:5000});
   const backups = (await readdir(join(root,'MI/보관'),{recursive:true,withFileTypes:true}))
-    .filter(entry=>entry.isFile() && entry.name === '합성.pptx');
+    .filter(entry=>entry.isFile() && entry.name === '합성.pptx.bak');
   expect(backups).toHaveLength(1);
   expect(await readFile(join(backups[0].parentPath,backups[0].name))).toEqual(basic);
   await undo(page).click();

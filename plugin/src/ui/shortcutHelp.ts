@@ -59,7 +59,7 @@ export const shortcutHelp:Record<string,string[]> = {
   ],
   '일지와 이슈': [
     'Alt+1 · 일 보기 · 노트 본문에서 줄 표시 순환', 'Alt+2 / Alt+3 · 주 / 월 보기',
-    'PageUp / PageDown, ← / → · 이전 / 다음 기간', 'T · 오늘 · 할 일 행에서 내일로',
+    'PageUp / PageDown, ← / → · 이전 / 다음 기간', 'T · 일지에서 오늘로 · 일지 목록·할 일·이슈 검색·칸반·구조의 선택 행에서 내일로', 'F6 · 일지 글에서 할 일 목록으로 · Esc로 글로 돌아가기',
     'Alt+PageUp / Alt+PageDown · 입력 중 이전 / 다음 기간', 'Alt+Home · 입력 중 오늘',
     'V · 축 바꾸기 (월 보기)', 'N · 입력 밖에서 할 일 또는 이슈 추가',
     'Alt+N · 이슈와 노트 만들기', 'Shift+F10 · 할 일 메뉴',
@@ -83,6 +83,7 @@ export const shortcutHelp:Record<string,string[]> = {
     'Ctrl+D · 아래로 채우기 · PPT에서 복제', 'Ctrl+R · 오른쪽으로 채우기 · PPT에서 오른쪽 정렬',
   ],
   'PPT 편집기': [
+    'Esc · 글 편집 종료 · 입력한 글은 남아요. Ctrl+Z로 되돌려요.',
     'Ctrl+Shift+S · 다른 이름으로 저장', 'Ctrl+H · 바꾸기',
     'Ctrl+M · 새 슬라이드', 'Ctrl+Shift+D · 슬라이드 복제', 'F5 / Shift+F5 · 처음 / 현재 슬라이드부터 발표',
     'Ctrl+Alt+V · 선택하여 붙여넣기', 'Ctrl+G / Ctrl+Shift+G · 그룹 / 해제',

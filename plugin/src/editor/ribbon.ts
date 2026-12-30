@@ -11,7 +11,7 @@ import { barMarkup, barMenus, ribbonMarkup, styleButtons, taskButtons } from './
 
 interface Actions {
   enabled(): boolean;
-  style(): { style: Style; pressed: Record<string,boolean> };
+  style(): { style: Style; pressed: Record<string,boolean>; linked?: boolean };
   format(op:string | Partial<Style>): void;
   structural(op:'bullet'|'done'|'outdent'|'indent'|'h1'|'h2'|'h3'|'p'|'star'|'urgent'): void;
   clipboard(op:'paste'|'cut'|'copy'): Promise<void>;
@@ -243,7 +243,7 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     actions.shortcuts(shortcuts);
     const toggle = find('shortcuts') ?? pop.querySelector('[data-cmd=shortcuts]');
     if (toggle && toggle.getAttribute('aria-checked') !== String(shortcuts)) toggle.setAttribute('aria-checked',String(shortcuts));
-    const {style,pressed} = actions.style();
+    const {style,pressed,linked} = actions.style();
     const settings = host?.settings();
     const mode = settings?.appearance ?? (doc.body.classList.contains('theme-dark')?'dark':'light');
     const density = settings?.density ?? shell.closest<HTMLElement>('[data-density]')?.dataset.density;
@@ -257,6 +257,16 @@ export function mountRibbon(shell:HTMLElement, root:HTMLElement, ctx:Context, ac
     const visibleButtons = currentMenu ? [...buttons,...pop.querySelectorAll<HTMLButtonElement>('[data-cmd]')] : buttons;
     for (const control of visibleButtons) {
       const id = control.dataset.cmd!;
+      if (id === 'promote') {
+        const label = linked ? '할 일 열기' : '할 일로 만들기';
+        if (control.ariaLabel !== label) {
+          control.ariaLabel = label;
+          control.title = label + ' Ctrl+Shift+Enter';
+          const caption = control.querySelector('.lbl');
+          if (caption) caption.textContent = linked ? '열기' : '할 일로';
+          else if (!control.children.length) control.textContent = label;
+        }
+      }
       if (id in pressed && control.getAttribute('aria-pressed') !== String(pressed[id])) control.setAttribute('aria-pressed',String(pressed[id]));
     }
     const size = (bar ? '글자 크기 ' : '') + (style.size || 14);

@@ -43,7 +43,7 @@
   margin: 0 0 calc(var(--jr-u) * 13);
   border-radius: calc(var(--jr-u) * 8);
   background: var(--mi-active);
-  color: var(--mi-muted);
+  color: var(--mi-meta-fg);
 }
 .mi-root #side #lbody .find:hover { background-color: var(--mi-press) !important; }
 .mi-root #side .find kbd {

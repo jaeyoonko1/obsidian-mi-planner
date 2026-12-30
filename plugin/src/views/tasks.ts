@@ -1,10 +1,12 @@
+import { tomorrowKey } from './issueMenu';
 import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
 import { listContext } from '../actions';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import type { Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
-import { todayCounts, todaySummary } from '../core/today';
+import { counts } from './statusbar';
+import { todaySummary } from '../core/today';
 import { splitDocument } from '../core/journal/link';
 import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
 import { addRow, bindInline, newIssueFill } from './issueInline';
@@ -100,7 +102,7 @@ export const renderTasks: Render = (host, owner) => {
     const buckets = groups(ctx.today, all);
     const term = query.value.trim().toLocaleLowerCase('ko');
     const focused = (view.ownerDocument.activeElement as HTMLElement | null)?.dataset.f;
-    view.querySelector('.vh .sub')!.textContent = `이슈 수준 ${all.length}개 · ${todaySummary(todayCounts(all, ctx.today))}`;
+    view.querySelector('.vh .sub')!.textContent = `이슈 수준 ${all.length}개 · ${todaySummary(counts(ctx))}`;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
     if (focused && Object.prototype.hasOwnProperty.call(FILTERS, focused)) seg.querySelector<HTMLElement>(`[data-f="${focused}"]`)?.focus();
     list = (buckets[filter] ?? buckets.open).filter(issue => !term || [issue.title, issue.id, issue.requester, issue.step, names.get(issue.step) ?? ''].join(' ').toLocaleLowerCase('ko').includes(term)).sort(dueOrder);
@@ -198,6 +200,7 @@ export const renderTasks: Render = (host, owner) => {
     const index = list.findIndex(issue => issue.id === selected);
     const key = event.key.toLowerCase();
     const current = list[index];
+    if (tomorrowKey(event,ctx,view,current?.id)) return;
     if (['j', 'k', 'arrowdown', 'arrowup'].includes(key) && list.length) {
       const next = Math.max(0, Math.min(list.length - 1, index + (key === 'j' || key === 'arrowdown' ? 1 : -1)));
       const height = rowHeight();

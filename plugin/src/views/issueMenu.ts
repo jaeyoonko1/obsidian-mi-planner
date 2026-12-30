@@ -87,6 +87,25 @@ type Options = {
   beforeWrite?(): Promise<void>;
 };
 
+export function tomorrowKey(event:KeyboardEvent, ctx:Context, host:HTMLElement, id?:string, flush?:()=>Promise<void>):boolean {
+  if ((event.code !== 'KeyT' && event.key.toLowerCase() !== 't') || !id || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+      event.isComposing || event.keyCode === 229 ||
+      eventTarget(event,'input:not([type=checkbox]), textarea, select, [contenteditable], [data-inline-editor], dialog')) return false;
+  const issue = ctx.data.issues.get(id);
+  if (!issue || issue.status === 'done') return false;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat) return true;
+  const planned = addDays(ctx.today,1);
+  if (issue.planned === planned) { ctx.notify('이미 내일로 잡혀 있어요'); return true; }
+  const edit = new IssueEdit(ctx,issue);
+  void Promise.resolve(flush?.()).then(async () => {
+    if (host.isConnected && await edit.save({planned},(mine,outside)=>chooseIssueValue(host,mine,outside)))
+      offerUndo(host,ctx,'내일로 미뤘어요. 납기는 그대로예요');
+  }).catch(error=>notifyError(ctx,error));
+  return true;
+}
+
 export function bindIssueMenu(root: HTMLElement, ctx: Context, signal: AbortSignal, options: Options = {}): void {
   const selector = options.selector ?? '[data-iss]';
   const view = root.closest<HTMLElement>('.view, .mi-root') ?? root;

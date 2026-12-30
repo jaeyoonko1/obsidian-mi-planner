@@ -67,7 +67,7 @@
   overflow-wrap: anywhere;
 }
 .mi-root .kb-count { font-variant-numeric: tabular-nums; }
-.mi-root .kb-count.warn { color: var(--mi-warning-fg); }
+.mi-root .kb-count .warn { color: var(--mi-warning-fg); }
 .mi-root [data-kb-head]::before {
   content: "";
   width: var(--mi-px-7);

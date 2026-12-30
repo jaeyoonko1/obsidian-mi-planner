@@ -1,3 +1,4 @@
+import { editorBookmark } from '../editor/LineEditor';
 import { listContext } from '../actions';
 import { Menu, setIcon } from 'obsidian';
 import type { Render } from '../contract';
@@ -30,7 +31,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
   view.innerHTML = `<header class="jr-top">
     <div class="jr-left">
       <button type="button" data-jr-left aria-label="왼쪽 메뉴" title="왼쪽 메뉴">${icon('pl')}</button>
-      <button type="button" data-jr-todo aria-label="할 일 목록" title="할 일 목록"></button>
+      <button type="button" data-jr-todo aria-label="할 일 목록" title="할 일 목록 · F6" aria-keyshortcuts="F6"></button>
     </div>
     <div class="jr-seg" role="group"><i class="jr-thumb"></i>
       <button type="button" data-jr-view="day" title="일 · Alt+1">일</button>
@@ -46,6 +47,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     <main class="jr-main">
       <header class="jr-head"><h1></h1><div class="jr-ctl">
         <div class="jr-strip"><i></i></div><div class="jr-month-tools"></div>
+        <button type="button" data-jr-scope aria-label="주간 보고 범위" aria-haspopup="menu"></button>
         <button type="button" data-jr-report>주간 보고로 모으기</button>
         <button type="button" data-jr-weekend></button>
         <div class="jr-nav">
@@ -68,6 +70,15 @@ export const renderJournal: Render = (host, ctx, ref) => {
   const todo = el('[data-jr-todo]');
   const more = el('[data-jr-more]');
   const weekend = el('[data-jr-weekend]');
+  const reportScope = el('[data-jr-scope]');
+  let mine = !!ctx.me;
+  function setReportScope(personal: boolean) {
+    mine = personal;
+    reportScope.innerHTML = (mine ? '내 일' : '모두') + icon('chevd');
+    icons(reportScope);
+    reportScope.ariaLabel = '주간 보고 범위 · ' + (mine ? '내 일' : '모두');
+  }
+  setReportScope(mine);
   const motion = journalMotion(main);
   setIcon(todo, 'lucide-list-checks');
   let narrow = false;
@@ -146,6 +157,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     dayHost.hidden = mode === 'month';
     monthHost.hidden = mode !== 'month';
     strip.hidden = mode !== 'day';
+    reportScope.hidden = mode !== 'week' || !ctx.me;
     el('[data-jr-report]').hidden = mode !== 'week';
     weekend.hidden = mode === 'day';
     const weekends = ctx.data.state('calendarWeekends', true);
@@ -323,14 +335,17 @@ export const renderJournal: Render = (host, ctx, ref) => {
   function gather() {
     const date = place.date;
     queue = queue.then(flush).then(() => {
-      if (!signal.aborted) return collectWeek(root,ctx,date);
+      if (!signal.aborted) return collectWeek(root,ctx,date,mine ? ctx.me : '');
     }).catch(report);
   }
   view.addEventListener('mi-week-report', gather, { signal });
   function menu() {
     const menu = new Menu();
     const date = place.date;
-    if (place.view === 'week') command(menu, '주간 보고로 모으기', gather);
+    if (place.view === 'week') {
+      command(menu, '주간 보고로 모으기', gather);
+      if (ctx.me) command(menu, mine ? '보고 범위 · 내 일' : '보고 범위 · 모두', () => setReportScope(!mine));
+    }
     command(menu, '이전 글 보기', () => ctx.action('history',journalPath(date)));
     command(menu, raw.hidden ? '원문 보기' : '편집으로 돌아가기', () => void toggleRaw().catch(report));
     if (ctx.data.journals.has(date)) {
@@ -359,6 +374,12 @@ export const renderJournal: Render = (host, ctx, ref) => {
     }
     else if (button.hasAttribute('data-jr-left')) ctx.action('left');
     else if (button.hasAttribute('data-jr-undo')) ctx.action('undo');
+    else if (button === reportScope) {
+      const menu = new Menu();
+      command(menu,'내 일',()=>setReportScope(true),{checked:mine});
+      command(menu,'모두',()=>setReportScope(false),{checked:!mine});
+      showMenu(menu,reportScope);
+    }
     else if (button.hasAttribute('data-jr-report')) gather();
     else if (button === weekend) queue = queue.then(toggleWeekends).catch(report);
     else if (button === todo) toggleList(view.dataset.todo !== 'open');
@@ -367,7 +388,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
 
   // Alt+2, Alt+3 and back to Alt+1 is one trip. It ends at the line being written.
   let resume = false;
-  view.addEventListener('pointerdown', () => { resume = false; }, { capture: true, signal });
+  let returnToText: (() => void) | undefined;
+  view.addEventListener('pointerdown', event => { resume = false; if (!eventTarget(event,'.jr-pane')) returnToText = undefined; }, { capture: true, signal });
   win.addEventListener('keydown', event => {
     if (event.altKey) resume ||= typing(event);
     else resume = false;
@@ -375,12 +397,25 @@ export const renderJournal: Render = (host, ctx, ref) => {
         event.ctrlKey || event.metaKey || event.shiftKey || eventTarget(event, 'dialog') || !root.contains(event.target as Node)) return;
     const { key, code, altKey } = event;
     const digit = code.match(/^Digit([123])$/)?.[1] ?? key;
-    if (altKey && (digit === '1' || digit === '2' || digit === '3')) {
+    const editor = eventTarget(event,'.jr-editor .le');
+    if (!altKey && key === 'F6' && editor && !eventTarget(event,'input,textarea,select')) {
+      const restore = editorBookmark(editor);
+      const wasOpen = view.dataset.todo === 'open';
+      returnToText = () => {
+        if (!wasOpen) toggleList(false);
+        if (!editor.isConnected) return;
+        editor.focus({preventScroll:true});
+        restore?.();
+      };
+      toggleList(true);
+      const row = view.querySelector<HTMLElement>('.jr-pane [data-iss][tabindex="0"], .jr-pane [data-iss][aria-selected=true]');
+      (row ?? view.querySelector<HTMLElement>('.jr-pane [data-iss]') ?? el('[data-a=scope]')).focus();
+    } else if (altKey && (digit === '1' || digit === '2' || digit === '3')) {
       const mode = digit === '1' ? 'day' : digit === '2' ? 'week' : 'month';
       if (desired.view !== mode || !raw.hidden) go({ ...desired, view: mode }, resume ? undefined : 'browse');
     } else if (altKey && key === 'Home') navigate('today');
     else if ((key === 'PageUp' || key === 'PageDown') && (altKey || !typing(event))) navigate(key === 'PageUp' ? 'prev' : 'next');
-    else if (!altKey && !typing(event) && !eventTarget(event, '.jr-pane, .jr-tools, [data-day-panel]')) {
+    else if (!altKey && !typing(event) && !eventTarget(event, '.jr-pane, .jr-tools, .jr-day-tasks, [data-day-panel]')) {
       if (code === 'KeyT' || key.toLowerCase() === 't') navigate('today');
       else if (place.view === 'month' && eventTarget(event, '[data-day]')) return;
       else if (key === 'ArrowLeft' || key === 'ArrowRight') navigate(key === 'ArrowLeft' ? 'prev' : 'next');
@@ -395,7 +430,10 @@ export const renderJournal: Render = (host, ctx, ref) => {
     event.stopPropagation();
     if (event.defaultPrevented) return;
     event.preventDefault();
-    if (view.querySelector('[data-day-panel]')) void month?.close().catch(report);
+    if (returnToText && eventTarget(event,'.jr-pane')) {
+      returnToText();
+      returnToText = undefined;
+    } else if (view.querySelector('[data-day-panel]')) void month?.close().catch(report);
     else if (overlay) { toggleList(false); todo.focus(); }
     else if (!raw.hidden) go(place);
     else if (returnDate && place.view === 'day') go({ view: 'month', date: returnDate });

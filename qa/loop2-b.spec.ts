@@ -30,7 +30,7 @@ test('loop2 · note blocks, one-step replacement, fold and ribbon insertion', as
     await key('Enter');
     await key('Enter');
     await p.keyboard.type('outside');
-    await expect.poll(disk).toContain('before\n***\n```\nx\n  **literal**\n```\n> [!note]+ 접히는 영역\n> inside\n\noutside');
+    await expect.poll(disk).toContain('before\n\n***\n\n```\nx\n  **literal**\n```\n> [!note]+ 접히는 영역\n> inside\n\noutside');
     const original = await disk();
     await key('Control+a');
     await p.keyboard.insertText('replacement');

@@ -5,7 +5,8 @@ import { DENSITIES, type Density } from '../settings';
 import { esc } from '../util/dom';
 
 export function counts(ctx: Context) {
-  return todayCounts(ctx.data.issues.values(), ctx.today);
+  return todayCounts(ctx.data.issues.values(), ctx.today, ctx.me,
+    ctx.data.state('todayScope',{all:false,marked:false}));
 }
 
 const rendered = new WeakMap<HTMLElement, { ctx: Context; markup: string }>();
@@ -27,7 +28,7 @@ export function renderStatusbar(host: HTMLElement, ctx: Context, density: Densit
       dialog.className = 'mod mi-structure-dialog';
       dialog.setAttribute('aria-label','못 읽은 파일');
       const form = dialog.createEl('form',{cls:'mi-structure-form',attr:{method:'dialog'}});
-      form.createEl('h2',{cls:'mh',text:'못 읽은 파일'});
+      form.createDiv({cls:'mh'}).createEl('h2',{text:'못 읽은 파일'});
       const list = form.createDiv({cls:'mb'});
       for (const [path,reason] of problems) {
         const row = list.createEl('p');
@@ -37,7 +38,9 @@ export function renderStatusbar(host: HTMLElement, ctx: Context, density: Densit
           ctx.source(path);
         };
       }
-      form.createEl('button',{cls:'btn',text:'닫기',attr:{type:'submit'}});
+      const footer = form.createDiv({cls:'mf'});
+      footer.createSpan({cls:'sp'});
+      footer.createEl('button',{cls:'btn pri',text:'닫기',attr:{type:'submit'}});
       dialog.onclose = () => dialog.remove();
       host.append(dialog);
       dialog.showModal();

@@ -244,3 +244,17 @@ test('an exact issue title wins even when the label includes its ID', () => {
   assert.equal(orderedGroups([note,issue])[0].group,'이슈');
   assert.equal(issue.rows[0].key,'T-1');
 });
+
+test('I2 · whole lines win across pages and inside a single note or journal',async()=>{
+  for (const query of ['측정','측정 28']) {
+    const {data,entries}=notes([query+' 인용',query+' 날짜',query+' 인용\n- '+query]);
+    const bodies=await loadPaletteBodies(data);
+    const page=new PalettePage(entries,query,1);
+    while(page.advance(bodies,0)) { /* resume */ }
+    assert.equal(page.rows[0].key,'N-2');
+    assert.equal(page.rows[0].hit?.line,2);
+    const journal=new PalettePage([{...entries[2],group:'기록' as const}],query,1);
+    journal.advance(bodies);
+    assert.equal(orderedGroups([page,journal])[0].group,'기록');
+  }
+});

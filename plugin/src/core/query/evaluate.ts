@@ -1,3 +1,4 @@
+import { matchesKeys, searchKeys } from '../searchText';
 import { isDateKey, isoWeek, todayInSeoul } from '../dates';
 import { instant } from './parser';
 import type { DateField, Env, Expr, Field, Query, Row, Sort, Value } from './index';
@@ -74,6 +75,11 @@ function predicate(expr: Expr, env: Env): Predicate {
     return normalize(env.me.trim());
   });
   const set = new Set(targets);
+  if (op === '~' && field === 'text') {
+    const compact = targets[0].replace(/\s/g,'');
+    return row => normalize(strings(row,field)[0]).includes(targets[0]) ||
+      matchesKeys(searchKeys(row.issue.title),compact);
+  }
   if (op === '~') return row => strings(row, field).some(text => normalize(text).includes(targets[0]));
   // An ID in a saved selection must not become a name match, even after its original disappears.
   const id = field === 'project' ? /^t-\d{4,}$/ : field === 'product' ? /^p-[0-9a-hjkmnp-tv-z]{6}$/ : null;

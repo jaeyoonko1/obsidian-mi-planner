@@ -174,12 +174,10 @@ test('D5 D6 first product, required import fields, mapping and empty Plan creati
     await closeTrustSettings(p);
     await open(p, 'evaluation');
     const empty = main(p).locator('[data-empty-product]');
-    await expect(empty.getByRole('button')).toHaveCount(1);
-    await empty.getByText('제품 추가',{exact:true}).click();
-    await expect(empty.getByText('빈 제품 만들기')).toBeVisible();
+    await expect(empty).toContainText('제품에서 평가를 시작');
+    await expect(empty.getByText('엑셀에서 가져오기')).toBeVisible();
     await p.evaluate(() => (window.app!.plugins.plugins['mi-planner'] as unknown as {host: {context: Context}}).host.context.open('plan'));
     await expect(p.locator('[data-type=mi-plan]:visible [data-empty-product]')).toBeVisible();
-    await empty.getByText('제품 추가',{exact:true}).click();
     await empty.getByText('엑셀에서 가져오기').click();
     const dialog = p.locator('dialog[open].mi-product-dialog');
     const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -212,7 +210,7 @@ test('D5 D6 first product, required import fields, mapping and empty Plan creati
     await expect(dialog.locator('[data-apply]')).toHaveText('1개 반영');
     await expect(dialog.locator('[data-apply]')).toBeEnabled();
     await dialog.getByText('취소', {exact:true}).click();
-    await empty.getByText('빈 제품 만들기').click();
+    await empty.getByText('제품 추가',{exact:true}).click();
     await dialog.getByLabel('제품 이름').fill('합성 빈 제품');
     await dialog.getByRole('button', {name:'만들기'}).click();
     await expect(main(p).locator('.mi-plan h1')).toHaveText('합성 빈 제품');

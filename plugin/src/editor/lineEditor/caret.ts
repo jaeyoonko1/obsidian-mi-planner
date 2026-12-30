@@ -1,3 +1,5 @@
+import { followEditorNotice } from '../../ui/noticeLayout';
+
 // Native textarea selections have no DOM Range. Only multi-line cells need
 // a mirror to locate the wrapped line containing the active end.
 function cellCaret(field: HTMLTextAreaElement, box: DOMRect, height: number): DOMRect {
@@ -63,7 +65,7 @@ export function followCaret(root: HTMLElement, rect: (range: Range) => DOMRect, 
           scroller.scrollHeight > scroller.clientHeight) break;
       scroller = scroller.parentElement;
     }
-    if (!scroller || scroller.matches('.mi-root')) return;
+    if (!scroller || scroller.matches('.mi-root')) return followEditorNotice(doc);
     const bounds = scroller.getBoundingClientRect();
     let top = Math.max(0,bounds.top), bottom = Math.min(win.innerHeight,bounds.top+scroller.clientHeight);
     const bar = root.closest('.col-root,.mi-jr')?.querySelector('.mi-ribbon:not([hidden])') ??
@@ -79,13 +81,23 @@ export function followCaret(root: HTMLElement, rect: (range: Range) => DOMRect, 
     const delta = box.top < top+margin ? box.top-top-margin :
       box.bottom > bottom-margin ? box.bottom-bottom+margin : 0;
     if (delta) scroller.scrollBy({top:delta,behavior:'instant'});
+    followEditorNotice(doc);
   }
   function schedule() {
     if (!frame && !signal.aborted) frame = win.requestAnimationFrame(reveal);
   }
+  const repositionNotice = () => {
+    if (doc.activeElement===root) followEditorNotice(doc);
+  };
+  doc.addEventListener('selectionchange',repositionNotice,{signal});
+  root.closest('.mi-root')?.addEventListener('scroll',repositionNotice,{capture:true,signal});
   // Explicit jumps (TOC, search) position the editor themselves. Cell focus can move independently.
   root.addEventListener('focusin',event=>{ if (event.target !== root) schedule(); },{capture:true,signal});
-  for (const event of ['keydown','input','beforeinput','compositionend']) {
+  // Holding Alt for native Back/Forward must not scroll a reading position back to the caret.
+  root.addEventListener('keydown',event=>{
+    if (event.key !== 'Alt' && !(event.altKey && ['ArrowLeft','ArrowRight'].includes(event.key))) schedule();
+  },{capture:true,signal});
+  for (const event of ['input','beforeinput','compositionend']) {
     root.addEventListener(event,schedule,{capture:true,signal});
   }
   signal.addEventListener('abort',()=>win.cancelAnimationFrame(frame),{once:true});

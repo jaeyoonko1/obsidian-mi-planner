@@ -5,7 +5,7 @@ import { renameShape, selectedShapes } from "../edit/commands";
 import { setGeometry } from "../edit/formatCommands";
 import { t } from "../i18n";
 import type { Shape } from "../pptx/types";
-import { own } from "../pptx/lookup";
+import { formatLength, parseLength } from "./length";
 import { EMU_PER_PX } from "../pptx/types";
 import { attr, child, numAttr } from "../pptx/xml";
 import { buildPaneHeader } from "./paneHeader";
@@ -37,7 +37,7 @@ function xfrmOf(source: Element): Element | null {
  *
  * The rendered slide answers "where is this box"; this answers "what does the
  * file say", which is the question you are asking when the two disagree — the
- * shape id to match against the XML, the raw EMU behind a rounded pixel
+ * shape id to match against the XML, the raw EMU behind a rounded centimetre
  * position, whether a frame is really there or inherited from the layout.
  *
  * The frame, the rotation and the name are editable here, because reading a
@@ -113,7 +113,7 @@ export class InspectorPane {
 			this.addRow(
 				table,
 				`#${shape.id}`,
-				`${Math.round(f.x)}, ${Math.round(f.y)} · ${Math.round(f.w)} × ${Math.round(f.h)}`,
+				`${formatLength(f.x)}, ${formatLength(f.y)} · ${formatLength(f.w)} × ${formatLength(f.h)}`,
 			);
 		}
 	}
@@ -177,8 +177,8 @@ export class InspectorPane {
 	}
 
 	/**
-	 * A length, editable in pixels but shown alongside the EMU actually stored —
-	 * which is the number in the file, not a conversion of the rounded pixels, so
+	 * A length, editable in centimetres but shown alongside the EMU actually stored —
+	 * which is the number in the file, not a conversion of the rounded centimetres, so
 	 * that what the pane reports can be matched against the XML character for
 	 * character. A unit suffix on the way in is honoured, `2743200emu` included,
 	 * for setting a value read out of someone else's file.
@@ -194,7 +194,7 @@ export class InspectorPane {
 		this.addFieldRow(
 			table,
 			label,
-			round(px),
+			formatLength(px),
 			`${stored.toLocaleString("en-US")} EMU`,
 			t("prop.lengthHint"),
 			(text) => {
@@ -236,14 +236,16 @@ export class InspectorPane {
 		const input = field.createEl("input", { cls: "pptx-prop-input" });
 		input.type = "text";
 		input.value = value;
-		if (hint) setTooltip(input, hint);
+		input.setAttribute("aria-label", label);
+		if (hint) input.title = hint;
 		if (note) field.createSpan({ cls: "pptx-prop-note", text: note });
 
-		let settled = false;
+		input.addEventListener("focus", () => input.select());
 		input.addEventListener("blur", () => {
-			if (settled) return;
-			settled = true;
-			if (input.value !== value) apply(input.value);
+			if (input.value !== value) {
+				apply(input.value);
+				this.refresh();
+			}
 		});
 		// The deck view listens for keys on an ancestor: unstopped, typing "j"
 		// here would page the slide and the arrow keys would nudge the shape.
@@ -275,28 +277,6 @@ export class InspectorPane {
 const XML_LIMIT = 20000;
 
 const round = (value: number): string => (Math.round(value * 10) / 10).toString();
-
-/** Pixels per unit, for the suffixes a length field accepts. */
-const UNITS: Record<string, number> = {
-	px: 1,
-	emu: 1 / EMU_PER_PX,
-	pt: 96 / 72,
-	in: 96,
-	cm: 96 / 2.54,
-	mm: 96 / 25.4,
-};
-
-/** A typed length in pixels: a bare number is pixels, a suffix is honoured. */
-function parseLength(text: string): number | null {
-	const match = /^\s*(-?\d+(?:\.\d+)?)\s*([a-z]*)\s*$/i.exec(text);
-	if (!match) return null;
-	const value = Number(match[1]);
-	const unit = match[2].toLowerCase();
-	if (!Number.isFinite(value)) return null;
-	if (!unit) return value;
-	const factor = own(UNITS, unit);
-	return factor === undefined ? null : value * factor;
-}
 
 /** Serialised XML, broken onto one element per line and indented to match. */
 function formatXml(el: Element): string {

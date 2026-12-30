@@ -73,9 +73,13 @@ export async function insertSample(data: Data, sample: Sample, today = todayInSe
   return writes.length + Number(addChart);
 }
 
-export async function clearSample(data: Data, sample: Sample): Promise<number> {
+export function usedSample(data: Data): boolean {
+  return data.state(sampleKey, null) !== null;
+}
+
+async function removal(data: Data, sample: Sample) {
   const created = data.state<Record<string,string>>(sampleKey, {});
-  if (!created || !Object.keys(created).length) return 0;
+  if (!created || !Object.keys(created).length) return;
   const writes: Write[] = [];
   // Never accept arbitrary paths or hashes from a vault's editable state file.
   const files = await contents(data,sample);
@@ -85,13 +89,25 @@ export async function clearSample(data: Data, sample: Sample): Promise<number> {
     const current = await data.read(path);
     if (current !== null && sha256(current) === expected) writes.push({path, trash:true, expected});
   }
+  const hash = sha256(imageBytes(sample));
+  const image = created[chart] === hash && await data.attachmentMatches(chart, hash);
+  return { created, files, writes, hash, image, count: writes.length + Number(image) };
+}
+
+export async function sampleCount(data: Data, sample: Sample): Promise<number> {
+  return (await removal(data, sample))?.count ?? 0;
+}
+
+export async function clearSample(data: Data, sample: Sample, confirm?: (count: number) => Promise<boolean>): Promise<number> {
+  const plan = await removal(data, sample);
+  if (!plan || !plan.count || (confirm && !await confirm(plan.count))) return 0;
+  const { created, files, writes, hash } = plan;
   if (writes.length) {
     await data.commit(SAMPLE_CLEANUP, writes);
     const helpers = writes.map(w=>w.path).filter(p=>p===GUIDE || p===SCHEMA);
     if (helpers.length) await data.remember('removedSampleHelpers',helpers);
   }
-  const hash = sha256(imageBytes(sample));
-  const image = created[chart] === hash && await data.trashUnchangedAttachment(chart, hash);
+  const image = plan.image && await data.trashUnchangedAttachment(chart, hash);
   let removed = 0;
   for (const path of parents([...Object.keys(files),chart])) {
     if (created[path]==='folder' && await data.trashEmptySampleFolder(path)) removed++;

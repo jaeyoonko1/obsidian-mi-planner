@@ -76,6 +76,7 @@ export interface Data {
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
  attach(file:Blob,name:string,ppt?:{folder:string; powerPointSource?:string}):Promise<string>; resource(path:string):string;
  trashEmptySampleFolder(path:string):Promise<boolean>;
+ attachmentMatches(path:string, expectedHash:string):Promise<boolean>;
  trashUnchangedAttachment(path:string, expectedHash:string):Promise<boolean>;
  move(path:string,to:string):Promise<void>;
  subscribe(fn:(path:string)=>void):()=>void

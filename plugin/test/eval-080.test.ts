@@ -147,6 +147,8 @@ test('journal release regressions in Chromium',async t=>{
   await t.test('9 deferred metadata belongs to the outer state and preserves the file',async()=>{
     const state={type:'mi-html-file',state:{file:'MI/노트/합성.html'},icon:'lucide-ghost',title:'mi-html-file'};
     assert.deepEqual(await p.evaluate('api.restoredTab('+JSON.stringify(state)+')'),{...state,icon:'code',title:'합성'});
+    const ppt={type:'mi-office-pptx',state:{file:'MI/노트/합성.pptx'},icon:'lucide-ghost',title:'mi-office-pptx'};
+    assert.deepEqual(await p.evaluate('api.restoredTab('+JSON.stringify(ppt)+')'),{...ppt,icon:'presentation',title:'합성'});
     for(const type of ['mi-month','mi-today']) assert.deepEqual(await p.evaluate('api.restoredTab('+JSON.stringify({type})+')'),{type,icon:'calendar',title:'일지'});
   });
   await t.test('11 circle tooltip stays beside the row',async()=>{

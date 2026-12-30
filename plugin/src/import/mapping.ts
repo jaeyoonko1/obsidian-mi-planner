@@ -42,7 +42,7 @@ export function mapRows(
   const headers = sheet.rows[headerIndex] ?? [];
   const extras = headers.flatMap((header, index) => header.trim() && !Object.values(columns).includes(index)
     ? [{ header: header.trim(), index }] : []);
-  let product = productDefault, plan = '', group = '';
+  let product = productDefault, plan = '';
   const parsed: ImportRow[] = [];
   for (let index = headerIndex + 1; index < sheet.rows.length; index++) {
     const cells = sheet.rows[index];
@@ -52,14 +52,12 @@ export function mapRows(
     if (nextProduct && nextProduct !== product) {
       product = nextProduct;
       plan = '';
-      group = '';
     }
     const nextPlan = get('plan');
     if (nextPlan && nextPlan !== plan) {
       plan = nextPlan;
-      group = '';
     }
-    group = get('group') || group;
+    const group = get('group');
     const code = get('code');
     const kind = rule === 'all-mi' || (rule === 'method' ? get('method') : !code.endsWith('000')) ? 'mi' : 'proc';
     const patch: Partial<Step> = {};
@@ -98,7 +96,7 @@ function blankStep(id: string, code: string, kind: 'mi' | 'proc'): Step {
     owner: '', next_lot: '', note: '' };
 }
 
-export function previewImport(incoming: readonly ImportRow[], existing: readonly Step[], options: { preserveOwner?: boolean } = {}) {
+export function previewImport(incoming: readonly ImportRow[], existing: readonly Step[], options: { preserveOwner?: boolean; fallback?: string; estimate?: boolean } = {}) {
   const results: PreviewRow[] = [];
   const rows = new Map(existing.map(row => [row.id, { ...row }]));
   const byCode = new Map<string, Step>();
@@ -125,7 +123,33 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
   const seen = new Set<string>();
   let affected = 0;
   let active = '';
-  const unplaced = new Set<string>();
+  const before = new Map([...zones].map(([id,ids])=>[id,ids.length]));
+  const touched = new Set<string>();
+  const estimated = new Set<string>();
+  const awaitingGroup: {id:string; result:number}[] = [];
+  let fallback = options.fallback ? byCode.get(options.fallback) : undefined;
+  if (fallback?.kind !== 'proc') fallback = undefined;
+  const numeric = (code:string) => /^\d+$/.test(code) && Number.isSafeInteger(Number(code)) ? Number(code) : NaN;
+  const anchors = existing.map(row=>numeric(row.code));
+  const sorted = anchors.every((n,i)=>Number.isFinite(n) && (!i || n>anchors[i-1]));
+  function estimate(code:string) {
+    if (active) return active;
+    const n = numeric(code);
+    if (!sorted || !Number.isFinite(n)) return '';
+    let lo = 0, hi = anchors.length;
+    while (lo<hi) {
+      const mid = (lo+hi) >>> 1;
+      if (anchors[mid]<n) lo=mid+1;
+      else hi=mid;
+    }
+    const prev = existing[lo-1];
+    return prev && (prev.kind==='proc' ? prev.id : parent.get(prev.id)) || '';
+  }
+  const label = (id:string) => {
+    const group = rows.get(id);
+    return group ? [...new Set([group.code,group.name].filter(Boolean))].join(' ') : '미분류';
+  };
+  let noGroup = 0, noStage = 0, unknown = 0;
   for (const input of incoming) {
     const { code, kind, group, patch } = input;
     const current = byCode.get(code);
@@ -150,6 +174,7 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
           : (fields[key as Field] ?? (key === 'import_extra' ? '기타 열' : key)) + ' ' + (before || '—') + ' → ' + (after || '—'));
       }
     }
+    let placement = '';
     if (kind === 'proc') {
       active = id;
       if (!zones.has(id)) zones.set(id, []);
@@ -164,10 +189,22 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
         affected++;
         results.push({ result: 'new', code: group, name: group, detail: '새 공정 묶음' });
       }
-      // A partial sheet need not repeat the process headers from the Plan.
-      if (!current && !group && !active && existing.length) unplaced.add(id);
-      destination ??= active || parent.get(id) || '';
-      if (group && !groups.has(group)) groups.set(group, destination);
+      if (current && !group) destination = parent.get(id);
+      if (!current && !group) {
+        unknown++;
+        destination = options.estimate ? estimate(code) : fallback?.id;
+        if (options.fallback && !destination) awaitingGroup.push({id,result:results.length});
+        if (options.estimate && destination) estimated.add(id);
+      }
+      destination ??= '';
+      if (!current) {
+        const reason = group ? '열' : !destination ? '없음' : options.estimate ? '추정' : '직접 선택';
+        placement = label(destination) + ' · ' + reason;
+      }
+      if (!destination) noGroup++;
+      if (!row.stage) noStage++;
+      touched.add(destination);
+      if (current) touched.add(parent.get(id)!);
       const usedGroup = rows.get(destination);
       if (usedGroup) seen.add(usedGroup.code);
       if (current && parent.get(id) !== destination) differences.push('공정 묶음 변경');
@@ -177,9 +214,27 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
       }
     }
     rows.set(id, row);
+    if (options.fallback && !fallback) {
+      const header = rows.get(groups.get(options.fallback) ?? '');
+      if (header?.code === options.fallback) fallback = header;
+    }
     const result = !current ? 'new' : differences.length ? 'changed' : 'same';
     if (result !== 'same') affected++;
-    results.push({ result, code, name: row.name, detail: differences.join('\n') || (current ? '' : '새 행') });
+    results.push({ result, code, name: row.name, detail: placement || differences.join('\n') || (current ? '' : '새 행') });
+  }
+  // A new sheet can define the chosen group after its first unassigned rows.
+  if (fallback && awaitingGroup.length) {
+    const destination = fallback.id;
+    const ids = awaitingGroup.map(item=>item.id);
+    zones.set(destination,ids.concat(zones.get(destination)!));
+    for (const {id,result} of awaitingGroup) {
+      parent.set(id,destination);
+      results[result].detail = label(destination) + ' · 직접 선택';
+    }
+    noGroup -= ids.length;
+    if (!noGroup && !before.get('')) touched.delete('');
+    touched.add(destination);
+    seen.add(fallback.code);
   }
   // If every source row failed validation, absence cannot be inferred from the input.
   if (results.some(row => row.result !== 'review')) {
@@ -190,14 +245,19 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
       results.push({ result: 'missing', code: row.code, name: row.name, detail: '기존 행을 유지해요.' });
     }
   }
-  const grouped = [...zones].flatMap(([groupId, ids]) => {
-    const members = ids.filter(id => !unplaced.has(id) && parent.get(id) === groupId).map(id => rows.get(id)!);
-    return groupId ? [rows.get(groupId)!, ...members] : members;
+  const destinations: { label:string; before:number; after:number }[] = [];
+  const ordered = [...zones].flatMap(([groupId, ids]) => {
+    const members = ids.filter(id => parent.get(id) === groupId).map(id => rows.get(id)!);
+    if (touched.has(groupId)) destinations.push({label:label(groupId),before:before.get(groupId) ?? 0,after:members.length});
+    if (!groupId) return members;
+    const header = rows.get(groupId)!;
+    return insertByNumber([header,...members.filter(row=>!estimated.has(row.id))],members.filter(row=>estimated.has(row.id)));
   });
-  const ordered = insertByNumber(grouped, [...unplaced].map(id => rows.get(id)!));
   const counts = { new: 0, changed: 0, same: 0, missing: 0, review: 0 };
   for (const item of results) counts[item.result]++;
-  return { rows: ordered, results, counts, affected, changed: affected > 0 };
+  const choices = ordered.filter(row=>row.kind==='proc' && !duplicated.has(row.code))
+    .map(row=>({code:row.code,label:label(row.id)}));
+  return { rows: ordered, results, counts, affected, changed: affected > 0, destinations, choices, noGroup, noStage, unknown };
 }
 
 // Preserve the existing order. Only a strictly increasing numeric sequence is a safe anchor.

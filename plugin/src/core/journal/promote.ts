@@ -1,16 +1,23 @@
+import { normalizeLabels } from '../model';
 import { addDays, isDateKey } from '../dates';
 import { depth, subtreeEnd, type Line, type TaskLine } from './link';
 
 export interface TaskTokens {
-  title: string; requester?: string; due?: string; urgent?: boolean; product?: string; epic?: string;
+  title: string; labels?: string[]; requester?: string; due?: string; urgent?: boolean; product?: string; epic?: string;
 }
 
 export function parseTaskTokens(text: string, today: string): TaskTokens {
   const result: TaskTokens = { title: '' };
-  const parts = text.trim().split(/\s+/).filter(part => {
+  const words = text.trim().split(/\s+/);
+  const parts = words.filter(part => {
     if (part.startsWith('@') && part.length > 1) result.requester = part.slice(1);
     else if (part.startsWith('제품:') && part.length > 3) result.product = part.slice(3);
     else if (part.startsWith('에픽:') && part.length > 3) result.epic = part.slice(3);
+    else if (/^#[\p{L}_][\p{L}\p{N}_/-]*$/u.test(part)) (result.labels ??= []).push(part.slice(1));
+    else if (/^~[일월화수목금토]$/.test(part)) {
+      const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
+      result.due = addDays(today, ('일월화수목금토'.indexOf(part[1]) - weekday + 7) % 7);
+    }
     else if (part === '!') result.urgent = true;
     else if (part === '~오늘') result.due = today;
     else if (part === '~내일') result.due = addDays(today, 1);
@@ -24,8 +31,24 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
     }
     return false;
   });
-  result.title = parts.join(' ');
+  if (result.labels) result.labels = normalizeLabels(result.labels);
+  result.title = parts.length === words.length ? text.trim() : parts.join(' ');
   return result;
+}
+
+export function taskPreview(text:string, today:string):string {
+  try {
+    const t = parseTaskTokens(text,today);
+    const bad = t.title.split(/\s+/).find(part => /^~./.test(part));
+    if (bad) return bad + ' 날짜를 읽지 못했어요. ~금이나 ~12/30처럼 적어 주세요';
+    const date = t.due && new Date(t.due+'T00:00:00Z');
+    return [date && `${date.getUTCMonth()+1}월 ${date.getUTCDate()}일 ${'일월화수목금토'[date.getUTCDay()]}요일`,
+      t.requester && t.requester + ' 요청', t.product && '제품 ' + t.product, t.epic && '에픽 ' + t.epic,
+      t.urgent && '긴급', t.labels?.map(label=>'#'+label).join(' ')].filter(Boolean).join(', ');
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('날짜')) throw error;
+    return '날짜를 읽지 못했어요. ~금이나 ~12/30처럼 적어 주세요';
+  }
 }
 
 export function parentTask(lines: readonly Line[], tasks: Map<number, TaskLine>, line: number, indent: string, hasIssue: (id: string) => boolean): string {

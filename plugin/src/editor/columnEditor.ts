@@ -6,7 +6,8 @@ import { columnText } from '../core/markdown/columnLayout';
 import { Menu, Scope, type App } from 'obsidian';
 import { command, showMenu } from '../ui/menu';
 import type { Context } from '../contract';
-import { closedSave, closingSave, keepBoth, type EditorData } from './save';
+import { conflictFeedback, editorFailure } from './conflictNotice';
+import { closedSave, closingSave, type EditorData } from './save';
 import { MAX_COLUMNS, MAX_ROWS, rowsOf } from '../core/markdown/columns';
 import { addRowBelow, deleteColumn, insertColumn, mergeTarget, moveLine, rowIndexOf,
   widthsAfterDelete, widthsAfterInsert, type Layout } from '../core/markdown/columnLayout';
@@ -506,7 +507,9 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       stack.inert = true;
       try {
         await flush();
-        await session.resolve(id,(mine,outside)=>keepBoth(ctx,path,mine,outside));
+        const feedback = conflictFeedback(ctx,path,id);
+        await session.resolve(id,feedback.copy);
+        feedback.done();
         for (const cell of cells.splice(0)) cell.close();
         await arrange();
         message('');
@@ -712,7 +715,9 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     flushes.delete(host);
     root.remove();
     // Keep adapters alive until pending images and debounced text have entered the parent queue.
-    closingSave(ctx.data, path, work.then(flush).finally(() => {
+    closingSave(ctx.data, path, work.then(flush).then(ok=>{
+      if (!ok) editorFailure(ctx,path);
+    }).finally(() => {
       session.close();
       for (const cell of cells) cell.close();
     }));

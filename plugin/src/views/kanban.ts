@@ -10,7 +10,7 @@ import { splitDocument } from '../data/markdown';
 import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
 import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { showDialog } from './structure/dialogs';
-import { bindIssueMenu } from './issueMenu';
+import { bindIssueMenu, tomorrowKey } from './issueMenu';
 import { escapeHTML as esc, eventTarget, icon, icons, markHTML, typing, viewRoot } from './today';
 
 const path = 'MI/.mi/kanban.json';
@@ -107,10 +107,7 @@ function configure(root: HTMLElement, base: Base, save: (next: BoardFile) => Pro
 
 function card(issue: Issue, today: string, mark: string): string {
   const id = esc(issue.id);
-  const names = issue.assignee?.trim().split(/\s+/) ?? [];
-  const initials = names.length > 1 ? names.slice(0, 2).map(name => [...name][0]).join('') :
-    [...(names[0] ?? '')].slice(0, 2).join('');
-  const assignee = initials ? `<div data-kb-field="assignee">${editCell(issue, 'assignee', initials)}</div>` : '';
+  const assignee = issue.assignee?.trim() ? '<div data-kb-field="assignee">' + editCell(issue, 'assignee') + '</div>' : '';
   const due = issue.due ? `<div data-kb-field="due"${(issueDueDays(issue, today) ?? 0) < 0 ? ' class="red"' : ''}>${editCell(issue, 'due')}</div>` : '';
   const priority = issue.priority === 'high' || issue.priority === 'low' ?
     `<div data-kb-field="priority">${editCell(issue, 'priority')}</div>` : '';
@@ -438,7 +435,8 @@ export const renderKanban: Render = (host, ctx, ref) => {
       if (over) warnings.push(`${name} WIP ${totals[i] - wip}건 초과`);
       const tooltip = `표시 ${count}건 · 전체 ${totals[i]}건${wip === null ? '' : ` · WIP 제한 ${wip}건`}${over ? ` · ${totals[i] - wip}건 초과` : ''}`;
       return `<div data-kb-head="${esc(id)}" data-first="${targetStatus(column)}" title="${tooltip}">
-        <strong>${esc(name)}</strong><span class="meta kb-count${over ? ' warn' : ''}">${wip === null ? count : `${totals[i]} / ${wip}`}</span></div>`;
+        <strong>${esc(name)}</strong><span class="meta kb-count">${wip === null ? count :
+          `${count}개 표시 · <span class="${over ? 'warn' : ''}">전체 ${totals[i]} / ${wip}</span>`}</span></div>`;
     }).join('');
     const focused = grid.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
     renderGroups(groups, board);
@@ -745,6 +743,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
   root.addEventListener('keydown', event => {
     if (composing || typing(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key;
+    if (!move && tomorrowKey(event,ctx,root,eventTarget(event,'[data-kb-card]')?.dataset.kbCard)) return;
     const arrow = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(key);
     const edge = key === 'Home' || key === 'End';
     if (!arrow && !edge && !['Enter', ' ', 'Escape', 'F2'].includes(key)) return;
@@ -830,6 +829,11 @@ export const renderKanban: Render = (host, ctx, ref) => {
     savedId = announcement = '';
     draw();
   }, { signal });
+  root.querySelector('.mi-kanban')!.addEventListener('mi-undo', () => {
+    announcement = '되돌렸어요.';
+    savedId = '';
+    schedule();
+  }, {signal});
   const unsubscribe = ctx.data.subscribe(changed => {
     if (!changed || changed.startsWith('MI/제품/') || changed.endsWith('.steps.tsv')) choices = undefined;
     schedule();

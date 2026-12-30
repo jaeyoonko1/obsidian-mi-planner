@@ -379,7 +379,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
     const date = cell?.dataset.day ?? panel.date ?? selected;
     if (event.key === 'Enter' && cell && eventTarget(event, '[data-day-open]')) panel.expand(date);
     else if (event.code === 'KeyV') changeAxis();
-    else if (event.code === 'KeyT') navigate('today');
+    else if (event.code === 'KeyT' && !eventTarget(event,'.mi-month-list [data-iss]')) navigate('today');
     else if (event.key === 'PageUp' || event.key === 'PageDown') {
       navigate(event.key === 'PageUp' ? 'prev' : 'next');
     } else if (event.code === 'KeyN') panel.open(date, 'add');

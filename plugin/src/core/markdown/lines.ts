@@ -12,6 +12,11 @@ export interface Line {
 
 export const MARK_ORDER: readonly Mark[] = ['', ' ', 'x', '*', '!'];
 
+// Escaped list punctuation is syntax only at the start of a pasted paragraph.
+export function taskTitle(text:string):string {
+  return text.replace(/^\\([-+*#>])(?=\s)/,'$1').replace(/^(\d{1,9})\\([.)])(?=\s)/,'$1$2');
+}
+
 export function newLine(fields: Partial<Line> = {}): Line {
   return { depth: 0, kind: 'p', mark: '', text: '', link: '', number: 1, ...fields };
 }

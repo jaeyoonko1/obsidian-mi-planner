@@ -74,7 +74,7 @@ export async function ensureParent(vault: Vault, path: string) {
 }
 
 async function backup(vault: Vault, file: OfficeFileRef, data: Uint8Array) {
-  const path = backupPath(file.path, folder => !!vault.getAbstractFileByPath(folder) || !!vault.getFileByPath(folder + '/' + file.path));
+  const path = backupPath(file.path, folder => !!vault.getAbstractFileByPath(folder) || !!vault.getFileByPath(folder + '/' + file.path + '.bak'));
   await ensureParent(vault,path);
   await vault.createBinary(path,new Uint8Array(data).buffer);
 }

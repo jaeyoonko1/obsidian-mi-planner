@@ -10,11 +10,16 @@ export function issueDueDays(issue: Pick<Issue, 'due' | 'status'>, today: string
   return issue.status === 'done' ? null : dDay(issue.due, today);
 }
 
+function inScope(issue:Issue, me:string, scope?:Scope):boolean {
+  return issue.level === 'issue' && (!scope?.marked || !!issue.mark) &&
+    (!scope || scope.all || !me || !issue.assignee || issue.assignee === me);
+}
+
 // Planned work and overdue deadlines are independent. A task can contribute to both.
-export function todayCounts(issues: Iterable<Issue>, date: string) {
+export function todayCounts(issues: Iterable<Issue>, date: string, me = '', scope?: Scope) {
   let carry = 0, today = 0, tasks = 0, overdue = 0;
   for (const issue of issues) {
-    if (issue.level !== 'issue' || issue.status === 'done') continue;
+    if (!inScope(issue,me,scope) || issue.status === 'done') continue;
     tasks++;
     if (issue.due && issue.due < date) overdue++;
     if (issue.planned === date) today++;
@@ -47,8 +52,7 @@ export function todayGroups(issues: Issue[], today: string, me: string, scope: S
   const groups: Record<TodayBucket, Issue[]> = { late: [], today: [], week: [], next: [], later: [] };
   const week = boundaries(today);
   for (const issue of issues) {
-    if (issue.level !== 'issue' || (scope.marked && !issue.mark)) continue;
-    if (!scope.all && me && issue.assignee && issue.assignee !== me) continue;
+    if (!inScope(issue,me,scope)) continue;
     if (issue.status === 'done') {
       if (issue.planned === today || completed?.has(issue.id)) groups.today.push(issue);
     } else groups[todayBucket(issue, today, week)].push(issue);

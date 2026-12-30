@@ -1,3 +1,4 @@
+import { separateFrontmatter } from '../markdown/serialize';
 import { isStage, type Step } from '../model';
 
 export const PLAN_COLUMNS = [
@@ -133,4 +134,11 @@ export function serializePlanTable(table: PlanTable): string {
     })));
   }
   return lines.join(table.lineEnding) + table.remainder;
+}
+
+export function withStepGuide(text:string, sidecar:string): string {
+  if (separateFrontmatter(text).body.trim()) return text;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  return text + (text.endsWith('\n') ? '' : eol) +
+    'Step 표는 같은 폴더의 ' + sidecar + '에 있어요. Excel이나 메모장으로 열 수 있어요.' + eol;
 }

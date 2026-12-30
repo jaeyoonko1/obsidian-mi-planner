@@ -7,11 +7,26 @@ import { mountTodayTasks } from './todayTasks';
 
 const idOrder = new Intl.Collator('en', { numeric: true });
 
-export function mountJournalList({ head, list, view, ctx, signal, flush, report }: JournalListOptions): JournalList {
+export function mountJournalList(options: JournalListOptions): JournalList {
+  // Let the journal editors paint before the secondary task pane. An immediate
+  // command or pointer interaction must still get a live list synchronously.
+  const { head, view, signal } = options;
   head.innerHTML = `<h2>할 일</h2>
     <button type="button" data-a="scope" aria-haspopup="menu"><span></span>${icon('chevd')}</button>
     <button type="button" class="today-icon" data-a="add" title="할 일 추가  N" aria-label="할 일 추가 (N)">${icon('plus')}</button>`;
   icons(head);
+  const win = view.ownerDocument.defaultView!;
+  let list: JournalList | undefined;
+  const mount = () => list ??= drawList(options);
+  const show = () => { if (!signal.aborted) mount(); };
+  head.addEventListener('focusin', show, { once: true, signal });
+  head.addEventListener('click', show, { capture: true, once: true, signal });
+  let frame = win.requestAnimationFrame(() => { frame = win.requestAnimationFrame(show); });
+  signal.addEventListener('abort', () => win.cancelAnimationFrame(frame), {once:true});
+  return { refresh: () => list?.refresh(), add: () => mount().add() };
+}
+
+function drawList({ head, list, view, ctx, signal, flush, report }: JournalListOptions): JournalList {
   list.classList.add('today-scroll','today-list');
   list.innerHTML = `<div data-tasks></div>
     <div data-stalled></div>

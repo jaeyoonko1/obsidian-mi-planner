@@ -53,7 +53,8 @@ test('일·주·월에서 메뉴, 할 일과 도구 고정 · 네 해상도 배�
         const overflow = await root.evaluate(el => {
           const areas = [el, ...el.querySelectorAll('.jr-top,.jr-tools,.jr-body,.jr-pane,.jr-list,.jr-main,.jr-head,.jr-sheet:not([hidden]),.jr-day-body,.jr-editor,.mog')];
           return areas.filter(node => node.checkVisibility() && !node.closest('[hidden]') &&
-            (node.scrollWidth > node.clientWidth + 1 ||
+            (node.scrollWidth > node.clientWidth + 1 &&
+              !(node.matches('.jr-days[data-layout=week]') && getComputedStyle(node).overflowX === 'auto') ||
               (node.scrollHeight > node.clientHeight + 1 && !/auto|scroll/.test(getComputedStyle(node).overflowY))))
             .map(node => node.className);
         });

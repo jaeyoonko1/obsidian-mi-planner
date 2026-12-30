@@ -73,12 +73,12 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
   input.select();
 }
 
-type Item = { title: string; glyph: MiIcon; run?: () => unknown; items?: Item[]; disabled?: string; hint?: string };
+type Item = { shortcut?: 'F2' | 'Delete'; title: string; glyph: MiIcon; run?: () => unknown; items?: Item[]; disabled?: string; hint?: string };
 
-export function showPageMenu(ctx: Context, path: string, event: MouseEvent): void {
+export function showPageMenu(ctx: Context, path: string, event: MouseEvent | KeyboardEvent, selected?: HTMLElement): void {
   event.preventDefault();
   event.stopPropagation();
-  const origin = (event.target as Element).closest<HTMLElement>('[data-node],[data-root],[data-date]');
+  const origin = selected ?? (event.target as Element).closest<HTMLElement>('[data-node],[data-root],[data-date]');
   if (!origin) return;
   const root = origin.closest<HTMLElement>('.mi-root')!;
   const rect = origin.getBoundingClientRect();
@@ -160,7 +160,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
     if (row.hasAttribute('aria-expanded')) items.push({ title: opened ? '접기' : '펼치기',
       glyph: opened ? 'collapse' : 'expand', hint: opened ? '←' : '→', run: toggle });
     if (detached) items.push({title:'새 번호 주기',glyph:'file',run:()=>ctx.assignNumber(path,ctx.data.tree?.duplicates?.get(path))});
-    else items.push({ title: system ? '표시 이름 바꾸기' : '이름 변경', glyph: 'pen',
+    else items.push({ shortcut: 'F2', title: system ? '표시 이름 바꾸기' : '이름 변경', glyph: 'pen',
       disabled: journal ? '일지 페이지의 이름은 날짜로 정해져요.' : '',
       run: async () => editTitle(ctx, await liveRow(), path) });
     if (moves.length) items.push({ title: '이동', glyph: 'move', items: moves });
@@ -170,7 +170,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
       await win.navigator.clipboard.writeText(journal ? ctx.data.journals.get(journal) ?? path : path);
       ctx.notify('페이지 경로를 복사했어요.');
     } });
-    if (!detached) items.push({ title: '휴지통으로 이동', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
+    if (!detached) items.push({ shortcut: 'Delete', title: '휴지통으로 이동', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
       run: () => showDialog(root, '휴지통으로 이동', '<p>‘' + esc(family!.node.name) + '’ 페이지' +
         (family!.count ? '와 하위 ' + family!.count + '개' : '') + '를 휴지통으로 옮겨요.</p>' +
         (family!.files.length ? '<p>파일 ' + family!.files.length + '개가 포함돼요. 복구하려면 휴지통에서 꺼내세요.</p>' : ''), async () => {
@@ -180,6 +180,13 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
         if (await trashEntry(ctx, path, family!.files)) offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
         else ctx.notify('휴지통으로 옮겼어요. 복구하려면 휴지통에서 꺼내세요.');
       }, '휴지통으로 이동') });
+    if ('key' in event) {
+      const item = items.find(item => item.shortcut === event.key);
+      if (item?.disabled) ctx.notify(item.disabled);
+      else await item?.run?.();
+      return;
+    }
+    const {clientX,clientY} = event;
     doc.querySelector('.mi-page-menu.mi-closing')?.remove();
     const menu = doc.createElement('div');
     menu.className = 'pop mi-page-menu';
@@ -199,8 +206,8 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
         '</button>').join('');
       drawIcons(menu);
       if (!menu.matches(':popover-open')) menu.showPopover();
-      menu.style.left = Math.max(0, Math.min(event.clientX || rect.left, win.innerWidth - menu.offsetWidth)) + 'px';
-      menu.style.top = Math.max(0, Math.min(event.clientY || rect.bottom, win.innerHeight - menu.offsetHeight)) + 'px';
+      menu.style.left = Math.max(0, Math.min(clientX || rect.left, win.innerWidth - menu.offsetWidth)) + 'px';
+      menu.style.top = Math.max(0, Math.min(clientY || rect.bottom, win.innerHeight - menu.offsetHeight)) + 'px';
       menu.querySelector<HTMLButtonElement>('button:enabled')?.focus();
     }
     menu.addEventListener('click', e => {

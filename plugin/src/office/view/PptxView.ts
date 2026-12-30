@@ -17,6 +17,7 @@ import {
 import { parseSlideRef, resolveSlideRef } from "./slideRef";
 import { relsPathFor } from "../ooxml/rels";
 import { DEFAULT_SETTINGS } from "../settings";
+import { formatLength } from "../ui/length";
 import type { Deck } from "../pptx/types";
 import { DeckEditor } from "../edit/DeckEditor";
 import { EditController } from "../edit/EditController";
@@ -318,7 +319,13 @@ export class PptxView extends FileView {
 				this.publishStatus();
 				this.viewer?.invalidate();
 			},
-			onReturnToShape: () => this.viewer?.focus(),
+			onReturnToShape: edited => {
+				this.viewer?.focus();
+				if (edited !== undefined) {
+					this.editHint = edited ? "편집 종료 · Ctrl+Z로 되돌리기" : "편집 종료";
+					this.scheduleUi();
+				}
+			},
 			onModeChange: (editing) => {
 				if (editing) this.viewer?.setDirty(this.hasUnsavedChanges || !!this.editController?.hasInput);
 				this.shapeEditor?.setEditing(editing);
@@ -626,11 +633,17 @@ export class PptxView extends FileView {
 		return true;
 	}
 
+	private editHint = "";
 	/** A short description of the selection, shown in the status bar. */
 	private updateStatus(): void {
 		const ctx = this.context();
 		if (!ctx || !this.viewer) return;
 		const shapes = selectedShapes(ctx);
+		if (this.editHint) {
+			this.viewer.setStatus(this.editHint);
+			this.editHint = "";
+			return;
+		}
 		if (shapes.length === 0) {
 			this.viewer.setStatus("");
 			return;
@@ -642,8 +655,8 @@ export class PptxView extends FileView {
 		const shape = shapes[0];
 		const f = shape.frame;
 		this.viewer.setStatus(
-			`${shape.name || shape.kind} · ${Math.round(f.w)} × ${Math.round(f.h)} · ` +
-				`${Math.round(f.x)}, ${Math.round(f.y)}`,
+			`${shape.name || shape.kind} · ${formatLength(f.w)} × ${formatLength(f.h)} · ` +
+				`${formatLength(f.x)}, ${formatLength(f.y)}`,
 		);
 	}
 

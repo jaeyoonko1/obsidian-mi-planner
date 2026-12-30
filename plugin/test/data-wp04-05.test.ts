@@ -1314,7 +1314,7 @@ test('HTML · adapter storage, draft and legacy state follow tree, undo and nati
   assert.equal(fx.files.has(key(renamed)),false);
   assert.equal(sha256(await data.readHtml(next)),sha256(initial));
   await data.commit('HTML 원본 편집',[{path:next,text:initial.slice(1)+'변경',expected:sha256(initial.slice(1))}]);
-  assert.ok([...fx.files].some(([file,value])=>file.startsWith('MI/보관/')&&file.endsWith('/'+next)&&value===initial.slice(1)));
+  assert.ok([...fx.files].some(([file,value])=>file.startsWith('MI/보관/')&&file.endsWith('/'+next+'.bak')&&value===initial.slice(1)));
   await assert.rejects(data.commit('HTML 원본 편집',[{path:next,text:'충돌',expected:sha256(initial.slice(1))}]),Conflict);
   assert.equal(fx.files.get(next),initial+'변경');
 });
@@ -1602,7 +1602,7 @@ test('loop2 typing alone is throttled, conflicts and destructive actions keep th
   t.after(f.close);
   const data = await f.setup();
   const write = (label:string,expected:string,text:string) => data.commit(label,[{path:notePath,expected,text}]);
-  const copies = () => [...f.files].filter(([p])=>p.startsWith('MI/보관/') && p.endsWith('/'+notePath)).map(([,text])=>text);
+  const copies = () => [...f.files].filter(([p])=>p.startsWith('MI/보관/') && p.endsWith('/'+notePath+'.bak')).map(([,text])=>text);
   await write('노트 편집','one','two');
   await write('노트 편집','two','three');
   assert.deepEqual(copies(),['one']);
@@ -1619,4 +1619,12 @@ test('loop2 typing alone is throttled, conflicts and destructive actions keep th
   assert.equal(copies().at(-1),'가져오기');
   await data.undo();
   assert.equal(f.files.get(notePath),'가져오기');
+});
+
+test('I7 · global search includes journal text but keeps bulk replacement scoped to notes',async()=>{
+  const path='MI/일지/2026/2026-12-29.md';
+  const data={notes:new Map(),journals:new Map([['2026-12-29',path]]),read:async()=>'- 일지 검색'} as unknown as Context['data'];
+  const found=await new BodySearch(data).run('일지 검색',false);
+  assert.equal(found?.groups[0]?.path,path);
+  assert.equal(found?.groups[0]?.hits[0].reason,'일지');
 });

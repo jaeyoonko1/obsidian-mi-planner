@@ -1,3 +1,5 @@
+import { quickFields } from '../actions';
+import { taskPreview } from '../core/journal/promote';
 import { emptyAction } from '../ui/empty';
 import { placeUndo } from '../ui/noticeLayout';
 
@@ -223,13 +225,16 @@ export const renderPlan: Render = (host, ctx, requested) => {
       const field = link ? '<input type="search" aria-label="이슈 번호 또는 제목" placeholder="이슈 번호 또는 제목 검색" autocomplete="off">' +
         '<div class="meta mi-link-current">현재 연결 · ' + (linked.map(issue => h(issue.id + ' ' + issue.title)).join(' · ') || '없음') + '</div>' +
         '<div class="mi-link-results" role="group" aria-label="미연결 이슈"></div><p class="meta" role="status"></p>'
-        : '<label class="mrow">이슈 제목<input required></label>';
+        : '<label class="mrow">이슈 제목<input required></label><div class="meta" data-quick-preview role="status"></div>';
       ui.footer.replaceChildren();
       ui.content.innerHTML = '<form>' + field + '<p class="red" role="alert"></p>' +
         '<button class="btn pri" type="submit">' + (link ? '연결하기' : '만들기') + '</button></form>';
       const input = ui.content.querySelector<HTMLInputElement>('input')!;
       const error = ui.content.querySelector('[role=alert]')!;
       let selected = '';
+      if (!link) input.addEventListener('input',()=>{
+        ui.content.querySelector('[data-quick-preview]')!.textContent = taskPreview(input.value,ctx.today);
+      });
       if (link) {
         ui.footer.hidden = true;
         const results = ui.content.querySelector<HTMLElement>('.mi-link-results')!;
@@ -298,7 +303,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
             id = value;
           } else {
             if (!value) throw new Error('이슈 제목을 입력하세요.');
-            id = (await ctx.createIssue({ title: value, step: step.id })).id;
+            id = (await ctx.createIssue({ ...quickFields(ctx,value), step: step.id })).id;
           }
           ui.busy(false);
           openAfterClose(id);

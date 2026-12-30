@@ -8,7 +8,7 @@ import { bodyShortcut } from '../src/editor/keys';
 import { bottomOverlap } from '../src/util/statusInset';
 import type { Data, Write } from '../src/contract';
 import { sha256 } from '../src/core/hash';
-import { clearSample, insertSample } from '../src/setup/sampleFiles';
+import { clearSample, insertSample, sampleCount } from '../src/setup/sampleFiles';
 import { Store } from '../src/data/store';
 import type { App } from 'obsidian';
 
@@ -36,6 +36,7 @@ test('sample cleanup checks ownership, content and the bundled path list, includ
     read:async (path:string) => files.get(path) ?? null,
     resource:() => binary,
     attach:async (blob:Blob) => { binary = await blob.text(); return chart; },
+    attachmentMatches:store.attachmentMatches.bind(store),
     trashUnchangedAttachment:store.trashUnchangedAttachment.bind(store),
     commit:async (_label:string,writes:Write[]) => {
       for (const write of writes) {
@@ -56,6 +57,9 @@ test('sample cleanup checks ownership, content and the bundled path list, includ
   files.set('MI/개인.md','합성');
   state['MI/개인.md'] = sha256('합성');
   binary = 'new';
+  assert.equal(await sampleCount(data,sample),2);
+  assert.equal(await clearSample(data,sample,async count => { assert.equal(count,2); return false; }),0);
+  assert.equal(files.get(fixed),'합성');
   assert.equal(await clearSample(data,sample),2);
   assert.deepEqual([...files],[[existing,'기존'],['MI/_설명서.md','내 설명서'],[edited,'수정'],['MI/개인.md','합성']]);
   assert.equal(binary,'new');

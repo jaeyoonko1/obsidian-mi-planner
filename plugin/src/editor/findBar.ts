@@ -126,8 +126,9 @@ export class FindController {
     const last = this.recent;
     return !!last?.root.isConnected && !!last.root.getClientRects().length;
   }
-  command(all:boolean) {
-    if (this.available()) this.show(this.recent!.root.ownerDocument,this.recent,all);
+  command(all:boolean, doc:Document) {
+    const editor = this.available() && this.recent?.root.ownerDocument===doc ? this.recent : undefined;
+    if (this.ready() && (editor || all)) this.show(doc,editor,all);
   }
   private show(doc:Document, editor:FindEditor|undefined, all:boolean) {
     let bar = this.bars.get(doc);
@@ -255,7 +256,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     }
   }
   const unsubscribe = data.subscribe(path=>{
-    if (path && path!==editor?.path && !path.startsWith('MI/노트/')) return;
+    if (path && path!==editor?.path && !path.startsWith('MI/노트/') && !path.startsWith('MI/일지/')) return;
     search.forget(path);
     if (busy || (!all && path && path!==editor?.path)) return;
     if (path && groups.some(g=>g.path===path && editorsFor(data,path).some(e=>e.text()===g.before))) {
@@ -289,7 +290,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     const remaining = results.length ? ' · '+results.length+'곳 남음' : '';
     const following = replaced?.one && hit ? ' · 다음 '+(current+1)+'번째 ('+hit.line+'줄)' : '';
     const info = replaced ? replaced.count+'곳을 바꿨어요.'+remaining+following : !query.value ? '검색어를 입력하세요.' : !hit ? '일치하는 결과가 없어요.' :
-      (all ? '노트 '+groups.length+'개 · ' : '')+'바꾸기 가능 '+eligible+'건'+(hit.reason ? ' · '+hit.reason+'은 찾기만 가능해요.' : '');
+      (all ? '문서 '+groups.length+'개 · ' : '')+'바꾸기 가능 '+eligible+'건'+(hit.reason ? ' · '+hit.reason+' · 찾기만 가능해요.' : '');
     status.textContent = busy ? '변경 내용을 저장하고 있어요.' : loading ? '본문을 찾고 있어요.' :
       notice || (failed ? failed+'개를 읽지 못했어요. 다시 찾으세요.' : info);
     if ((failed || notice) && !busy && !loading) status.insertAdjacentHTML('beforeend',button('retry','다시 찾기'));
@@ -352,14 +353,15 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   async function choose(index:number) {
     if (busy || pending || !results[index]) return;
     const {group,hit}=results[index], token=++navigation;
-    const valid = () => token===navigation && (!group.id || data.notes.get(group.id)?.path===group.path);
+    const valid = () => token===navigation && (group.date ? data.journals.get(group.date)===group.path : !group.id || data.notes.get(group.id)?.path===group.path);
     if (editor?.path!==group.path) {
       jumping=true;
       try {
         const live = editorsFor(data,group.path)[0]?.text() ?? await data.read(group.path);
         if (!valid() || live===null || sha256(live)!==group.hash) throw Error(stale);
         openingSource.add(group.path);
-        await openNote(group.id);
+        if (group.date) await ctx.open('day',group.date);
+        else await openNote(group.id);
         let target:FindEditor|undefined;
         for (let i=0;i<120 && valid();i++) {
           target = editorsFor(data,group.path).find(e=>e.root.ownerDocument===doc && e.root.getClientRects().length);
@@ -443,7 +445,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     replaced=undefined;
     all=global || !editor;
     expand(all || !options.hidden);
-    query.placeholder = all ? '전체 노트에서 찾기' : '이 화면에서 찾기';
+    query.placeholder = all ? '전체 노트와 일지에서 찾기' : '이 화면에서 찾기';
     limits.clear(); groupLimit=20; notice='';
     refresh(); query.focus(); query.select();
   }

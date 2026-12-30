@@ -1,3 +1,4 @@
+import { formatLength, parseLength } from './length';
 import { showOwnedMenu } from '../../ui/menu';
 import { Menu, setIcon, setTooltip } from "obsidian";
 import { t } from "../i18n";
@@ -75,6 +76,7 @@ export interface RibbonColor {
 
 export interface RibbonNumber {
 	kind: "number";
+	length?: boolean;
 	tooltip: string;
 	label?: string;
 	step?: number;
@@ -434,27 +436,40 @@ export class Ribbon {
 			case "number": {
 				const wrap = parent.createDiv({ cls: "pptx-ribbon-number" });
 				if (item.label) wrap.createSpan({ cls: "pptx-ribbon-number-label", text: item.label });
-				const el = wrap.createEl("input", { type: "number" });
-				el.step = String(item.step ?? 1);
+				const el = wrap.createEl("input", { type: item.length ? "text" : "number" });
+				if (item.length) el.inputMode = "decimal";
+				else el.step = String(item.step ?? 1);
 				if (item.width) el.style.width = item.width;
 				el.setAttribute("aria-label", item.tooltip);
-				setTooltip(el, item.tooltip);
-				const commit = (): void => {
-					const value = Number(el.value);
-					if (Number.isFinite(value)) item.onChange(value);
+				if (item.length) el.setAttribute("aria-description", "기본 단위 cm · 120px처럼 입력할 수도 있어요.");
+				const refresh = () => {
+					const value = item.value();
+					el.value = value === null ? "" : item.length ? formatLength(value) : String(Math.round(value * 10) / 10);
 				};
-				el.addEventListener("change", commit);
+				if (item.length) el.addEventListener("focus", () => el.select());
+				el.addEventListener("change", () => {
+					const value = item.length ? parseLength(el.value) : el.valueAsNumber;
+					if (value !== null && Number.isFinite(value)) item.onChange(value);
+					refresh();
+				});
 				el.addEventListener("keydown", (event) => {
 					if (event.isComposing || event.keyCode === 229) return;
 					event.stopPropagation();
-					if (event.key === "Enter") commit();
+					if (event.key === "Enter") { event.preventDefault(); el.blur(); }
+					if (event.key === "Escape") { event.preventDefault(); refresh(); el.blur(); }
+					if (item.length && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+						event.preventDefault();
+						const current = item.value();
+						const px = current !== null && el.value === formatLength(current) ? current : parseLength(el.value);
+						if (px !== null) {
+							item.onChange(px + (event.key === "ArrowUp" ? 1 : -1));
+							refresh();
+						}
+					}
 				});
 				this.refreshers.push(() => {
 					// Never fight the user's typing: only write while unfocused.
-					if (document.activeElement !== el) {
-						const value = item.value();
-						el.value = value === null ? "" : String(Math.round(value * 10) / 10);
-					}
+					if (el.ownerDocument.activeElement !== el) refresh();
 					el.disabled = item.isEnabled ? !item.isEnabled() : false;
 				});
 				return;

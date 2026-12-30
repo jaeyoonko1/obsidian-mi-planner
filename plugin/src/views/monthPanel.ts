@@ -1,5 +1,8 @@
+import { listContext } from '../actions';
+import { tomorrowKey } from './issueMenu';
 import { issueDueDays } from '../core/today';
 import type { Issue } from '../contract';
+import { JournalSaveFailure } from '../editor/conflictNotice';
 import { journalPath } from '../core/journal/link';
 import type { JournalPreview } from '../core/journal/month';
 import { flushEditor, mountEditor } from '../editor/LineEditor';
@@ -26,6 +29,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
   journals: Map<string, JournalPreview>, issues: Map<string, Issue[]>, focusDate: (date: string) => void,
   select: (date: string) => void) {
   const { host, view, ctx, signal, openDay, report, ribbons } = options;
+  const tasks = listContext(ctx);
   const doc = host.ownerDocument;
   const win = doc.defaultView!;
   let active: DayPanel | undefined;
@@ -76,10 +80,18 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     if (!active) return;
     const { date, list } = active;
     if (!list.querySelector('[data-inline-editor]')) {
+      // Keep keyboard undo in the panel when rescheduling removes the focused row.
+      const focused = doc.activeElement;
+      const row = focused && list.contains(focused) && focused.closest<HTMLElement>('[data-iss]');
       const linked = journals.get(date)?.linked;
       list.innerHTML = (issues.get(date) ?? []).filter(issue => !linked?.has(issue.id))
         .map(issue => task(issue, date)).join('');
       icons(list);
+      if (row) {
+        const key = focused.matches('.ck') ? '.ck' : focused.matches('.tt') ? '.tt' : '[data-inline-field=due]';
+        const next = list.querySelector<HTMLElement>(`[data-iss="${CSS.escape(row.dataset.iss!)}"] ${key}`);
+        (next ?? active.panel).focus({preventScroll:true});
+      }
     }
     position();
   }
@@ -89,7 +101,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     if (!current) return;
     await current.ready;
     if (current !== active || !await flushEditor(current.body)) {
-      throw new Error('일지를 저장하지 못했어요. 날짜 창에서 변경 내용을 확인하세요.');
+      throw new JournalSaveFailure([journalPath(current.date)]);
     }
   }
 
@@ -151,10 +163,13 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     const listen = { signal: controller.signal };
     const list = panel.querySelector<HTMLElement>('.mi-month-list')!;
     const body = panel.querySelector<HTMLElement>('.jr-editor')!;
-    bindIssueList(list, ctx, draw, controller.signal);
+    bindIssueList(list, tasks, draw, controller.signal);
+    list.addEventListener('keydown',event=>{
+      tomorrowKey(event,tasks,view,eventTarget(event,'[data-iss]')?.dataset.iss,flush);
+    },listen);
     const inline = bindInline(panel, ctx, {
       defaults: () => ({ level: 'issue', status: 'todo', planned: date }),
-      create: async values => { await flush(); return ctx.createIssue(values); },
+      create: async values => { await flush(); return tasks.createIssue(values); },
       saved: id => offerUndo(view, ctx, id + ' 저장'),
     }, controller.signal);
     const current: DayPanel = { date, panel, body, list, controller, inline };
