@@ -2185,6 +2185,7 @@ body .mi-root.mi-palette-panel {
   height: var(--mi-h-tag);
   font: inherit;
 }
+.mi-root .mi-inline-editor > [data-quick-preview],
 .mi-root .mi-inline-problem {
   position: absolute;
   inset-block-start: var(--mi-pct-100);
@@ -2582,7 +2583,7 @@ body .mi-root.mi-palette-panel {
   font: 400 calc(var(--jr-u) * 14)/1.5 var(--mi-font);
   letter-spacing: -.006em;
 }
-.mi-root .mi-jr :is(.jr-day, .jr-raw, .jr-strip, .jr-day-tasks, .jr-ribbon, [data-jr-weekend], [data-jr-report])[hidden] { display: none !important; }
+.mi-root .mi-jr :is(.jr-day, .jr-raw, .jr-strip, .jr-day-tasks, .jr-ribbon, [data-jr-weekend], [data-jr-report], [data-jr-scope])[hidden] { display: none !important; }
 /* A hidden sheet keeps its styles, so coming back costs one frame instead of a full restyle. */
 .mi-root .mi-jr .jr-main > .jr-sheet[hidden] {
   position: absolute; inset: var(--jr-header) 0 0; height: auto; visibility: hidden; content-visibility: hidden; pointer-events: none;
@@ -2607,7 +2608,7 @@ body .mi-root.mi-palette-panel {
 .mi-root .mi-jr .jr-right { justify-content: flex-end; min-width: 0; }
 .mi-root .mi-jr .jr-tools { min-width: 0; }
 .mi-root .mi-jr :is(.jr-left, .jr-nav, .jr-seg, .jr-strip, .jr-day-head, .jr-day-tasks) button,
-.mi-root .mi-jr :is([data-jr-more], [data-jr-weekend], [data-jr-report]) {
+.mi-root .mi-jr :is([data-jr-more], [data-jr-weekend], [data-jr-report], [data-jr-scope]) {
   display: grid; place-items: center; flex: none; height: calc(var(--jr-u) * 30); padding: 0; margin: 0; background: none;
   border: 0; border-radius: calc(var(--jr-u) * 7); box-shadow: none; color: var(--mi-text-2); font: inherit; letter-spacing: inherit;
 }
@@ -2615,8 +2616,8 @@ body .mi-root.mi-palette-panel {
 .mi-root .mi-jr :is(.jr-left, .jr-nav, [data-jr-more]) svg:is(.i, .svg-icon) { display: block; width: calc(var(--jr-u) * 17); height: calc(var(--jr-u) * 17); stroke-width: 1.75; }
 .mi-root .mi-jr .jr-nav svg.i { width: calc(var(--jr-u) * 18); height: calc(var(--jr-u) * 18); }
 .mi-root .mi-jr [data-jr-todo][aria-expanded=true] { color: var(--mi-accent); }
-.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report], .jr-strip button):hover { background: var(--mi-hover); }
-.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report]):active { background: var(--mi-press); }
+.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report], [data-jr-scope], .jr-strip button):hover { background: var(--mi-hover); }
+.mi-root .mi-jr :is(.jr-left button, [data-jr-more], .jr-nav button, [data-jr-weekend], [data-jr-report], [data-jr-scope]):active { background: var(--mi-press); }
 .mi-root .mi-jr .jr-seg {
   position: relative; display: grid; grid-template-columns: repeat(3, var(--jr-segment));
   background: color-mix(in srgb, var(--mi-press) 75%, transparent); border-radius: calc(var(--jr-u) * 9); padding: calc(var(--jr-u) * 2);
@@ -2655,13 +2656,14 @@ body .mi-root.mi-palette-panel {
 .mi-root .mi-jr .jr-head h1 span { display: inline-block; white-space: normal; font-weight: 400; color: var(--mi-muted); margin-left: .32em; }
 .mi-root .mi-jr .jr-ctl { gap: calc(var(--jr-u) * 10); }
 .mi-root .mi-jr .jr-nav { gap: 0; }
-.mi-root .mi-jr :is([data-jr-weekend], [data-jr-report], .jr-nav [data-jr-nav=today]) { width: auto; padding: 0 calc(var(--jr-u) * 10); font-weight: 500; white-space: nowrap; }
+.mi-root .mi-jr :is([data-jr-weekend], [data-jr-report], [data-jr-scope], .jr-nav [data-jr-nav=today]) { width: auto; padding: 0 calc(var(--jr-u) * 10); font-weight: 500; white-space: nowrap; }
 .mi-root .mi-jr .jr-strip { position: relative; display: flex; gap: calc(var(--jr-u) * 2); margin-right: calc(var(--jr-u) * 6); }
 .mi-root .mi-jr .jr-strip > i, .mi-root .mi-jr .jr-strip button { width: calc(var(--jr-u) * 38); height: calc(var(--jr-u) * 50); border-radius: calc(var(--jr-u) * 9); }
 .mi-root .mi-jr .jr-strip > i { position: absolute; top: 0; left: 0; background: var(--mi-press); }
 .mi-root .mi-jr .jr-strip button {
   position: relative; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--jr-u) * 1); color: var(--mi-text);
 }
+.mi-root .mi-jr .jr-strip button > * { pointer-events: none; }
 .mi-root .mi-jr .jr-strip small { font-size: calc(var(--jr-u) * 11.5); line-height: calc(var(--jr-u) * 15); color: var(--mi-muted); }
 .mi-root .mi-jr .jr-strip b { font-size: calc(var(--jr-u) * 15); line-height: calc(var(--jr-u) * 20); font-weight: 500; font-variant-numeric: tabular-nums; }
 .mi-root .mi-jr .jr-strip .now b { color: var(--mi-accent); }
@@ -2699,13 +2701,13 @@ body .mi-root.mi-palette-panel {
 .mi-root .mi-jr [data-layout=day] .jr-day-head button:hover { background: var(--mi-hover); }
 .mi-root .mi-jr [data-layout=day] .jr-day-head span { color: var(--mi-muted); margin-left: calc(var(--jr-u) * 8); font-size: calc(var(--jr-u) * 13); font-weight: 400; }
 
-.mi-root .mi-jr .jr-days[data-layout=week] { display: flex; padding: 0 calc(var(--jr-u) * 14) calc(var(--jr-u) * 14); }
+.mi-root .mi-jr .jr-days[data-layout=week] { display: flex; overflow-x: auto; padding: 0 calc(var(--jr-u) * 14) calc(var(--jr-u) * 14); }
 .mi-root .mi-jr [data-layout=week] .jr-day {
-  position: relative; flex: 1 1 0; min-width: max(var(--mi-px-110), calc(var(--jr-u) * 110)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
+  position: relative; flex: 1 1 0; min-width: max(var(--mi-px-140), calc(var(--jr-u) * 140)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
   border-radius: calc(var(--jr-u) * 14); font-size: calc(var(--jr-u) * 13.5);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day.selected {
-  flex-grow: 1.08; font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
+  flex-grow: 1.08; min-width: max(var(--mi-px-152), calc(var(--jr-u) * 152)); font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day:not(.selected):hover { background: color-mix(in srgb, var(--mi-hover) 45%, transparent); }
 .mi-root .mi-jr [data-layout=week] .jr-day:not([hidden], .selected) + .jr-day:not(.selected)::before {
@@ -2779,10 +2781,13 @@ body .mi-root.mi-palette-panel {
   .mi-root .mi-jr .jr-top { --jr-segment: calc(var(--jr-u) * 36); }
   .mi-root .mi-jr :is(.jr-left button, [data-jr-more]) { width: calc(var(--jr-u) * 26); }
 }
+.mi-root .mi-jr [data-jr-scope] { grid-auto-flow: column; gap: var(--mi-px-4); color: var(--mi-muted); }
+.mi-root .mi-jr [data-layout=week] .mi-unit { white-space: nowrap; }
+.mi-root .mi-jr .jr-strip button.drop-in,
 .mi-root .mi-jr .jr-day.drop-in { background: var(--mi-hover); border-radius: calc(var(--jr-u) * 12); box-shadow: inset 0 0 0 1.5px var(--mi-accent); }
 
 @container jr-main (width < calc(600em / 14)) {
-  .mi-root .mi-jr [data-jr-report] { display: none; }
+  .mi-root .mi-jr :is([data-jr-report], [data-jr-scope]) { display: none; }
 }
 
 .mi-root dialog.mi-week-report.mi-structure-dialog { width: min(var(--mi-vw-92), var(--mi-px-440)); }
@@ -2865,7 +2870,7 @@ body .mi-root.mi-palette-panel {
   overflow-wrap: anywhere;
 }
 .mi-root .kb-count { font-variant-numeric: tabular-nums; }
-.mi-root .kb-count.warn { color: var(--mi-warning-fg); }
+.mi-root .kb-count .warn { color: var(--mi-warning-fg); }
 .mi-root [data-kb-head]::before {
   content: "";
   width: var(--mi-px-7);
@@ -3317,7 +3322,7 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
   margin: 0 0 calc(var(--jr-u) * 13);
   border-radius: calc(var(--jr-u) * 8);
   background: var(--mi-active);
-  color: var(--mi-muted);
+  color: var(--mi-meta-fg);
 }
 .mi-root #side #lbody .find:hover { background-color: var(--mi-press) !important; }
 .mi-root #side .find kbd {
@@ -4986,7 +4991,7 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 .mi-root .mi-page-menu button:disabled { color: var(--mi-dim); cursor: default; }
 .mi-root .mi-page-menu button.red { color: var(--mi-error-fg); }
 .mi-root .mi-page-menu .i { color: var(--mi-muted); }
-.mi-root input.mi-page-rename { position: fixed; inset: auto; margin: 0; min-width: var(--mi-px-110); height: var(--mi-h-md); }
+.mi-root input.mi-page-rename { border: none; box-shadow: none !important; background: var(--mi-bg-input); color: var(--mi-text); border-radius: var(--mi-r-ctl); position: fixed; inset: auto; margin: 0; min-width: var(--mi-px-110); height: var(--mi-h-md); }
 .mi-root dialog.mi-page-dialog { width: var(--mi-px-640); }
 .mi-root .page-options { display: flex; gap: var(--mi-px-4); flex-wrap: wrap; }
 .mi-root .page-options button[aria-pressed=true],
@@ -6227,6 +6232,17 @@ div.mi-switch-view {
 .mi-root .mi-structure .st { contain: strict; overflow-anchor: none; }
 .mi-root .mi-structure .str { contain: layout paint style; }
 
+.mi-root .mi-structure [data-structure-help] { display: none; }
+.mi-root .mi-structure .str .mi-structure-inline-fields { flex-shrink: 0; }
+@media (max-height: 720px), (max-width: 1060px) {
+  .mi-root .mi-structure [data-structure-help] { display: inline-flex; }
+  .mi-root .mi-structure:not(.mi-show-keys):has([data-structure-inline]:not([hidden])) > .hint { display: none; }
+  .mi-root .mi-structure [data-structure-toolbar] > :is(.tb,.vh) {
+    padding-block: var(--mi-px-3);
+    min-height: var(--mi-h-md);
+  }
+}
+
 .mi-root .mi-toc-layout { display: flex; align-items: flex-start; min-width: 0; }
 .mi-root .mi-toc-layout > :is(.col-stack,.le) { flex: 1; min-width: 0; }
 .mi-root .mi-toc-layout > [hidden] + .mi-toc-rail,
@@ -6891,7 +6907,7 @@ body > .mi-root.mi-notices:has(.mi-undo-toast) { z-index: max(var(--layer-notice
 }
 
 /* Preserve the layout slot and keyboard target while the accessory is hidden. */
-.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip, .str button.tw.open,
+.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip,
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
 }
@@ -7021,6 +7037,10 @@ body.mi-motion-off :is(.mi-root.mi-shelf, .mi-root.mi-find, .mi-root.mi-palette-
   background-color: var(--mi-bg-elev, var(--background-primary)) !important;
 }
 
+body.theme-light .mi-root :is(.jr-list .today-mark.star, .mi-jr .jr-day-tasks .jr-star, .mstar, .mk.star) {
+  color: color-mix(in srgb, var(--mi-orange), var(--mi-text) 46%);
+}
+
 /* The container owns the ring when a field is part of a composite control. */
 .mi-root :is(.srch, .cell.act, .find-head, .pq) input:focus,
 .mi-root .mi-editor .note-table:focus-within:has(td:focus, .note-excel-field:focus) {
@@ -7066,6 +7086,7 @@ body.mi-motion-off :is(.mi-root.mi-shelf, .mi-root.mi-find, .mi-root.mi-palette-
 .mi-root [data-empty-product] [data-choices]:not([hidden]) {
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
   gap: var(--mi-px-8);
 }
 .mi-root .mi-plan-empty:has(.mi-empty-action) { padding: 0; }
@@ -7173,3 +7194,17 @@ body .mi-root :is(.toast, .eval-toast, .notice) button {
 .mi-root .mi-jr .jr-list-head h2 { font-size: var(--mi-jr-heading); }
 .mi-root .mi-jr [data-layout=day] .jr-day.selected { font-size: var(--mi-jr-lead); }
 @container jr (min-width: 720px) { .mi-root .mi-jr .jr-head h1 { font-size: var(--mi-jr-date); } }
+
+dialog.mi-root.mi-sample-confirm:not([open]) { display: none; }
+dialog.mi-root.mi-sample-confirm[open] {
+  display: block; position: fixed; flex: none; width: fit-content; height: fit-content; min-height: 0; margin: auto; padding: var(--mi-px-20);
+  border-radius: var(--mi-r-ctl); border: var(--mi-px-1) solid var(--mi-line);
+  background: var(--mi-bg-elev); color: var(--mi-text);
+}
+.mi-sample-confirm .mf { display: flex; justify-content: flex-end; gap: var(--mi-px-8); }
+
+.mi-root .mi-start-hint {
+  display: flex; align-items: center; gap: var(--mi-px-8); padding: var(--mi-px-8) var(--mi-px-12);
+  background: var(--mi-bg-side); border-bottom: var(--mi-px-1) solid var(--mi-line); font-size: var(--mi-t-sm);
+}
+.mi-root .mi-start-hint [role=status] { flex: 1; }
