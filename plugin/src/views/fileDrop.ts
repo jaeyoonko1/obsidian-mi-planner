@@ -27,7 +27,7 @@ export function showFileDrop(host:HTMLElement, ctx:Context, transfer:DataTransfe
   const results:DropResult[] = [];
   let copying = false;
   const dialog = showDialog(host,'파일 넣기',body,async (form,submitter)=>{
-    copying = submitter===copy;
+    copying = submitter!==move;
     for (const button of form.querySelectorAll('button')) button.disabled = true;
     status.hidden = false;
     let anchor = target, position = zone;
@@ -45,16 +45,16 @@ export function showFileDrop(host:HTMLElement, ctx:Context, transfer:DataTransfe
         ctx.notify(file.name+'을 넣지 못했어요. '+reason);
       }
     }
-  },'옮기기');
+  },'복사하기');
   dialog.classList.add('mi-ppt-drop','mi-file-drop');
   const status = dialog.querySelector<HTMLElement>('[role=status]')!;
-  const move = dialog.querySelector<HTMLButtonElement>('[type=submit]')!;
-  const copy = host.ownerDocument.createElement('button');
-  copy.type = 'submit';
-  copy.className = 'btn';
-  copy.textContent = '복사하기';
-  move.before(copy);
-  move.focus();
+  const copy = dialog.querySelector<HTMLButtonElement>('[type=submit]')!;
+  const move = host.ownerDocument.createElement('button');
+  move.type = 'submit';
+  move.className = 'btn';
+  move.textContent = '옮기기';
+  copy.before(move);
+  copy.focus();
   dialog.addEventListener('keydown',event=>{
     if (event.isComposing || event.keyCode===229) {
       event.stopPropagation();

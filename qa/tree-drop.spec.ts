@@ -58,7 +58,7 @@ test('WP-62 M · 탐색기 파일 하위 복사, 이름 충돌, 사이 이동과
           bubbles:true,cancelable:true,dataTransfer,clientY:rect.top+rect.height*fraction,
         }));
       },{name,fraction});
-      await expect(dialog.getByRole('button',{name:'옮기기'})).toBeFocused();
+      await expect(dialog.getByRole('button',{name:'복사하기'})).toBeFocused();
       await expect(dialog).toContainText(name);
     }
     await drop(html,.5);
@@ -70,7 +70,7 @@ test('WP-62 M · 탐색기 파일 하위 복사, 이름 충돌, 사이 이동과
       },theme);
       await page.screenshot({path:join(screens,'tree-drop-'+theme+'.png')});
     }
-    await dialog.getByRole('button',{name:'복사하기'}).click();
+    await page.keyboard.press('Enter');
     const child = root+'/가/'+html;
     await expect(row(child)).toBeFocused();
     expect(await readFile(join(vault,child))).toEqual(htmlBytes);
@@ -82,7 +82,7 @@ test('WP-62 M · 탐색기 파일 하위 복사, 이름 충돌, 사이 이동과
 
     await drop(ppt,.9);
     await expect(dialog).toContainText('‹가› 다음에 넣어요.');
-    await page.keyboard.press('Enter');
+    await dialog.getByRole('button',{name:'옮기기'}).click();
     const moved = root+'/발표 (2).pptx';
     await expect(row(moved)).toBeFocused();
     await expect.poll(()=>nav.locator('[data-node]').evaluateAll((rows,root)=>rows

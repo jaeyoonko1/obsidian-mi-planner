@@ -81,7 +81,7 @@ test('WP65 settings stop MI motion immediately and restore it without restart', 
   });
 });
 
-for (const theme of ['dark', 'light']) test('WP65 completed setup asks once · ' + theme, async ({}, info) => {
+for (const theme of ['dark', 'light']) test('WP65 completed setup opens without a motion prompt · ' + theme, async ({}, info) => {
   await desktop(info, async (page, vault) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const file = join(vault, '.obsidian/plugins/mi-planner/data.json');
@@ -96,19 +96,10 @@ for (const theme of ['dark', 'light']) test('WP65 completed setup asks once · '
     await writeFile(file, JSON.stringify(prefs));
     await plugin(true);
     const question = page.locator('.mi-motion-question');
-    await expect(question).toBeVisible();
-    await expect(page.locator('form.mi-welcome')).toHaveCount(0);
-    await journal(page).locator('.jr-day.selected .le').first().focus();
-    await page.screenshot({ path: join(repo, 'qa/screens/WP-65', 'motion-' + theme + '.png'), scale: 'css' });
-    const enabled = theme === 'light';
-    await question.getByRole('button', { name: enabled ? '사용' : '끄기' }).click();
-    await expect(question).toHaveCount(0);
-    expect(JSON.parse(await readFile(file, 'utf8')).advancedMotion).toBe(enabled);
-    await plugin(false);
-    await expect(page.locator('body')).not.toHaveClass(/mi-motion-off/);
-    await plugin(true);
     await expect(journal(page).locator('.jr-day.selected .le').first()).toBeVisible();
     await expect(question).toHaveCount(0);
-    expect(await page.evaluate(() => document.body.classList.contains('mi-motion-off'))).toBe(!enabled);
+    await expect(page.locator('form.mi-welcome')).toHaveCount(0);
+    expect(JSON.parse(await readFile(file, 'utf8')).advancedMotion).toBeUndefined();
+    await expect(page.locator('body')).not.toHaveClass(/mi-motion-off/);
   }, theme);
 });

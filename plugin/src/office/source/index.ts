@@ -2,6 +2,7 @@ import type { FileSystemAdapter, TFile, Vault } from 'obsidian';
 import { readFileSync } from 'node:fs';
 import { backupPath } from '../../data/backup';
 import { createHash } from 'node:crypto';
+import { EncryptedZip, openZip } from '../ooxml/zip';
 import { isZip } from './signature';
 
 export interface OfficePolicy { edit: boolean; copy: boolean; export: boolean; cache: boolean }
@@ -22,9 +23,18 @@ export class BrokenDocument extends Error {
   constructor() { super('파일이 깨졌어요. 원본을 다시 복사하세요.'); }
 }
 
+export class UnknownDocument extends Error {
+  constructor() { super('문서가 보호되었거나 파일이 손상됐을 수 있어요. PowerPoint에서 열어 권한을 확인하고 원본을 다시 복사하세요.'); }
+}
+
 function containerError(head: Uint8Array) {
-  return [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((byte,i) => head[i] === byte)
-    ? new ProtectedDocument() : new BrokenDocument();
+  if (![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((byte,i) => head[i] === byte)) {
+    return head.length < 30 || isZip(head) ? new BrokenDocument() : new UnknownDocument();
+  }
+  // A compound file may be an older unencrypted presentation. Check the Office stream names.
+  const bytes = Buffer.from(head.buffer, head.byteOffset, head.byteLength);
+  return bytes.includes('EncryptionInfo\0', 512, 'utf16le') && bytes.includes('EncryptedPackage\0', 512, 'utf16le')
+    ? new ProtectedDocument() : new UnknownDocument();
 }
 
 const providers = new Map<string,OfficeSource>();
@@ -35,7 +45,7 @@ export function registerOfficeSource(source: OfficeSource): () => void {
 }
 
 export function resolveOfficeSource(file: OfficeFileRef, head: Uint8Array, fallback: OfficeSource): OfficeSource {
-  for (const source of providers.values()) if (source.matches(file,head.slice())) return source;
+  for (const source of providers.values()) if (source.matches(file,head.slice(0,512))) return source;
   if (fallback.matches(file,head)) return fallback;
   throw containerError(head);
 }
@@ -94,8 +104,16 @@ function createVaultSource(vault: Vault, initial?: Uint8Array): OfficeSource {
       const bytes = initial ?? await read(vault,file);
       initial = undefined;
       if (!this.matches(file,bytes)) throw containerError(bytes);
-      // Bit zero in the ZIP local header's general purpose flags marks an encrypted entry.
-      if (bytes[6] & 1) throw new ProtectedDocument();
+      if (bytes.length < 30) throw new BrokenDocument();
+      // Never trust a flag in an unverified local header. Normal decks are parsed only once.
+      if (bytes[6] & 1) {
+        try { openZip(bytes); }
+        catch (error) {
+          if (error instanceof EncryptedZip) throw new ProtectedDocument();
+          if (!(error instanceof Error) || !error.message.startsWith('ZIP ')) throw error;
+        }
+        throw new BrokenDocument();
+      }
       return { bytes, policy:{edit:true,copy:true,export:true,cache:true}, revision:revisionOf(bytes) };
     },
     async save(file,bytes,revision) {
@@ -138,7 +156,7 @@ export function fileRef(file: TFile): OfficeFileRef {
 export async function openOffice(vault: Vault, file: OfficeFileRef) {
   const raw = await read(vault,file);
   const fallback = createVaultSource(vault,raw);
-  const source = resolveOfficeSource(file,raw.slice(0,512),fallback);
+  const source = resolveOfficeSource(file,raw,fallback);
   const opened = await source.open(file);
   if (!isZip(opened.bytes) || typeof opened.revision !== 'string' || !opened.revision) throw new ProtectedDocument();
   const policy = Object.freeze({

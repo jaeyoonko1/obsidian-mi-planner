@@ -1,9 +1,11 @@
+import { lstat, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { App } from 'obsidian';
 import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from '../contract';
 import { draftPath } from './drafts';
-import { backupPath } from './backup';
+import { backupPath, BackupWindow } from './backup';
 import { inNoteTree } from '../core/noteTree';
 import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
@@ -48,6 +50,7 @@ function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistorySc
 }
 // The adapter has no create-if-absent primitive. Serialize state creation across views of the same vault.
 const stateWrites = new WeakMap<App['vault']['adapter'], Promise<void>>();
+export const SAMPLE_CLEANUP = '예시 데이터 치우기';
 const HISTORY_LIMIT = 50;
 const RECOVERY_PATH = 'MI/.mi/recovery.json';
 
@@ -58,6 +61,7 @@ function hidden(path: string): boolean {
 const bare = <T extends string | null>(text: T) => (text?.startsWith('\ufeff') ? text.slice(1) : text) as T;
 
 export class Store {
+  private readonly typing = new BackupWindow();
   private queue = Promise.resolve();
   flushPresentations?: (path:string) => Promise<void>;
   private readonly past: HistoryEntry[] = [];
@@ -84,6 +88,22 @@ export class Store {
     }
     const file = this.app.vault.getFileByPath(path);
     return file ? this.app.vault.read(file) : null;
+  }
+
+  trashEmptySampleFolder(path:string):Promise<boolean> {
+    return this.enqueue(async () => {
+      assertVaultPath(path);
+      const {vault} = this.app;
+      const folder = vault.getFolderByPath(path);
+      if (!folder || folder.children.length || !('getBasePath' in vault.adapter) ||
+          typeof vault.adapter.getBasePath !== 'function') return false;
+      // Obsidian's children list omits hidden files. Never trash a nonempty directory or a link.
+      const disk = join(vault.adapter.getBasePath(),path);
+      if (!(await lstat(disk)).isDirectory() || (await readdir(disk)).length ||
+          folder.children.length || vault.getFolderByPath(path)!==folder) return false;
+      await vault.trash(folder,false);
+      return !await vault.adapter.exists(path);
+    });
   }
 
   trashUnchangedAttachment(path: string, expectedHash: string): Promise<boolean> {
@@ -239,6 +259,7 @@ export class Store {
   }
 
   async backup(path: string, text: string, _id: string): Promise<void> {
+    this.typing.clear(path);
     const backup = backupPath(path, folder => !!this.app.vault.getAbstractFileByPath?.(folder) || !!this.app.vault.getFileByPath(folder + '/' + path));
     await this.replace(backup, null, text);
   }
@@ -324,6 +345,13 @@ export class Store {
           }
           for (const child of contents.folders) await check(child);
         }
+        // Archive before the final tree check so a file added during backup cannot be trashed unseen.
+        for (const file of files) {
+          if (!file.endsWith('.md') || (file !== path && !file.startsWith(path + '/'))) continue;
+          const text = await this.read(file);
+          if (text === null) throw new Conflict(file,null,null);
+          await this.backup(file,text,randomUUID());
+        }
         if ('children' in entry) await check(path);
         else expected.delete(path);
         if (expected.size || entry.path !== path || !vault.getAbstractFileByPath(path)) {
@@ -352,12 +380,26 @@ export class Store {
     await this.recordRecovery(id, { label, writes });
     const snapshots = await Promise.all(writes.map(async write => {
       const before = await this.read(write.path);
-      if (write.expected !== undefined) assertCurrent(write.path, write.expected, before);
+      if (write.expected !== undefined) {
+        try { assertCurrent(write.path, write.expected, before); }
+        catch (error) {
+          if (error instanceof Conflict && before !== null) await this.backup(write.path,before,id);
+          throw error;
+        }
+      }
       return before;
     }));
+    const typing = writes.length === 1 && !trash && !moves && (label === '노트 편집' || label === '일지 편집')
+      && 'text' in writes[0] && writes[0].expected !== null;
+    let archived = false;
     for (const [index, write] of writes.entries()) {
       const before = snapshots[index];
-      if (before !== null) await this.backup(write.path, before, id);
+      // An untouched sample file ships with the plugin, so an archive copy would only be clutter.
+      if (label === SAMPLE_CLEANUP) continue;
+      if (before !== null && (!typing || this.typing.shouldSave(write.path,before))) {
+        await this.backup(write.path,before,id);
+        archived = true;
+      }
     }
     await this.recordRecovery(id, { label, writes, before: snapshots });
     const changes: Change[] = [];
@@ -370,9 +412,12 @@ export class Store {
       }
       await trash?.();
     } catch (error) {
-      await this.rollback(changes, error);
+      await this.rollback(changes,error);
+      if (error instanceof Conflict && error.actual !== null) await this.backup(error.path,error.actual,id);
       throw error;
     }
+    if (typing && changes.length && changes[0].after !== null)
+      this.typing.saved(changes[0].path,changes[0].after,archived);
     if (trash) this.future.length = 0;
     else if (changes.length || moves?.length) {
       this.past.push({ label, changes, moves, listAction: detail?.listAction });

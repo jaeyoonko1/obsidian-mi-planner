@@ -183,3 +183,156 @@ body.mi-motion-off :is(.mi-root.mi-shelf, .mi-root.mi-find, .mi-root.mi-palette-
   backdrop-filter: none !important;
   background-color: var(--mi-bg-elev, var(--background-primary)) !important;
 }
+
+/* The container owns the ring when a field is part of a composite control. */
+.mi-root :is(.srch, .cell.act, .find-head, .pq) input:focus,
+.mi-root .mi-editor .note-table:focus-within:has(td:focus, .note-excel-field:focus) {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+.mi-root :is(.srch, .cell.act, .find-head, .pq):has(input:focus) {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent);
+  border-radius: var(--mi-r-ctl);
+}
+.mi-root.mi-find .find-head:has(input:focus) { border-radius: inherit; }
+.mi-root .mi-plan .cell.act:has([data-edit][aria-invalid=true]) {
+  box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-red);
+}
+.mi-root :is(.find-row input, input[type=search], .note-excel-field):focus-visible {
+  box-shadow: none !important;
+}
+.mi-root .mi-editor .note-excel-grid td:focus,
+.mi-root .mi-editor .note-excel-field:focus {
+  outline: var(--mi-px-2) solid var(--mi-accent) !important;
+  outline-offset: calc(-1 * var(--mi-px-2)) !important;
+}
+
+.mi-root .mi-empty-action:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mi-px-10);
+  padding: var(--mi-px-22) var(--mi-px-12);
+  color: var(--mi-meta-fg);
+  font-size: var(--mi-t-sm);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.mi-root .mi-empty-action > .btn {
+  color: var(--mi-link-fg);
+  background: var(--mi-bg-input);
+  font-weight: var(--mi-w-medium);
+}
+.mi-root [data-empty-product] { text-align: center; }
+.mi-root [data-empty-product] [data-choices]:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  gap: var(--mi-px-8);
+}
+.mi-root .mi-plan-empty:has(.mi-empty-action) { padding: 0; }
+.mi-root #side [data-empty-notes] .mi-empty-action { padding-block: var(--mi-px-10); }
+.mi-root .mi-welcome button { font-size: var(--mi-t-sm); }
+.mi-root.mi-status .dot[data-saved=false] { background: var(--mi-warning-fg); }
+.status-bar:has(.mi-status [data-words]:not([hidden])) .plugin-word-count { display: none; }
+.mi-root.mi-status [data-words] { white-space: nowrap; color: var(--mi-meta-fg); }
+
+body .mi-overlay > .modal,
+body .mi-root dialog:not(.mi-icon-picker),
+body dialog.mi-root.mi-product-dialog .mod {
+  background: var(--mi-bg-elev);
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-surface);
+  box-shadow: var(--mi-shadow);
+  color: var(--mi-text);
+}
+body .mi-overlay .modal-title,
+body .mi-root dialog :is(h2, .mh h2), body dialog.mi-root .mh h2 {
+  font: var(--mi-w-bold) var(--mi-t-lg)/1.4 var(--mi-font-d);
+  letter-spacing: var(--mi-tracking-lg);
+}
+body .mi-overlay > .modal {
+  padding: var(--mi-px-18);
+  font: var(--mi-w-regular) var(--mi-t-md)/1.5 var(--mi-font);
+}
+body .mi-new-note > .modal { width: min(var(--mi-px-440),var(--mi-vw-92)); }
+.mi-overlay .mf {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--mi-px-8);
+  padding-top: var(--mi-px-14);
+}
+.mi-overlay .mf button {
+  font: inherit;
+  height: var(--mi-h-md);
+  border-radius: var(--mi-r-ctl);
+  box-shadow: none;
+}
+.mi-overlay .mf button.mod-cta { background: var(--mi-primary-bg); color: var(--mi-on-accent); }
+body .mi-overlay form input[type=text], body .mi-root dialog :is(input[type=text],input[data-name],input[data-wip],select) {
+  padding-inline: var(--mi-px-8);
+  background: var(--mi-bg-input);
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-ctl);
+  color: var(--mi-text);
+  box-shadow: none;
+}
+.mi-new-note form input, .mi-shortcut-help input[type=search] {
+  width: var(--mi-pct-100);
+  height: var(--mi-row);
+  border-radius: var(--mi-r-ctl);
+  background: var(--mi-bg-input);
+  font: inherit;
+}
+.mi-shortcut-help input[type=search] { position: sticky; top: 0; z-index: 1; }
+.mi-shortcut-help h3 { font-size: var(--mi-t-md); margin-block: var(--mi-px-14) var(--mi-px-4); }
+.mi-shortcut-help ul { list-style: none; padding: 0; margin: 0; }
+.mi-shortcut-help li { padding-block: var(--mi-px-5); border-bottom: var(--mi-px-1) solid var(--mi-line); }
+.mi-shortcut-help [hidden] { display: none !important; }
+body .mi-root .toast, body .mi-notices > .notice, body .mi-root .eval-toast[role=status] {
+  padding: var(--mi-px-9) var(--mi-px-14);
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-surface);
+  color: var(--mi-text);
+  background: var(--mi-bg-elev);
+  box-shadow: var(--mi-shadow);
+  font: var(--mi-w-regular) var(--mi-t-md)/1.5 var(--mi-font);
+}
+body .mi-root :is(.toast, .eval-toast, .notice) button {
+  font: inherit;
+  font-weight: var(--mi-w-bold);
+  background: transparent;
+  box-shadow: none;
+  color: var(--mi-link-fg);
+  height: auto;
+  white-space: nowrap;
+}
+
+/* Keep the values beside the title on wide displays without changing virtual row strides. */
+.mi-root .view:has(> #tl2) {
+  width: var(--mi-pct-100);
+  max-width: calc(var(--mi-px-780) * 2);
+  margin-inline: auto;
+}
+.mi-root :is(.ir .tt, .str .nm, .grr .cell, .mi-issues tbody, .kb-card) {
+  font-size: var(--mi-t-md);
+}
+.mi-root .mi-jr {
+  --mi-jr-caption: max(var(--mi-px-12), calc(var(--jr-u) * 12.5));
+  --mi-jr-body: calc(var(--jr-u) * 14);
+  --mi-jr-lead: calc(var(--jr-u) * 16);
+  --mi-jr-heading: calc(var(--jr-u) * 20);
+  --mi-jr-date: calc(var(--jr-u) * 28);
+}
+.mi-root .mi-jr :is(.jr-list-head, .jr-list) { --mi-today-small: var(--mi-jr-caption); }
+.mi-root .mi-jr :is(.jr-strip small, .jr-list .today-section, .jr-day-head span, .today-mark.star, .jr-star, .jr-ribbon kbd, .jr-strip .meta),
+.mi-root .mi-jr [data-layout=day] .jr-day-head span { font-size: var(--mi-jr-caption); }
+.mi-root .mi-jr .jr-strip b, .mi-root .mi-jr [data-layout=week] .jr-day,
+.mi-root .mi-jr .mog .ls { font-size: var(--mi-jr-body); }
+.mi-root .mi-jr [data-layout=week] .jr-day-head b { font-size: var(--mi-jr-heading); }
+.mi-root .mi-jr .mog :is(.wd,.hd) { font-size: var(--mi-jr-caption); }
+.mi-root .mi-jr .mog [data-day-open] { font-size: var(--mi-jr-lead); }
+.mi-root .mi-jr .jr-list-head h2 { font-size: var(--mi-jr-heading); }
+.mi-root .mi-jr [data-layout=day] .jr-day.selected { font-size: var(--mi-jr-lead); }
+@container jr (min-width: 720px) { .mi-root .mi-jr .jr-head h1 { font-size: var(--mi-jr-date); } }

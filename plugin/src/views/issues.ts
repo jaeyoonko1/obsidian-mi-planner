@@ -14,10 +14,10 @@ import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { eventTarget, icons, inspect, viewRoot } from './today';
 
 const columns: readonly { field: Sort['field'] | 'labels'; name: string }[] = [
-  { field: 'key', name: '키' }, { field: 'title', name: '제목' }, { field: 'status', name: '상태' },
+  { field: 'key', name: '키' }, { field: 'title', name: '제목' }, { field: 'status', name: '상태' }, { field: 'due', name: '납기' },
   { field: 'assignee', name: '담당자' }, { field: 'requester', name: '요청자' },
   { field: 'priority', name: '우선순위' }, { field: 'mark', name: '표시' }, { field: 'labels', name: '라벨' },
-  { field: 'project', name: '프로젝트' }, { field: 'product', name: '제품' }, { field: 'due', name: '납기' },
+  { field: 'project', name: '프로젝트' }, { field: 'product', name: '제품' },
   { field: 'created', name: '생성' }, { field: 'updated', name: '수정' },
 ];
 const columnCount = columns.length + 1;
@@ -121,6 +121,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
   let renderFrame = 0;
   let loadFrame = 0;
   let focusId = '';
+  let anchor = '';
   let bulk: BulkSession | null = null;
   let bulkComposing = false;
   let outsideMarkup = '';
@@ -155,7 +156,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
           </tr></thead>
           <tbody></tbody>
         </table>
-        <div class="empty mi-issues-empty" hidden><span></span><button type="button" class="btn" data-issues="reset">조건 해제</button>
+        <div class="empty mi-empty-action mi-issues-empty" hidden><span></span><button type="button" class="btn" data-issues="reset">조건 해제</button>
           <button type="button" class="btn" data-issues="add">이슈 추가</button></div>
       </div>
       <div class="mi-issues-add">${addRow('이슈 만들기', {})}</div>
@@ -210,7 +211,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
       refError = '';
       query = next;
       if (different) {
-        selected.clear();
+        selected.clear(); anchor = '';
         focusId = '';
         form.reset();
       }
@@ -254,6 +255,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
       <td><button type="button" class="mi-issues-key" data-issue-detail="${esc(issue.id)}">${esc(issue.id)}</button></td>
       <td>${editCell(issue, 'title')}</td>
       <td>${editCell(issue, 'status')}</td>
+      <td>${editCell(issue, 'due')}</td>
       <td>${editCell(issue, 'assignee', issue.assignee || '—')}</td>
       <td>${cell(issue.requester)}</td>
       <td>${editCell(issue, 'priority')}</td>
@@ -261,7 +263,6 @@ export const renderIssues: Render = (host, ctx, ref) => {
       <td>${cell((issue.labels ?? []).join(', '))}</td>
       <td>${cell(projectName || projectId, [projectName, projectId].filter(Boolean).join(' · '))}</td>
       <td>${cell(step?.productName || step?.productId || '', step ? `${step.productName} · ${step.productId}` : '')}</td>
-      <td>${editCell(issue, 'due')}</td>
       <td>${instant(issue.created)}</td><td>${instant(issue.updated)}</td>
     </tr>`;
   }
@@ -340,6 +341,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     empty.hidden = !evaluable || !!results.length;
     empty.querySelector('span')!.textContent = rows.length ? '조건에 맞는 이슈가 없어요.' : '첫 이슈를 추가하세요.';
     empty.querySelector<HTMLButtonElement>('[data-issues=reset]')!.hidden = !query.where;
+    empty.querySelector<HTMLButtonElement>('[data-issues=add]')!.hidden = !!query.where;
     paintHead();
     paintSelection();
     if (resetScroll) scroll.scrollTop = 0;
@@ -439,7 +441,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     bulkComposing = false;
     dialog.close();
     if (saved) {
-      selected.clear();
+      selected.clear(); anchor = '';
       form.reset();
     }
     paintSelection();
@@ -497,7 +499,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
       case 'reset': filterEl.querySelector<HTMLButtonElement>('[data-if=reset]')?.click(); return;
       case 'add': inline.focusAdd(); return;
       case 'dismiss-outside': outside = []; outsideMessage.hidden = true; scroll.focus(); return;
-      case 'deselect': selected.clear(); paintSelection(); all.focus(); return;
+      case 'deselect': selected.clear(); anchor = ''; paintSelection(); all.focus(); return;
       case 'bulk': void openBulk(); return;
     }
     const field = eventTarget(event, 'button[data-issue-sort]')?.dataset.issueSort as Sort['field'] | undefined;
@@ -511,10 +513,30 @@ export const renderIssues: Render = (host, ctx, ref) => {
     const issue = id && ctx.data.issues.get(id);
     if (issue) inspect(ctx, issue);
   }, { signal });
+  body.addEventListener('click', event => {
+    if (!canSelect() || bulk || eventTarget(event, '[data-inline-editor]')) return;
+    const id = eventTarget(event, 'tr[data-issue]')?.dataset.issue;
+    if (!id) return;
+    const checkbox = eventTarget(event, '[data-issue-pick]');
+    if (!checkbox && !(event.ctrlKey || event.metaKey || event.shiftKey)) return;
+    const start = results.findIndex(row => row.issue.id === anchor);
+    if (event.shiftKey && start >= 0) {
+      const end = results.findIndex(row => row.issue.id === id);
+      if (end < 0) return;
+      for (const row of results.slice(Math.min(start,end), Math.max(start,end) + 1)) selected.add(row.issue.id);
+    } else {
+      anchor = id;
+      if (checkbox) return; // Native change also handles keyboard toggles.
+      if (selected.has(id)) selected.delete(id);
+      else selected.add(id);
+    }
+    event.stopPropagation();
+    paintSelection();
+  }, { signal });
   view.addEventListener('change', event => {
     if (!canSelect() || bulk) return;
     if (event.target === all) {
-      selected.clear();
+      selected.clear(); anchor = '';
       if (all.checked) for (const { issue } of results) selected.add(issue.id);
     } else {
       const checkbox = eventTarget(event, 'input[data-issue-pick]') as HTMLInputElement | null;

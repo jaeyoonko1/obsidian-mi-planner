@@ -115,7 +115,7 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
     await card('없음.pptx').click();
     await expect(page.locator('.notice').filter({hasText:'프레젠테이션을 찾지 못했어요'})).toBeVisible();
     await card('보호.pptx').click();
-    await expect(page.locator('.pptx-view:visible .pptx-error-title')).toContainText('보호된 문서');
+    await expect(page.locator('.pptx-view:visible .pptx-error')).toContainText(/보호.*손상/);
     await close();
     expect(await read()).toBe(header+body);
     for (const [prefix,folder] of [['[[','A'],['![[','B']]) {

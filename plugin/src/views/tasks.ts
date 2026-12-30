@@ -1,3 +1,4 @@
+import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
 import { listContext } from '../actions';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
@@ -5,7 +6,7 @@ import type { Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
 import { todayCounts, todaySummary } from '../core/today';
 import { splitDocument } from '../core/journal/link';
-import { bindIssueList, dueOrder, empty, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
+import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
 import { addRow, bindInline, newIssueFill } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 
@@ -44,7 +45,8 @@ export const renderTasks: Render = (host, owner) => {
   let preview: HTMLElement | null = null;
   view.innerHTML = `<div class="vh"><h1>할 일</h1><span class="sub"></span><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할 일<kbd>N</kbd></button></div>
     <div class="tb"><div class="seg" id="fseg"></div><span class="sp"></span><label class="srch">${icon('search')}<input id="tq" type="search" placeholder="제목·번호·요청자·Step" aria-label="할 일 찾기"></label></div>
-    <div class="pscroll" id="tl2" tabindex="0" aria-label="할 일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>${addRow('이슈 추가')}`;
+    ${addRow('이슈 추가')}
+    <div class="pscroll" id="tl2" tabindex="0" aria-label="할 일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>`;
   icons(view);
   const box = view.querySelector<HTMLElement>('#tl2')!;
   const fill = newIssueFill(box, signal);
@@ -54,7 +56,13 @@ export const renderTasks: Render = (host, owner) => {
   let scrollTop = position?.top ?? 0;
   const rowHeight = () => parseFloat(getComputedStyle(box).getPropertyValue('--mi-row')) || 30;
   const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
-  const quick = () => ctx.open('today', 'quick-add');
+  const entry = view.querySelector<HTMLElement>('[data-inline-add]')!;
+  entry.hidden = true;
+  const quick = () => {
+    dismissPreview();
+    entry.hidden = false;
+    inline.focusAdd();
+  };
 
   const dismissPreview = () => {
     clearTimeout(hoverTimer);
@@ -79,7 +87,10 @@ export const renderTasks: Render = (host, owner) => {
     const spacer = (rows: number) => rows > 0 ? `<div class="mi-virtual-space" style="--mi-virtual-rows:${rows}" aria-hidden="true"></div>` : '';
     const markup = list.slice(first, end).map(issue => issueRow(ctx, issue, { planned: true, stepName: names.get(issue.step) })).join('');
     box.classList.toggle('mi-long-list', list.length > 60 && list.length <= 200);
-    box.innerHTML = list.length ? spacer(first) + markup + spacer(list.length - end) : empty('조건에 맞는 할 일이 없어요');
+    box.innerHTML = list.length ? spacer(first) + markup + spacer(list.length - end) :
+      query.value.trim() || filter!=='open'
+        ? emptyAction('조건에 맞는 할 일이 없어요.','조건 해제','data-clear-tasks')
+        : emptyAction('할 일이 없어요. 첫 할 일을 적어 보세요.','할 일 추가','data-start-task');
     box.querySelectorAll<HTMLElement>('[data-iss]').forEach(row => row.classList.toggle('sel', row.dataset.iss === selected));
     icons(box);
   };
@@ -97,7 +108,8 @@ export const renderTasks: Render = (host, owner) => {
     renderRows();
   };
   bindIssueList(box, ctx, draw, signal, id => { selected = id; });
-  bindInline(view, ctx, {
+  const inline = bindInline(view, ctx, {
+    titleFocus: box,
     defaults: () => ({ level: 'issue', status: filter === 'done' ? 'done' : 'todo', planned: filter === 'today' ? ctx.today : '' }),
     create: values => ctx.createIssue(values),
     saved(id, created) {
@@ -107,18 +119,26 @@ export const renderTasks: Render = (host, owner) => {
         if (signal.aborted) return;
         const index = list.findIndex(issue => issue.id === id);
         if (index < 0) return fill.outside(ctx, id);
-        box.scrollTop = index * rowHeight();
         renderRows();
         const row = box.querySelector<HTMLElement>('[data-iss="' + CSS.escape(id) + '"]');
-        if (row) fill.show(row, id);
+        if (row) fill.show(row, id, false);
       });
     },
   }, signal);
-  view.addEventListener('mi-inline-idle', () => {
+  view.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 ||
+        !entry.contains(event.target as Node) || inline.busy()) return;
+    entry.hidden = true;
+    box.focus({ preventScroll: true });
+  }, { signal });
+  view.addEventListener('mi-inline-idle', event => {
     if (box.querySelector('[data-inline-editor]')) return;
-    const current = view.ownerDocument.activeElement?.closest<HTMLElement>('[data-inline-id]');
-    if (current && box.contains(current)) {
-      const index = list.findIndex(issue => issue.id === current.dataset.inlineId);
+    const active = view.ownerDocument.activeElement;
+    const current = active?.closest<HTMLElement>('[data-inline-id]');
+    if (active === box) selected = (event as CustomEvent<string | undefined>).detail || selected;
+    const id = active === box ? selected : current && box.contains(current) ? current.dataset.inlineId : '';
+    if (id) {
+      const index = list.findIndex(issue => issue.id === id);
       const height = rowHeight();
       if (index >= 0) {
         const top = index * height;
@@ -129,6 +149,16 @@ export const renderTasks: Render = (host, owner) => {
     draw();
   }, { signal });
   view.addEventListener('click', event => {
+    if (eventTarget(event,'[data-clear-tasks]')) {
+      query.value = '';
+      seg.querySelector<HTMLButtonElement>('[data-f=open]')!.click();
+      query.focus();
+    }
+    if (eventTarget(event,'[data-start-task]')) {
+      const open = view.querySelector<HTMLButtonElement>('[data-inline-open]');
+      if (open && !open.hidden) open.click();
+      else view.querySelector<HTMLInputElement>('[data-inline-input=title]')?.focus();
+    }
     const key = eventTarget(event, 'button[data-f]')?.dataset.f as Filter | undefined;
     if (key && Object.prototype.hasOwnProperty.call(FILTERS, key)) {
       filter = key;

@@ -1,3 +1,5 @@
+import { issueDueDays } from '../core/today';
+import { emptyAction } from '../ui/empty';
 import type { Context, Issue, Render } from '../contract';
 import { changeIssues } from '../actions';
 import { cardDragStarted, moveRank, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile, type Column, type Lane } from '../core/kanban';
@@ -72,7 +74,7 @@ function configure(root: HTMLElement, base: Base, save: (next: BoardFile) => Pro
   function append(col: Column) {
     const el = root.ownerDocument.createElement('div');
     el.dataset.kbConfig = col.id;
-    el.innerHTML = `<div><input data-name aria-label="열 이름" placeholder="열 이름" value="${esc(col.name)}">
+    el.innerHTML = `<div><input type="text" data-name aria-label="열 이름" placeholder="열 이름" value="${esc(col.name)}">
       <label>WIP 제한 <input data-wip type="number" min="1" step="1" placeholder="없음" value="${col.wip ?? ''}"></label>
       <button class="ib" type="button" aria-label="왼쪽으로" data-left>←</button>
       <button class="ib" type="button" aria-label="오른쪽으로" data-right>→</button>
@@ -109,7 +111,7 @@ function card(issue: Issue, today: string, mark: string): string {
   const initials = names.length > 1 ? names.slice(0, 2).map(name => [...name][0]).join('') :
     [...(names[0] ?? '')].slice(0, 2).join('');
   const assignee = initials ? `<div data-kb-field="assignee">${editCell(issue, 'assignee', initials)}</div>` : '';
-  const due = issue.due ? `<div data-kb-field="due"${issue.status !== 'done' && issue.due < today ? ' class="red"' : ''}>${editCell(issue, 'due')}</div>` : '';
+  const due = issue.due ? `<div data-kb-field="due"${(issueDueDays(issue, today) ?? 0) < 0 ? ' class="red"' : ''}>${editCell(issue, 'due')}</div>` : '';
   const priority = issue.priority === 'high' || issue.priority === 'low' ?
     `<div data-kb-field="priority">${editCell(issue, 'priority')}</div>` : '';
   return `<article class="kb-card"${mark} data-kb-card="${id}">
@@ -203,6 +205,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
       <span class="sp"></span><button type="button" class="btn" data-kb="manual">수동 순서</button>
       <label>스윔레인 <select data-kb-lane>${Object.entries(modes).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label></div>
     <div class="kb-error" role="alert" hidden><span></span> <button class="btn" type="button" data-kb="reload">다시 불러오기</button></div>
+    <div data-kb-empty hidden></div>
     <div class="kb-grid" tabindex="-1"><div class="kb-measure" aria-hidden="true"></div><div class="kb-heads"></div><div class="kb-body"></div></div>
     <div class="kb-live" role="status" aria-live="polite"></div>
     <div class="hint"><span><kbd>↑↓←→</kbd>탐색</span><span><kbd>Enter</kbd>상세</span><span><kbd>F2</kbd>제목</span><span><kbd>Space</kbd>이동</span><span><kbd>Esc</kbd>취소</span></div>
@@ -439,6 +442,11 @@ export const renderKanban: Render = (host, ctx, ref) => {
     }).join('');
     const focused = grid.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
     renderGroups(groups, board);
+    const empty = root.querySelector<HTMLElement>('[data-kb-empty]')!;
+    empty.hidden = !!ordered.length || !!invalidRef || !!userError;
+    if (!empty.hidden) empty.innerHTML = rows.length
+      ? emptyAction('조건에 맞는 이슈가 없어요.','조건 해제','data-kb="clear"')
+      : emptyAction('첫 열에 이슈를 추가하세요.','첫 이슈 추가','data-kb="first"');
     if (invalidRef) {
       say(`${parsed.ok ? '' : parsed.error.message} 조건을 다시 입력하세요.`);
       return;
@@ -448,13 +456,11 @@ export const renderKanban: Render = (host, ctx, ref) => {
       say(missingUser(query, ctx.me) ? '' : userError);
       return;
     }
-    if (!ordered.length) summary.push(rows.length ? '조건에 맞는 이슈가 없어요.' : '열 아래에서 첫 이슈를 추가하세요.');
     if (savedId && !visible.has(savedId)) summary.push(`${savedId} 저장됨 · 현재 조건 밖이에요.`);
     say(summary.join(' · '));
     if (savedId && !visible.has(savedId)) {
       live.insertAdjacentHTML('beforeend', `<button class="btn" type="button" data-detail="${esc(savedId)}" aria-label="상세 열기 · 보기">보기</button>`);
     }
-    if (!ordered.length && rows.length) live.insertAdjacentHTML('beforeend', '<button type="button" class="btn" data-kb="clear">조건 해제</button>');
     if (createdId && rows.some(row => row.issue.id === createdId)) {
       const cell = [...cells.values()].find(c => c.rows.some(row => row.issue.id === createdId));
       if (cell) {
@@ -797,6 +803,12 @@ export const renderKanban: Render = (host, ctx, ref) => {
     if (btn.dataset.kbField === 'key') return detail(btn.closest<HTMLElement>('[data-kb-card]')!.dataset.kbCard!);
     if (btn.dataset.kb === 'reload') { void reload(); return; }
     if (!base || move) return;
+    if (btn.dataset.kb === 'first') {
+      const open = grid.querySelector<HTMLButtonElement>('[data-inline-open]');
+      if (open && !open.hidden) open.click();
+      else grid.querySelector<HTMLInputElement>('[data-inline-input=title]')?.focus();
+      return;
+    }
     if (btn.dataset.kb === 'settings') {
       const snapshot = base;
       configure(root, snapshot, next => saveSettings(snapshot, next));

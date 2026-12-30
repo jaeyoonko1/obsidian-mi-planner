@@ -205,7 +205,7 @@ test('loop1 A4–A7 problems, source, backup suggestions, dirty and broken decks
         const app=window.app!;
         await app.workspace.getLeaf('tab').openFile(app.vault.getFileByPath(path)!,{active:true});
       },path);
-      if (path==='ole.pptx') await expect(p.locator('.pptx-error-title:visible')).toHaveText('보호된 문서');
+      if (path==='ole.pptx') await expect(p.locator('.pptx-error:visible')).toContainText(/보호.*손상/);
       if (path==='broken.pptx') await expect(p.locator('.pptx-error:visible')).toContainText('파일이 깨졌어요. 원본을 다시 복사하세요.');
     }
     await p.locator('.pptx-view:visible .pptx-canvas .pptx-slide [data-editable="1"]').first().dblclick();

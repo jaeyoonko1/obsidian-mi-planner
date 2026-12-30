@@ -67,6 +67,7 @@ export interface Data {
  documentIdAt?(path:string):string|undefined;
  noteIdAt?(path:string):string|undefined;
  linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
+ archives?(path:string):ReturnType<typeof import('./data/backup').archiveVersions>;
  read(path:string):Promise<string|null>;
  steps(planId:string):Promise<Step[]>;
  writeSteps(planId:string,rows:Step[]):Promise<void>;
@@ -74,6 +75,7 @@ export interface Data {
  undo(path?:HistoryScope):Promise<void>; redo(path?:HistoryScope):Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
  attach(file:Blob,name:string,ppt?:{folder:string; powerPointSource?:string}):Promise<string>; resource(path:string):string;
+ trashEmptySampleFolder(path:string):Promise<boolean>;
  trashUnchangedAttachment(path:string, expectedHash:string):Promise<boolean>;
  move(path:string,to:string):Promise<void>;
  subscribe(fn:(path:string)=>void):()=>void

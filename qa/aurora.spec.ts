@@ -129,6 +129,7 @@ test('Aurora home · clicks, selection, saved format, undo redo',async({},info)=
       if(pattern)expect(after).toMatch(pattern);
       return before;
     };
+    await p.keyboard.press('Shift+Home');
     const before=await apply('bold',/\*\*DEMO-HBM12/);
     await expect(ribbon(p).locator('[data-cmd=bold]')).toHaveAttribute('aria-pressed','true');
     await command(p,'undo');
@@ -142,7 +143,9 @@ test('Aurora home · clicks, selection, saved format, undo redo',async({},info)=
     await expect.poll(read).toContain('**대상');
     await savedRoundTrip(p,root,beforePaint,'paint');
     await focusText(p);
+    await p.keyboard.press('Shift+Home');
     for(const id of ['italic','underline','strike','red','orange','green','blue','purple','default'] as const)await apply(id);
+    await focusText(p);
     await apply('size',undefined,'18');
     await apply('smaller');
     await apply('larger');
@@ -436,7 +439,8 @@ for (const [group,ids] of Object.entries(groups)) {
       await openNote(p);
       for (const id of ids) {
         await focusText(p);
-        if (id==='link') await p.keyboard.press('Shift+Home');
+        // Without a selection these set the style of the next typed text.
+        if (['link','bold','italic','underline','strike'].includes(id)) await p.keyboard.press('Shift+Home');
         const before=await readNote(root);
         const choice=id==='size'?'18':id==='color'?'#e5484d':id==='highlight'?'#fff176':undefined;
         await command(p,id,choice);

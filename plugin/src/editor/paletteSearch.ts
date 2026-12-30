@@ -82,7 +82,8 @@ function titleMatches(item:Candidate, query:string) {
 }
 
 export function orderedGroups<T extends Candidate>(pages:PalettePage<T>[]) {
-  return pages.sort((a,b)=>Number(b.numberQuery)-Number(a.numberQuery) || Number(b.first)-Number(a.first) || order.indexOf(a.group)-order.indexOf(b.group));
+  return pages.sort((a,b)=>Number(b.numberQuery)-Number(a.numberQuery) || Number(b.first)-Number(a.first) ||
+    Number(b.phraseFirst)-Number(a.phraseFirst) || order.indexOf(a.group)-order.indexOf(b.group));
 }
 
 export class PalettePage<T extends Candidate> {
@@ -91,6 +92,8 @@ export class PalettePage<T extends Candidate> {
   readonly group: Candidate['group'];
   readonly first: boolean;
   readonly numberQuery:boolean;
+  private phrase: string;
+  phraseFirst = false;
   private terms: {text:string; folded:string}[];
   private compact: string;
   private cursor = 0;
@@ -101,13 +104,15 @@ export class PalettePage<T extends Candidate> {
     this.visible = limit;
     this.group = entries[0].group;
     const text = norm(query.trim());
+    this.phrase = text;
     this.compact = text.replace(/\s/g,'');
     this.terms = text.split(/\s+/).filter(Boolean).map(text=>({text,folded:fold(text)}));
     this.exact = text ? entries.find(e=>norm(e.key)===text ||
-      (!!e.title && norm(e.title)===text) ||
+      (!!e.title && (norm(e.title)===text ||
+        (e.group==='이슈' && norm(e.title)===norm(e.key)+' '+text))) ||
       (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text))) : undefined;
     // A typed ID prefix asks for that kind before notes that mention it.
-    this.numberQuery = this.group==='이슈' && /^t-\d/.test(text);
+    this.numberQuery = this.group==='이슈' && (!!this.exact || /^t-\d/.test(text));
     this.first = !!this.exact || this.numberQuery || (this.group==='Step' && /^s-[a-z0-9]/.test(text));
     if (this.exact) this.rows.push(this.exact);
   }
@@ -130,7 +135,25 @@ export class PalettePage<T extends Candidate> {
   }
 
   private *verify(bodies:Bodies) {
+    // Verify complete phrases before spending the page budget on scattered terms.
+    const matched = new Set<T>();
+    if (this.terms.length>1) {
+      const phrase = fold(this.phrase);
+      for (const item of this.entries) {
+        const body = item.path && bodies.get(item.path);
+        if (!body || !body.raw || !body.folded?.includes(phrase) || item===this.exact ||
+            this.terms.every(t=>item.haystack.includes(t.text)) || titleMatches(item,this.compact)) continue;
+        yield undefined;
+        const hit = findBody(body.raw,this.phrase,false,body.html)[0];
+        if (hit) {
+          matched.add(item);
+          this.phraseFirst = true;
+          yield {...item,hit};
+        }
+      }
+    }
     for (const item of this.entries) {
+      if (matched.has(item)) continue;
       const body = item.path && bodies.get(item.path);
       if (!body || !body.folded || !body.raw || item===this.exact) continue;
       const {raw,folded,html} = body;

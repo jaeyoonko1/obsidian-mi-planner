@@ -16,7 +16,7 @@ test('sample cleanup checks ownership, content and the bundled path list, includ
   const fixed = 'MI/이슈/T-0001.md', edited = 'MI/노트/N-0001.md', existing = 'MI/일지/기존.md';
   const chart = 'MI/첨부/w03-edge-compare.png';
   const sample = {files:{[fixed]:'합성',[edited]:'기록',[existing]:'기존'},image:btoa('png')};
-  const files = new Map([[existing,'기존']]);
+  const files = new Map([[existing,'기존'],['MI/_설명서.md','내 설명서']]);
   let state:Record<string,string> = {};
   let binary = '';
   const file = {path:chart,stat:{mtime:1,size:3}};
@@ -32,7 +32,7 @@ test('sample cleanup checks ownership, content and the bundled path list, includ
   const store = new Store(app,() => {},{parse:JSON.parse,stringify:JSON.stringify});
   const data = {
     state:() => structuredClone(state),
-    remember:async (_key:string, value:typeof state) => { state = structuredClone(value); },
+    remember:async (key:string, value:typeof state) => { if (key === 'sampleFiles') state = structuredClone(value); },
     read:async (path:string) => files.get(path) ?? null,
     resource:() => binary,
     attach:async (blob:Blob) => { binary = await blob.text(); return chart; },
@@ -51,18 +51,18 @@ test('sample cleanup checks ownership, content and the bundled path list, includ
     },
   } as unknown as Data;
   await insertSample(data,sample);
-  assert.deepEqual(Object.keys(state).sort(),[fixed,edited,chart].sort());
+  assert.deepEqual(Object.keys(state).sort(),[fixed,edited,chart,'MI/.mi/schema.json'].sort());
   files.set(edited,'수정');
   files.set('MI/개인.md','합성');
   state['MI/개인.md'] = sha256('합성');
   binary = 'new';
-  assert.equal(await clearSample(data,sample),1);
-  assert.deepEqual([...files],[[existing,'기존'],[edited,'수정'],['MI/개인.md','합성']]);
+  assert.equal(await clearSample(data,sample),2);
+  assert.deepEqual([...files],[[existing,'기존'],['MI/_설명서.md','내 설명서'],[edited,'수정'],['MI/개인.md','합성']]);
   assert.equal(binary,'new');
   assert.equal(await clearSample(data,sample),0);
   binary = '';
   await insertSample(data,sample);
-  assert.equal(await clearSample(data,sample),2);
+  assert.equal(await clearSample(data,sample),3);
   assert.equal(binary,'');
 });
 
@@ -119,16 +119,18 @@ test('welcome requires an explicit choice and the palette fits the native modal'
   `});
   await t.test('empty name, normal submit, explicit demo', async () => {
     const field = p.locator('[name=user]');
-    assert.equal(await field.inputValue(),'');
+    assert.equal(await field.isVisible(),false);
     const start = p.getByText('시작하기',{exact:true});
     await start.click();
-    assert.match(await p.locator('[role=status]').innerText(),/이름/);
+    await p.evaluate('start()');
+    await p.getByText('더 보기',{exact:true}).click();
     await field.fill('합성');
     await field.press('Enter');
     await p.evaluate('start()');
+    await p.getByText('더 보기',{exact:true}).click();
     await field.fill('예시');
     await p.getByText('예시로 둘러보기',{exact:true}).click({timeout:1000});
-    assert.deepEqual(await p.evaluate('saved'),[['합성',false],['예시',true]]);
+    assert.deepEqual(await p.evaluate('saved'),[['나',false],['합성',false],['예시',true]]);
   });
   await t.test('no overflow', async () => {
     for (const selector of ['.modal','.modal-content'])
@@ -192,4 +194,64 @@ test('welcome requires an explicit choice and the palette fits the native modal'
     await bar.evaluate(el => {el.style.visibility='visible'; el.style.display='none';});
     await check([0,0,0]);
   });
+});
+
+test('cleanup prunes only sample-created empty folders, deepest first, never personal files', async () => {
+  const path = 'MI/노트/함께/아래/예시.md';
+  const other = 'MI/제품/기존/예시.md';
+  const sample = {files:{[path]:'예시',[other]:'기존'},image:''};
+  const files = new Map<string,string>(), state = new Map<string,unknown>();
+  const folders = new Set(['MI','MI/제품','MI/제품/기존','MI/노트']);
+  const visited:string[]=[];
+  const data = {
+    state:(key:string,fallback:unknown)=>state.get(key) ?? fallback,
+    remember:async (key:string,value:unknown)=>state.set(key,structuredClone(value)),
+    tree:{kind:(p:string)=>folders.has(p)?'folder':undefined},
+    read:async (p:string)=>files.get(p)??null, resource:()=> 'existing',
+    commit:async (_label:string,writes:Write[])=>{
+      for(const w of writes) {
+        if ('text' in w) {files.set(w.path,w.text);folders.add('MI/노트/함께');folders.add('MI/노트/함께/아래');}
+        else files.delete(w.path);
+      }
+    },
+    trashEmptySampleFolder:async (p:string)=>{
+      visited.push(p);
+      if([...files.keys(),...folders].some(f=>f.startsWith(p+'/'))) return false;
+      return folders.delete(p);
+    },
+  } as unknown as Data;
+  assert.equal(await insertSample(data,sample),4);
+  assert.equal(await insertSample(data,sample),0);
+  files.set('MI/노트/함께/내 글.md','내 글');
+  assert.equal(await clearSample(data,sample),5);
+  assert.deepEqual(visited,['MI/노트/함께/아래','MI/노트/함께']);
+  assert.ok(folders.has('MI/노트/함께') && folders.has('MI/제품/기존'));
+  assert.equal(files.get('MI/노트/함께/내 글.md'),'내 글');
+});
+
+test('sample dates move to the day it is added and still clean up completely', async () => {
+  const sample = {image:'', files:{
+    'MI/일지/2026/2026-12-15.md':'mi_id: jr/2026-12-15\n12/22 도착',
+    'MI/이슈/T-0501.md':'due: "2026-12-30"\ncreated: "2026-12-15T09:00:00+09:00"',
+  }};
+  const files = new Map<string,string>(), state = new Map<string,unknown>();
+  const data = {
+    state:(key:string,fallback:unknown)=>state.get(key) ?? fallback,
+    remember:async (key:string,value:unknown)=>state.set(key,structuredClone(value)),
+    read:async (p:string)=>files.get(p)??null, resource:()=>'existing',
+    commit:async (_label:string,writes:Write[])=>{
+      for (const w of writes) if ('text' in w) files.set(w.path,w.text); else files.delete(w.path);
+    },
+    trashEmptySampleFolder:async ()=>false,
+  } as unknown as Data;
+  await insertSample(data,sample,'2026-12-31');
+  assert.equal(files.get('MI/일지/2026/2026-12-31.md'),'mi_id: jr/2026-12-31\n1/7 도착');
+  assert.equal(files.get('MI/이슈/T-0501.md'),'due: "2027-01-15"\ncreated: "2026-12-31T09:00:00+09:00"');
+  files.delete('MI/이슈/T-0501.md');
+  assert.equal(await insertSample(data,sample,'2027-01-02'),1);
+  assert.ok(files.has('MI/일지/2026/2026-12-31.md') && !files.has('MI/일지/2027/2027-01-02.md'));
+  await clearSample(data,sample);
+  assert.equal(files.size,0);
+  await insertSample(data,sample,'2027-01-02');
+  assert.ok(files.has('MI/일지/2027/2027-01-02.md'));
 });

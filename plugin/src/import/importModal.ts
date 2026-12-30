@@ -1,3 +1,4 @@
+import { emptyAction } from '../ui/empty';
 
 import type { Context, Plan, RecordFields, Write } from '../contract';
 import { nextRandomId } from '../core/ids';
@@ -5,7 +6,8 @@ import { splitDocument } from '../data/markdown';
 import { dialog, escapeHtml as h, hydrateIcons, icon, message } from './dialog';
 import { parseClipboard } from './clipboard';
 import { detectHeader, fields, fieldKeys, guessColumns, type Columns, type Field } from './headers';
-import { defaultRule, mapRows, previewImport, targetKey, type KindRule, type Result } from './mapping';
+import { planTerms } from '../core/plan/terms';
+import { importTargets, defaultRule, mapRows, previewImport, targetKey, type KindRule, type Result } from './mapping';
 import { frontmatter, importWrites, pathSegment, snapshotPlan, type Snapshot } from './planFile';
 import { parseXlsx, type Sheet } from './xlsx';
 
@@ -13,11 +15,12 @@ const labels: Record<Result, string> = { new: '새로', changed: '바뀜', same:
 const categories = Object.keys(labels) as Result[];
 const pageSize = 50;
 
-function showImportResult(ctx: Context, doc: Document, plan: Plan, count: number): void {
+function showImportResult(ctx: Context, doc: Document, plan: Plan, counts: Pending['preview']['counts']): void {
   const root = doc.createElement('div');
   root.className = 'mi-root mi-overlay-root';
   root.innerHTML = '<div class="toast show mi-import-toast" role="status"><span>'
-    + h(count + '개 반영 · ' + plan.productName + ' ' + plan.plan + ' · 가져오기 기록 저장')
+    + h(plan.productName + ' · ' + plan.plan + ' · 새로 ' + counts.new + ' · 바뀜 ' + counts.changed + ' · 같음 ' + counts.same
+      + (counts.missing ? ' · 파일에 없음 ' + counts.missing : '') + (counts.review ? ' · 확인 필요 ' + counts.review : ''))
     + '</span><button type="button" class="btn">되돌리기</button></div>';
   doc.body.append(root);
   const clear = () => {
@@ -84,9 +87,17 @@ async function importTarget(ctx: Context, product: string, name: string): Promis
 }
 
 export function emptyProduct(host: HTMLElement, ctx: Context) {
-  host.innerHTML = '<div class="empty" data-empty-product><p>제품을 가져오거나 새로 만드세요.</p>' +
-    '<button type="button" class="btn pri" data-import>엑셀에서 가져오기</button> ' +
-    '<button type="button" class="btn" data-create>빈 제품 만들기</button></div>';
+  host.innerHTML = '<div data-empty-product>' +
+    emptyAction('엑셀에서 가져오거나 빈 제품을 만들어 시작하세요.','제품 추가','data-add-product aria-expanded="false"') +
+    '<p class="meta">' + Object.values(planTerms).map(h).join('<br>') + '</p>' +
+    '<div data-choices hidden><button type="button" class="btn" data-import>엑셀에서 가져오기</button>' +
+    '<button type="button" class="btn" data-create>빈 제품 만들기</button></div></div>';
+  const add = host.querySelector<HTMLButtonElement>('[data-add-product]')!;
+  const choices = host.querySelector<HTMLElement>('[data-choices]')!;
+  add.onclick = () => {
+    choices.hidden = !choices.hidden;
+    add.setAttribute('aria-expanded', String(!choices.hidden));
+  };
   host.querySelector('[data-import]')!.addEventListener('click', () => openImport(ctx));
   host.querySelector('[data-create]')!.addEventListener('click', () => {
     if (!ctx.me.trim()) { ctx.notify('설정에서 내 이름을 입력한 뒤 만드세요.'); return; }
@@ -127,6 +138,7 @@ export function openImport(ctx: Context, planId?: string): void {
   let sheets: Sheet[] = [], selectedSheet = 0, headerIndex = 0, score = 0;
   let columns: Columns = {}, rule: KindRule = 'method', fileName = '', fileSize = 0;
   let productDefault = initial?.productName ?? '', target = '', error = '', loading = false;
+  let sourceKey = '', newName = '';
   let pending: Pending | undefined;
   let invalid = '';
   let ownerExplicit = false;
@@ -148,20 +160,25 @@ export function openImport(ctx: Context, planId?: string): void {
     headerIndex = header.index;
     mapHeader();
     rule = defaultRule(columns);
-    target = '';
+    sourceKey = target = '';
   };
 
   function render(): void {
     const sheet = current();
     const headers = controls();
     const result = pending?.preview.results ?? [];
-    const counts = result.reduce((out, entry) => { out[entry.result]++; return out; },
-      { new: 0, changed: 0, same: 0, missing: 0, review: 0 });
+    const counts = pending?.preview.counts ?? { new: 0, changed: 0, same: 0, missing: 0, review: 0 };
+    const edits = counts.new + counts.changed;
+    const applyLabel = !edits && pending?.preview.changed ? '파일에 없음 표시' : edits + '개 반영';
     const entries = category ? result.filter(entry => entry.result === category) : result;
     const pageRows = entries.slice(page * pageSize, (page + 1) * pageSize);
-    const targets = sheet ? distinctTargets(mapRows(sheet, headerIndex, columns, productDefault, rule)) : new Map();
+    const targets = distinctTargets(sheet ? mapRows(sheet, headerIndex, columns, productDefault, rule) : []);
+    const source = targets.get(sourceKey);
+    const choices = source && importTargets(source, ctx.data.plans.values(), initial);
     const active = ui.overlay.ownerDocument.activeElement as HTMLElement | null;
     const focusKey = active?.getAttribute('data-focus');
+    const editingName = active instanceof HTMLInputElement && active.matches('[data-product],[data-new-plan]');
+    const draft = editingName ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     const scrollTop = ui.content.scrollTop;
     ui.content.innerHTML = '<div class="drop" data-drop>' + icon('table', 'lg') + '<div><b>'
       + h(fileName || '.xlsx 파일') + '</b>'
@@ -189,14 +206,21 @@ export function openImport(ctx: Context, planId?: string): void {
         ].map(([key, title]) => '<option value="' + key + '"' + (rule === key ? ' selected' : '') + '>' + title + '</option>').join('') + '</select></div></div>'
         + '<div class="mrow"><label for="mi-import-product">제품·Plan</label><div class="cnts">'
         + '<input id="mi-import-product" data-product data-focus="product" placeholder="기본 제품 이름" value="' + h(productDefault) + '">'
-        + '<select data-target data-focus="target" aria-label="반영할 제품과 Plan"><option value="">대상 선택</option>'
-        + [...targets].map(([key, value]) => '<option value="' + h(key) + '"' + (key === target ? ' selected' : '') + '>'
-          + h(value.product + ' · ' + value.plan) + '</option>').join('') + '</select></div></div>'
+        + (targets.size > 1 ? '<select data-source data-focus="source" aria-label="가져올 행"><option value="">가져올 행 선택</option>'
+          + [...targets].map(([key, value]) => '<option value="' + h(key) + '"' + (key === sourceKey ? ' selected' : '') + '>'
+            + h(value.product + ' · ' + value.plan) + '</option>').join('') + '</select>' : '')
+        + (choices ? '<select data-target data-focus="target" aria-label="반영할 제품과 Plan" title="' + h(planTerms.plan) + '">'
+          + [...choices.existing].map(([key, name]) => '<option value="' + h(key) + '"' + (key === target ? ' selected' : '') + '>'
+            + h(source!.product + ' · ' + name) + '</option>').join('')
+          + '<option value="new"' + (target === 'new' ? ' selected' : '') + '>새 Plan</option></select>'
+          + (target === 'new' ? '<input data-new-plan data-focus="new-plan" aria-label="새 Plan 이름" placeholder="새 Plan 이름" maxlength="140" value="' + h(newName) + '">' : '')
+          + (choices.suggestion && choices.existing.get(target) !== choices.suggestion ? '<span class="meta" data-suggestion>시트와 이름이 같은 ' + h(choices.suggestion) + ' Plan도 있어요.</span>' : '') : '')
+        + '</div></div>'
         + '<div class="mrow"><span>결과</span><div class="cnts">' + categories.map(key =>
           '<button type="button" class="chip' + (category === key ? ' on' : '') + '" data-category="' + key + '" data-focus="result-' + key
           + '" aria-pressed="' + (category === key) + '">' + labels[key] + ' ' + counts[key] + '</button>').join('') + '</div></div>'
         + (result.length ? '<table class="dt"><thead><tr><th>Step</th><th>이름</th><th>바뀌는 값</th><th>결과</th></tr></thead><tbody>'
-          + pageRows.map(item => '<tr><td class="mono">' + h(item.code) + '</td><td>' + h(item.name) + '</td><td class="mi-import-detail">'
+          + pageRows.map(item => '<tr><td class="tnum">' + h(item.code) + '</td><td>' + h(item.name) + '</td><td class="mi-import-detail">'
             + h(item.detail || '—') + '</td><td>' + labels[item.result] + '</td></tr>').join('') + '</tbody></table>' : '')
         + (entries.length > pageSize ? '<div class="cnts mi-product-pages"><button type="button" class="btn" data-page="-1"'
           + (page ? '' : ' disabled') + '>이전</button><span class="meta">' + (page + 1) + ' / ' + Math.ceil(entries.length / pageSize)
@@ -206,7 +230,7 @@ export function openImport(ctx: Context, planId?: string): void {
       + (error && !invalid ? '<div class="banner red" role="alert">' + h(error) + '</div>' : '');
     ui.footer.innerHTML = '<span class="meta">반영 전에는 아무것도 저장하지 않아요. 반영 후에는 되돌릴 수 있어요.</span><span class="sp"></span>'
       + '<button type="button" class="btn" data-close>취소</button><button type="button" class="btn pri" data-apply'
-      + (pending?.preview.changed && !loading ? '' : ' disabled') + '>' + (pending?.preview.affected ?? 0) + '개 반영</button>';
+      + (pending?.preview.changed && !loading ? '' : ' disabled') + '>' + applyLabel + '</button>';
     hydrateIcons(ui.content);
     ui.content.scrollTop = scrollTop;
     const field = invalid && ui.content.querySelector<HTMLElement>('[data-focus="' + invalid + '"]');
@@ -219,13 +243,23 @@ export function openImport(ctx: Context, planId?: string): void {
       field.after(reason);
       field.setAttribute('aria-invalid', 'true');
       field.setAttribute('aria-describedby', reason.id);
-      field.focus();
-      reason.scrollIntoView({ block: 'nearest' });
-    } else if (focusKey) Array.from(ui.content.querySelectorAll<HTMLElement>('[data-focus]'))
-      .find(element => element.dataset.focus === focusKey)?.focus({ preventScroll: true });
+      if (!editingName) {
+        field.focus();
+        reason.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    if (focusKey && (!field || editingName)) {
+      const next = Array.from(ui.content.querySelectorAll<HTMLElement>('[data-focus]'))
+        .find(element => element.dataset.focus === focusKey);
+      next?.focus({ preventScroll: true });
+      if (draft && next instanceof HTMLInputElement && next.value === draft.value.trim()) {
+        next.value = draft.value;
+        next.setSelectionRange(draft.start, draft.end);
+      }
+    }
   }
 
-  async function recalculate(): Promise<void> {
+  async function recalculate(editingName = false): Promise<void> {
     const ticket = ++revision;
     const sheet = current();
     pending = undefined;
@@ -234,7 +268,7 @@ export function openImport(ctx: Context, planId?: string): void {
     loading = !!sheet;
     error = invalid = '';
     protectedOwner = false;
-    render();
+    if (!editingName) render();
     if (!sheet) return;
     try {
       invalid = 'col-code';
@@ -244,18 +278,33 @@ export function openImport(ctx: Context, planId?: string): void {
       if (!rows.some(row => row.code)) throw new Error('Step 코드가 비어 있어요. 코드가 있는 열을 지정하세요.');
       const targets = distinctTargets(rows);
       const initialKey = initial ? targetKey(initial.productName, initial.plan) : '';
-      if (!targets.has(target)) target = targets.has(initialKey) ? initialKey : targets.size === 1 ? [...targets.keys()][0] : '';
-      const selected = targets.get(target);
-      invalid = targets.size ? 'target' : 'product';
-      if (!selected) throw new Error(targets.size ? '반영할 제품과 Plan을 선택하세요.' : '제품 이름을 입력하세요.');
+      if (!targets.has(sourceKey)) {
+        sourceKey = targets.has(initialKey) ? initialKey : targets.size === 1 ? [...targets.keys()][0] : '';
+        target = '';
+      }
+      const selected = targets.get(sourceKey);
+      invalid = targets.size ? 'source' : 'product';
+      if (!selected) throw new Error(targets.size ? '가져올 행의 제품과 Plan을 선택하세요.' : '제품 이름을 입력하세요.');
+      const choices = importTargets(selected, ctx.data.plans.values(), initial);
+      if (!target) {
+        target = choices.preferred;
+        newName = choices.existing.has(targetKey(selected.product, selected.plan)) ? '' : selected.plan;
+      }
       if (!pathSegment(selected.product)) {
         invalid = columns.product === undefined ? 'product' : 'col-product';
         throw new Error('파일에 쓸 수 있는 제품 이름을 입력하세요.');
       }
       invalid = 'target';
-      const resolved = await importTarget(ctx, selected.product, selected.plan);
+      const name = target === 'new' ? newName : choices.existing.get(target);
+      if (target === 'new') {
+        invalid = 'new-plan';
+        if (!name || !pathSegment(name)) throw new Error('파일에 쓸 수 있는 새 Plan 이름을 입력하세요.');
+        if (choices.existing.has(targetKey(selected.product, name))) throw new Error('이미 있는 Plan이에요. 다른 이름을 입력하세요.');
+      }
+      if (!name) throw new Error('반영할 Plan을 다시 선택하세요.');
+      const resolved = await importTarget(ctx, selected.product, name);
       if (ticket !== revision || !ui.overlay.open) return;
-      const incoming = rows.filter(row => targetKey(row.product, row.plan) === target);
+      const incoming = rows.filter(row => targetKey(row.product, row.plan) === sourceKey);
       const previous = resolved.snapshot?.rows ?? [];
       const preview = previewImport(incoming, previous, { preserveOwner: !ownerExplicit });
       protectedOwner = !ownerExplicit && previous.length > 0 && !preview.results.some(row => row.result === 'new');
@@ -321,7 +370,7 @@ export function openImport(ctx: Context, planId?: string): void {
       await ctx.data.commit('엑셀에서 Step 가져오기', writes);
       ui.busy(false);
       ui.close();
-      showImportResult(ctx, ui.overlay.ownerDocument, job.plan, job.preview.affected);
+      showImportResult(ctx, ui.overlay.ownerDocument, job.plan, job.preview.counts);
       ctx.open('plan', job.plan.id);
       ctx.refresh();
     } catch (failure) {
@@ -356,6 +405,26 @@ export function openImport(ctx: Context, planId?: string): void {
     if (button.dataset.page) { page += Number(button.dataset.page); render(); }
     if (button.hasAttribute('data-apply')) void apply();
   });
+  // Blur replaces the Apply button before its click. Invalidate the old destination
+  // immediately, but wait for typing and IME composition to finish before rendering.
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  function editDestination(event: Event) {
+    const input = event.target as HTMLInputElement;
+    if (committing || !input.matches('[data-product],[data-new-plan]')) return;
+    clearTimeout(previewTimer);
+    const ticket = ++revision;
+    pending = undefined;
+    ui.footer.querySelector<HTMLButtonElement>('[data-apply]')!.disabled = true;
+    if (event.type === 'compositionstart' || (event as InputEvent).isComposing) return;
+    if (input.hasAttribute('data-product')) { productDefault = input.value.trim(); target = ''; }
+    else newName = input.value.trim();
+    previewTimer = setTimeout(() => {
+      if (ticket === revision && ui.overlay.open) void recalculate(true);
+    }, 150);
+  }
+  ui.content.addEventListener('compositionstart', editDestination);
+  ui.content.addEventListener('compositionend', editDestination);
+  ui.content.addEventListener('input', editDestination);
   ui.content.addEventListener('change', event => {
     if (committing) return;
     const input = event.target as HTMLInputElement;
@@ -388,7 +457,7 @@ export function openImport(ctx: Context, planId?: string): void {
         columns[field] = index;
       }
     } else if (input.hasAttribute('data-rule')) rule = input.value as KindRule;
-    else if (input.hasAttribute('data-product')) { productDefault = input.value.trim(); target = ''; }
+    else if (input.hasAttribute('data-source')) { sourceKey = input.value; target = ''; }
     else if (input.hasAttribute('data-target')) target = input.value;
     else return;
     void recalculate();

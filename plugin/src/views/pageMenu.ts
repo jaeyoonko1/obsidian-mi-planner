@@ -139,6 +139,8 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent): voi
       { title: '열기', glyph: 'file', hint: 'Enter', run: async () => (await liveRow()).click() },
     ];
     const html = note?.page==='html' ? note.path : file && /\.html?$/i.test(file) ? file : undefined;
+    const historyPath = journal ? ctx.data.journals.get(journal) : note?.path;
+    if (historyPath) items.push({title:'이전 글 보기',glyph:'undo',run:()=>ctx.action('history',historyPath)});
     if (html) items.push(
       {title:'수정',glyph:'pen',run:()=>ctx.htmlAction(html,'edit')},
       {title:'새로고침',glyph:'undo',run:()=>ctx.htmlAction(html,'reload')});

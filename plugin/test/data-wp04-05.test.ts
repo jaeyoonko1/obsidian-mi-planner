@@ -1596,3 +1596,27 @@ test('loop1 pending field edits keep status unsaved independently of the body', 
   assert.equal(label(),'저장됨');
   assert.equal(f.files.has(draftFile),false);
 });
+
+test('loop2 typing alone is throttled, conflicts and destructive actions keep the exact previous text', async t => {
+  const f = fixture({[notePath]:'one'});
+  t.after(f.close);
+  const data = await f.setup();
+  const write = (label:string,expected:string,text:string) => data.commit(label,[{path:notePath,expected,text}]);
+  const copies = () => [...f.files].filter(([p])=>p.startsWith('MI/보관/') && p.endsWith('/'+notePath)).map(([,text])=>text);
+  await write('노트 편집','one','two');
+  await write('노트 편집','two','three');
+  assert.deepEqual(copies(),['one']);
+  f.files.set(notePath,'outside');
+  await assert.rejects(write('노트 편집','three','draft'),Conflict);
+  assert.deepEqual(copies(),['one','outside']);
+  for (const label of ['노트 바꾸기','이전 글 복원','가져오기']) {
+    const previous = f.files.get(notePath)!;
+    await write('노트 편집',previous,previous+'!');
+    await write(label,previous+'!',label);
+    assert.equal(copies().at(-1),previous+'!');
+  }
+  await data.commit('삭제',[{path:notePath,expected:'가져오기',trash:true}]);
+  assert.equal(copies().at(-1),'가져오기');
+  await data.undo();
+  assert.equal(f.files.get(notePath),'가져오기');
+});

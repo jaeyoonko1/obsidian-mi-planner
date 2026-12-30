@@ -1,3 +1,4 @@
+import { emptyAction } from '../ui/empty';
 import { placeUndo } from '../ui/noticeLayout';
 
 import { bindFilterEscape } from './filterEscape';
@@ -7,6 +8,7 @@ import * as obsidian from 'obsidian';
 import type { Issue, RecordFields, Render, Step } from '../contract';
 import { dDay, isDateKey } from '../core/dates';
 import { isStage } from '../core/model';
+import { planTerms } from '../core/plan/terms';
 import { stepRisk, type StepRisk } from '../core/plan/risk';
 import { splitDocument } from '../data/markdown';
 import { dialog, escapeHtml as h, hydrateIcons, icon, message } from '../import/dialog';
@@ -65,8 +67,11 @@ function stateFor(data: object, id: string, saved: () => { filter?: Filter; quer
   return current;
 }
 
-export const renderPlan: Render = (host, ctx, ref) => {
-  const initial = ctx.data.plans.get(ref);
+export const renderPlan: Render = (host, ctx, requested) => {
+  // A restored file view can receive its path before the native metadata cache is ready.
+  const initial = ctx.data.plans.get(requested) ?? (requested.endsWith('.md')
+    ? [...ctx.data.plans.values()].find(item => item.path === requested) : undefined);
+  const ref = initial?.id ?? requested;
   if (!initial && !ref) {
     emptyProduct(host, ctx);
     function updateEmpty() {
@@ -124,7 +129,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
     + '<div class="mi-plan-banner"></div><div class="sum"></div><div class="tb"><div class="mi-plan-filters" role="group" aria-label="Step 필터"></div><span class="sp"></span>'
     + '<label class="srch">' + icon('search') + '<input id="pq" type="search" aria-label="Step 찾기" placeholder="Step·이름·설비·PPID·담당" value="' + h(state.query) + '"></label></div>'
     + '<div class="gr" id="gr" tabindex="0" role="grid" aria-label="Step 표" aria-colcount="' + columns.length + '">'
-    + '<div class="grh" role="row" aria-rowindex="1">' + columns.map(([key, title]) => '<div class="c-' + key + '" role="columnheader">' + title + '</div>').join('')
+    + '<div class="grh" role="row" aria-rowindex="1">' + columns.map(([key, title]) => '<div class="c-' + key + '" role="columnheader"' + (key === 'ppid' ? ' title="' + h(planTerms.ppid) + '"' : '') + '>' + title + '</div>').join('')
     + '</div><div id="grb" class="mi-plan-window" role="rowgroup"></div><div class="empty mi-plan-empty" role="status">Plan을 읽고 있어요.</div></div>'
     + '<div class="hint"><span><kbd>↑↓←→</kbd>셀 이동</span><span data-edit-hint></span>'
     + '<span><kbd>Tab</kbd>다음 칸</span></div>';
@@ -154,9 +159,9 @@ export const renderPlan: Render = (host, ctx, ref) => {
     heading.innerHTML = '<h1>' + h(plan.productName) + '</h1><div class="seg">'
       + [...ctx.data.plans.values()].filter(item => item.productId === plan.productId)
         .sort((a, b) => planOrder.compare(a.plan, b.plan)).map(item =>
-        '<button type="button" data-plan="' + h(item.id) + '" class="' + (item.id === ref ? 'on' : '')
+        '<button type="button" title="' + h(planTerms.plan) + '" data-plan="' + h(item.id) + '" class="' + (item.id === ref ? 'on' : '')
         + '" aria-pressed="' + (item.id === ref) + '">' + h(item.plan) + '</button>').join('') + '</div>'
-      + '<span class="meta packmeta">' + (locked ? icon('lock', 'xs') : '') + ' 팩 v' + plan.packVer
+      + '<span class="meta packmeta" title="' + h(planTerms.pack) + '">' + (locked ? icon('lock', 'xs') : '') + ' 팩 v' + plan.packVer
       + (packDate ? ' · ' + h(packDate) : '') + ' · 담당 ' + h(plan.owner || '미지정') + '</span><span class="sp"></span>'
       + '<button type="button" class="btn ghost" data-a="raw">' + icon('code') + '원문</button>'
       + (locked ? '<button type="button" class="btn pri" data-a="packin">' + icon('pack') + '팩 새로 가져오기</button>'
@@ -215,15 +220,61 @@ export const renderPlan: Render = (host, ctx, ref) => {
       if (!button) return;
       const link = button.hasAttribute('data-link');
       const choices = [...ctx.data.issues.values()].filter(issue => !issue.step);
-      const field = link ? '<label class="mrow">미연결 이슈<select required>' + choices.map(issue =>
-        '<option value="' + h(issue.id) + '">' + h(issue.id + ' · ' + issue.title) + '</option>').join('') + '</select></label>'
+      const field = link ? '<input type="search" aria-label="이슈 번호 또는 제목" placeholder="이슈 번호 또는 제목 검색" autocomplete="off">' +
+        '<div class="meta mi-link-current">현재 연결 · ' + (linked.map(issue => h(issue.id + ' ' + issue.title)).join(' · ') || '없음') + '</div>' +
+        '<div class="mi-link-results" role="group" aria-label="미연결 이슈"></div><p class="meta" role="status"></p>'
         : '<label class="mrow">이슈 제목<input required></label>';
       ui.footer.replaceChildren();
       ui.content.innerHTML = '<form>' + field + '<p class="red" role="alert"></p>' +
         '<button class="btn pri" type="submit">' + (link ? '연결하기' : '만들기') + '</button></form>';
-      const input = ui.content.querySelector<HTMLInputElement | HTMLSelectElement>('input,select')!;
+      const input = ui.content.querySelector<HTMLInputElement>('input')!;
       const error = ui.content.querySelector('[role=alert]')!;
-      if (link && !choices.length) error.textContent = '연결할 이슈가 없어요. 창을 닫고 새 이슈를 만드세요.';
+      let selected = '';
+      if (link) {
+        ui.footer.hidden = true;
+        const results = ui.content.querySelector<HTMLElement>('.mi-link-results')!;
+        const status = ui.content.querySelector<HTMLElement>('[role=status]')!;
+        const submit = ui.content.querySelector<HTMLButtonElement>('[type=submit]')!;
+        const actions = ui.overlay.ownerDocument.createElement('div');
+        actions.className = 'mi-link-actions';
+        input.form!.append(actions);
+        actions.append(status,submit);
+        let matches = choices;
+        let cursor = 0;
+        const choose = (index: number) => {
+          results.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
+          cursor = Math.max(0, Math.min(matches.length - 1, index));
+          selected = matches[cursor]?.id ?? '';
+          const row = results.children[cursor];
+          row?.setAttribute('aria-pressed', 'true');
+          row?.scrollIntoView({ block: 'nearest' });
+          submit.disabled = !selected;
+          status.textContent = selected ? matches.length + '건 · ' + selected + ' 선택' :
+            choices.length ? '일치하는 이슈가 없어요. 검색어를 바꿔 보세요.' : '미연결 이슈가 없어요. 창을 닫고 새 이슈를 만드세요.';
+        };
+        const filter = () => {
+          const term = input.value.trim().normalize('NFC').toLowerCase();
+          matches = choices.filter(issue => (issue.id + ' ' + issue.title).normalize('NFC').toLowerCase().includes(term));
+          results.innerHTML = matches.map(issue =>
+            '<button type="button" tabindex="-1" data-link-issue="' + h(issue.id) + '" aria-pressed="false">' +
+            '<span class="mono">' + h(issue.id) + '</span><span>' + h(issue.title) + '</span></button>').join('');
+          choose(0);
+        };
+        input.addEventListener('input', filter);
+        input.addEventListener('keydown', event => {
+          if (event.isComposing || event.keyCode === 229 || !['ArrowDown','ArrowUp'].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          choose(cursor + (event.key === 'ArrowDown' ? 1 : -1));
+        });
+        results.addEventListener('click', event => {
+          const row = (event.target as HTMLElement).closest<HTMLElement>('[data-link-issue]');
+          if (!row) return;
+          choose(matches.findIndex(issue => issue.id === row.dataset.linkIssue));
+          input.focus({preventScroll:true});
+        });
+        filter();
+      }
       input.focus();
       ui.content.querySelector('form')!.addEventListener('submit', async event => {
         event.preventDefault();
@@ -234,7 +285,7 @@ export const renderPlan: Render = (host, ctx, ref) => {
           if (!ctx.data.plans.has(ref) || !(await ctx.data.steps(ref)).some(row => row.id === step.id && row.kind === 'mi')) {
             throw new Error('Step이 바뀌었어요. 표를 다시 여세요.');
           }
-          const value = input.value.trim();
+          const value = link ? selected : input.value.trim();
           let id: string;
           if (link) {
             const issue = ctx.data.issues.get(value);
@@ -318,7 +369,10 @@ export const renderPlan: Render = (host, ctx, ref) => {
       + filters[key] + ' <span class="n">' + counts[key] + '</span></button>').join('');
     grid.setAttribute('aria-rowcount', String(shown.length + 1));
     empty.hidden = shown.length > 0;
-    if (loaded) empty.textContent = '조건에 맞는 Step이 없어요.';
+    if (loaded && !shown.length) empty.innerHTML = counts.all
+      ? emptyAction('조건에 맞는 Step이 없어요.','조건 해제','data-a="clear-filter"')
+      : !canWrite() ? emptyAction('Step이 없어요. 최신 제품 팩을 가져오세요.','팩 가져오기','data-a="packin"')
+      : emptyAction('Step이 없어요. 엑셀에서 목록을 가져오세요.','Step 가져오기','data-a="import"') + '<p class="meta">' + Object.values(planTerms).map(h).join('<br>') + '</p>';
     lastRange = '';
     drawVisible();
   }
@@ -571,12 +625,29 @@ export const renderPlan: Render = (host, ctx, ref) => {
     }
   }
 
+  let leaving = false;
   async function reload(force = false): Promise<void> {
     const ticket = ++loadRevision;
     const latest = ctx.data.plans.get(ref);
     const incoming = latest ?? plan;
     try {
-      if (!latest) throw new Error('Plan 파일을 찾을 수 없어요. 제품 목록을 확인하세요.');
+      if (!latest) {
+        // Undo can remove both the Plan and its sidecar. Never discard an active draft.
+        if (!editor && !saving && !failed && await ctx.data.read(plan.path) === null) {
+          if (signal.aborted || ticket !== loadRevision || leaving || editor || saving || failed) return;
+          leaving = true;
+          const sibling = [...ctx.data.plans.values()].find(item => item.productId === plan.productId);
+          if (host.getClientRects().length && (sibling || !ctx.data.plans.size)) {
+            await ctx.open('plan', sibling?.id);
+          } else {
+            controller.abort();
+            host.classList.remove('mi-plan');
+            emptyProduct(host, ctx);
+          }
+          return;
+        }
+        throw new Error('Plan 파일을 찾을 수 없어요. 제품 목록을 확인하세요.');
+      }
       const [next, raw] = await Promise.all([ctx.data.steps(ref), ctx.data.read(incoming.path)]);
       if (ticket !== loadRevision || signal.aborted || saving || (failed && !force)) return;
       if (raw === null) throw new Error('Plan 파일을 찾을 수 없어요. 제품 목록을 확인하세요.');
@@ -818,6 +889,13 @@ export const renderPlan: Render = (host, ctx, ref) => {
     const target = event.target as HTMLElement;
     const button = target.closest<HTMLButtonElement>('button');
     const action = button?.dataset.a;
+    if (action === 'clear-filter') {
+      state.filter = 'all';
+      search.value = state.query = '';
+      grid.scrollTop = 0;
+      remember(); build(); search.focus();
+      return;
+    }
     if (action === 'undo-cell') {
       if (!editor) { undoCell(); grid.focus({ preventScroll: true }); }
       return;

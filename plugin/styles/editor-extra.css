@@ -23,6 +23,15 @@ textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var
 }
 .mi-root .mi-editor .note-table-cellbox[data-editing] .note-table-cell:focus,
 .mi-root .mi-editor .note-excel-field:focus { box-shadow: none; }
+.mi-root .mi-editor .le-code {
+  margin: var(--mi-px-4) 0 var(--mi-px-4) var(--mi-px-20);
+  padding: var(--mi-px-6) var(--mi-px-9);
+  background: var(--mi-bg-side);
+  border: var(--mi-px-1) solid var(--mi-line-2);
+}
+.mi-root .mi-editor .le-code > .le-t { font-family: var(--mi-mono); white-space: pre-wrap; }
+.mi-root .mi-editor .le-callout .le-f { opacity: 1; }
+.mi-root .mi-editor .le-callout .le-t { font-weight: var(--mi-w-bold); }
 .mi-root .mi-editor .k-quote .le-t {
   border-inline-start: var(--mi-px-2) solid var(--mi-muted);
   padding-inline-start: var(--mi-pad);

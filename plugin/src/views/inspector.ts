@@ -1,3 +1,5 @@
+import { issueDueDays } from '../core/today';
+import { bodyShortcut } from '../editor/keys';
 import { IssueEdit } from '../actions';
 import { chooseIssueValue } from './issueConflict';
 import { noteGlyph } from "../util/dom";
@@ -10,7 +12,7 @@ import type { Data, Issue, Note, Plan, Render, Selection, Step } from "../contra
 import { addDays, dDay, isDateKey, isoWeek } from "../core/dates";
 import { nextSequentialId } from "../core/ids";
 import { splitDocument as splitJournal, taskLines } from "../core/journal/link";
-import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, isStage, STAGE_LABELS } from "../core/model";
+import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, isStage, STAGE_LABELS } from "../core/model";
 import { stepRisk } from "../core/plan/risk";
 import { childLevel, fieldList, fieldValue, levelList, noteFolder } from "../core/structure/definitions";
 import { ancestors, branchIds, buildTree } from "../core/structure/tree";
@@ -25,6 +27,7 @@ import {
   newChildEdit, offerUndo, showDialog, statusRing, stepRefs, tool, trashBranch,
 } from "./structure";
 
+type DetailInput = HTMLInputElement | HTMLTextAreaElement;
 type StepRef = { plan: Plan; step: Step; group?: Step };
 const historyDepth = new WeakMap<HTMLElement, number>();
 
@@ -87,13 +90,13 @@ function action(name: string, title: string, glyph?: MiIcon, value = "", classes
   return '<button type="button" class="' + classes + '" data-action="' + name + '" data-value="' + esc(value) +
     '">' + (name === "note" ? noteGlyph(value) : glyph ? icon(glyph) : "") + esc(title) + '</button>';
 }
-function picker(name: "planned" | "due" | "requester", label: string, value: string, display: string, choices: string): string {
-  const key = name === "planned" ? "D" : name === "due" ? "U" : "R";
-  const person = name === "requester";
+function picker(name: "planned" | "due" | "requester" | "assignee", label: string, value: string, display: string, choices: string): string {
+  const key = name === "planned" ? "D" : name === "due" ? "U" : name === "requester" ? "R" : "";
+  const person = name === "requester" || name === "assignee";
   return row(label, person ? "user" : name === "planned" ? "cal" : "clock",
     '<button type="button" class="mi-panel-value" data-panel-open="' + name + '" aria-expanded="false" aria-haspopup="dialog"' +
-    ' aria-keyshortcuts="' + key + '" aria-label="' + label + ' ' + esc(value || "없음") +
-    '" title="' + label + ' (' + key + ') · ' + esc(value || "없음") + '">' +
+    (key ? ' aria-keyshortcuts="' + key + '"' : '') + ' aria-label="' + label + ' ' + esc(value || "없음") +
+    '" title="' + label + (key ? ' (' + key + ')' : '') + ' · ' + esc(value || "없음") + '">' +
     '<span>' + display + '</span>' + icon("chevd") + '</button>' +
     '<div popover="manual" role="dialog" aria-label="' + label + '" data-panel-pop="' + name + '">' +
     '<div class="meta">' + label + '</div><div class="mi-panel-choices">' + choices + '</div>' +
@@ -101,15 +104,16 @@ function picker(name: "planned" | "due" | "requester", label: string, value: str
     '" aria-label="' + label + (person ? ' 직접 입력' : '') + '" value="' + esc(value) + '"' +
     (person ? ' placeholder="새 이름 입력"' : '') + '></label></div>');
 }
-function dateRow(name: "planned" | "due", value: string, today: string): string {
+function dateRow(name: "planned" | "due", issue: Issue, today: string): string {
+  const value = issue[name];
   const label = name === "planned" ? "할 날" : "납기";
   const options = [["", "없음"], [today, "오늘"], [addDays(today, 1), "내일"],
     [addDays(today, 3), "3일 후"], [addDays(isoWeek(today).monday, 7), "다음 주 월"]];
-  const days = dDay(value, today);
+  const days = name === "due" ? issueDueDays(issue, today) : dDay(value, today);
   const relative = days === null ? "" : days === 0 ? "오늘" : days === 1 ? "내일" :
     name === "planned" ? "" : days < 0 ? -days + "일 지남" : "D-" + days;
   const tone = name === "due" && days !== null ? days < 0 ? "red" : days <= 2 ? "orange" : "" : "";
-  const date = days === null ? value || "없음" : value.slice(5).replace("-", "/");
+  const date = !isDateKey(value) ? value || "없음" : value.slice(5).replace("-", "/");
   const display = (relative ? '<span class="' + tone + '">' + relative + '</span> · ' : "") + esc(date);
   return picker(name, label, value, display, options.map(([date, text]) => chip(text, name, date, value === date)).join(""));
 }
@@ -164,9 +168,9 @@ export const renderInspector: Render = (host, ctx) => {
   let boardRequest = 0;
   let boardLocationMarkup = "";
   let relatedMarkup = "";
-  let assigneeMarkup = "";
   let currentLabelsMarkup = "";
-  let busy = false;
+  let pending = 0;
+  let operations = Promise.resolve();
   let issue: Issue | undefined;
   let step: StepRef | undefined;
   let links = new Map<string, StepRef>();
@@ -176,14 +180,23 @@ export const renderInspector: Render = (host, ctx) => {
   let editor: HTMLElement | undefined;
   let cleanEditor: (() => void) | undefined;
   let titleTimer: ReturnType<typeof setTimeout> | undefined;
-  const edits = new WeakMap<HTMLInputElement,{edit:IssueEdit; value:string; submitted?:string}>();
-  const cancelled = new WeakSet<HTMLInputElement>();
-  const pendingFields = new Map<HTMLInputElement,()=>void>();
-  const clearPending = (input:HTMLInputElement) => {
+  const edits = new WeakMap<DetailInput,{edit:IssueEdit; value:string; submitted?:string}>();
+  const cancelled = new WeakSet<DetailInput>();
+  const pendingFields = new Map<DetailInput,()=>void>();
+  const clearPending = (input:DetailInput) => {
     pendingFields.get(input)?.();
     pendingFields.delete(input);
   };
   controller.signal.addEventListener('abort',()=>{ for (const release of pendingFields.values()) release(); });
+  stateRoot.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        (event.target as HTMLElement).closest("dialog, input, select, textarea, [contenteditable], [data-inspector-memo]")) return;
+    const action = bodyShortcut(event);
+    if (action !== "undo" && action !== "redo") return;
+    event.preventDefault();
+    event.stopPropagation();
+    run(() => data[action](), false);
+  }, { ...options, capture: true });
   if (!stateRoot.classList.contains('mi-peek')) stateRoot.addEventListener('keydown',event=>{
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented ||
         event.target !== stateRoot || stateRoot.querySelector('dialog[open],:popover-open')) return;
@@ -191,18 +204,17 @@ export const renderInspector: Render = (host, ctx) => {
     event.stopPropagation();
     ctx.action('right');
   },options);
-  let titleDraft: { input: HTMLInputElement; text: string; edit: IssueEdit } | undefined;
-  let titleQueue = Promise.resolve();
+  let titleDraft: { input: DetailInput; text: string; edit: IssueEdit } | undefined;
   const choose = (mine:unknown,outside:unknown) => chooseIssueValue(stateRoot,mine,outside);
   host.addEventListener('focusin', event => {
-    const input = event.target as HTMLInputElement;
-    if (!issue || !input.matches('input[data-input],input[data-label-input]')) return;
+    const input = event.target as DetailInput;
+    if (!issue || !input.matches('[data-input],input[data-label-input]')) return;
     cancelled.delete(input);
     edits.set(input,{edit:new IssueEdit(ctx,issue),value:input.value});
   },options);
   host.addEventListener('keydown', event => {
-    const input = event.target as HTMLInputElement;
-    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !input.matches('input[data-input]')) return;
+    const input = event.target as DetailInput;
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !input.matches('[data-input]')) return;
     const entry = edits.get(input);
     if (!entry) return;
     event.preventDefault();
@@ -213,7 +225,7 @@ export const renderInspector: Render = (host, ctx) => {
     if (input.dataset.input === 'title') {
       clearTimeout(titleTimer);
       titleDraft = undefined;
-      titleQueue = titleQueue.then(()=>entry.edit.cancelTitle()).catch(error=>notifyError(ctx,error));
+      operations = operations.then(()=>entry.edit.cancelTitle()).catch(error=>notifyError(ctx,error));
     }
     stateRoot.focus({preventScroll:true});
     input.blur();
@@ -229,7 +241,7 @@ export const renderInspector: Render = (host, ctx) => {
     current: () => host,
     id: row => row === host ? issue?.id ?? "" : row.querySelector<HTMLElement>('[data-action="issue"]')!.dataset.value!,
     async beforeWrite() {
-      if (busy) throw new Error("상세를 저장 중이에요. 저장 후 다시 시도하세요.");
+      await operations;
       await finishMemo();
     },
     close() {
@@ -256,9 +268,8 @@ export const renderInspector: Render = (host, ctx) => {
     cleanEditor = undefined;
     editor = undefined;
     boardLocationMarkup = "";
-    relatedMarkup = assigneeMarkup = currentLabelsMarkup = "";
-    host.innerHTML = '<div class="insp" tabindex="-1"><fieldset class="mi-detail-fields"' +
-      (busy ? ' disabled' : '') + '>' + html + '</fieldset></div>';
+    relatedMarkup = currentLabelsMarkup = "";
+    host.innerHTML = '<div class="insp" tabindex="-1"><fieldset class="mi-detail-fields">' + html + '</fieldset></div>';
     bindIcons(host);
     drawNoteIcons(host, data);
   };
@@ -276,7 +287,7 @@ export const renderInspector: Render = (host, ctx) => {
     const entry = edits.get(input);
     if (entry?.submitted === text) { clearPending(input); return; }
     if (entry) entry.submitted = text;
-    titleQueue = titleQueue.then(async () => {
+    operations = operations.then(async () => {
       if (cancelled.has(input)) return;
       await finishMemo();
       const saved = await edit.save({title:text},choose);
@@ -291,7 +302,7 @@ export const renderInspector: Render = (host, ctx) => {
     });
   }
 
-  function queueTitle(input:HTMLInputElement) {
+  function queueTitle(input:DetailInput) {
     if (!issue) return;
     const entry = edits.get(input) ?? {edit:new IssueEdit(ctx,issue),value:issue.title};
     edits.set(input,entry);
@@ -400,7 +411,7 @@ export const renderInspector: Render = (host, ctx) => {
   function relatedRows(related: Issue[]): string {
     return related.map(item => '<div class="mi-inspector-inline-row">' +
       '<button type="button" class="irow mi-inspector-row" data-action="issue" data-value="' + esc(item.id) + '">' +
-      statusRing(item.status) + '<span class="tt">' + esc(item.title) + '</span>' + mark(item) + dueLabel(item.due, ctx.today) +
+      statusRing(item.status) + '<span class="tt">' + esc(item.title) + '</span>' + mark(item) + dueLabel(item, ctx.today) +
       '</button><div class="mi-inline-fields">' +
       editCell(item, "title").replace(/>[^<]*<\/button>$/, '>제목 편집</button>') +
       editCell(item, "status") + editCell(item, "assignee") + editCell(item, "due") + editCell(item, "priority") +
@@ -431,24 +442,17 @@ export const renderInspector: Render = (host, ctx) => {
       }
     }
     if (!selected) return;
-    const person = host.querySelector<HTMLElement>("[data-inline-assignee]");
-    const assignee = editCell(selected, "assignee");
-    if (person && !person.querySelector("[data-inline-editor]") && assigneeMarkup !== assignee) {
-      person.innerHTML = assignee;
-      assigneeMarkup = assignee;
-    }
     const labels = host.querySelector<HTMLElement>("[data-inline-labels]");
     const markup = labelsHtml(selected);
     if (labels && currentLabelsMarkup !== markup) {
       labels.innerHTML = markup;
       currentLabelsMarkup = markup;
     }
-    // A busy inspector skips the full refresh. The next edit must start from the chips just drawn.
     if (issue && issue.labels !== selected.labels) issue = { ...issue, labels: selected.labels };
   }
 
   function changeLabel(remove?: string): void {
-    const input = host.querySelector<HTMLInputElement>("[data-label-input]");
+    const input = host.querySelector<DetailInput>("[data-label-input]");
     const edit = input && remove === undefined ? edits.get(input)?.edit : undefined;
     const current = edit?.start ?? issue;
     if (!current || !input) return;
@@ -476,12 +480,12 @@ export const renderInspector: Render = (host, ctx) => {
       if (active()) {
         if (remove === undefined) closeLabel(input, true);
         refreshInline();
-        offerUndo(stateRoot, ctx, "라벨을 저장했어요.");
+        offerUndo(stateRoot, ctx, current.id + (remove === undefined ? " 라벨 추가 · " : " 라벨 제거 · ") + value);
       }
     }, false);
   }
 
-  function closeLabel(input: HTMLInputElement, restoreFocus = false): void {
+  function closeLabel(input: DetailInput, restoreFocus = false): void {
     const trigger = host.querySelector<HTMLButtonElement>('[data-action="open-label"]')!;
     input.value = "";
     input.hidden = true;
@@ -492,13 +496,19 @@ export const renderInspector: Render = (host, ctx) => {
     });
   }
 
+  function personRow(name: "assignee" | "requester", value: Issue): string {
+    const current = value[name] || "";
+    const recent = [...new Set([...data.issues.values()].reverse().map(item => item[name] || "").filter(Boolean))].slice(0, 5);
+    if (current && !recent.includes(current)) recent.unshift(current);
+    return picker(name, name === "assignee" ? "담당자" : "요청자", current, esc(current || "없음"),
+      chip("없음", name, "", !current) + recent.map(person => chip(person, name, person, current === person)).join(""));
+  }
+
   function renderIssue(value: Issue, journals: { date: string; text: string }[], notes: Note[]): void {
     const tree = buildTree(data.issues.values());
     const parents = ancestors(tree, value.id);
     const children = tree.children.get(value.id) ?? [];
     const level = levels.find(item => item.key === value.level);
-    const recent = [...new Set([...data.issues.values()].reverse().map(item => item.requester).filter(Boolean))].slice(0, 5);
-    if (value.requester && !recent.includes(value.requester)) recent.unshift(value.requester);
     const linked = links.get(value.step);
     const custom = fields.map(field => {
       const current = value.fields[field.key];
@@ -513,7 +523,7 @@ export const renderInspector: Render = (host, ctx) => {
       return row(field.name, "pen", '<input aria-label="' + esc(field.name) + '" type="' + type + '" data-input="' +
         esc(field.key) + '" value="' + esc(Array.isArray(current) ? current.join(", ") : current) + '">');
     }).join("");
-    const linkedDays = linked ? dDay(linked.step.next_lot, ctx.today) : null;
+    const linkedDays = linked && value.status !== "done" ? dDay(linked.step.next_lot, ctx.today) : null;
     const detail = linked && [linked.step.name, isStage(Number(linked.step.stage)) ? "셋업 " + linked.step.stage + "/6" : "",
       linkedDays === null ? "" : linkedDays < 0 ? -linkedDays + "일 지남" : linkedDays === 0 ? "오늘" : "D-" + linkedDays].filter(Boolean).join(" · ");
     const group = (label: string, body: string) => '<div class="mi-group-title">' + label +
@@ -524,19 +534,17 @@ export const renderInspector: Render = (host, ctx) => {
       '<div class="mi-panel-choices">' + levels.map(item => '<button type="button" class="chip' + (item.key === value.level ? " on" : "") +
         '" data-field="level" data-value="' + esc(item.key) + '" aria-pressed="' + (item.key === value.level) +
         '">' + levelIcon(item) + esc(item.name) + '</button>').join("") + '</div></div>';
-    display(top(value.id, levelPicker,
+    display('<header class="mi-detail-head">' + top(value.id, levelPicker,
       '<button type="button" class="ib" data-action="source" aria-label="파일 원문" title="파일 원문">' + icon("code") + '</button>', hasBack()) +
-      '<input class="ititle" data-input="title" value="' + esc(value.title) + '" aria-label="제목">' +
+      '<textarea class="ititle" data-input="title" rows="1" aria-label="제목">' + esc(value.title) + '</textarea></header>' +
       '<div class="mi-panel-path" aria-label="상위 경로">' +
       (parents.map(parent => action("issue", parent.title, undefined, parent.id, "lnk")).join('<span class="arr">›</span>') || empty("최상위")) + '</div>' +
       group("보드별 위치", '<div class="mi-board-locations" data-board-locations tabindex="-1"><div class="meta" role="status">보드 위치를 불러오는 중이에요.</div></div>') +
       group("진행", fieldRow("상태", "flag", "status", Object.entries(ISSUE_STATUS_LABELS), value.status) +
         fieldRow("우선순위", "filter", "priority", Object.entries(ISSUE_PRIORITY_LABELS), value.priority) +
         fieldRow("표시", "star", "mark", [["", "없음"], ["star", "★ 중요"], ["urgent", "! 긴급"]], value.mark)) +
-      group("일정 · 사람", dateRow("planned", value.planned, ctx.today) + dateRow("due", value.due, ctx.today) +
-        picker("requester", "요청자", value.requester, esc(value.requester || "없음"), chip("없음", "requester", "", !value.requester) +
-          recent.map(person => chip(person, "requester", person, value.requester === person)).join("")) +
-        row("담당자", "user", '<span data-inline-assignee>' + editCell(value, "assignee") + '</span>') +
+      group("일정 · 사람", dateRow("planned", value, ctx.today) + dateRow("due", value, ctx.today) +
+        personRow("requester", value) + personRow("assignee", value) +
         row("라벨", "flag", '<div class="mi-inspector-labels"><div data-inline-labels>' + labelsHtml(value) + '</div>' +
           '<button type="button" class="chip meta" data-action="open-label">+ 라벨</button>' +
           '<input type="text" aria-label="새 라벨" data-label-input hidden></div>')) +
@@ -570,8 +578,8 @@ export const renderInspector: Render = (host, ctx) => {
     const cell = (label: string, text: string, css = "") =>
       '<div><small>' + label + '</small><b class="' + css + '">' + esc(text || "—") + '</b></div>';
     const packLabel = plan.packVer ? "팩 v" + plan.packVer : "";
-    display(top(step.id, icon("box") + "Step", foreign ? icon("lock") + '<span>' + esc(plan.owner + " 팩") + '</span>' : "", hasBack()) +
-      '<div class="ititle">' + esc(step.code + " · " + step.name) + '</div><div class="meta mi-step-path">' +
+    display('<header class="mi-detail-head">' + top(step.id, icon("box") + "Step", foreign ? icon("lock") + '<span>' + esc(plan.owner + " 팩") + '</span>' : "", hasBack()) +
+      '<div class="ititle">' + esc(step.code + " · " + step.name) + '</div></header><div class="meta mi-step-path">' +
       esc([plan.productName, plan.plan, group ? group.code + " " + group.name : ""].filter(Boolean).join(" › ")) + '</div>' +
       '<div class="stepper ' + risk + '" aria-label="셋업 단계">' + stageOptions.map(([key, label]) =>
         '<button type="button" class="' + (Number(key) <= stage ? "f" : "") + '" data-action="stage" data-value="' +
@@ -594,62 +602,59 @@ export const renderInspector: Render = (host, ctx) => {
   }
 
   function run(operation: () => Promise<void>, update = true): void {
-    if (busy) {
-      ctx.notify("상세를 저장 중이에요. 저장 후 다시 시도하세요.");
-      return;
-    }
-    busy = true;
+    pending++;
     host.setAttribute("aria-busy", "true");
-    const controls = host.querySelector<HTMLFieldSetElement>(".mi-detail-fields");
-    if (controls) controls.disabled = true;
-    void (async () => {
-      try {
-        await finishMemo();
-        if (!active()) return;
-        await operation();
-        if (update && active()) await paint();
-      } catch (error) { notifyError(ctx, error); }
-      finally {
-        busy = false;
-        if (active()) {
-          host.removeAttribute("aria-busy");
-          host.querySelector<HTMLFieldSetElement>(".mi-detail-fields")?.removeAttribute("disabled");
-        }
-      }
-    })();
+    operations = operations.then(async () => {
+      await finishMemo();
+      if (!active() && update) return;
+      await operation();
+      if (update && active()) await paint();
+    }).catch(error => notifyError(ctx, error)).finally(() => {
+      if (--pending === 0 && active()) host.removeAttribute("aria-busy");
+    });
   }
 
   function patch(name: string, value: string, fromChip: boolean, edit?: IssueEdit): void {
     if (!issue) return;
-    const current = edit?.start ?? issue;
+    const target = issue;
     const field = fields.find(field => field.key === name);
-    let change: Partial<Issue>;
-    if (field) {
-      const existing = current.fields[name];
-      const list = Array.isArray(existing) ? existing : [];
-      try {
-        const next = field.list && fromChip ? list.includes(value) ? list.filter(item => item !== value) : [...list, value]
-          : fieldValue(field, value);
-        change = { fields: { [name]: next } };
-      } catch (error) { notifyError(ctx, error); return; }
-    } else {
-      if (!["title", "planned", "due", "requester", "level", "status", "priority", "mark"].includes(name)) return;
-      if (name === "title" && !value) { ctx.notify("이슈 제목을 입력하세요."); return; }
-      if (name === "level" && !levels.some(level => level.key === value)) return;
-      if (name === "status" && !Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS, value)) return;
-      if (name === "priority" && !Object.prototype.hasOwnProperty.call(ISSUE_PRIORITY_LABELS, value)) return;
-      if (name === "mark" && !["", "star", "urgent"].includes(value)) return;
-      if (current[name as keyof Issue] === value) return;
-      change = { [name]: value };
-    }
+    const level = levels.find(item => item.key === value);
+    const queued = pending > 0;
     run(async () => {
-      if (!await (edit ?? new IssueEdit(ctx,current)).save(change,choose)) return;
-      offerUndo(stateRoot, ctx, "이슈를 저장했어요.");
-      if (host.contains(host.ownerDocument.activeElement) || host.ownerDocument.activeElement === host.ownerDocument.body) {
-        stateRoot.focus({ preventScroll: true });
+      // Resolve at the head of the queue, including a click back to the original value.
+      const current = edit?.start ?? (queued ? data.issues.get(target.id) : target);
+      if (!current || current.path !== target.path) throw new Error("이슈가 바뀌었어요. 상세를 다시 여세요.");
+      let change: Partial<Issue>;
+      if (field) {
+        const existing = current.fields[name];
+        const list = Array.isArray(existing) ? existing : [];
+        try {
+          const next = field.list && fromChip ? list.includes(value) ? list.filter(item => item !== value) : [...list, value]
+            : fieldValue(field, value);
+          change = { fields: { [name]: next } };
+        } catch (error) { notifyError(ctx, error); return; }
+      } else {
+        if (!["title", "planned", "due", "requester", "assignee", "level", "status", "priority", "mark"].includes(name)) return;
+        if (name === "title" && !value) { ctx.notify("이슈 제목을 입력하세요."); return; }
+        if (name === "level" && !level) return;
+        if (name === "status" && !Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS, value)) return;
+        if (name === "priority" && !Object.prototype.hasOwnProperty.call(ISSUE_PRIORITY_LABELS, value)) return;
+        if (name === "mark" && !["", "star", "urgent"].includes(value)) return;
+        if ((current[name as keyof Issue] ?? "") === value) return;
+        change = { [name]: value };
       }
-      ctx.refresh();
-    });
+      if (!await (edit ?? new IssueEdit(ctx,current)).save(change,choose) || !active()) return;
+      const labels: Record<string, string> = { status:"상태를", priority:"우선순위를", mark:"표시를",
+        planned:"할 날을", due:"납기를", requester:"요청자를", assignee:"담당자를", level:"수준을", title:"제목을" };
+      const choices: Record<string, Record<string,string>> = {
+        status: ISSUE_STATUS_LABELS, priority: ISSUE_PRIORITY_LABELS, mark: ISSUE_MARK_LABELS
+      };
+      const choice = choices[name]?.[value];
+      const result = !value ? "비웠어요" : choice ?
+        choice + (["doing","high","normal","low","urgent"].includes(value) ? "으로" : "로") + " 바꿨어요" :
+        "바꿨어요 · " + (name === "level" ? level?.name : value);
+      offerUndo(stateRoot, ctx, target.id + " " + (field ? field.name + " 값을" : labels[name]) + " " + result);
+    }, false);
   }
 
   function makeNote(): void {
@@ -677,7 +682,7 @@ export const renderInspector: Render = (host, ctx) => {
       ctx.refresh();
       if (active()) await paint();
     }, "생성");
-    const input = dialog.querySelector<HTMLInputElement>('input[name="title"]')!;
+    const input = dialog.querySelector<DetailInput>('input[name="title"]')!;
     const preview = dialog.querySelector<HTMLElement>("[data-note-preview]")!;
     const update = () => { preview.textContent = folder + "/" + (input.value.trim() || "제목") + ".md"; };
     input.addEventListener("input", update);
@@ -709,7 +714,7 @@ export const renderInspector: Render = (host, ctx) => {
       case "back": historyDepth.set(stateRoot, Math.max(0, (historyDepth.get(stateRoot) ?? 0) - 1)); ctx.action("back"); break;
       case "issue": jump({ issue: value }); break;
       case "open-label": {
-        const input = host.querySelector<HTMLInputElement>("[data-label-input]")!;
+        const input = host.querySelector<DetailInput>("[data-label-input]")!;
         button.hidden = true;
         input.hidden = false;
         input.focus();
@@ -787,18 +792,24 @@ export const renderInspector: Render = (host, ctx) => {
     }
   }, options);
   host.addEventListener("input", event => {
-    const input = event.target as HTMLInputElement;
+    const input = event.target as DetailInput;
     if (!issue || !input.dataset.input || (event as InputEvent).isComposing) return;
     if (input.value === edits.get(input)?.value && input.dataset.input !== 'title') clearPending(input);
     else if (!pendingFields.has(input) && data.drafts) pendingFields.set(input,data.drafts.pendingField(issue.path));
     if (input.dataset.input !== 'title') return;
+    if (/[\r\n]/.test(input.value)) {
+      ctx.notify("이슈 제목은 한 줄로 저장해요. 줄바꿈을 공백으로 바꿨어요.");
+      const caret = input.selectionStart;
+      input.value = input.value.replace(/[\r\n]/g, " ");
+      input.setSelectionRange(caret, caret);
+    }
     const text = input.value.trim();
     queueTitle(input);
     clearTimeout(titleTimer);
     if (text) titleTimer = setTimeout(saveTitle, 300);
   }, options);
   host.addEventListener("change", event => {
-    const input = event.target as HTMLInputElement;
+    const input = event.target as DetailInput;
     if (input.dataset.input !== 'title') clearPending(input);
     if (input.type === "date" || cancelled.has(input)) return;
     const name = input.dataset.input;
@@ -814,7 +825,7 @@ export const renderInspector: Render = (host, ctx) => {
   }, options);
   host.addEventListener("keydown", event => {
     if (event.isComposing || event.keyCode === 229 || (event.target as HTMLElement).closest("dialog")) return;
-    const input = event.target as HTMLInputElement;
+    const input = event.target as DetailInput;
     if (input.hasAttribute("data-label-input") && (event.key === "Enter" || event.key === "Escape")) {
       event.preventDefault();
       event.stopPropagation();
@@ -822,46 +833,61 @@ export const renderInspector: Render = (host, ctx) => {
       else closeLabel(input, true);
       return;
     }
-    if (input.dataset.input && input.tagName === "INPUT" && event.key === "Enter") {
+    if (input.dataset.input && event.key === "Enter") {
       event.preventDefault();
       if (stateRoot.classList.contains("mi-peek")) stateRoot.focus({ preventScroll: true });
       else input.blur();
     }
   }, options);
   host.addEventListener("focusout", event => {
-    const input = event.target as HTMLInputElement;
-    if (input.matches("[data-label-input]") && !input.value.trim() && !input.hidden && !busy) closeLabel(input);
+    const input = event.target as DetailInput;
+    if (!event.relatedTarget && input.matches("[data-inspector-memo] .le")) {
+      // The editor blurs on Escape after dismissing its own tools and selections.
+      queueMicrotask(() => {
+        if (active() && host.ownerDocument.activeElement === host.ownerDocument.body)
+          stateRoot.focus({ preventScroll: true });
+      });
+    }
+    if (input.matches("[data-label-input]") && !input.value.trim() && !input.hidden && !pending) closeLabel(input);
   }, options);
   host.ownerDocument.addEventListener(boardsChanged, () => { void updateBoardLocations(); }, options);
   // Keep the active memo editor mounted while another view updates the linked issue.
   const unsubscribe = data.subscribe(path => {
     if (!path || path.startsWith("MI/이슈/")) refreshInline();
     const missingStep = issue?.step && !links.has(issue.step) && path.startsWith("MI/제품/");
-    if ((!path || missingStep) && !busy && !titleDraft && !host.hasAttribute("data-inline-held") &&
+    if ((!path || missingStep) && !pending && !titleDraft && !host.hasAttribute("data-inline-held") &&
         !host.contains(host.ownerDocument.activeElement)) {
       void paint().catch(error => notifyError(ctx, error));
       return;
     }
-    if (!issue || path !== issue.path || busy) return;
+    if (!issue || path !== issue.path) return;
     const latest = data.issues.get(issue.id);
     if (!latest) return;
-    const title = host.querySelector<HTMLInputElement>('[data-input="title"]');
+    const title = host.querySelector<DetailInput>('[data-input="title"]');
     if (title && title !== host.ownerDocument.activeElement && !titleDraft && title.value === issue.title) title.value = latest.title;
-    for (const name of ["planned", "due"] as const) {
-      if (latest[name] === issue[name]) continue;
+    for (const name of ["planned", "due", "requester", "assignee"] as const) {
+      if (latest[name] === issue[name] && (name !== "due" || latest.status === issue.status)) continue;
       const row = host.querySelector('[data-panel-open="' + name + '"]')?.closest(".mi-panel-row");
       if (row && !row.querySelector(":popover-open")) {
+        const restore = row.contains(host.ownerDocument.activeElement);
         const section = row.parentElement!;
-        row.outerHTML = dateRow(name, latest[name], ctx.today);
+        row.outerHTML = name === "assignee" || name === "requester" ? personRow(name,latest) : dateRow(name, latest, ctx.today);
         bindIcons(section);
+        if (restore) stateRoot.focus({preventScroll:true});
       }
     }
-    for (const field of ["status", "priority", "mark"] as const) {
-      for (const chip of Array.from(host.querySelectorAll<HTMLElement>('[data-field="' + field + '"]'))) {
-        const selected = chip.dataset.value === latest[field];
-        chip.setAttribute("aria-pressed", String(selected));
-        chip.classList.toggle("on", selected);
-      }
+    if (latest.level !== issue.level) {
+      const level = levels.find(item => item.key === latest.level);
+      const button = host.querySelector<HTMLElement>("[data-panel-open=level]");
+      if (button) { button.innerHTML = levelIcon(level) + esc(level?.name ?? latest.level); bindIcons(button); }
+    }
+    for (const chip of host.querySelectorAll<HTMLElement>("button[data-field]")) {
+      const name = chip.dataset.field!;
+      const value = fields.some(field => field.key === name)
+        ? latest.fields[name] : latest[name as keyof Issue];
+      const selected = Array.isArray(value) ? value.includes(chip.dataset.value) : String(value ?? "") === chip.dataset.value;
+      chip.setAttribute("aria-pressed", String(selected));
+      chip.classList.toggle("on", selected);
     }
     issue = latest;
   });

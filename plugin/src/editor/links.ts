@@ -4,7 +4,7 @@ import { safeHref } from '../core/markdown/sanitize';
 import { presentationPath } from '../core/markdown/fileLink';
 import { serializeInline, styledChars } from '../core/markdown/inline';
 
-export interface LinkCandidate { target: string; label: string; presentation?: boolean }
+export interface LinkCandidate { target: string; label: string; folder?: string; presentation?: boolean }
 
 export function completeLink(text: string, start: number, end: number, item: LinkCandidate) {
   const chars = styledChars(text);
@@ -25,9 +25,11 @@ function findNote(ctx: Context, target: string): Note | undefined {
 const limit = 8;
 const collator = new Intl.Collator('ko');
 
-export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
+export function linkCandidates(ctx: Context, query: string, presentationsOnly = false): LinkCandidate[] {
   type Ranked = LinkCandidate & { rank: number; recent: number; quality: number };
   const results: Ranked[] = [];
+  const slide = presentationsOnly ? /#([1-9]\d*)$/.exec(query) : null;
+  if (slide) query = query.slice(0,slide.index);
   const words = normalize(query).split(/\s+/).filter(Boolean);
   function compare(a: Ranked | Pick<Ranked, 'rank' | 'recent'>, b: Ranked): number {
     return a.rank - b.rank || b.recent - a.recent ||
@@ -44,22 +46,30 @@ export function linkCandidates(ctx: Context, query: string): LinkCandidate[] {
     if (info.duplicate) target = path.replace(/\.md$/i, '');
     if (/[\[\]\\|\r\n]/.test(target)) return;
     // Keep only the visible choices, even when an empty query matches the whole vault.
-    const match = { target, label, rank, recent: info.recent, quality, presentation };
+    const folder = rank === 0 && !presentation ? path.slice(0,path.lastIndexOf('/')) : undefined;
+    const match = { target, label, folder, rank, recent: info.recent, quality, presentation };
     let index = results.length;
     while (index > 0 && compare(match, results[index - 1]) < 0) index--;
     if (index === limit) return;
     results.splice(index, 0, match);
     if (results.length > limit) results.pop();
   }
-  for (const issue of ctx.data.issues.values()) consider(issue.path, issue.id, issue.title, 2);
-  for (const note of ctx.data.notes.values()) consider(note.path, note.title, note.title, 0);
-  for (const [date, path] of ctx.data.journals) consider(path, path.replace(/\.md$/i, ''), date, 1);
+  if (!presentationsOnly) {
+    for (const issue of ctx.data.issues.values()) consider(issue.path, issue.id, issue.title, 2);
+    for (const note of ctx.data.notes.values()) consider(note.path, note.title, note.title, 0);
+    for (const [date, path] of ctx.data.journals) consider(path, path.replace(/\.md$/i, ''), date, 1);
+  }
   if (ctx.officeEnabled !== false) {
     for (const path of ctx.data.presentationPaths?.() ?? []) {
       if (!path.includes('#')) consider(path,path,'PPT',0,true);
     }
   }
-  return results.map(({ target, label, presentation }) => presentation ? { target, label, presentation } : { target, label });
+  if (presentationsOnly) return results.map(({target}) => ({
+    target: target + (slide?.[0] ?? ''), presentation: true,
+    label: slide ? '슬라이드 ' + slide[1] : '전체 · #번호로 슬라이드 선택',
+  }));
+  return results.map(({ target, label, presentation, folder }) =>
+    presentation ? { target, label, presentation } : folder ? { target, label, folder } : { target, label });
 }
 
 function journalDate(ctx: Context, target: string): string | undefined {
@@ -97,6 +107,8 @@ export function followLink(ctx: Context, target: string): void {
   if (issue) {
     ctx.select({ issue: issue.id });
     ctx.open('inspector', issue.id);
+  } else if (/^MI\/첨부\/[^/\\]+$/.test(target)) {
+    void ctx.openFile(target);
   } else if (/^S-[0-9A-Z]{4,}$/.test(target)) {
     ctx.select({ step: target });
     ctx.open('inspector', target);
@@ -114,6 +126,7 @@ export function followLink(ctx: Context, target: string): void {
 export function previewLink(ctx: Context, target: string): { title: string; detail: string } {
   const issue = linkedIssue(ctx,target);
   if (issue) return { title: issue.title, detail: [target, issue.due && '납기 ' + issue.due].filter(Boolean).join(' · ') };
+  if (/^MI\/첨부\/[^/\\]+$/.test(target)) return {title:target.split('/').pop()!,detail:'첨부 파일'};
   const date = journalDate(ctx, target);
   if (date) return { title: date, detail: '일지 · ' + ctx.data.journals.get(date) };
   const note = findNote(ctx, target);

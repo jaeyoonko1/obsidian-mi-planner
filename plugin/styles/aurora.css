@@ -2,7 +2,7 @@
    The inherited marker keeps Aurora overrides out of Graphite and other themes. */
 /* The class mirrors --mi-aurora. A style container query is evaluated again for every element. */
 :where(html.mi-aurora) {
-  body:is(.theme-dark, .theme-light) .mi-root {
+  body:is(.theme-dark, .theme-light) :is(.mi-root, .modal-container.mi-overlay) {
     --mi-bg: var(--bg);
     --mi-bg-side: var(--vib-2);
     --mi-bg-tab: var(--vib);

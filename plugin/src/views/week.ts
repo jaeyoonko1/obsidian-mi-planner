@@ -1,8 +1,11 @@
-import { listContext } from '../actions';
+import { createIssuePage, listContext } from '../actions';
 import type { Context } from '../contract';
-import { isDateKey } from '../core/dates';
-import { eventTarget, notifyError, shortDate } from './today';
-import { offerUndo } from './structure';
+import { addDays, isoWeek, isDateKey } from '../core/dates';
+import { eventTarget, loadSteps, notifyError, shortDate } from './today';
+import { offerUndo, showDialog } from './structure';
+import { journalPath } from '../core/journal/link';
+import { reportFolder, reportTitle, weekReport } from '../core/weekReport';
+import { focusCreatedNote } from './pageDialog';
 
 const DRAG_TYPE = 'application/x-mi-issue';
 
@@ -63,4 +66,49 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
       offerUndo(view, ctx, `${id} 할 날 ${from} → ${shortDate(day)} · 줄도 옮김 · 납기 그대로`);
     }, report).finally(() => { busy = false; });
   }, { signal });
+}
+
+export async function collectWeek(host:HTMLElement, ctx:Context, date:string) {
+  const { data } = ctx;
+  const path = (n:number) => reportFolder + '/' + reportTitle(date,n) + '.md';
+  async function create(n:number) {
+    const { monday } = isoWeek(date);
+    const days = Array.from({length:7},(_,i)=>addDays(monday,i));
+    const [entries,steps] = await Promise.all([
+      Promise.all(days.map(async day => [day,await data.read(data.journals.get(day) ?? journalPath(day)) ?? ''] as const)),
+      loadSteps(ctx),
+    ]);
+    const products = new Map(steps.map(({step,plan})=>[step.id,plan.productName]));
+    const body = weekReport(date,data.issues.values(),new Map(entries),products);
+    const note = await createIssuePage(ctx,reportTitle(date,n),reportFolder,'',undefined,body);
+    await focusCreatedNote(host,ctx,note.id);
+    const shell = host.ownerDocument.querySelector<HTMLElement>('.mi-note[data-note-id="'+CSS.escape(note.id)+'"]');
+    const editor = shell?.querySelector<HTMLElement>('.le');
+    const line = editor?.querySelectorAll('.le-t')[1];
+    if (line && editor === host.ownerDocument.activeElement) host.ownerDocument.getSelection()?.collapse(line,0);
+  }
+  if (await data.read(path(1)) === null) return create(1);
+  let n = 2;
+  while (await data.read(path(n)) !== null) n++;
+  const dialog = showDialog(host,'이번 주 보고가 있어요','<p>' + reportTitle(date) + '</p>',
+    async (_,button) => {
+      if (button?.hasAttribute('data-copy')) {
+        dialog.close();
+        await create(n).catch(error=>notifyError(ctx,error));
+      } else {
+        const id = data.noteIdAt?.(path(1));
+        dialog.close();
+        if (id) ctx.open('note',id);
+        else ctx.source(path(1));
+      }
+    },'기존 보고 열기');
+  dialog.classList.add('mi-week-report');
+  dialog.addEventListener('keydown',event=>{
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (!event.isComposing && event.keyCode !== 229) dialog.requestClose();
+  });
+  dialog.querySelector('.mf [type=submit]')!.insertAdjacentHTML('beforebegin',
+    '<button class="btn" type="submit" data-copy>새로 만들기 (' + n + ')</button>');
 }

@@ -377,11 +377,12 @@ function parseGraphicFrame(el: Element, ctx: ParseContext): Shape | null {
 		// SmartArt ships a plain-shapes rendering alongside the semantic model;
 		// that fallback is what PowerPoint itself draws, so we reuse it.
 		const group = parseDiagram(data, ctx, frame, ident);
-		if (group) return group;
-		return null;
+		if (group) return { ...group, ...base };
 	}
 
-	return null;
+	// Retain the original graphicFrame even without a drawable fallback.
+	return { ...base, kind: "group", name: ident.name || (uri.endsWith(URI_DIAGRAM) ? "SmartArt" : "개체"),
+		childOffset: { x: 0, y: 0, w: frame.w, h: frame.h }, children: [] };
 }
 
 function parseTable(tbl: Element, ctx: ParseContext, frame: Frame): Table {

@@ -1,3 +1,4 @@
+import { issueDueDays } from '../core/today';
 import type { Issue } from '../contract';
 import { journalPath } from '../core/journal/link';
 import type { JournalPreview } from '../core/journal/month';
@@ -63,7 +64,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
   function task(issue: Issue, date: string) {
     const done = issue.status === 'done';
     const due = issue.planned !== date;
-    const late = !done && issue.due && issue.due < ctx.today;
+    const late = (issueDueDays(issue, ctx.today) ?? 0) < 0;
     const deadline = editCell(issue, 'due', due ? '' : issue.due ? shortDate(issue.due) : '납기');
     return `<div class="ir${done ? ' done' : ''}${due ? ' due-only' : ''}${late ? ' late' : ''}${ctx.selection.issue === issue.id ? ' sel' : ''}" draggable="true" data-iss="${escapeHTML(issue.id)}">
       <button type="button" class="ck" data-a="toggle" aria-label="${done ? '완료 취소' : '완료'} ${escapeHTML(issue.title)}">${ring(issue.status, issueTone(ctx.data, issue))}</button>

@@ -15,14 +15,17 @@ export async function maintainGuide(app: App, data: Data, scope: Component, repo
     const schema = JSON.stringify(vaultSchema(defs));
     if (!(await adapter.exists('MI'))) await app.vault.createFolder('MI');
     if (!(await adapter.exists('MI/.mi'))) await adapter.mkdir('MI/.mi');
+    const removed = data.state<string[]>('removedSampleHelpers',[]);
     const existing = await data.read(SCHEMA);
-    if (existing === null) await adapter.write(SCHEMA, schema);
+    if (existing === null) {
+      if (!removed.includes(SCHEMA)) await adapter.write(SCHEMA, schema);
+    }
     else if (existing !== schema) await adapter.process(SCHEMA, () => schema);
     const file = app.vault.getFileByPath(GUIDE);
     if (file) {
       const current = await app.vault.read(file);
       if (updateGuide(current, defs) !== current) await app.vault.process(file, text => updateGuide(text, defs));
-    } else if (!(await adapter.exists(GUIDE))) {
+    } else if (!removed.includes(GUIDE) && !(await adapter.exists(GUIDE))) {
       await app.vault.create(GUIDE, updateGuide(null, defs));
     }
     previous = raw;

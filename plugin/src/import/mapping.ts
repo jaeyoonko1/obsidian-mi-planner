@@ -16,6 +16,20 @@ type ImportRow = {
 interface PreviewRow { result: Result; code: string; name: string; detail: string }
 export const targetKey = (product: string, plan: string): string => JSON.stringify([product, plan]);
 
+type Destination = { productName: string; plan: string };
+export function importTargets(source: { product: string; plan: string }, plans: Iterable<Destination>, initial?: Destination) {
+  const existing = new Map<string, string>();
+  for (const plan of plans) if (plan.productName === source.product) {
+    existing.set(targetKey(source.product, plan.plan), plan.plan);
+  }
+  const key = targetKey(source.product, source.plan);
+  const preferred = initial?.productName === source.product ? targetKey(source.product, initial.plan) : key;
+  return {
+    existing, preferred: existing.has(preferred) ? preferred : 'new',
+    suggestion: existing.has(key) && key !== preferred ? source.plan : '',
+  };
+}
+
 function stageValue(value: string): string {
   if (!value || /^[1-6]$/.test(value)) return value;
   const index = stages.indexOf(value);
@@ -111,6 +125,7 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
   const seen = new Set<string>();
   let affected = 0;
   let active = '';
+  const unplaced = new Set<string>();
   for (const input of incoming) {
     const { code, kind, group, patch } = input;
     const current = byCode.get(code);
@@ -149,6 +164,8 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
         affected++;
         results.push({ result: 'new', code: group, name: group, detail: '새 공정 묶음' });
       }
+      // A partial sheet need not repeat the process headers from the Plan.
+      if (!current && !group && !active && existing.length) unplaced.add(id);
       destination ??= active || parent.get(id) || '';
       if (group && !groups.has(group)) groups.set(group, destination);
       const usedGroup = rows.get(destination);
@@ -173,11 +190,36 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
       results.push({ result: 'missing', code: row.code, name: row.name, detail: '기존 행을 유지해요.' });
     }
   }
-  const ordered = [...zones].flatMap(([groupId, ids]) => {
-    const members = ids.filter(id => parent.get(id) === groupId).map(id => rows.get(id)!);
+  const grouped = [...zones].flatMap(([groupId, ids]) => {
+    const members = ids.filter(id => !unplaced.has(id) && parent.get(id) === groupId).map(id => rows.get(id)!);
     return groupId ? [rows.get(groupId)!, ...members] : members;
   });
-  return { rows: ordered, results, affected, changed: affected > 0 };
+  const ordered = insertByNumber(grouped, [...unplaced].map(id => rows.get(id)!));
+  const counts = { new: 0, changed: 0, same: 0, missing: 0, review: 0 };
+  for (const item of results) counts[item.result]++;
+  return { rows: ordered, results, counts, affected, changed: affected > 0 };
+}
+
+// Preserve the existing order. Only a strictly increasing numeric sequence is a safe anchor.
+function insertByNumber(existing: Step[], additions: Step[]): Step[] {
+  if (!additions.length) return existing;
+  const number = (row: Step) => /^\d+$/.test(row.code) && Number.isSafeInteger(Number(row.code)) ? Number(row.code) : NaN;
+  const anchors = existing.map(number);
+  if (!anchors.length || anchors.some((n,i) => !Number.isFinite(n) || (i > 0 && n <= anchors[i-1]))) return existing.concat(additions);
+  const known = new Set(anchors);
+  const sorted: Step[] = [], tail: Step[] = [];
+  for (const row of additions) {
+    const n = number(row);
+    (n > anchors[0] && !known.has(n) ? sorted : tail).push(row);
+  }
+  sorted.sort((a,b) => number(a) - number(b));
+  const result: Step[] = [];
+  let i = 0;
+  for (const [index,row] of existing.entries()) {
+    while (i < sorted.length && number(sorted[i]) < anchors[index]) result.push(sorted[i++]);
+    result.push(row);
+  }
+  return result.concat(sorted.slice(i), tail);
 }
 
 export function importColumns(rows: readonly Step[], existing: readonly string[]): string[] {

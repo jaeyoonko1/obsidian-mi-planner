@@ -197,7 +197,7 @@ for (const mode of ['dark', 'light']) test('Aurora secondary visual · ' + mode 
       await shot('htmlPage');
       await nav.locator('[data-node="' + html + '"]').click({button:'right'});
       await page.getByRole('menuitem',{name:'수정',exact:true}).click();
-      await expect(note.getByLabel('HTML 원본')).toBeVisible();
+      await expect(note.getByLabel('HTML 원문')).toBeVisible();
       await note.getByRole('button',{name:'완료',exact:true}).click();
       await expect(note.locator('iframe')).toBeVisible();
 

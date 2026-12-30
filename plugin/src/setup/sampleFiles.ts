@@ -1,27 +1,76 @@
+import { GUIDE, SCHEMA, updateGuide, vaultSchema } from '../core/vaultGuide';
+import { DEFINITIONS_PATH } from '../core/structure/definitions';
 import type { Data, Write } from '../contract';
+import { addDays, todayInSeoul } from '../core/dates';
+import { SAMPLE_CLEANUP } from '../data/store';
 import { sha256 } from '../core/hash';
 
 type Sample = typeof import('mi:sample').default;
 const chart = 'MI/첨부/w03-edge-compare.png';
 const sampleKey = 'sampleFiles';
+const shiftKey = 'sampleShift';
+// The sample was written as if today were this date. Move it to the day it is added, so nothing starts out overdue.
+const SAMPLE_TODAY = '2026-12-15';
+const day = (date: string) => Date.parse(date) / 86_400_000;
+
+function shift(text: string, days: number): string {
+  if (!days) return text;
+  return text.replace(/\b20\d\d-\d\d-\d\d(?!\d)/g, date => addDays(date, days))
+    .replace(/\b12\/\d\d\b/g, date => {
+      const [, month, dom] = addDays('2026-' + date.replace('/', '-'), days).split('-');
+      return Number(month) + '/' + Number(dom);
+    });
+}
+
 const imageBytes = (sample: Sample) => Uint8Array.from(atob(sample.image), char => char.charCodeAt(0));
 
-export async function insertSample(data: Data, sample: Sample): Promise<void> {
+function parents(paths: string[]) {
+  const result = new Set<string>();
+  for (const path of paths) {
+    const parts = path.split('/');
+    for (let i=2; i<parts.length && !parts[i-1].startsWith('.'); i++) result.add(parts.slice(0,i).join('/'));
+  }
+  return [...result].sort((a,b)=>b.length-a.length);
+}
+
+async function contents(data:Data, sample:Sample) {
+  const defs = JSON.parse(await data.read(DEFINITIONS_PATH) ?? '{}');
+  const saved = data.state<number>(shiftKey, 0);
+  const days = Number.isInteger(saved) ? saved : 0;
+  const files = Object.fromEntries(Object.entries(sample.files).map(([path, text]) => [
+    path.replace(/\d{4}\/(\d{4}-\d\d-\d\d)(?=\.md$)/, (_, date: string) => {
+      const moved = addDays(date, days);
+      return moved.slice(0, 4) + '/' + moved;
+    }), shift(text, days)]));
+  return {...files, [GUIDE]:updateGuide(null,defs), [SCHEMA]:JSON.stringify(vaultSchema(defs))};
+}
+
+export async function insertSample(data: Data, sample: Sample, today = todayInSeoul()): Promise<number> {
   const created = data.state<Record<string,string>>(sampleKey, {});
-  const pending = await Promise.all(Object.entries(sample.files).map(async ([path, text]): Promise<Write | null> =>
+  if (!Object.keys(created).length) await data.remember(shiftKey, day(today) - day(SAMPLE_TODAY));
+  const files: Record<string,string> = await contents(data,sample);
+  const pending = await Promise.all(Object.entries(files).map(async ([path, text]): Promise<Write | null> =>
     await data.read(path) === null ? { path, text, expected: null } : null));
   const writes = pending.filter((entry): entry is Write => entry !== null);
+  const missing = parents([...writes.map(w=>w.path),chart]).filter(path=>!data.tree?.kind(path));
+  function trackFolders() {
+    for (const path of missing) if (data.tree?.kind(path)==='folder') created[path] = 'folder';
+  }
   if (writes.length) {
     await data.commit('합성 샘플 추가', writes);
-    for (const {path} of writes) created[path] = sha256(sample.files[path]);
+    for (const {path} of writes) created[path] = sha256(files[path]);
+    trackFolders();
     await data.remember(sampleKey, created);
   }
-  if (!data.resource(chart)) {
+  const addChart = !data.resource(chart);
+  if (addChart) {
     const bytes = imageBytes(sample);
     const path = await data.attach(new Blob([bytes], { type: 'image/png' }), 'w03-edge-compare.png');
     created[path] = sha256(bytes);
+    trackFolders();
     await data.remember(sampleKey, created);
   }
+  return writes.length + Number(addChart);
 }
 
 export async function clearSample(data: Data, sample: Sample): Promise<number> {
@@ -29,15 +78,24 @@ export async function clearSample(data: Data, sample: Sample): Promise<number> {
   if (!created || !Object.keys(created).length) return 0;
   const writes: Write[] = [];
   // Never accept arbitrary paths or hashes from a vault's editable state file.
-  for (const [path, text] of Object.entries(sample.files)) {
+  const files = await contents(data,sample);
+  for (const [path, text] of Object.entries(files)) {
     const expected = sha256(text);
     if (created[path] !== expected) continue;
     const current = await data.read(path);
     if (current !== null && sha256(current) === expected) writes.push({path, trash:true, expected});
   }
-  if (writes.length) await data.commit('예시 데이터 치우기', writes);
+  if (writes.length) {
+    await data.commit(SAMPLE_CLEANUP, writes);
+    const helpers = writes.map(w=>w.path).filter(p=>p===GUIDE || p===SCHEMA);
+    if (helpers.length) await data.remember('removedSampleHelpers',helpers);
+  }
   const hash = sha256(imageBytes(sample));
   const image = created[chart] === hash && await data.trashUnchangedAttachment(chart, hash);
+  let removed = 0;
+  for (const path of parents([...Object.keys(files),chart])) {
+    if (created[path]==='folder' && await data.trashEmptySampleFolder(path)) removed++;
+  }
   await data.remember(sampleKey, {});
-  return writes.length + Number(image);
+  return writes.length + Number(image) + removed;
 }

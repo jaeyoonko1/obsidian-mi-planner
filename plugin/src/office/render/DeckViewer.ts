@@ -532,7 +532,11 @@ export class DeckViewer {
 			this.clearDropMarkers();
 			item.addClass(after ? "is-drop-after" : "is-drop-before");
 		});
-		item.addEventListener("dragleave", () => this.clearDropMarkers());
+		item.addEventListener("dragleave", event => {
+			if (event.relatedTarget instanceof Node && item.contains(event.relatedTarget)) return;
+			item.removeClass("is-drop-before");
+			item.removeClass("is-drop-after");
+		});
 		item.addEventListener("drop", (event) => {
 			event.preventDefault();
 			const from = Number(this.railEl?.querySelector<HTMLElement>(".pptx-thumb.is-dragging")?.dataset.index);

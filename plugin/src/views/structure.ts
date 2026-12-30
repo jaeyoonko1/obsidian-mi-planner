@@ -1,3 +1,4 @@
+import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
 import { stringifyYaml } from "obsidian";
 import type { Data, Issue, Plan, Render, Step, Write } from "../contract";
@@ -178,7 +179,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       '<div>' + (issue.step ? '<button type="button" class="pslink" data-action="step" title="' + esc(issue.step) + '">' +
         icon("box") + esc(linked ? linked.plan.plan + " · " + linked.step.code : issue.step) + '</button>' : '<span class="meta">—</span>') +
       '</div><div>' + esc(issue.requester || "—") + '</div><div class="mi-structure-due">' +
-      editCell(issue, "due").replace(/>[^<]*<\/button>$/, () => '>' + dueLabel(issue.due, ctx.today) + '</button>') + '</div>' +
+      editCell(issue, "due").replace(/>[^<]*<\/button>$/, () => '>' + dueLabel(issue, ctx.today) + '</button>') + '</div>' +
       (view.columns.includes(7) ? '<div class="mi-board-rank"><button type="button" data-action="priority" aria-label="' +
         esc(issue.id) + ' 중요도 ' + ISSUE_PRIORITY_LABELS[issue.priority] + '" data-priority="' + issue.priority + '">' +
         ISSUE_PRIORITY_LABELS[issue.priority] + '</button></div>' : "") +
@@ -236,10 +237,12 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const spacer = (count: number) => dense ? '<div class="mi-structure-spacer" aria-hidden="true" style="--mi-count:' + count + '"></div>' : "";
     groupController?.abort();
     body.innerHTML = entries.length ? spacer(first) + rowsHtml(first, last) + spacer(entries.length - last)
-      : '<div class="empty">' + esc(loadError || ((!all || view.mode === "free") && !boardReady ? "보드를 불러오는 중이에요." :
-        view.query || view.incomplete ? "검색 조건에 맞는 이슈가 없어요." :
-        !all && !tree.nodes.size ? "이슈 불러오기로 보드에 원본을 연결하세요." :
-        view.focus ? "하위 이슈가 없어요." : "이슈가 없어요. 이슈를 추가하거나 오늘 일지에서 Ctrl+Shift+Enter를 누르세요.")) + '</div>';
+      : loadError || ((!all || view.mode === "free") && !boardReady)
+        ? '<div class="empty">' + esc(loadError || "보드를 불러오는 중이에요.") + '</div>'
+        : view.query || view.incomplete ? emptyAction('검색 조건에 맞는 이슈가 없어요.', '조건 해제', 'data-action="clear-filter"')
+        : view.focus ? emptyAction('하위 이슈가 없어요.', '필터 해제', 'data-action="focus"')
+        : !all && data.issues.size ? emptyAction('이 구조에 연결할 이슈를 고르세요.', '이슈 불러오기', 'data-action="import"')
+        : emptyAction('첫 이슈를 추가해 구조를 만드세요.', '첫 이슈 추가', 'data-action="add"');
     bindIcons(body);
     if (view.mode === "class") {
       groupController = new AbortController();
@@ -663,7 +666,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
   }
 
   function requestName(scope: BoardScope, rename = false): void {
-    const title = rename ? "Structure 이름 변경" : (scope === "department" ? "부서" : "개인") + " Structure 만들기";
+    const title = rename ? "구조 이름 변경" : (scope === "department" ? "부서" : "개인") + " 구조 만들기";
     let created = false;
     const dialog = showDialog(host, title, '<label class="mi-dialog-label">이름<input name="boardName" value="' +
       esc(rename ? board.name : "") + '" autocomplete="off"></label>' +
@@ -677,7 +680,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       } else {
         const id = newBoardId();
         const value: Board = { name, scope, issueIds: [], placements: {} };
-        await data.commit("Structure 만들기", [{ path: boardPath(id), expected: null, text: JSON.stringify(value, null, 2) }]);
+        await data.commit("구조 만들기", [{ path: boardPath(id), expected: null, text: JSON.stringify(value, null, 2) }]);
         created = true;
         if (active()) ctx.open("structure", "board:" + id);
       }
@@ -1043,6 +1046,13 @@ export const renderStructure: Render = (host, ctx, ref) => {
       case "rename": if (board.scope) requestName(board.scope, true); return;
       case "import": if (boardReady && !all) requestImport(); return;
       case "columns": requestColumns(); return;
+      case "clear-filter": {
+        const input = bar.querySelector<HTMLInputElement>('[data-board-search]')!;
+        input.value = '';
+        view.incomplete = false;
+        search(input);
+        return;
+      }
       case "incomplete": view.incomplete = !view.incomplete; boardMessage = ""; persist(); redraw(); return;
       case "review": void run(async () => {
         clearTimeout(saveTimer);

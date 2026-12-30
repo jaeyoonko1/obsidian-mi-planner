@@ -113,10 +113,10 @@ for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 
     const name = form.locator('[name=user]');
     const start = form.getByText('시작하기',{exact:true});
     const demo = form.getByText('예시로 둘러보기',{exact:true});
-    await expect(name).toHaveValue('');
+    await expect(name).toBeHidden();
     await expect(demo).toBeVisible();
-    await start.click();
-    await expect(form.locator('[role=status]')).toContainText('이름');
+    await expect(form.locator('[name=advancedMotion]')).toHaveCount(0);
+    await form.getByText('더 보기',{exact:true}).click();
     await name.fill('합성 담당');
     await (sample ? demo : start).click();
     await expect(form).toHaveCount(0);
@@ -137,7 +137,11 @@ for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 
     // Each file goes to the system trash in turn.
     await expect.poll(counts, {timeout:30000}).toEqual([1,0,0]);
     expect(await readFile(join(root,'MI/이슈/T-0509.md'),'utf8')).toContain('수정본');
-    await expect.poll(() => p.evaluate(() => window.app!.vault.adapter.exists('MI/첨부/w03-edge-compare.png'))).toBe(false);
+    await expect.poll(() => p.evaluate(async () => {
+      const adapter = window.app!.vault.adapter;
+      return Promise.all(['MI/첨부/w03-edge-compare.png','MI/제품/DEMO-HBM12','MI/노트/연구 개발',
+        'MI/_설명서.md','MI/.mi/schema.json'].map(path=>adapter.exists(path)));
+    }), {timeout:30000}).toEqual([false,false,false,false,false]);
   });
 });
 
@@ -148,6 +152,7 @@ for (const theme of ['', 'MI Graphite', 'MI Aurora']) test('찾기와 상태 표
   },async p => {
     await enable(p);
     await nav(p,'tasks').click();
+    await p.locator('[data-type=mi-tasks]:visible .vh [data-a=add]').click();
     const add = p.locator('[data-type=mi-tasks]:visible [data-inline-create]');
     const hit = () => add.evaluate(button => {
       const r = button.getBoundingClientRect();

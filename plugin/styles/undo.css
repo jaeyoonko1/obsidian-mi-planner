@@ -50,3 +50,4 @@ body .mi-notices .notice button {
   left: var(--mi-pct-50);
   transform: translateX(-50%);
 }
+body > .mi-root.mi-notices:has(.mi-undo-toast) { z-index: max(var(--layer-notice, 1000), calc(var(--layer-tooltip, 1000) + 1)); }

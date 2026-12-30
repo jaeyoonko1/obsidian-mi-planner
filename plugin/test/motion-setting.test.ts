@@ -163,33 +163,16 @@ test('MI motion settings and compositor budget', async t => {
       mi.readSettings(JSON.parse(JSON.stringify(mi.readSettings({advancedMotion})))).advancedMotion)`),
       [undefined, undefined, false, true]);
   });
-  await t.test('welcome defaults on and saves the selected value', async () => {
-    for (const value of [true, false]) {
-      await p.evaluate(`document.body.replaceChildren(mi.createWelcome(document, mi.readSettings({}),
-        async settings => window.answer = settings.advancedMotion))`);
-      const choice = p.locator('[name=advancedMotion]');
-      assert.equal(await choice.inputValue(), 'true');
-      await choice.selectOption(String(value));
-      await p.locator('[name=user]').fill('합성');
+  await t.test('first use needs no answers and preserves motion and other settings', async () => {
+    for (const advancedMotion of [true, false]) {
+      await p.evaluate(value => {
+        const mi = (window as any).mi;
+        document.body.replaceChildren(mi.createWelcome(document,mi.readSettings({advancedMotion:value,name:'합성'}),
+          async (settings:unknown) => (window as any).answer = settings));
+      },advancedMotion);
+      assert.equal(await p.locator('[name=advancedMotion], .mi-welcome input:visible').count(),0);
       await p.locator('button[type=submit]').first().click();
-      assert.equal(await p.evaluate('window.answer'), value);
-    }
-  });
-  await t.test('only an unanswered, completed setup asks, once per saved choice', async () => {
-    await p.evaluate(`window.ask = settings => {
-      const bar = mi.motionQuestion(document, mi.readSettings(settings), async advancedMotion => {
-        window.saved = {...settings, advancedMotion};
-      });
-      if (bar) document.body.append(bar);
-    }; ask({})`);
-    const bar = p.locator('.mi-welcome');
-    assert.equal(await bar.count(), 0);
-    for (const label of ['사용', '끄기']) {
-      await p.evaluate('ask({firstRunDone:true})');
-      await bar.getByRole('button', { name: label }).click();
-      assert.equal(await p.evaluate('saved.advancedMotion'), label === '사용');
-      await p.evaluate('ask(saved)');
-      assert.equal(await bar.count(), 0);
+      assert.deepEqual(await p.evaluate('[answer.advancedMotion,answer.name]'),[advancedMotion,'합성']);
     }
   });
   await t.test('instant finish, explicit cancellation and ghost cleanup preserve callbacks', async () => {

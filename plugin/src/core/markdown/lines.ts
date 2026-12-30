@@ -56,7 +56,8 @@ export function parseLine(raw: string): Line {
       text = text.slice(mark[0].length);
     }
   }
-  line.text = text;
+  // A single residual space is content, not another level of indentation.
+  line.text = line.kind === 'p' && indent.replace(/\t/g,'  ').length % 2 ? ' ' + text : text;
   adoptTaskLink(line);
   return line;
 }

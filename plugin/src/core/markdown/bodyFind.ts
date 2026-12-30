@@ -86,7 +86,7 @@ export function findBody(source: string, query: string, matchCase: boolean, html
   if (html || /^mi_page:\s*["']?html["']?\s*$/m.test(header)) {
     for (const {src,eol} of physicalLines(body)) {
       matches(src,term,matchCase,(start,end)=>hits.push({column:0,row:line,line,start,end,from:offset+start,
-        to:offset+end,text:src,reason:'HTML 원본'}));
+        to:offset+end,text:src,reason:'HTML 원문'}));
       offset += src.length + eol.length; line++;
     }
     return hits;
@@ -145,6 +145,7 @@ export function findBody(source: string, query: string, matchCase: boolean, html
           });
         }
       }
+      if (item.type === 'line' && item.quoteGap) { offset += item.quoteGap.length; line++; }
       offset += item.src.length + item.eol.length;
       line += item.type === 'line' ? 1 : item.physical;
     });

@@ -120,9 +120,9 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   const props: RecordFields = {};
   const defaults = data.state('quickAddRemember', true) ? data.state<RecordFields>('quickAddDefaults', {}) : {};
   const state: Record<string, string> = { kind: ppt ? 'ppt' : 'note', mode: folder ? 'folder' : 'auto', planned: today };
-  const heading = existing ? '페이지 위치 변경' : create ? '할 일 페이지 추가' : issue ? '페이지로 확장' :
+  const heading = existing ? '페이지 위치 변경' : create ? '이슈와 노트 만들기' : issue ? '페이지로 확장' :
     folder ? '하위 페이지 추가' : '새 페이지';
-  const apply = existing ? '여기로 이동' : create ? '이슈와 페이지 만들기' : issue ? '페이지 만들기' : '만들기';
+  const apply = existing ? '여기로 이동' : create ? '이슈와 노트 만들기' : issue ? '페이지 만들기' : '만들기';
   const titleLabel = create ? '이슈 제목' : '페이지 제목';
   const title = '<label class="mi-dialog-label">' + titleLabel + '<input name="title" required aria-label="' + titleLabel +
     '" value="' + esc(initial) + '"' + (existing ? ' readonly' : '') + '></label>';
@@ -140,7 +140,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
     choice('mode','journal','일지 아래') + choice('mode','folder','폴더 지정',!!folder));
   const folders = '<div data-folders><label class="mi-dialog-label">폴더 경로<input name="folder" aria-label="폴더 경로" value="' +
     esc(logicalPath(folder)) + '" placeholder="없는 폴더는 새로 만들어요"></label><div class="page-folders" role="group" aria-label="폴더 고르기"></div></div>';
-  const taskAction = !task && !folder ? '<button type="button" class="btn ghost" data-new-task>할 일 페이지 추가 <kbd>Alt+N</kbd></button>' : '';
+  const taskAction = !task && !folder ? '<button type="button" class="btn ghost" data-new-task>이슈와 노트 만들기 <kbd>Alt+N</kbd></button>' : '';
   const dialog = showDialog(host, heading, title + (create ? values : '') + (!existing && !task ? kinds : '') +
     modes + folders + '<div class="page-preview" aria-live="polite"></div>' +
     (existing ? '<p class="meta">지금 위치 · ' + esc(existing.path) + '</p>' :
@@ -215,6 +215,12 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
     refresh();
   });
   dialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      event.preventDefault();
+      if (!event.isComposing && event.keyCode !== 229 && !submitting) dialog.close();
+      return;
+    }
     if (event.key === 'Enter' && (event.isComposing || event.keyCode === 229)) event.preventDefault();
   });
   dialog.addEventListener('click', event => {

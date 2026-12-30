@@ -45,7 +45,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
     '<span class="meta" data-note-meta></span>' +
     '<span class="meta"><kbd>Ctrl</kbd>+클릭으로 링크 열기</span>' + '</div></div>' +
     '<div class="seg" role="group" aria-label="보기"><button type="button" data-editor="edit" class="on" aria-pressed="true">MI 편집</button>' +
-    '<button type="button" data-editor="raw" aria-pressed="false">원본</button></div></div>' +
+    '<button type="button" data-editor="raw" aria-pressed="false">원문</button></div></div>' +
     '<div class="pscroll" data-editor-host></div></div>';
   const shell = host.firstElementChild as HTMLElement;
   shell.dataset.noteId = ref;

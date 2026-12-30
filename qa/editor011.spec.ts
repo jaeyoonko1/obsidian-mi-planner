@@ -85,7 +85,7 @@ async function raw(pane: Locator, file: string) {
   const toggle = async (edit: boolean) => {
     if (!journal) return pane.locator(edit ? '[data-editor=edit]' : '[data-editor=raw]').click();
     await pane.locator('[data-jr-more]').click();
-    await pane.page().locator('.menu:visible').getByText(edit ? '편집으로 돌아가기' : '원본 보기', {exact:true}).click();
+    await pane.page().locator('.menu:visible').getByText(edit ? '편집으로 돌아가기' : '원문 보기', {exact:true}).click();
   };
   await toggle(false);
   const source = pane.locator(journal ? 'pre.jr-raw' : '.raw');
@@ -225,7 +225,8 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     await press('Backspace');
     await expect(last.locator('.tchip')).toHaveText('T-0517');
     await press('Enter');
-    await expect(last).toHaveClass(/k-b m-none/);
+    // Enter on a to-do continues with an open to-do.
+    await expect(last).toHaveClass(/k-b m-todo/);
     await expect(last.locator('.tchip')).toHaveCount(0);
     await type('키 검사');
     await check('Control+.', '키 검사');
@@ -347,7 +348,7 @@ test('S2 · 오늘 일지 키보드·계층·접힘·IME·날짜 원문', async 
     const expected = [minute, await now()].map(t => '합치기한' + date + ' ' + t);
     await expect.poll(async () => expected.includes((await read()).trimEnd().split('\n').at(-1)!)).toBe(true);
     await view(p, 'today').locator('[data-jr-more]').click();
-    await p.locator('.menu:visible').getByText('원본 보기',{exact:true}).click();
+    await p.locator('.menu:visible').getByText('원문 보기',{exact:true}).click();
     await expect.poll(() => view(p, 'today').locator('pre.jr-raw:visible').textContent()).toBe(await read());
     await view(p, 'today').locator('[data-jr-more]').click();
     await p.locator('.menu:visible').getByText('편집으로 돌아가기',{exact:true}).click();
@@ -499,10 +500,13 @@ test('S13 · 선택 서식 띠 12개·줄 전체 키·우클릭과 켬/끔·원�
       ['Control+b', '**꾸미기 검사**'], ['Control+i', '*꾸미기 검사*'], ['Control+u', '<u>꾸미기 검사</u>'],
       ['Control+-', '~~꾸미기 검사~~'], ['Control+Alt+h', '==꾸미기 검사=='],
     ]) {
+      await press('Home');
+      await press('Shift+End');
       await press(key);
       await expect.poll(read).toContain('\n' + expected + '\n');
       await press('Control+Shift+n');
       await expect.poll(read).toContain('\n꾸미기 검사\n');
+      await press('ArrowRight');
     }
     const context = async (label: string, on?: boolean) => {
       await line.locator('.le-t').click({ button: 'right' });
@@ -1056,7 +1060,8 @@ test('WP25-6 현재 본문 찾기', async ({},info) => {
     await bar.getByText('하나 바꾸기').click();
     await expect(count).toHaveText('1/3');
     await bar.getByText('모두 바꾸기').click();
-    await expect(count).toHaveText('0/0');
+    await expect(bar.locator('.find-status')).toHaveText('3곳을 바꿨어요.');
+    await expect(count).toBeEmpty();
     await input.press('Escape');
     await p.keyboard.press('Control+z');
     await expect(row(pane,'직전 입력')).toContainText('가나다');
@@ -1159,7 +1164,7 @@ for(const css of ['Aurora','Graphite']) for(const theme of ['dark','light']) {
   });
 }
 
-test('WP25-6 HTML 원본과 더 보기 · 연속 입력, 대소문자, 닫힌 노트',async({},info)=>{
+test('WP25-6 HTML 원문과 더 보기 · 연속 입력, 대소문자, 닫힌 노트',async({},info)=>{
   await desktop(info,async(p,root)=>{
     const pane=await openFindNote(p);
     await at(p,row(pane,'직전 입력'));
@@ -1180,7 +1185,7 @@ test('WP25-6 HTML 원본과 더 보기 · 연속 입력, 대소문자, 닫힌 �
     expect(await readFile(join(root,secondNote),'utf8')).toContain('CaseOnly '+'완료 '.repeat(7));
     await query.fill('원본시료');
     await bar.locator('[data-hit]').click();
-    const source=view(p,'note').getByLabel('HTML 원본');
+    const source=view(p,'note').getByLabel('HTML 원문');
     const selected=()=>source.evaluate((t:HTMLTextAreaElement)=>t.value.slice(t.selectionStart,t.selectionEnd));
     await expect.poll(selected).toBe('원본시료');
     await showOptions(bar);

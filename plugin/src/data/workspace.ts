@@ -1,3 +1,4 @@
+import { archiveVersions } from './backup';
 import { isDeepStrictEqual } from 'node:util';
 import { coldIndex, readPool, startupRead } from './coldIndex';
 import type { App, FileSystemAdapter, Plugin, TFile } from 'obsidian';
@@ -676,7 +677,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         if (!file) return [];
         const record = indexed.get(source);
         const kind: RecentKind = record?.kind === 'journal' || record?.kind === 'issue' ? record.kind : 'note';
-        const title = kind === 'issue' ? issues.get(record!.id)?.title : kind === 'note' ? record?.title : record!.id;
+        const title = kind === 'issue' ? issues.get(record!.id)?.title : kind === 'note' ? titleOf(source) : record!.id;
         return [{ path: source, kind, title: title || titleOf(source), mtime: file.stat.mtime,
           date: kind === 'journal' ? record!.id : todayInSeoul(file.stat.mtime) }];
       }).sort((a, b) => b.date.localeCompare(a.date) || b.mtime - a.mtime).map(({ mtime, ...item }) => item),
@@ -753,6 +754,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         if (folder && !folder.children.length) await app.fileManager.trashFile(folder);
       }),
     },
+    archives: path => archiveVersions(path,app.vault.getFiles()),
     read: path => store.read(path),
     steps: id => planStore.steps(id),
     writeSteps: (id, rows) => planStore.write(id, rows),
@@ -861,6 +863,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       const file = app.vault.getFileByPath(path);
       return file ? app.vault.getResourcePath(file) : '';
     },
+    trashEmptySampleFolder: path => store.trashEmptySampleFolder(path),
     trashUnchangedAttachment: (path, hash) => store.trashUnchangedAttachment(path, hash),
     move: (path, to) => store.enqueue(async () => {
       assertVaultPath(path);

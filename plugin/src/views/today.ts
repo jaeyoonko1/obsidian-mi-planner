@@ -1,3 +1,4 @@
+import { issueDueDays } from '../core/today';
 import type { Context, Issue, Plan, Step } from '../contract';
 import { dDay } from '../core/dates';
 import { setMiIcon, type MiIcon } from '../ui/icons';
@@ -49,8 +50,10 @@ export function markHTML(mark: Issue['mark']): string {
   return mark ? `<span class="mk ${mark}" title="${mark === 'star' ? '중요' : '긴급'}">${mark === 'star' ? '★' : '!'}</span>` : '';
 }
 
-function dueHTML(date: string, today: string): string {
-  const days = dDay(date, today);
+function dueHTML(issue: Issue, today: string): string {
+  const date = issue.due;
+  const days = issueDueDays(issue, today);
+  if (issue.status === 'done' && date) return '<span class="due">' + escapeHTML(shortDate(date)) + '</span>';
   if (days === null) return '<span class="due">—</span>';
   if (days < 0) return `<span class="due over">${-days}일 지남</span>`;
   if (days <= 1) return `<span class="due today">${days === 0 ? '오늘' : '내일'}</span>`;
@@ -70,7 +73,7 @@ export function issueRow(ctx: Context, issue: Issue, options: { planned?: boolea
     <div class="ti">${markHTML(issue.mark)}${editCell(issue, 'title').replace('<button ', '<button data-inline-dblclick ')}
       <span class="mi-inline-meta"><span class="meta">${escapeHTML(meta)}</span>
         <span class="mi-inline-fields">${editCell(issue, 'status')}${editCell(issue, 'assignee')}${editCell(issue, 'priority')}</span></span></div>
-    ${editCell(issue, 'due').replace(/>[^<]*<\/button>$/, () => '>' + dueHTML(issue.due, ctx.today) + '</button>')}</div>`;
+    ${editCell(issue, 'due').replace(/>[^<]*<\/button>$/, () => '>' + dueHTML(issue, ctx.today) + '</button>')}</div>`;
 }
 
 export async function toggleIssue(ctx: Context, issue: Issue, view?: HTMLElement): Promise<void> {

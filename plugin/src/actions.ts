@@ -559,7 +559,7 @@ export function createIssuePage(ctx: Context, title: string, folder: string,
     writes.push(write, textWrite(path, null, frontmatter({
       mi_type: 'note', mi_id: id, mi_order: order, ...(page || table ? {mi_page:page ?? 'table'} : {}), ...(note.issue ? { mi_issue: note.issue } : {}), tags: table ? ['mi','mi-table'] : ['mi'],
     }) + body));
-    await ctx.data.commit(prepared ? `${issue} 이슈와 페이지 추가` : `${id} 노트 추가`, writes);
+    await ctx.data.commit(prepared ? `${issue} 이슈와 노트 만들기` : `${id} 노트 추가`, writes);
     return note;
   });
 }

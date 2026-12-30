@@ -18,6 +18,7 @@ export function mountJournalList({ head, list, view, ctx, signal, flush, report 
     <section class="today-steps" aria-label="내 셋업" hidden>
       <div class="today-section"><span>내 셋업<small></small></span><button type="button" data-a="plans">제품 열기</button></div>
       <div class="today-step-list"></div>
+      <button type="button" class="today-more" data-a="more-steps" hidden></button>
       <button type="button" data-a="settings">설정에서 내 이름을 확인하세요</button>
     </section>`;
   const tasks = mountTodayTasks(view, ctx, signal, flush, report);
@@ -26,6 +27,10 @@ export function mountJournalList({ head, list, view, ctx, signal, flush, report 
   const stepSection = list.querySelector<HTMLElement>('.today-steps')!;
   const stepList = stepSection.querySelector<HTMLElement>('.today-step-list')!;
   let steps: Awaited<ReturnType<typeof loadSteps>> = [];
+  const more = stepSection.querySelector<HTMLButtonElement>('[data-a=more-steps]')!;
+  const pageSize = 20;
+  let limit = pageSize;
+  let mine: typeof steps = [];
   let version = 0;
   const refreshSteps = async () => {
     const current = ++version;
@@ -33,7 +38,7 @@ export function mountJournalList({ head, list, view, ctx, signal, flush, report 
     if (signal.aborted || current !== version) return;
     steps = loaded;
     tasks.names(stepNames(steps));
-    const mine = steps.filter(({ step }) => !!ctx.me && step.owner === ctx.me && step.kind === 'mi' && Number(step.stage) < 6)
+    mine = steps.filter(({ step }) => !!ctx.me && step.owner === ctx.me && step.kind === 'mi' && Number(step.stage) < 6)
       .sort((a, b) => Number(!a.step.next_lot) - Number(!b.step.next_lot)
         || a.step.next_lot.localeCompare(b.step.next_lot)
         || idOrder.compare(a.plan.plan, b.plan.plan)
@@ -41,9 +46,14 @@ export function mountJournalList({ head, list, view, ctx, signal, flush, report 
     stepSection.hidden = !!ctx.me && !mine.length && !!ctx.data.plans.size;
     stepSection.querySelector('small')!.textContent = mine.length ? String(mine.length) : '';
     stepSection.querySelector<HTMLElement>('[data-a=settings]')!.hidden = !!ctx.me;
+    drawSteps();
+  };
+  function drawSteps() {
+    more.hidden = limit >= mine.length;
+    more.textContent = more.hidden ? '' : Math.min(pageSize, mine.length - limit) + '개 더 보기';
     const old = new Map([...stepList.children].map(el => [(el as HTMLElement).dataset.step, el]));
     let cursor = stepList.firstElementChild;
-    for (const {step,plan} of mine) {
+    for (const {step,plan} of mine.slice(0,limit)) {
       const stage = Number(step.stage);
       const risk = stepRisk({kind:'mi',stage:isStage(stage) ? stage : null,next_lot:step.next_lot}, ctx.today);
       const label = isStage(stage) ? STAGE_LABELS[stage] : '셋업 미지정';
@@ -67,7 +77,13 @@ export function mountJournalList({ head, list, view, ctx, signal, flush, report 
       old.delete(step.id);
     }
     for (const el of old.values()) el.remove();
-  };
+  }
+  more.addEventListener('click', () => {
+    const first = limit;
+    limit += pageSize;
+    drawSteps();
+    (stepList.children[first] as HTMLElement | undefined)?.focus({ preventScroll: true });
+  }, { signal });
   list.addEventListener('click', event => {
     const button = eventTarget(event,'button');
     if (!button) return;

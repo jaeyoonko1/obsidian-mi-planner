@@ -223,7 +223,7 @@ test('WP-48 · 열기, 수정, 노트, 템플릿, 보호와 충돌', async ({},i
     await close();
     await cp(join(root,'통합.pptx'),join(results,'obsidian.pptx'));
     await open('보호.pptx');
-    await expect(tab).toContainText('보호된 문서');
+    await expect(tab).toContainText(/보호.*손상/);
     await expect(tab.locator('.pptx-ribbon')).toHaveCount(0);
     await close();
     await open('연습.potx');

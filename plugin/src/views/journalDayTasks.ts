@@ -26,7 +26,7 @@ export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, link
       issue.mark === 'urgent' ? '<span title="긴급" class="jr-urgent">!</span>' : '';
     return `<div data-iss="${escapeHTML(issue.id)}" draggable="true">
       <button type="button" data-jr-check data-tooltip-position="left" aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
-      <button type="button" data-jr-inspect>${title}${mark}</button></div>`;
+      <button type="button" data-jr-inspect title="${title}">${title}${mark}</button></div>`;
   }).join('');
   // SVG and boolean attributes do not round-trip through innerHTML verbatim.
   if (rendered.get(host) === html) return;

@@ -218,3 +218,29 @@ test('a body match retains its position on line 49 of 66', () => {
   const hit = page.rows[0].hit!;
   assert.deepEqual([hit.line,hit.row,hit.start,hit.end],[49,48,5,14]);
 });
+
+test('phrase before split terms across pages, groups and within a document', async () => {
+  const query = '줄 45 측정값을 적는다';
+  const split = '줄 1 측정값을 적는다\n45';
+  const {data,entries} = notes([split,split,split,split+'\n'+query]);
+  const bodies = await loadPaletteBodies(data);
+  const page = new PalettePage(entries,query,1);
+  while (page.advance(bodies,0)) { /* resume one verification at a time */ }
+  assert.equal(page.rows[0].key,'N-3');
+  assert.equal(page.rows[0].hit?.line,3);
+  assert.equal(snippet(page.rows[0].hit!),'<mark>'+query+'</mark>');
+  const journal = new PalettePage([{...entries[3],group:'기록' as const}],query,1);
+  const partial = new PalettePage(entries.slice(0,2),query,1);
+  journal.advance(bodies); partial.advance(bodies);
+  assert.equal(orderedGroups([partial,journal])[0].group,'기록');
+});
+
+test('an exact issue title wins even when the label includes its ID', () => {
+  const query = '배경: 검출력 비교';
+  const issue = new PalettePage(['추가',''].map((suffix,i)=>({group:'이슈' as const,key:'T-'+i,
+    title:'T-'+i+' '+query+suffix, haystack:query+suffix})),query,6);
+  const note = new PalettePage([{group:'노트' as const,key:'N-1',title:query,haystack:query}],query,8);
+  issue.advance();
+  assert.equal(orderedGroups([note,issue])[0].group,'이슈');
+  assert.equal(issue.rows[0].key,'T-1');
+});

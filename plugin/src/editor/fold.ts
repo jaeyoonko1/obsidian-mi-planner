@@ -7,6 +7,12 @@ export function childEnd(rows: readonly Row[], index: number): number {
   let end = index + 1;
   while (end < rows.length) {
     const next = rows[end];
+    if (parent.callout && parent.kind === 'quote') {
+      const prior = rows[end-1];
+      if (next.type !== 'line' || next.kind !== 'quote' || next.callout || prior.type !== 'line' || prior.quoteGap) break;
+      end++;
+      continue;
+    }
     if (next.type !== 'line' || next.depth <= parent.depth) break;
     end++;
   }
@@ -50,7 +56,7 @@ export function foldPlan(rows: readonly Row[], folded: ReadonlySet<number>) {
   for (const parent of parents) ends.set(parent.index, rows.length);
   for (const heading of headings) sectionEnds.set(heading.index, rows.length);
   return rows.map((row, index) => {
-    const end = sectionEnds.get(index) ?? ends.get(index) ?? index + 1;
+    const end = row.type === 'line' && row.callout ? childEnd(rows,index) : sectionEnds.get(index) ?? ends.get(index) ?? index + 1;
     const hidden = index < hiddenUntil;
     const closed = end > index + 1 && folded.has(row.id);
     if (closed) hiddenUntil = Math.max(hiddenUntil, end);

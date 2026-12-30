@@ -142,7 +142,7 @@ export function clipboardMarkdown(doc: Document, data: DataTransfer, formatting:
   }).join('');
 }
 
-export function noteFiles(data: DataTransfer, office: boolean): File[] {
+export function noteFiles(data: DataTransfer, office: boolean, attachments = false): File[] {
   const files = Array.from(data.files ?? []);
   if (!files.length) {
     for (const item of Array.from(data.items ?? [])) {
@@ -150,7 +150,7 @@ export function noteFiles(data: DataTransfer, office: boolean): File[] {
       if (file) files.push(file);
     }
   }
-  return files.filter(file => isPresentation(file.name) ? office : file.type.startsWith('image/'));
+  return files.filter(file => isPresentation(file.name) ? office : attachments || file.type.startsWith('image/'));
 }
 
 export interface DroppedPpt { file:File; path:string; url:string; protected:boolean; denied:boolean }
@@ -175,7 +175,8 @@ export async function attachNoteFiles(data: Pick<Data,'attach'>, files: File[],
   const decks = new Map(choice.decks.map(deck=>[deck.file,deck]));
   for (const file of files) {
     if (!isPresentation(file.name)) {
-      lines.push(await attachClipboardImage(data,file));
+      if (/^image\/(?:png|jpeg|gif|webp|bmp|avif|x-icon)$/.test(file.type)) lines.push(await attachClipboardImage(data,file));
+      else lines.push('[[' + await data.attach(file,file.name) + ']]');
       continue;
     }
     const deck = decks.get(file);

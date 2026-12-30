@@ -1,3 +1,4 @@
+import { sha256 } from '../core/hash';
 import { todayInSeoul } from '../core/dates';
 
 export function backupPath(path: string, exists: (folder: string) => boolean, at = Date.now()): string {
@@ -6,4 +7,68 @@ export function backupPath(path: string, exists: (folder: string) => boolean, at
   let folder = base;
   for (let n = 2; exists(folder); n++) folder = base + ' (' + n + ')';
   return folder + '/' + path;
+}
+
+// Only consecutive successful saves of our own text share a window.
+export class BackupWindow {
+  private readonly entries = new Map<string,{ at:number; hash:string }>();
+  constructor(private readonly clock = Date.now) {}
+
+  shouldSave(path:string, before:string):boolean {
+    const last = this.entries.get(path);
+    if (!last) return true;
+    const elapsed = this.clock() - last.at;
+    return elapsed < 0 || elapsed >= 300000 || last.hash !== sha256(before);
+  }
+
+  saved(path:string, after:string, archived:boolean) {
+    const at = archived ? this.clock() : this.entries.get(path)?.at;
+    if (at !== undefined) this.entries.set(path,{at,hash:sha256(after)});
+  }
+
+  clear(path:string) { this.entries.delete(path); }
+}
+
+export interface ArchiveFile { path:string; stat:{mtime:number;size:number} }
+export function archiveVersions(path:string, files:ArchiveFile[]) {
+  const result = [];
+  for (const file of files) {
+    if (!file.path.startsWith('MI/보관/') || !file.path.endsWith('/' + path)) continue;
+    const folder = file.path.slice(0,-path.length-1).split('/');
+    if (folder.length !== 4) continue;
+    const time = /^(\d\d)(\d\d)(\d\d) /.exec(folder[3]);
+    const stamp = time ? time.slice(1).join(':') : new Date(file.stat.mtime + 9*3600000).toISOString().slice(11,19);
+    result.push({path:file.path, date:folder[2] + ' ' + stamp, size:file.stat.size, mtime:file.stat.mtime});
+  }
+  return result.sort((a,b)=>b.date.localeCompare(a.date) || b.mtime-a.mtime || b.path.localeCompare(a.path,'ko',{numeric:true}));
+}
+
+type Pair = [string|null,string|null];
+export function compareLines(before:string, after:string):Pair[] {
+  const a = before.split(/\r\n?|\n/), b = after.split(/\r\n?|\n/);
+  const rows:Pair[] = [];
+  let i = 0, j = 0;
+  // Trim common ends and bound the alignment matrix for unusually large documents.
+  while (i < a.length && a[i] === b[j]) rows.push([a[i++],b[j++]]);
+  let m = a.length, n = b.length;
+  while (m > i && n > j && a[m-1] === b[n-1]) { m--; n--; }
+  const width = n-j+1, start = i;
+  const size = (m-i+1)*width;
+  const score = new Uint32Array(size <= 2000000 ? size : 0);
+  const at = (x:number,y:number) => (x-start)*width+y-start;
+  if (score.length) for (let x=m-1;x>=i;x--) for (let y=n-1;y>=j;y--) {
+    score[at(x,y)] = a[x] === b[y] ? 1+score[at(x+1,y+1)] : Math.max(score[at(x+1,y)],score[at(x,y+1)]);
+  }
+  while (i<m || j<n) {
+    if (i<m && j<n && a[i]===b[j]) { rows.push([a[i++],b[j++]]); continue; }
+    const left=i, right=j;
+    while ((i<m || j<n) && !(i<m && j<n && a[i]===b[j])) {
+      if (j===n || i<m && (!score.length || score[at(i+1,j)]>=score[at(i,j+1)])) i++;
+      else j++;
+    }
+    for (let k=0;k<Math.max(i-left,j-right);k++)
+      rows.push([left+k<i ? a[left+k] : null, right+k<j ? b[right+k] : null]);
+  }
+  while (i<a.length) rows.push([a[i++],b[j++]]);
+  return rows;
 }

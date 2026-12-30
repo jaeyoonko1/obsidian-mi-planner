@@ -23,6 +23,8 @@ const titleExists = async (vault: string, text: string) => {
 const open = (page: Page, kind: string) => kind === 'week' || kind === 'month' ? openJournal(page, kind) : nav(page).locator(`[data-nav=${kind}]`).click();
 
 async function add(scope: Locator, vault: string, text: string): Promise<string> {
+  const taskAdd = scope.locator('.vh [data-a=add]');
+  if (await taskAdd.isVisible() && !await title(scope).isVisible()) await taskAdd.click();
   const open = scope.locator('[data-inline-open]');
   if (await open.isVisible()) await open.click();
   await expect(title(scope)).toBeVisible();
@@ -132,8 +134,8 @@ test('WP38 inline assignee and labels', async ({}, info) => {
     await ui.pick(shared);
     await openInspectorDock(page);
     const detail = issued(page);
-    await detail.locator('[data-inline-assignee] [data-inline-field=assignee]').click();
-    const editor = detail.locator('[data-inline-editor] [data-inline-input=assignee]');
+    await detail.locator('[data-panel-open=assignee]').click();
+    const editor = detail.locator('[data-panel-pop=assignee] [data-input=assignee]');
     await editor.fill('가');
     await editor.press('Tab');
     await expect.poll(async () => fieldValue(await read(vault, path(shared)), 'assignee')).toBe('가');
@@ -151,7 +153,7 @@ test('WP38 inline assignee and labels', async ({}, info) => {
     await expect(detail.getByRole('button', { name: '검토 라벨 제거' })).toBeHidden();
     await restartBoards(page, vault, info, async restarted => {
       await openInspectorDock(restarted);
-      await expect(issued(restarted).locator('[data-inline-assignee]')).toContainText('가');
+      await expect(issued(restarted).locator('[data-panel-open=assignee]')).toContainText('가');
       await expect(issued(restarted).getByRole('button', { name: '대기 라벨 제거' })).toBeVisible();
       await expect(issued(restarted).getByRole('button', { name: '검토 라벨 제거' })).toBeHidden();
     });
@@ -163,6 +165,7 @@ test('WP38 IME blur conflict', async ({}, info) => {
     await open(page, 'tasks');
     const center = main(page);
     const original = await issueHashes(vault);
+    await center.locator('.vh [data-a=add]').click();
     await title(center).fill('한글 조합 중');
     await title(center).dispatchEvent('compositionstart');
     for (const [key, keyCode, ctrlKey] of [['Enter', 229, false], ['Tab', 9, false],
@@ -205,7 +208,8 @@ test('WP38 virtual inline focus', async ({}, info) => {
     await box.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(editor).toBeFocused();
     await editor.press('Escape');
-    await expect(cell(box, id, 'title')).toBeFocused();
+    await expect(box).toBeFocused();
+    await expect(cell(box, id, 'title')).toBeInViewport();
     expect(await read(vault, path(id))).toBe(before);
   }, {
     seed: async vault => {
@@ -256,6 +260,7 @@ test('WP38 named structure creation', async ({}, info) => {
 for (const theme of ['dark', 'light'] as const) test(`WP38 inline visual ${theme}`, async ({}, info) => {
   await isolatedBoards(info, async page => {
     await open(page, 'tasks');
+    await main(page).locator('.vh [data-a=add]').click();
     await expect(title(main(page))).toBeVisible();
     const screens = join(repo, 'qa/screens/WP-38');
     await mkdir(screens, { recursive: true });

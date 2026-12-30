@@ -116,7 +116,7 @@ for (const theme of ['light','dark']) test('WP-43 노트 목차와 / 명령 · '
     await expect.poll(async () => { try { return JSON.parse(await readFile(settings,'utf8')).slashRecent?.[0]; } catch { return null; } }).toBe('table');
     await type('다음 명령','/');
     await expect(menu.locator('.mi-slash-group').first()).toHaveText('최근');
-    await expect(menu.getByRole('option')).toHaveCount(19);
+    await expect(menu.getByRole('option')).toHaveCount(20);
     await expect(menu.getByRole('option').first()).toHaveAttribute('data-command','table');
     await p.keyboard.press('ArrowUp');
     await expect(menu.getByRole('option').last()).toHaveAttribute('aria-selected','true');

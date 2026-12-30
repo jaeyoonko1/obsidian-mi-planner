@@ -1,3 +1,5 @@
+import { codeBody } from '../../core/markdown/fence';
+import { escapeHtml } from '../../core/markdown/sanitize';
 import { actions, afterActions, commitJournal } from '../../actions';
 import type { Context, Data, Issue, Write } from '../../contract';
 import { addDays } from '../../core/dates';
@@ -164,6 +166,9 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
   journal = false, tone: (data: Data, issue: Issue) => number = () => 0): string {
   return model.rows.map((row, index) => {
     if (shown[index].hidden) return '';
+    const code = codeBody(row);
+    if (code) return '<div class="le-l le-code" data-row="'+row.id+'"><div class="le-t" spellcheck="false" aria-label="코드 블록">'+
+      escapeHtml(code.text)+'<br></div></div>';
     if (row.type === 'raw') return '<div contenteditable="false">' + renderReadonly(row, true, withToc) + '</div>';
     const image = parseImage(row.text);
     const attrs = ' data-row="' + row.id + '" style="--mi-d:' + row.depth + '"';
@@ -177,7 +182,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
     const issue = journal && row.link && ctx.data.issues.get(row.link);
     const mark = issue ? taskMarker(issue,tone(ctx.data,issue)) : marker(row, journal);
     // A separate non-editable sibling after the text adds two Chromium caret stops.
-    return '<div class="le-l k-' + row.kind + ' m-' + marks[row.mark] + '"' + attrs + '>' + foldButton +
+    return '<div class="le-l k-' + row.kind + (row.callout && row.kind === 'quote' ? ' le-callout' : '') + ' m-' + marks[row.mark] + '"' + attrs + '>' + foldButton +
       '<span class="le-m" contenteditable="false">' + mark + (journal ? promoteButton(row) : '') +
       '</span><div class="le-t">' +
       (richText(row,ctx) || '<br>') + '</div>' + chip +

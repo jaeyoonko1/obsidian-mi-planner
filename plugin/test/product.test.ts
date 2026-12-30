@@ -8,7 +8,7 @@ import { Plans } from '../src/data/plans';
 import type { Store } from '../src/data/store';
 import { parseTsv } from '../src/import/clipboard';
 import { detectHeader, guessColumns } from '../src/import/headers';
-import { defaultRule, mapRows, previewImport } from '../src/import/mapping';
+import { defaultRule, mapRows, previewImport, importTargets, targetKey } from '../src/import/mapping';
 import { crc32, readZip, safeSegment, writeZip } from '../src/import/zip';
 import { excelDate, type Sheet } from '../src/import/xlsx';
 import { buildPack, packLogPath, packWrites, previewPack, unpack } from '../src/pack/pack';
@@ -26,6 +26,31 @@ function step(code: string, fields: Partial<Step> = {}): Step {
 function sheet(rows: string[][]): Sheet {
   return { name: '합성 Plan', rows, rowNumbers: rows.map((_, index) => index + 1) };
 }
+
+test('loop2 Excel destination is independent of the sheet and scoped to its product', () => {
+  const plans = ['A','B','C'].map(plan => ({ productName: '제품', plan }));
+  plans.push({ productName: '다른 제품', plan: 'D' });
+  for (const name of ['계획','B']) {
+    const options = importTargets({product:'제품', plan:name}, plans, plans[0]);
+    assert.equal(options.preferred, targetKey('제품','A'));
+    assert.deepEqual([...options.existing.values()], ['A','B','C']);
+    assert.equal(options.suggestion, name === 'B' ? 'B' : '');
+  }
+  assert.equal(importTargets({product:'다른 제품',plan:'D'}, plans, plans[0]).preferred, targetKey('다른 제품','D'));
+});
+
+test('loop2 new Steps follow numeric neighbours across process groups and ambiguous codes append', () => {
+  const current = [step('100000',{kind:'proc'}),step('100010'),step('100030'),step('900000',{kind:'proc'}),step('900010')];
+  const input = sheet([['Step','PPID'],['100010',''],['100030','R'],['700010',''],['100020',''],['?','']]);
+  const mapped = mapRows(input, 0, guessColumns(input.rows[0]), '제품', 'all-mi');
+  const preview = previewImport(mapped,current);
+  assert.deepEqual(preview.rows.map(r=>r.code),['100000','100010','100020','100030','700010','900000','900010','?']);
+  assert.deepEqual(preview.counts,{new:3,changed:1,same:1,missing:2,review:0});
+  assert.equal(preview.affected,6);
+  assert.equal(previewImport(mapped,preview.rows).changed,false);
+  const unsorted = previewImport(mapped.slice(3,4),[step('30'),step('10')]);
+  assert.deepEqual(unsorted.rows.map(r=>r.code),['30','10','100020']);
+});
 
 test('loop1 D5 maps Korean process sheets with only a product name', () => {
   const input = sheet([['Step', '공정명', '장비', 'PPID', '담당자', '비고'], ['001', '검사', 'A', 'B', '합성', '확인']]);

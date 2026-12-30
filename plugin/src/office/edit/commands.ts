@@ -54,6 +54,7 @@ export function pptShortcut(event: KeyboardEvent, editing: boolean, textTarget: 
 	if (event.isComposing || event.keyCode === 229 || (event.ctrlKey && event.metaKey)) return;
 	const chord = (event.ctrlKey || event.metaKey ? "Mod+" : "") +
 		(event.altKey ? "Alt+" : "") + (event.shiftKey ? "Shift+" : "") + event.code;
+	if (!editing && chord === "Mod+KeyK") return;
 	if (!editing && !textTarget && (chord === "Mod+Equal" || chord === "Mod+Shift+Equal")) return "zoomIn";
 	if (Object.prototype.hasOwnProperty.call(textKeys, chord)) return textKeys[chord as keyof typeof textKeys];
 	if (!Object.prototype.hasOwnProperty.call(canvasKeys, chord)) return;
@@ -429,7 +430,7 @@ export function groupSelection(ctx: CommandContext): boolean {
 }
 
 export function ungroupSelection(ctx: CommandContext): boolean {
-	const shapes = selectedShapes(ctx).filter((s) => s.kind === "group");
+	const shapes = selectedShapes(ctx).filter(isGroup);
 	if (shapes.length === 0) return false;
 	const path = slidePath(ctx);
 	const tree = spTreeOf(ctx.pkg, path);

@@ -12,7 +12,7 @@ const rendered = new WeakMap<HTMLElement, { ctx: Context; markup: string }>();
 
 export function renderStatusbar(host: HTMLElement, ctx: Context, density: Density, saving: string): void {
   const totals = counts(ctx);
-  const markup = `<span class="dot" aria-hidden="true"></span><span>${esc(saving)}</span><span>·</span><span>${todaySummary(totals)}</span>${totals.overdue ? `<span class="red">지남 ${totals.overdue}</span>` : ''}<span>·</span><button type="button" class="btn ghost" aria-label="밀도 바꾸기">${DENSITIES[density]}</button>`;
+  const markup = `<span class="dot" data-saved="${saving==='저장됨'}" aria-hidden="true"></span><span>${esc(saving)}</span><span>·</span><span>${todaySummary(totals)}</span>${totals.overdue ? `<span class="red">지남 ${totals.overdue}</span>` : ''}<span>·</span><button type="button" class="btn ghost" aria-label="밀도 바꾸기">${DENSITIES[density]}</button><span data-words hidden></span>`;
   const previous = rendered.get(host);
   if (ctx.data.problems?.size) rendered.delete(host);
   else if (previous?.ctx === ctx && previous.markup === markup && host.childElementCount) return;
@@ -81,5 +81,52 @@ export function draftNotice(doc: Document,ctx: Context,paths: string[]) {
       rows.delete(path);
     }
     if (!rows.size) notice.hide();
+  };
+}
+
+/** Native word count only observes MarkdownView. Count the active MI body after typing settles. */
+export function watchWordCount(status:HTMLElement) {
+  let pane:HTMLElement | undefined;
+  let timer:ReturnType<typeof setTimeout> | undefined;
+  let label = '';
+  function paint() {
+    const target = status.querySelector<HTMLElement>('[data-words]');
+    if (!target) return;
+    target.hidden = !label;
+    if (target.textContent!==label) target.textContent = label;
+  }
+  function count() {
+    const body = pane?.querySelector('.mi-jr:not(.mi-ghost) .jr-sheet:not(.mi-ghost,[hidden]) .jr-day.selected .jr-editor, .mi-note [data-editor-host], .mi-day [data-editor-host]');
+    if (!body?.querySelector('.le')) label = '';
+    else {
+      const lines = [...body.querySelectorAll('.le .le-t, .le .note-excel-grid td')];
+      const text = lines.map(el=>el.textContent).join('\n').replace(/[\u200b\ufeff]/g,'');
+      const words = text.match(/\S+/gu)?.length ?? 0;
+      label = words.toLocaleString('ko-KR')+'개 단어 · '+[...text].length.toLocaleString('ko-KR')+'개 문자';
+    }
+    paint();
+  }
+  function bodyChanged(record:MutationRecord) {
+    const el = record.target.nodeType===1 ? record.target as Element : record.target.parentElement;
+    if (record.type==='attributes') return el?.matches('.jr-day,.jr-sheet,.mi-jr');
+    if (el?.closest('.le,.jr-editor,[data-editor-host]')) return true;
+    return [...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===1 &&
+      ((node as Element).matches('.le,.mi-note,.mi-jr,.jr-day') || (node as Element).querySelector('.le')));
+  }
+  const observer = new MutationObserver(records=>{
+    if (!records.some(bodyChanged)) return;
+    clearTimeout(timer);
+    timer = setTimeout(count,150);
+  });
+  return {
+    update(next?:HTMLElement) {
+      if (pane===next) { paint(); return; }
+      observer.disconnect();
+      clearTimeout(timer);
+      pane = next;
+      if (pane) observer.observe(pane,{childList:true,characterData:true,subtree:true,attributeFilter:['class','hidden','data-ref']});
+      count();
+    },
+    dispose() { observer.disconnect(); clearTimeout(timer); },
   };
 }

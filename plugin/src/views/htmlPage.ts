@@ -36,7 +36,7 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
   const previous = data.state<Draft|string|null>(draftKey(),null);
   const abort = new AbortController(), opts = {signal:abort.signal};
   const source = doc.createElement('textarea');
-  source.setAttribute('aria-label','HTML 원본');
+  source.setAttribute('aria-label','HTML 원문');
   source.spellcheck = false;
   const normalized = () => body.replace(/\r\n?/g,'\n');
   source.value = readOnly ? body : typeof previous==='string' ? previous : previous?.value ?? body;
@@ -64,7 +64,7 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
     saving = (async()=>{
       if (next!==body) {
         const updated = header+next;
-        await data.commit('HTML 원본 편집',[{path:target,text:updated,expected}]);
+        await data.commit('HTML 원문 편집',[{path:target,text:updated,expected}]);
         text=updated; body=next; expected=sha256(text);
       }
       if(data.state(draftKey(),null)!==null)await data.remember(draftKey(),null);
@@ -205,7 +205,7 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
 
   if(id)registerFindEditor(data,{
     root:host,path,flush:async()=>!dirty(),text:()=>header+sourceBody(),
-    async replace(){ throw Error('HTML 원본에서 직접 수정하세요.'); },
+    async replace(){ throw Error('HTML 원문에서 직접 수정하세요.'); },
     range:()=>null,
     reveal(hit) {
       edit();

@@ -157,7 +157,7 @@ test('WP51 일지 · 선택 서식, 원본과 밀린 평가',async ({},info)=>{
       await view.locator('[data-jr-more]').click();
       await item(p,name).click();
     };
-    await command('원본 보기');
+    await command('원문 보기');
     await expect(view.locator('pre.jr-raw:visible')).toContainText('**굵게**');
     await command('편집으로 돌아가기');
     await expect(view.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le')).toBeVisible();

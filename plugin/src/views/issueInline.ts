@@ -116,11 +116,11 @@ export function newIssueFill(root: HTMLElement, signal: AbortSignal) {
   };
   signal.addEventListener('abort', clear, { once: true });
   return {
-    show(row: HTMLElement, issue: string) {
+    show(row: HTMLElement, issue: string, scroll = true) {
       clear();
       id = issue;
       row.dataset.newIssue = '';
-      row.scrollIntoView({ block: 'center', inline: 'nearest' });
+      if (scroll) row.scrollIntoView({ block: 'center', inline: 'nearest' });
       timer = setTimeout(clear, 1200);
     },
     outside(ctx: Context, issue: string) {
@@ -165,9 +165,9 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     root.toggleAttribute('data-inline-held', !!edit || !!createRows.size || !!dirty.size || !!composing.size);
   }
 
-  function idle(): void {
+  function idle(returnTo?: string): void {
     setHeld();
-    root.dispatchEvent(new CustomEvent('mi-inline-idle', { bubbles: true }));
+    root.dispatchEvent(new CustomEvent('mi-inline-idle', { bubbles: true, detail: returnTo }));
   }
 
   function focusAdd(): void {
@@ -188,7 +188,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     const target = current.field === 'title' && options.titleFocus || current.button;
     if (restoreFocus && (hadFocus || active === doc.body)) target.focus({ preventScroll: true });
     if (id) options.saved(id, false);
-    idle();
+    idle(restoreFocus ? current.id : undefined);
     if (restoreFocus && !current.button.isConnected &&
         (doc.activeElement === doc.body || doc.activeElement === root.closest('.mi-root'))) {
       const selector = `[data-inline-id="${CSS.escape(current.id)}"][data-inline-field="${current.field}"]`;

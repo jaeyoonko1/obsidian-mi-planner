@@ -91,6 +91,10 @@ export function renderSlide(deck: Deck, slide: Slide, options: RenderOptions = {
 			if (shape.source && shape.sourcePart === slide.partPath) {
 				el.dataset.selectable = "1";
 				el.dataset.shapeId = shape.id;
+				if (shape.source.localName === "graphicFrame" && shape.kind !== "table") {
+					// The frame owns all pointer gestures, including hits on nested SVG and SmartArt.
+					el.dataset.officeFrame = shape.kind === "chart" ? "chart" : "object";
+				}
 				shapeRegistry.set(el, shape);
 			}
 			root.appendChild(el);
@@ -496,6 +500,11 @@ function renderChartShape(shape: ChartShape): HTMLElement {
 
 function renderGroup(shape: GroupShape): HTMLElement {
 	const el = positioned(shape.frame, "pptx-group");
+	if (!shape.children.length && shape.source?.localName === "graphicFrame") {
+		el.addClass("pptx-foreign");
+		el.setText(shape.name + " · PowerPoint에서 확인하세요.");
+		return el;
+	}
 	const inner = createDiv();
 	const sx = shape.childOffset.w > 0 ? shape.frame.w / shape.childOffset.w : 1;
 	const sy = shape.childOffset.h > 0 ? shape.frame.h / shape.childOffset.h : 1;

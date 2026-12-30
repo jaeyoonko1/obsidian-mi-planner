@@ -16,8 +16,8 @@ export function completionMarkup(entries: (LinkCandidate | SlashCommand)[], popu
   const options = entries.map((item,index) => {
     const attrs = ' id="' + popupId + '-' + index + '" data-option="' + index +
       '" role="option" tabindex="-1" aria-selected="false"';
-    if ('target' in item) return button('complete','<b>' + escapeHtml(item.target) +
-      '</b><span>' + escapeHtml(item.label) + '</span>',attrs);
+    if ('target' in item) return button('complete','<b>' + escapeHtml(item.folder ? item.label : item.target) +
+      '</b><span>' + escapeHtml(item.folder ?? item.label) + '</span>',attrs);
     const header = group === item.group ? '' : '<div class="mi-slash-group">' + item.group + '</div>';
     group = item.group;
     return header + button('complete','<span aria-hidden="true">' + escapeHtml(item.icon) + '</span>' +

@@ -64,7 +64,7 @@ test('every ribbon and native palette command dispatches exactly once, including
   for (const id of ['smaller','larger','clear','bold','italic','underline','strike'] as const) check(id,'format',id);
   const colors = {default:'', red:'#e5484d', orange:'#e8890c', green:'#2f9e5b', blue:'#3b74e6', purple:'#7b1fa2'};
   for (const [id,color] of Object.entries(colors)) check(id as RibbonId,'format',{color});
-  for (const id of ['date','time','link','table','image'] as const) check(id,'insert',id);
+  for (const id of ['date','time','link','table','image','code'] as const) check(id,'insert',id);
   for (const id of ['bullet','outdent','indent','h1','h2','h3','star','urgent'] as const) check(id,'structural',id);
   for (const id of ['row-above','row-below','col-left','col-right','left','center','right','merge','wrap','fit',
     'header','sum','graph'] as const) check(id,'table',id);
@@ -77,7 +77,7 @@ test('every ribbon and native palette command dispatches exactly once, including
   check('child','child',false);
   check('body','structural','p');
   check('check','structural','done');
-  assert.equal(expected.size,70);
+  assert.equal(expected.size,71);
   const all = new Set(ids(ribbonMarkup(false)));
   assert.deepEqual(all, new Set(Object.keys(ribbonCommands)));
   assert.deepEqual(all, new Set(Object.keys(bindings)));

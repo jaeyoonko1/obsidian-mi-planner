@@ -29,13 +29,13 @@ const font = col(row('<span class="sizebox">'+button('size','14')+button('smalle
 const paragraph = col(row(small('bullet','list'),small('check','todo'),small('outdent','out'),small('indent','in')),
   row(small('fold','fold'),small('date','cal'),small('time','clock'),small('link','link')));
 const styles = '<div class="stylegrid">'+styleButtons+'</div>'+button('styles','<b>가</b><span>제목 ▾</span>','big stylecmp');
-export const taskButtons = big('promote','up','할일로')+col(small('star','star'),small('urgent','bang'));
+export const taskButtons = big('promote','up','할 일로')+col(small('star','star'),small('urgent','bang'));
 const home = group('클립보드',clipboard)+group('글꼴',font,'fontgrp')+group('단락',paragraph)+group('스타일',styles)+
-  group('할일',taskButtons,'opt')+'<button type="button" data-more class="rb more" title="할일" aria-label="할일 도구">•••</button>';
+  group('할 일',taskButtons,'opt')+'<button type="button" data-more class="rb more" title="할 일" aria-label="할 일 도구">•••</button>';
 const plainTable = '<button type="button" class="rb big" data-plain-table aria-label="일반 표">'+
   glyph('table')+'<span class="lbl">일반 표</span></button>';
 const insert = group('표 · 배치',plainTable+big('table','table')+big('chart','chart')+big('columns','cols'))+
-  group('개체',big('image','img')+big('link','link')+big('html','code'))+group('MI',big('child','file')+big('step','box'));
+  group('개체',big('image','img')+big('link','link')+big('code','code')+big('html','code'))+group('MI',big('child','file')+big('step','box'));
 const table = group('행 · 열',col(small('row-above','rowin',true),small('row-below','rowin',true))+
   col(small('col-left','colin',true),small('col-right','colin',true))+big('delete','del'))+
   group('맞춤',col(row(small('left','al'),small('center','ac'),small('right','ar')),row(small('merge','merge',true),button('wrap'))))+
@@ -56,9 +56,9 @@ export const barMenus = {
     barGroup('글꼴','size','smaller','larger','bold','italic','underline','strike','color','highlight')+
     '<div class="jr-tool-group"><span>빠른 색</span>'+swatches+'</div>'+
     barGroup('단락','styles','bullet','check','outdent','indent','fold')+
-    barGroup('삽입','date','time','image','link','chart','columns','html','child','step')+
+    barGroup('삽입','date','time','image','link','code','chart','columns','html','child','step')+
     '<div class="jr-tool-group"><span>표</span>'+tableChoices+'</div>'+
-    barGroup('할일','promote','star','urgent')+barGroup('밀도','compact','normal','cozy')+
+    barGroup('할 일','promote','star','urgent')+barGroup('밀도','compact','normal','cozy')+
     barGroup('모양','system','light','dark','wide')+
     '<div class="jr-tool-group"><span>리본</span>'+button('tools')+button('collapse')+
       button('shortcuts','<span class="knob"></span>단축키','sw-toggle','role="switch"')+'</div>',
@@ -89,7 +89,7 @@ export function barMarkup() {
 export function ribbonMarkup(mini:boolean) {
   const tabs = mini ? '' : '<div class="rtabs"><div role="tablist" aria-label="서식 리본">'+
     ids.map(id => '<button type="button" class="rtab" role="tab" data-rp="'+id+'" '+(id==='table'?'hidden':'')+'>'+labels[id]+'</button>').join('')+
-    '</div><span class="hint">선택 없으면 줄 전체에 적용</span>'+
+    '</div><span class="hint">B · I · U는 다음 입력부터 적용</span>'+
     button('tools','단·표 ▾','legacy')+
     button('shortcuts','<span class="knob"></span><span>단축키</span>','sw-toggle','role="switch"')+
     small('collapse','min')+'</div>';

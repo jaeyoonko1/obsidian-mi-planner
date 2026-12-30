@@ -138,6 +138,8 @@ test('조작 · 저장, 너비, 이력, 이동, 삭제, 제한', async ({}, info
     await note.locator('[data-editor=edit]').click();
     await expect(edit(1)).toBeVisible();
     await line(0).click();
+    await key('Home');
+    await key('Shift+End');
     await key('Control+b');
     await expect(line(0).locator('b')).toHaveText('한 줄 추가');
     await expect(line(1).locator('b')).toHaveCount(0);

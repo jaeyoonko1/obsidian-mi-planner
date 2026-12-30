@@ -14,7 +14,7 @@ import { journalPlace, journalTitle, mountJournalDays, shiftJournal } from './jo
 import { mountJournalList } from './journalList';
 import { mountMonth } from './month';
 import { eventTarget, icon, icons, notifyError, typing, viewRoot } from './today';
-import { bindCalendarDrop } from './week';
+import { bindCalendarDrop, collectWeek } from './week';
 
 export const renderJournal: Render = (host, ctx, ref) => {
   const view = viewRoot(host);
@@ -46,6 +46,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     <main class="jr-main">
       <header class="jr-head"><h1></h1><div class="jr-ctl">
         <div class="jr-strip"><i></i></div><div class="jr-month-tools"></div>
+        <button type="button" data-jr-report>주간 보고로 모으기</button>
         <button type="button" data-jr-weekend></button>
         <div class="jr-nav">
           <button type="button" data-jr-nav="prev" aria-label="이전" title="이전 · PageUp">${icon('back')}</button>
@@ -145,6 +146,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     dayHost.hidden = mode === 'month';
     monthHost.hidden = mode !== 'month';
     strip.hidden = mode !== 'day';
+    el('[data-jr-report]').hidden = mode !== 'week';
     weekend.hidden = mode === 'day';
     const weekends = ctx.data.state('calendarWeekends', true);
     weekend.textContent = weekends ? '주말 숨기기' : '주말 보기';
@@ -318,10 +320,19 @@ export const renderJournal: Render = (host, ctx, ref) => {
     raw.hidden = false;
     view.dataset.raw = 'true';
   }
+  function gather() {
+    const date = place.date;
+    queue = queue.then(flush).then(() => {
+      if (!signal.aborted) return collectWeek(root,ctx,date);
+    }).catch(report);
+  }
+  view.addEventListener('mi-week-report', gather, { signal });
   function menu() {
     const menu = new Menu();
     const date = place.date;
-    command(menu, raw.hidden ? '원본 보기' : '편집으로 돌아가기', () => void toggleRaw().catch(report));
+    if (place.view === 'week') command(menu, '주간 보고로 모으기', gather);
+    command(menu, '이전 글 보기', () => ctx.action('history',journalPath(date)));
+    command(menu, raw.hidden ? '원문 보기' : '편집으로 돌아가기', () => void toggleRaw().catch(report));
     if (ctx.data.journals.has(date)) {
       command(menu, '노트 탭으로 열기', () => void flush().then(() => {
         if (!signal.aborted) ctx.action('journal-file', date);
@@ -348,6 +359,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     }
     else if (button.hasAttribute('data-jr-left')) ctx.action('left');
     else if (button.hasAttribute('data-jr-undo')) ctx.action('undo');
+    else if (button.hasAttribute('data-jr-report')) gather();
     else if (button === weekend) queue = queue.then(toggleWeekends).catch(report);
     else if (button === todo) toggleList(view.dataset.todo !== 'open');
     else if (button === more) menu();
@@ -360,7 +372,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     if (event.altKey) resume ||= typing(event);
     else resume = false;
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || release ||
-        event.ctrlKey || event.metaKey || event.shiftKey || !root.contains(event.target as Node)) return;
+        event.ctrlKey || event.metaKey || event.shiftKey || eventTarget(event, 'dialog') || !root.contains(event.target as Node)) return;
     const { key, code, altKey } = event;
     const digit = code.match(/^Digit([123])$/)?.[1] ?? key;
     if (altKey && (digit === '1' || digit === '2' || digit === '3')) {
@@ -379,7 +391,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     event.stopImmediatePropagation();
   }, { capture: true, signal });
   root.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || release) return;
+    if (eventTarget(event, 'dialog') || event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || release) return;
     event.stopPropagation();
     if (event.defaultPrevented) return;
     event.preventDefault();

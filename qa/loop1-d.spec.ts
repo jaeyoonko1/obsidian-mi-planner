@@ -146,8 +146,7 @@ test('D4 Plan issue count, keyboard, link and create use the selected Step', asy
     await row.locator('[data-step-actions]').click();
     const dialog = p.locator('dialog[open].mi-product-dialog');
     await dialog.getByRole('button', {name:'이슈 연결'}).click();
-    const choices = dialog.locator('select');
-    const id = await choices.locator('option').first().getAttribute('value');
+    const id = await dialog.locator('[data-link-issue]').first().getAttribute('data-link-issue');
     await dialog.getByRole('button', {name:'연결하기'}).click();
     await expect(peek(p)).toContainText(id!);
     await p.keyboard.press('Escape');
@@ -175,9 +174,12 @@ test('D5 D6 first product, required import fields, mapping and empty Plan creati
     await closeTrustSettings(p);
     await open(p, 'evaluation');
     const empty = main(p).locator('[data-empty-product]');
+    await expect(empty.getByRole('button')).toHaveCount(1);
+    await empty.getByText('제품 추가',{exact:true}).click();
     await expect(empty.getByText('빈 제품 만들기')).toBeVisible();
     await p.evaluate(() => (window.app!.plugins.plugins['mi-planner'] as unknown as {host: {context: Context}}).host.context.open('plan'));
     await expect(p.locator('[data-type=mi-plan]:visible [data-empty-product]')).toBeVisible();
+    await empty.getByText('제품 추가',{exact:true}).click();
     await empty.getByText('엑셀에서 가져오기').click();
     const dialog = p.locator('dialog[open].mi-product-dialog');
     const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -197,6 +199,7 @@ test('D5 D6 first product, required import fields, mapping and empty Plan creati
     const product = dialog.locator('[data-product]');
     await expect(product).toBeFocused();
     const code = dialog.locator('[data-column=code]');
+    await code.focus();
     await code.selectOption('');
     await expect(code).toBeFocused();
     await expect(code.locator('..').getByRole('alert')).toContainText('Step');

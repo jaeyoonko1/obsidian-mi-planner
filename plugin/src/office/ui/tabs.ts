@@ -10,6 +10,7 @@ import {
 	groupSelection,
 	reorderSelection,
 	selectedShapes,
+	isGroup,
 	ungroupSelection,
 } from "../edit/commands";
 import {
@@ -189,7 +190,7 @@ export function buildTabs(host: RibbonHost): RibbonTab[] {
 	const hasSelection = () => !!host.ctx()?.selection.size;
 	const selectionCount = () => (host.ctx() ? selectedShapes(host.ctx()!).length : 0);
 	const hasGroup = () =>
-		host.ctx() ? selectedShapes(host.ctx()!).some((s) => s.kind === "group") : false;
+		host.ctx() ? selectedShapes(host.ctx()!).some(isGroup) : false;
 	const state = () => textState(host.ctx());
 
 	const textButton = (

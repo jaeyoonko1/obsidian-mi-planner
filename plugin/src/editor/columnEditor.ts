@@ -394,6 +394,20 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     });
   }
 
+  // In a short note the space below the last line belongs to the scroll surface.
+  function dropInSpace(event: DragEvent) {
+    if (raw || busy || composing || event.target !== host || !event.dataTransfer?.types.includes('Files')) return;
+    const cell = cells[active()];
+    const editor = cell?.surface.querySelector<HTMLElement>('.le');
+    if (!editor || event.clientY < editor.getBoundingClientRect().bottom) return;
+    const accepted = !editor.dispatchEvent(new win.DragEvent(event.type,{
+      bubbles:true,cancelable:true,dataTransfer:event.dataTransfer,clientX:event.clientX,clientY:event.clientY,
+    }));
+    if (accepted) { event.preventDefault(); event.stopPropagation(); }
+  }
+  host.addEventListener('dragover',dropInSpace,bind);
+  host.addEventListener('drop',dropInSpace,bind);
+
   function setMode(source: boolean) {
     raw = source;
     for (const el of mode?.querySelectorAll<HTMLElement>('[data-editor]') ?? []) {

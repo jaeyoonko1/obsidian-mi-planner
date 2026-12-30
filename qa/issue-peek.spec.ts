@@ -30,9 +30,9 @@ test('WP42 issue detail, edit priority, links, focus and dismissal', async ({}, 
     await panel.locator('[data-panel-open=due]').click();
     await p.keyboard.press('Escape');
     await expect(panel.locator('[data-panel-pop=due]')).toBeHidden();
-    await panel.locator('[data-inline-field=assignee]').first().click();
+    await panel.locator('[data-panel-open=assignee]').click();
     await p.keyboard.press('Escape');
-    await expect(panel.locator('[data-inline-editor]')).toHaveCount(0);
+    await expect(panel.locator('[data-panel-pop=assignee]')).toBeHidden();
     await panel.locator('[data-action=step]').first().click();
     await panel.locator('[data-action=back]').click();
     await expect(panel.locator('.itop .mono')).toHaveText('T-0509');

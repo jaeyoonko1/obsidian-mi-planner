@@ -19,7 +19,7 @@ interface Actions {
   shortcuts(value:boolean): void;
   strip(): void;
   fold(): void;
-  insert(op:'date'|'time'|'link'|'table'|'plain'|'image'): void;
+  insert(op:'date'|'time'|'link'|'table'|'plain'|'image'|'code'): void;
   chart(grid?:Grid): void;
   promote(): Promise<void>;
   child(html:boolean): Promise<void>;
@@ -105,7 +105,7 @@ export function bindRibbon(actions:CommandActions):RibbonBindings {
     body:() => actions.structural('p'), styles:() => popup('styles'), promote:actions.promote,
     star:() => actions.structural('star'), urgent:() => actions.structural('urgent'),
     table:v => actions.insert(v === 'plain' ? 'plain' : 'table'), chart:() => actions.chart(), columns:actions.columns,
-    image:() => actions.insert('image'), html:() => actions.child(true), child:() => actions.child(false), step:actions.step,
+    image:() => actions.insert('image'), code:() => actions.insert('code'), html:() => actions.child(true), child:() => actions.child(false), step:actions.step,
     'row-above':() => table('row-above'), 'row-below':() => table('row-below'),
     'col-left':() => table('col-left'), 'col-right':() => table('col-right'),
     delete:v => v ? table('delete',v) : popup('delete'), sort:v => v ? table('sort',v) : popup('sort'),

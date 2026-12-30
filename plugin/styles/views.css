@@ -240,7 +240,7 @@
 .mi-root .lnk{color:var(--mi-link-fg);background:none;border:0;padding:0;font-size:var(--mi-t-sm);text-align:left}
 .mi-root .ih{display:flex;align-items:center;gap:var(--mi-px-6);font-size:var(--mi-t-sm);font-weight:var(--mi-w-bold);color:var(--mi-meta-fg);margin:var(--mi-px-4) 0 var(--mi-px-4);letter-spacing: var(--mi-tracking)}
 .mi-root .ih .n{font-weight:var(--mi-w-medium)}
-.mi-root .irow{display:flex;align-items:center;gap:var(--mi-px-7);min-height:var(--mi-row);font-size:var(--mi-t-sm);border-radius:var(--mi-r-ctl);padding:0 var(--mi-px-5);margin:0 calc(-1 * var(--mi-px-5))}
+.mi-root .irow{display:flex;align-items:center;justify-content:flex-start;gap:var(--mi-px-7);min-height:var(--mi-row);font-size:var(--mi-t-sm);border-radius:var(--mi-r-ctl);padding:0 var(--mi-px-5);margin:0 calc(-1 * var(--mi-px-5))}
 .mi-root .irow .tt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mi-root .memo{width:var(--mi-pct-100);min-height:var(--mi-px-72);border:var(--mi-px-1) solid var(--mi-line);border-radius:var(--mi-r-ctl);background:var(--mi-bg-input);padding:var(--mi-px-7) var(--mi-px-9);outline:none;resize:vertical;font-size:var(--mi-t-sm);line-height:1.55}
 .mi-root .memo:focus{border-color:var(--mi-sel-bd)}

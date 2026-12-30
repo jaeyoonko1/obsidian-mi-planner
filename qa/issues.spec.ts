@@ -277,7 +277,7 @@ test('WP38 virtual selection and outside add', async ({}, info) => {
     expect(await read(vault, issuePath(id!))).toMatch(/^priority: "high"$/m);
     await detail.click();
     await expect(issued(page).locator('[data-input=title]')).toHaveValue(title);
-    await expect(issued(page).locator('[data-inline-assignee]')).toHaveText('합성 담당');
+    await expect(issued(page).locator('[data-panel-open=assignee]')).toHaveText('합성 담당');
   }, {
     seed: async vault => {
       const template = await read(vault, issuePath('T-0510'));

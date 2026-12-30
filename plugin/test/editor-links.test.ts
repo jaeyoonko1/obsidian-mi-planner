@@ -32,9 +32,16 @@ async function fixture(t: TestContext, files: { path: string; stat: { mtime: num
   const data = await createWorkspaceData(app, plugin, { parse: JSON.parse, stringify: JSON.stringify });
   const opened: string[][] = [];
   const ctx = { data, open: (...args: string[]) => opened.push(args) } as unknown as Context;
-  return { ctx, workspace, opened, vault: app.vault as unknown as EventEmitter,
+  return { ctx, cache:app.metadataCache, workspace, opened, vault: app.vault as unknown as EventEmitter,
     targets: (query: string) => linkCandidates(ctx, query).map(item => item.target) };
 }
+
+test('a mention uses the original filename, including capitals', async t => {
+  const from = note('MySource',1), to = note('Target',2);
+  const { ctx, cache } = await fixture(t,[from,to]);
+  cache.resolvedLinks = { [from.path]: { [to.path]: 1 } };
+  assert.equal(ctx.data.mentions!.find(to.path)[0]?.title,'MySource');
+});
 
 test('Standalone slides use the embed UI without changing wiki source or list syntax', () => {
   const lines = ['[[발표.pptx]]', '  - [[자료/발표.PPTX#3]]  ', '1. [x] [[발표.pptx#id=257]]', '- [ ] [[발표.pptx]]'];
@@ -66,6 +73,10 @@ test('Vault PPT candidates share the cap, preserve paths and consume only one em
   const [ppt] = linkCandidates(ctx, '소개');
   assert.match(ppt.label, /PPT/);
   assert.equal(ppt.target, files[2]);
+  assert.deepEqual(linkCandidates(ctx,'발표',true).map(row=>row.target),files.slice(0,2));
+  const [slide] = linkCandidates(ctx,'소개#2',true);
+  assert.equal(completeLink('/PPT 소개#2',0,9,slide).text,'![[MI/첨부/소개.PPTX#2]]');
+  assert.deepEqual(linkCandidates(ctx,'소개#0',true),[]);
   for (const prefix of ['[[','![[']) {
     const text = '앞 ' + prefix + '소개 뒤';
     assert.deepEqual(completeLink(text, text.indexOf('[['), text.indexOf(' 뒤'), ppt),

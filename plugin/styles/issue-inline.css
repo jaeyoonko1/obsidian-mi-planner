@@ -1,3 +1,4 @@
+.mi-root .mi-inline-add[hidden] { display: none; }
 .mi-root .mi-inline-add {
   display: flex;
   flex: none;

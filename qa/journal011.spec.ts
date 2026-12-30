@@ -166,7 +166,7 @@ test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·�
     await view.locator('.toast button').click();
     await expect(row.locator('.today-check')).toHaveAttribute('aria-label', '완료');
     await view.locator('[data-jr-more]').click();
-    await page.locator('.menu:visible').getByText('원본 보기',{exact:true}).click();
+    await page.locator('.menu:visible').getByText('원문 보기',{exact:true}).click();
     await expect(view.locator('pre.jr-raw:visible')).toContainText('[[T-0511]]');
     await view.locator('[data-jr-more]').click();
     await page.locator('.menu:visible').getByText('편집으로 돌아가기',{exact:true}).click();
@@ -324,8 +324,9 @@ test('B10 할일 목록 · 6개 필터와 필드 검색, 메모 호버, J/K/X/En
     await expect(box.locator('[data-iss=T-0511]')).toBeVisible();
     await box.focus();
     await page.keyboard.press('n');
-    await expect(screen(page, 'today').locator('#qa')).toBeFocused();
-    await open(page, 'tasks');
+    await expect(tasks.locator('[data-inline-add] [data-inline-input=title]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(box).toBeFocused();
     await page.keyboard.press('/');
     await expect(search).toBeFocused();
   });

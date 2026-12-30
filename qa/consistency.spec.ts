@@ -142,7 +142,8 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
       if (density === 'compact') expect(scale).toBeLessThan(1);
       if (density === 'normal') expect(scale).toBe(1);
       if (density === 'cozy') expect(scale).toBeGreaterThan(1);
-      [11, 12, 13, 15, 20].forEach((px, i) => expect(parseFloat(sizes[i])).toBeCloseTo(px * scale, 2));
+      // The two smallest sizes never go below 11px and 12px.
+      [11, 12, 13, 15, 20].forEach((px, i) => expect(parseFloat(sizes[i])).toBeCloseTo(i < 2 ? Math.max(px, px * scale) : px * scale, 2));
       [20, 24, 28].forEach((px, i) => expect(heights[i]).toBeCloseTo(px * scale, 1));
 
       const popup = p.context().pages().find(page => page !== p && page.url() === 'about:blank')

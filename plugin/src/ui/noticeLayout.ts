@@ -26,6 +26,11 @@ export function placeUndo(toast:HTMLElement) {
   const doc = toast.ownerDocument;
   const previous = paneUndo.get(doc);
   if (previous !== toast) previous?.remove();
+  // Native tooltips live outside the workspace's stacking context.
+  if (toast.isConnected && !toast.matches(':popover-open')) {
+    toast.popover = 'manual';
+    toast.showPopover();
+  }
   paneUndo.set(doc,toast);
   const stack = doc.body.querySelector<HTMLElement>(':scope > .mi-notices');
   stack?.querySelector('.mi-undo-toast')?.closest('.notice')?.remove();

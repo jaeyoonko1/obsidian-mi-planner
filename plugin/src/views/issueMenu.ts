@@ -68,6 +68,7 @@ export function issueMenu(ctx: Context, issue: Issue, row: HTMLElement, actions:
     });
   }
   menu.addSeparator();
+  item(menu, '이전 글 보기', current => ctx.action('history',current.path));
   item(menu, '이름 바꾸기', () => actions.edit('title'));
   if (actions.inspect) item(menu, '상세', actions.inspect);
   menu.addSeparator();
@@ -135,7 +136,7 @@ export function bindIssueMenu(root: HTMLElement, ctx: Context, signal: AbortSign
       const dialog = showDialog(view, title, `<label class="mi-dialog-label">${title}<input name="value" type="${date ? 'date' : 'text'}"></label>`, async form => {
         const value = form.querySelector('input')!.value.trim();
         if (field === 'title' && !value) throw new Error('이슈 제목을 입력하세요.');
-        if (value !== (current[field] ?? '')) await patch({ [field]: value }, '이슈를 저장했어요.');
+        if (value !== (current[field] ?? '')) await patch({ [field]: value }, id + ' · ' + (field === 'title' ? '제목' : title) + (value ? ' 변경 · ' + value : ' 비우기'));
       });
       const input = dialog.querySelector('input')!;
       input.value = current[field] ?? '';

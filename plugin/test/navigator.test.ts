@@ -108,7 +108,7 @@ test('Explorer files share the tree zones, restrictions, dialog and keyboard foc
   assert.match(zones[5][0],/제외.txt.*제외.zip/);
   const dialog = page.getByRole('dialog',{name:'파일 넣기'});
   assert.match(await dialog.innerText(),/‹가› 아래에 넣어요/);
-  assert.equal(await dialog.locator(':focus').innerText(),'옮기기');
+  assert.equal(await dialog.locator(':focus').innerText(),'복사하기');
   await page.keyboard.press('Escape');
   await page.waitForSelector('.mi-file-drop',{state:'detached'});
   await page.waitForSelector('[data-node]:focus');

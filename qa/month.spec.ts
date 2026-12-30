@@ -167,6 +167,13 @@ test('WP49 월간 · 조합키, 조합 코드 229, 수정키와 입력란은 월
         await expect(heading(page)).toHaveText('11월 2026년');
         await expect(main(page).locator('.jr-month:not(.mi-ghost) .mog.across')).toBeVisible();
         await expect(panel(page)).toHaveCount(0);
+        if (guard.altKey && code === 'KeyN') {
+          // Alt+N opens the create dialog from anywhere, and Esc returns to the same day.
+          await expect(page.locator('dialog[open]')).toBeVisible();
+          await page.keyboard.press('Escape');
+          await expect(page.locator('dialog[open]')).toHaveCount(0);
+          await focus.focus();
+        }
       }
     }
     await focus.press('Alt+PageDown');

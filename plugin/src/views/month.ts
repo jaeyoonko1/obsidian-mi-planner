@@ -1,3 +1,4 @@
+import { issueDueDays } from '../core/today';
 import type { Issue } from '../contract';
 import { addDays, isoWeek } from '../core/dates';
 import { journalPath } from '../core/journal/link';
@@ -235,7 +236,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
       if (issue.planned.startsWith(month) || issue.due.startsWith(month)) {
         total++;
         if (issue.status === 'done') done++;
-        else if (issue.due && issue.due < ctx.today) late++;
+        else if ((issueDueDays(issue, ctx.today) ?? 0) < 0) late++;
       }
       for (const date of [issue.planned, issue.due]) {
         if (!cells.has(date)) continue;
@@ -269,7 +270,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
   function issueLine(issue: Issue, date: string) {
     const due = issue.due === date && issue.planned !== date;
     const done = issue.status === 'done';
-    const late = !done && issue.due && issue.due < today;
+    const late = (issueDueDays(issue, today) ?? 0) < 0;
     const title = escapeHTML(issue.title);
     const mark = issue.mark === 'urgent' ? ' · 긴급' : issue.mark === 'star' ? ' · 중요' : '';
     const tip = `${due ? '납기' : '할 날'} · ${escapeHTML(issue.id)} · ${ISSUE_STATUS_LABELS[issue.status]}${mark}${late ? ' · 지남' : ''}\n${title}`;

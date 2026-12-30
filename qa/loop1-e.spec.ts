@@ -176,7 +176,7 @@ test('E1 E4 E5 E10 · fields, modal ownership, creation and help',async({},info)
   await p.keyboard.insertText('하위 첫 글');
   await expect.poll(()=>readFile(join(vault,'MI/노트/출발/하위 합성.md'),'utf8')).toContain('하위 첫 글');
   await p.evaluate(()=>window.app!.commands.executeCommandById('mi-planner:help'));
-  for (const text of ['Alt+1','T · 오늘','V · 축','Alt+←','Ctrl+1','개체 선택 시 링크','마우스 뒤로']) await expect(p.locator('.mi-overlay .modal-content')).toContainText(text);
+  for (const text of ['Alt+1','T · 오늘','V · 축','Alt+←','Ctrl+1','글을 편집하거나 선택한 경우에만 링크 삽입','마우스 뒤로']) await expect(p.locator('.mi-overlay .modal-content')).toContainText(text);
 }));
 
 test('E7 E8 · note, link, journal date, back, back, forward and undo',async({},info)=>run(info,'dark',async p=>{

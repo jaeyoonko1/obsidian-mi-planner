@@ -1,0 +1,32 @@
+.mi-root dialog.mi-history.mi-structure-dialog {
+  width: min(var(--mi-vw-94), var(--mi-px-1040));
+  max-width: var(--mi-vw-94);
+}
+.mi-root .mi-history .mh h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mi-root .mi-history .mb { padding: 0; }
+.mi-root .mi-history .mi-dialog-error { margin: var(--mi-px-12); }
+.mi-root .mi-versions {
+  display: grid; grid-template-columns: min(32%, var(--mi-px-200)) minmax(0, 1fr);
+  height: min(calc(var(--mi-vh-80) - var(--mi-px-176)), var(--mi-px-640));
+  border-block: var(--mi-px-1) solid var(--mi-line); font-variant-numeric: tabular-nums;
+}
+.mi-root .mi-versions-list { overflow: auto; padding: var(--mi-px-8); background: var(--mi-bg-side); }
+.mi-root .mi-versions-list button {
+  display: block; width: 100%; height: auto; white-space: normal; text-align: left; border-radius: var(--mi-px-8);
+  padding: var(--mi-px-8); color: var(--mi-text); font-size: var(--mi-px-13); line-height: 1.5;
+}
+.mi-root .mi-versions-list button:hover { background: var(--mi-hover); }
+.mi-root .mi-versions-list button[aria-pressed=true] { background: var(--mi-sel); color: var(--mi-accent); }
+.mi-root .mi-versions-list small { display: block; font-size: var(--mi-px-12); color: var(--mi-muted); }
+.mi-root .mi-diff { display: flex; flex-direction: column; min-height: 0; }
+.mi-root .mi-diff-head, .mi-root .mi-diff-lines > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.mi-root .mi-diff-head { border-bottom: var(--mi-px-1) solid var(--mi-line); }
+.mi-root .mi-diff-head b { padding: var(--mi-px-10) var(--mi-px-12); }
+.mi-root .mi-diff-lines { position: relative; overflow: auto; flex: 1; }
+.mi-root .mi-diff-lines span {
+  white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--mi-px-2) var(--mi-px-12);
+  font-size: var(--mi-px-13); line-height: 1.6; min-height: var(--mi-px-22);
+}
+.mi-root .mi-diff-lines span + span, .mi-root .mi-diff-head b + b { border-left: var(--mi-px-1) solid var(--mi-line); }
+.mi-root .mi-changed > span:first-child { background: color-mix(in srgb, var(--mi-red) 13%, transparent); }
+.mi-root .mi-changed > span:last-child { background: color-mix(in srgb, var(--mi-green) 14%, transparent); }

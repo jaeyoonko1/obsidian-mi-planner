@@ -126,7 +126,7 @@ test('page dialog · preview, cancel, note, HTML and editable table', async ({},
     await create('내부 화면','HTML');
     await right(p,'새 묶음/내부 화면.md');
     await command(p,'수정').click();
-    await expect(note(p).getByLabel('HTML 원본')).toBeVisible();
+    await expect(note(p).getByLabel('HTML 원문')).toBeVisible();
     expect(await readFile(join(vault,root,'새 묶음/내부 화면.md'),'utf8')).toContain('mi_page: "html"');
     await right(p,'새 묶음');
     await command(p,'새 하위 페이지').click();
@@ -150,7 +150,7 @@ test('page task · single commit, guarded issue root and relocation preserving i
     await dialog(p).getByLabel('이슈 제목').fill('합성 분류');
     await button(p,'시험').click();
     await expect(dialog(p).locator('.page-preview')).toContainText('연구 개발/시험/합성 분류.md');
-    await button(p,'이슈와 페이지 만들기').click();
+    await button(p,'이슈와 노트 만들기').click();
     const file = '연구 개발/시험/합성 분류.md';
     await expect(row(p,file)).toBeVisible();
     await expect(row(p,'연구 개발/시험').locator('.rt')).toHaveText('자동');
@@ -184,7 +184,7 @@ test('page task · Alt+N, existing issue expansion, no duplicate on reopen', asy
   await desktop(info,'dark',async (p,vault) => {
     await nav(p).locator('[data-nav=today]').focus();
     await p.keyboard.press('Alt+n');
-    await expect(dialog(p)).toHaveAttribute('aria-label','할 일 페이지 추가');
+    await expect(dialog(p)).toHaveAttribute('aria-label','이슈와 노트 만들기');
     await button(p,'취소').click();
     await nav(p).locator('[data-nav=issues]').click();
     await p.locator('[data-issue-detail=T-0509]').click();

@@ -1,4 +1,4 @@
-import { caret, type EditorSelection, type Point } from './keys';
+import { caret, editable, visibleLength, type EditorSelection, type Point } from './keys';
 import type { Row } from '../core/markdown/serialize';
 
 function rowIndex(element: Element, rows: readonly Row[]): number {
@@ -14,11 +14,14 @@ function readPoint(root: HTMLElement, rows: readonly Row[], node: Node | null, o
     const child = root.children[offset] || root.lastElementChild;
     text = child?.querySelector<HTMLElement>('.le-t') || null;
     if (text) return { index: rowIndex(text, rows), offset: root.children[offset] ? 0 : text.textContent?.length || 0 };
+    const atom = child?.matches('[data-row]') ? child : child?.querySelector('[data-row]');
+    if (atom) return {index:rowIndex(atom,rows),offset:root.children[offset] ? 0 : 1};
   }
   if (!text) {
     const row = element.closest<HTMLElement>('[data-row]');
     text = row?.querySelector<HTMLElement>('.le-t') || null;
-    if (!text || !row) return null;
+    if (!row) return null;
+    if (!text) return {index:rowIndex(row,rows),offset:offset ? 1 : 0};
     const order = text.compareDocumentPosition(element);
     return { index: rowIndex(row, rows), offset: order & 4 ? text.textContent?.length || 0 : 0 };
   }
@@ -37,6 +40,12 @@ function readPoint(root: HTMLElement, rows: readonly Row[], node: Node | null, o
 export function readSelection(root: HTMLElement, rows: readonly Row[]): EditorSelection | null {
   const selection = root.ownerDocument.getSelection();
   if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (rows.length && !range.collapsed && range.startContainer === root && range.startOffset === 0 &&
+      range.endContainer === root && range.endOffset === root.childNodes.length) {
+    const last = rows[rows.length-1];
+    return {start:caret(0).start,end:caret(rows.length-1,editable(last) ? visibleLength(last) : 1).end,whole:true};
+  }
   const anchor = readPoint(root, rows, selection.anchorNode, selection.anchorOffset);
   const focus = readPoint(root, rows, selection.focusNode, selection.focusOffset);
   if (!anchor || !focus || anchor.index < 0 || focus.index < 0) return null;
@@ -88,6 +97,7 @@ function domPoint(root: HTMLElement, rows: readonly Row[], point: Point): [Node,
 }
 
 export function placeSelection(root: HTMLElement, rows: readonly Row[], range: EditorSelection): void {
+  if (range.whole) { root.ownerDocument.getSelection()?.selectAllChildren(root); return; }
   const start = domPoint(root, rows, range.start);
   const end = domPoint(root, rows, range.end);
   if (!start || !end) return;

@@ -13,6 +13,7 @@ import { issueTone, loadTones } from '../ui/tones';
 import { isPresentation } from '../core/noteTree';
 import { escapePlain, plainText, serializeInline, sliceInline, styledChars, emptyStyle } from '../core/markdown/inline';
 import { adoptTaskLink, lineIssue, parseLine } from '../core/markdown/lines';
+import { codeBody, replaceCode } from '../core/markdown/fence';
 import { escapeHtml } from '../core/markdown/sanitize';
 import { makeRow, readDocument, rowSource, writeDocument, type EditableRow, type RawRow } from '../core/markdown/serialize';
 import { excelEditor } from './excelEditor';
@@ -29,10 +30,10 @@ import { addColumns, childPage, linkStep } from './ribbonInsert';
 import { undoToast } from '../ui/undoToast';
 import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeImageRow,
   writeImageClipboard } from './images';
-import { caret, editable, insertMathBlock, keyAction, removeSelection, routePaletteKey, runStructural, samePoint, visibleLength,
+import { caret, editable, insertMathBlock, keyAction, removeSelection, renumber, routePaletteKey, runStructural, samePoint, visibleLength,
   type EditorSelection } from './keys';
 import { completeLink, completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
-import { clipboardImage, clipboardMarkdown, noteFiles } from './paste';
+import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles } from './paste';
 import { offerPpt, registerPptTarget } from './pptDrop';
 import { closedSave, closingSave, EditorSave, keepBoth, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
 import { atVisualEdge, followRows, placeSelection, readSelection, rowText, withFocus } from './selection';
@@ -101,6 +102,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let lastSelection: EditorSelection | null = null;
   let markedLine: HTMLElement | null = null;
   let plainRow = -1;
+  let typingStyle: { row: EditableRow; offset: number; style: Style } | undefined;
   let completion: { start: number; end: number; index: number; entries: (LinkCandidate | SlashCommand)[]; active: number } | null = null;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let slowSaveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -262,7 +264,22 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       void saveFolds(ctx, path, model.rows, folds).catch(error => notify(error, '접힘을 저장하지 못했어요.'));
     }) : undefined;
   bindFileDrop(root,abort.signal,()=>model.rows,()=>enabled() && !composing && !composingRelease,
-    ()=>ctx.officeEnabled !== false,note);
+    ()=>ctx.officeEnabled !== false,note,files => {
+      const at = getSelection()?.end; // Keep the row identity across the asynchronous attachment write.
+      const anchor = at && model.rows[at.index];
+      imageSequence = imageSequence.then(async () => {
+        const md = await attachNoteFiles(ctx.data,files,{decks:[]});
+        const index = anchor ? model.rows.indexOf(anchor) : -1;
+        if (index >= 0 && editable(anchor)) insertMarkdown(caret(index,visibleLength(anchor)),md,true);
+        else {
+          const target = index < 0 ? model.rows.length : index+1;
+          const lines = md.split('\n').map(text=>makeRow({text},model.eol));
+          model.rows.splice(target,0,...lines,makeRow());
+          changed(caret(target+lines.length));
+        }
+        if (closed) await save.flush();
+      }).catch(error => notify(error,'파일을 넣지 못했어요. 첨부 폴더와 파일 권한을 확인하세요.'));
+    });
 
   function jumpToHeading(id: number) {
     if (!enabled() || composing || composingRelease) return;
@@ -292,7 +309,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     shown = foldPlan(model.rows, folds);
     updateGestures?.();
     const rows = renderEditorRows(ctx, model, shown, note, !!date, issueTone);
-    root.innerHTML = rows + (model.rows.some(editable) ? '' : blankButton);
+    root.innerHTML = rows + (model.rows.some(row => editable(row) || codeBody(row)) ? '' : blankButton);
     updateOutline();
     excel.mount();
     math.sync(selection ?? null, true);
@@ -303,6 +320,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function writeActiveRow(index: number): string {
+    const prior = model.rows[index-1], active = model.rows[index];
+    if (prior?.type === 'line' && prior.kind === 'quote' || active.type === 'line' && active.kind === 'quote') {
+      activeRowBytes = undefined;
+      return writeDocument(model);
+    }
     if (activeRowBytes?.index !== index) {
       // An empty final row keeps the preceding line's separator in the prefix.
       activeRowBytes = {
@@ -454,6 +476,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   const revealCaret = followCaret(root,caretRect,abort.signal);
   bindBulletDrag(root,abort.signal,()=>model.rows,()=>enabled() && !composing && !composingRelease,(from,to)=>{
     root.focus({preventScroll:true});
+    renumber(model.rows,to);
     changed(caret(to),false,undefined,caret(from));
   });
   function repositionCompletion(event: Event) {
@@ -491,7 +514,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const query = link || (note && text && slashQuery(prefix,prefix.length));
     const selectionDom = document.getSelection();
     if (!query || !selectionDom?.rangeCount) { hideCompletion(); return; }
-    const entries = link ? linkCandidates(ctx,query.query) : slashMatches(query.query,preferences?.settings().slashRecent ?? []);
+    const ppt = !link && /^ppt /i.test(query.query);
+    const entries = ppt ? linkCandidates(ctx,query.query.slice(4),true)
+      : link ? linkCandidates(ctx,query.query) : slashMatches(query.query,preferences?.settings().slashRecent ?? []);
     if (!entries.length) { hideCompletion(); return; }
     completion = { ...query, index, end: offset, entries, active: 0 };
     clearSlashHighlight();
@@ -502,10 +527,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         view.CSS.highlights.set('mi-slash-query',slashHighlight);
       }
     }
-    choices.classList.toggle('mi-slash',!link);
+    choices.classList.toggle('mi-slash',!link && !ppt);
     choices.innerHTML = completionMarkup(entries,choices.id);
     choices.setAttribute('role','listbox');
-    choices.setAttribute('aria-label',link ? '링크 후보' : '넣기');
+    choices.setAttribute('aria-label',ppt ? 'PPT 선택' : link ? '링크 후보' : '넣기');
     root.setAttribute('aria-controls',choices.id);
     selectOption(0,false);
     position(choices,caretRect(selectionDom.getRangeAt(0)));
@@ -567,8 +592,20 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     return true;
   }
 
+  function editCode(selection: EditorSelection, value:string, typed = false): boolean {
+    const {start,end} = selection;
+    if (selection.whole || start.index !== end.index) return false;
+    const row = model.rows[start.index];
+    const block = codeBody(row);
+    if (!block || row.type !== 'raw') return false;
+    const offset = replaceCode(row,block,start.offset,end.offset,value);
+    changed(caret(start.index,offset),false,undefined,selection,typed ? value : undefined);
+    return true;
+  }
+
   function insertText(selection: EditorSelection, text: string, typingInput = false): void {
-    const mathCaret = math.replace(selection, text);
+    if (editCode(selection,text,typingInput)) return;
+    const mathCaret = !selection.whole && math.replace(selection, text);
     if (mathCaret) {
       const same = selection.start.index === selection.end.index && mathCaret.start.index === selection.start.index;
       changed(mathCaret, same, same ? writeActiveRow(selection.start.index) : undefined);
@@ -580,7 +617,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const chars = styledChars(row.text);
     const prior = chars[point.offset - 1];
     const next = chars[point.offset];
-    const style = prior && !prior.atom ? prior.style : next && !next.atom && point.offset === 0 ? next.style : emptyStyle;
+    const pending = typingStyle?.row === row && typingStyle.offset === point.offset && samePoint(selection.start,selection.end)
+      ? typingStyle : undefined;
+    const style = pending?.style ?? (prior && !prior.atom ? prior.style : next && !next.atom && point.offset === 0 ? next.style : emptyStyle);
     const value = text.replace(/[\r\n]/g, ' ');
     const inserted = value.split('').map(ch => ({ ch, style }));
     chars.splice(point.offset, 0, ...inserted);
@@ -598,8 +637,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     row.text = serializeInline(chars);
     const nextSelection = caret(point.index, offset);
-    const sameRow = selection.start.index === selection.end.index;
-    const formatted = typingInput && /[*~\x60]$/.test(value) ? closeMarkup(chars,offset) : undefined;
+    const sameRow = !selection.whole && selection.start.index === selection.end.index &&
+      !!rowText(root,model.rows,point.index);
+    if (pending) pending.offset = offset;
+    const formatted = typingInput && /[*~=_\x60]$/.test(value) ? closeMarkup(chars,offset) : undefined;
     if (formatted !== undefined) {
       typing.edit(save,writeDocument(model),selection,nextSelection,value);
       row.text = serializeInline(chars);
@@ -651,7 +692,17 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     changed(caret(point.index + following.length, plainText(lines[lines.length - 1]).length));
   }
 
-  function applyFormat(op: string | Partial<Style>, range: EditorSelection): void {
+  function applyFormat(op: string | Partial<Style>, range: EditorSelection, toggle = false): void {
+    const row = model.rows[range.start.index];
+    if (toggle && (op === 'bold' || op === 'italic' || op === 'underline') &&
+        editable(row) && !range.whole && samePoint(range.start,range.end)) {
+      lastSelection = range;
+      const {style} = ribbonStyle();
+      typingStyle = {row,offset:range.start.offset,style:{...style,[op]:!style[op]}};
+      ribbon.refresh();
+      return;
+    }
+    typingStyle = undefined;
     const prior = op === 'clear' ? writeDocument(model) : undefined;
     const originals = new Map<EditableRow,string>();
     for (let index = range.start.index; index <= range.end.index; index++) {
@@ -661,7 +712,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const end = index === range.end.index ? range.end.offset : visibleLength(row);
       if (start === end && range.start.index !== range.end.index) continue;
       if (op === 'clear') originals.set(row,row.text);
-      row.text = typeof op === 'string' ? formatText(row.text, start, end, op) : pageStyle(row.text,start,end,op);
+      const field = op === 'larger' || op === 'smaller' ? root.querySelector('[data-row="'+row.id+'"] .le-t') : null;
+      const baseSize = field ? parseFloat(getComputedStyle(field).fontSize) : undefined;
+      row.text = typeof op === 'string' ? formatText(row.text, start, end, op, baseSize) : pageStyle(row.text,start,end,op);
     }
     changed(range, range.start.index === range.end.index);
     if (prior !== undefined && prior !== writeDocument(model)) {
@@ -683,7 +736,20 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   function deletion(action: 'backspace' | 'delete', selection: EditorSelection, word = false): void {
     const row = model.rows[selection.start.index];
-    if (samePoint(selection.start, selection.end) && editable(row)) {
+    const block = !selection.whole && codeBody(row);
+    if (block && selection.start.index === selection.end.index) {
+      const {index,offset} = selection.start;
+      if (!samePoint(selection.start,selection.end)) editCode(selection,'');
+      else if (!block.text && action === 'backspace') {
+        model.rows.splice(index,1,makeRow({},row.eol));
+        changed(caret(index),false,undefined,selection);
+      } else {
+        const unit = graphemes.segment(block.text).containing(action === 'backspace' ? offset-1 : offset);
+        if (unit) editCode({start:{index,offset:unit.index},end:{index,offset:unit.index+unit.segment.length}},'');
+      }
+      return;
+    }
+    if (!selection.whole && samePoint(selection.start, selection.end) && editable(row)) {
       const text = math.inBlock(selection.start.index) ? row.text : plainText(row.text);
       const { index, offset } = selection.start;
       const backward = action === 'backspace';
@@ -761,6 +827,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   function history(undo: boolean): void {
     void (async () => {
       if (!enabled() || !await save.flush()) return;
+      // An offer still on screen is the latest change, such as an issue just dragged to another day.
+      const offer = undo && root.closest('.workspace-leaf')?.querySelector<HTMLButtonElement>('.toast.show button');
+      if (offer) { offer.click(); return; }
       try {
         if (undo) await ctx.data.undo(path); else await ctx.data.redo(path);
         await save.changedOutside();
@@ -788,12 +857,15 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     el.querySelectorAll('.mi-math-preview').forEach(preview => preview.remove());
     const shown = (el.textContent ?? '').replace(/\u00a0/g, ' ');
     const before = plainText(row.text).replace(/\u00a0/g, ' ');
+    // Nothing was typed: putting the selected text back would only strip its formatting.
+    if (shown === before) return '';
     const tail = before.slice(end.offset);
     return shown.length >= start.offset + tail.length && shown.startsWith(before.slice(0, start.offset)) && shown.endsWith(tail)
       ? shown.slice(start.offset, shown.length - tail.length) : composed;
   }
 
   function breakLine(selection: EditorSelection): void {
+    if (editCode(selection,'\n')) return;
     const mathCaret = math.replace(selection, '\n');
     if (mathCaret) { changed(mathCaret); return; }
     const row = model.rows[selection.start.index];
@@ -853,6 +925,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       selectedImage.clear();
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); return; }
     }
+    if (target === root && (event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyA') {
+      event.preventDefault();
+      document.getSelection()?.selectAllChildren(root);
+      return;
+    }
     const action = keyAction(event, shortcuts);
     const completionKey = completion && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(event.key);
     const shiftEnter = event.key === 'Enter' && event.shiftKey && !event.altKey && !event.ctrlKey;
@@ -867,15 +944,21 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     if (!selection) return;
+    if (action === 'indent' && editCode(selection,'  ')) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (documentEdge) {
       const end = event.key === 'End';
       let index = end ? model.rows.length - 1 : 0;
-      while (model.rows[index] && (shown[index].hidden || !editable(model.rows[index]))) index += end ? -1 : 1;
+      while (model.rows[index] && (shown[index].hidden || !editable(model.rows[index]) && !codeBody(model.rows[index]))) index += end ? -1 : 1;
       const row = model.rows[index];
-      if (!editable(row)) return;
+      if (!row) return;
+      const length = editable(row) ? visibleLength(row) : codeBody(row)?.text.length ?? 0;
       event.preventDefault();
       event.stopPropagation();
-      placeSelection(root, model.rows, withFocus(selection, { index, offset: end ? visibleLength(row) : 0 }, event.shiftKey));
+      placeSelection(root, model.rows, withFocus(selection, { index, offset: end ? length : 0 }, event.shiftKey));
       revealCaret();
       return;
     }
@@ -900,15 +983,23 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (action === 'previous' || action === 'next') {
       const point = selection.backward ? selection.start : selection.end;
       const direction = action === 'previous' ? -1 : 1;
-      if (!atVisualEdge(root, model.rows, point, direction)) return;
+      const block = codeBody(model.rows[point.index]);
+      if (!(block && point.offset === (direction > 0 ? block.text.length : 0)) &&
+          !atVisualEdge(root, model.rows, point, direction)) return;
       let next = point.index + direction;
-      while (model.rows[next] && (shown[next].hidden || !editable(model.rows[next]))) next += direction;
+      while (model.rows[next] && (shown[next].hidden || !editable(model.rows[next]) && !codeBody(model.rows[next]))) next += direction;
+      if (block && !model.rows[next] && direction > 0 && !event.shiftKey) {
+        event.preventDefault();
+        firstLine();
+        return;
+      }
       const adjacent = model.rows[next];
-      if (!editable(adjacent)) return;
+      if (!adjacent) return;
+      const length = editable(adjacent) ? visibleLength(adjacent) : codeBody(adjacent)?.text.length ?? 0;
       event.preventDefault();
       event.stopPropagation();
       const destination = withFocus(selection, { index: next,
-        offset: Math.min(point.offset, visibleLength(adjacent)) }, event.shiftKey);
+        offset: Math.min(point.offset, length) }, event.shiftKey);
       math.sync(destination);
       placeSelection(root, model.rows, destination);
       return;
@@ -928,7 +1019,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     else if (action === 'promote') void promoteRow(selection);
     else if (action === 'undo' || action === 'redo') history(action === 'undo');
     else if (action === 'date' || action === 'time') insertText(selection, action === 'date' ? ctx.today : time.format(new Date()));
-    else if (tools.some(([op]) => op === action)) applyFormat(action, selection);
+    else if (tools.some(([op]) => op === action)) applyFormat(action, selection, true);
     else changed(runStructural(action, model, selection, folds),false,undefined,selection);
   }
 
@@ -999,7 +1090,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     const selection = getSelection();
     if (!selection) return;
-    if (event.inputType === 'insertText' && event.data && typedList(selection, event.data)) return;
+    if (!selection.whole && event.inputType === 'insertText' && event.data && typedList(selection, event.data)) return;
     if (event.inputType !== 'insertText') prefix = undefined;
     if (event.inputType === 'insertText' || event.inputType === 'insertReplacementText') {
       if (event.data !== null) insertText(selection, event.data, true);
@@ -1090,7 +1181,12 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const selection = getSelection();
     if (!enabled() || !event.clipboardData) return;
     const embed = event.clipboardData.getData('text/plain');
-    const files = noteFiles(event.clipboardData,true);
+    if (selection && embed && editCode(selection,embed)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const files = noteFiles(event.clipboardData,true,note);
     if (files.some(file => isPresentation(file.name))) {
       if (ctx.officeEnabled === false) return;
       event.preventDefault();
@@ -1165,8 +1261,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     const range = getSelection();
-    if (!range || samePoint(range.start, range.end) || !event.clipboardData) return;
-    const lines = model.rows.slice(range.start.index, range.end.index + 1).map((row, index, rows) => {
+    if (!range || !range.whole && samePoint(range.start, range.end) || !event.clipboardData) return;
+    const code = !range.whole && range.start.index === range.end.index && codeBody(model.rows[range.start.index]);
+    const lines = code ? [code.text.slice(range.start.offset,range.end.offset)] : model.rows.slice(range.start.index, range.end.index + 1).map((row, index, rows) => {
+      if (!range.whole && row.type === 'raw') {
+        const block = codeBody(row);
+        if (block && !index && range.start.offset) return block.text.slice(range.start.offset);
+        if (block && index === rows.length-1 && range.end.offset < block.text.length) return block.text.slice(0,range.end.offset);
+      }
       if (!editable(row)) return rowSource(row);
       const from = index === 0 ? range.start.offset : 0;
       const to = index === rows.length - 1 ? range.end.offset : visibleLength(row);
@@ -1176,11 +1278,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     event.clipboardData.setData('application/x-mi-lines', lines.join('\n'));
     event.preventDefault();
     event.stopPropagation();
-    if (event.type === 'cut') {
-      if (model.rows.slice(range.start.index, range.end.index + 1).some(row => !editable(row))) {
-        ctx.notify('읽기 전용 블록은 복사만 할 수 있어요.');
-      } else deletion('delete', range);
-    }
+    if (event.type === 'cut') deletion('delete', range);
   }
   root.addEventListener('copy', copy, bind);
   root.addEventListener('cut', copy, bind);
@@ -1632,7 +1730,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const line = editable(row) ? row : undefined;
     const chars = line && /[*_~=<]/.test(line.text) ? styledChars(line.text) : [];
     const pos = range && samePoint(range.start,range.end) && offset ? offset-1 : offset;
-    const style = chars[pos]?.style ?? emptyStyle;
+    const style = typingStyle && line === typingStyle.row && typingStyle.offset === offset ?
+      typingStyle.style : chars[pos]?.style ?? emptyStyle;
     const pressed = {
       bullet:line?.kind === 'b' || line?.kind === 'n', check:line?.mark === 'x' || line?.mark === ' ',
       star:line?.mark === '*', urgent:line?.mark === '!', fold:folds.size>0,
@@ -1653,7 +1752,12 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     void saveFolds(ctx,path,model.rows,folds).catch(error => notify(error,'접힘을 저장하지 못했어요.'));
   }
-  function ribbonInsert(op:'date'|'time'|'link'|'table'|'plain'|'image', selection = ribbonSelection()) {
+  function ribbonInsert(op:'date'|'time'|'link'|'table'|'plain'|'image'|'code', selection = ribbonSelection()) {
+    if (op === 'code') {
+      const row = model.rows[selection.end.index];
+      if (editable(row)) insertCode(row,selection.end.index,selection.end.offset);
+      return;
+    }
     if (op === 'table' || op === 'plain') { excel.create(selection.end.index,op === 'plain'); return; }
     if (op === 'image') {
       const picker = document.createElement('input');
@@ -1685,18 +1789,34 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     insertText(selection,op === 'date' ? owner.today : time.format(new Date()));
   }
+  function insertCode(row: EditableRow, index:number, offset:number) {
+    const block = readDocument(['```','','```'].join(model.eol)).rows[0];
+    const head = sliceInline(row.text,0,offset), tail = sliceInline(row.text,offset);
+    const before = head || row.link || row.mark ? [row] : [];
+    const after = makeRow({text:tail,depth:row.depth},row.eol);
+    row.text = head;
+    row.eol = block.eol = model.eol;
+    model.rows.splice(index,1,...before,block,after);
+    changed(caret(index+before.length));
+  }
+
   async function runSlash(id: SlashId, row: EditableRow, range: EditorSelection) {
     const {index,offset} = range.start;
     if (!enabled() || composing || composingRelease || document.activeElement !== root) return;
     if (save.state === 'conflict') throw Error('다른 곳에서 바뀌었어요. 충돌을 해결한 뒤 다시 넣으세요.');
     const selection = getSelection();
     if (!selection || !samePoint(selection.start,range.end) || !samePoint(selection.end,range.end)) return;
-    if (row.link && ['h1','h2','h3','bullet','number'].includes(id)) {
+    if (row.link && ['h1','h2','h3','bullet','number','fold'].includes(id)) {
       ctx.notify('이슈에 연결된 줄이에요. 다른 줄에서 명령을 넣으세요.');
       return;
     }
     const point = caret(index,offset);
-    if (id === 'link') {
+    if (id === 'ppt') {
+      if (ctx.officeEnabled === false) { ctx.notify('설정에서 PPT 편집기를 켠 뒤 다시 시도하세요.'); return; }
+      if (!linkCandidates(ctx,'',true).length) { ctx.notify('PPT가 없어요. 볼트에 .pptx 파일을 넣어 주세요.'); return; }
+      save.checkpoint();
+      insertText(range,'/PPT ');
+    } else if (id === 'link') {
       const expected = row.text;
       pageLinkDialog(root,url => {
         if (!enabled() || model.rows[index] !== row || row.text !== expected)
@@ -1722,16 +1842,22 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       } else if (id === 'bullet' || id === 'number' || id === 'check') {
         pageBlock(row,id === 'check' ? 'check' : id === 'number' ? 'n' : 'b',1);
         changed(point);
+      } else if (id === 'code') {
+        insertCode(row,index,offset);
       } else if (id === 'fold') {
+        row.kind = 'quote';
+        row.depth = 0;
+        row.mark = '';
+        row.callout = '[!note]+ ';
         if (!row.text.trim()) row.text = '접히는 영역';
-        const child = makeRow({depth:row.depth+1},row.eol);
+        const child = makeRow({kind:'quote'},row.eol);
         row.eol = model.eol;
         model.rows.splice(index+1,0,child);
         folds.delete(row.id);
         changed(caret(index+1));
       } else {
         const source = id === 'toc' ? tocSource(model.eol) : id === 'rule' ? '***' :
-          id === 'code' ? ['```','','```'].join(model.eol) : '> ';
+          '> ';
         const block = readDocument(source).rows[0];
         const head = sliceInline(row.text,0,offset);
         const tail = sliceInline(row.text,offset);
@@ -1767,6 +1893,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       lastSelection = selection;
       // Plain typing within the same line cannot change the selected formatting.
       const row = model.rows[selection.start.index];
+      if (typingStyle && (typingStyle.row !== row || selection.start.offset !== typingStyle.offset ||
+          !samePoint(selection.start,selection.end))) {
+        typingStyle = undefined;
+        plainRow = -1;
+      }
       const plain = row?.type === 'line' && !/[*_~=<]/.test(row.text) ? row.id : -1;
       if (plain < 0 || plain !== plainRow) ribbon.refresh();
       plainRow = plain;
@@ -1789,7 +1920,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     shortcuts:value => { shortcuts = value; },
     strip:updateSelection,
     style:ribbonStyle,
-    format:op => applyFormat(op,ribbonSelection()),
+    format:op => applyFormat(op,ribbonSelection(),true),
     structural:op => {
       const selection = ribbonSelection();
       changed(runStructural(op,model,selection,folds));
@@ -1864,7 +1995,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         }
         target = field ? cell?.querySelector('.note-table-view') ?? null : cell ?? null;
       }
-      const start = hit.blockOffset ?? 0;
+      const code = codeBody(model.rows[hit.row]);
+      const start = (hit.blockOffset ?? 0) - (code ? code.open.replace(/\r\n/g,'\n').length : 0);
+      if (start < 0) return null;
       return textRange(target,start+hit.start,start+hit.end);
     },
   };

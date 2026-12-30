@@ -1,17 +1,24 @@
 import { miNotice } from '../../ui/notice';
 import { type App, type TFile } from 'obsidian';
+import { EncryptedZip } from '../ooxml/zip';
 import { parseDeck } from '../pptx/parse';
 import { pdfFileName } from '../export/pdf';
 import { deckToPdf } from '../export/deckPdf';
 import { pngFileName, renderSlideToPng } from '../export/png';
-import { createUnique, ensureParent, fileRef, openOffice, ProtectedDocument } from './index';
+import { BrokenDocument, createUnique, ensureParent, fileRef, openOffice, ProtectedDocument } from './index';
 import { blankPresentation, fromTemplate } from './create';
 
 export async function loadDeck(app: App, file: TFile, measure = false) {
   const start = performance.now();
   const { bytes,...session } = await openOffice(app.vault,fileRef(file));
   if (measure) performance.measure('mi-office:read',{start});
-  return { ...session, get path() { return file.path; }, ...parseDeck(bytes,file.basename,measure) };
+  try {
+    return { ...session, get path() { return file.path; }, ...parseDeck(bytes,file.basename,measure) };
+  } catch (error) {
+    if (error instanceof EncryptedZip) throw new ProtectedDocument();
+    if (error instanceof Error && /^(ZIP |프레젠테이션 정보가 없어요|표시할 슬라이드가 없어요|슬라이드를 읽지 못했어요|Malformed XML:)/.test(error.message)) throw new BrokenDocument();
+    throw error;
+  }
 }
 export type LoadedDeck = Awaited<ReturnType<typeof loadDeck>>;
 

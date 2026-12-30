@@ -240,6 +240,7 @@ export function mountJournalDays(options: {
     host.dataset.layout = view;
     const { monday, sunday } = isoWeek(date);
     const weekends = ctx.data.state('calendarWeekends', true);
+    host.classList.toggle('jr-seven', view === 'week' && weekends);
     const dates = view === 'day' ? [date] : Array.from({ length: weekends ? 7 : 5 }, (_, i) => addDays(monday, i));
     for (const [key, day] of mounted) {
       day.section.hidden = !dates.includes(key);

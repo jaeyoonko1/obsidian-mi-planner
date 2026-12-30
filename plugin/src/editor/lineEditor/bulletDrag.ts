@@ -1,4 +1,5 @@
 import type { Row } from '../../core/markdown/serialize';
+import { preserveListStart } from '../keys';
 import { childEnd } from '../fold';
 
 export function bindBulletDrag(root: HTMLElement, signal: AbortSignal, rows: () => Row[],
@@ -58,9 +59,12 @@ export function bindBulletDrag(root: HTMLElement, signal: AbortSignal, rows: () 
       stop();
       if (to === undefined || childEnd(list,from) !== end) return;
       const endings = list.map(row=>row.eol);
+      const first = Math.min(from,to);
+      const prior = list[first];
       const branch = list.splice(from,end-from);
       const at = to > from ? to-branch.length : to;
       list.splice(at,0,...branch);
+      preserveListStart(prior,list[first]);
       list.forEach((row,i)=>{row.eol = endings[i];});
       moved(from,at);
     },options);

@@ -83,19 +83,19 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
 }
 
 export function bindFileDrop(root:HTMLElement, signal:AbortSignal, rowsOf:()=>Row[], enabled:()=>boolean,
-  office:()=>boolean, note:boolean) {
+  office:()=>boolean, note:boolean, attach:(files:File[])=>void) {
   const doc = root.ownerDocument;
   const view = doc.defaultView!;
   const bind = {signal};
   root.addEventListener('dragover', e => {
     // Drag data is protected until drop. Explorer can omit the MIME type.
     if (enabled() && [...e.dataTransfer?.items ?? []].some(item =>
-      item.type.startsWith('image/') ? note : office() && item.kind === 'file')) e.preventDefault();
+      (note || office()) && item.kind === 'file')) e.preventDefault();
   },bind);
   root.addEventListener('drop', event => {
     const target = event.target as Element;
     if (!enabled() || target.closest('[data-excel-slot]')) return;
-    const files = event.dataTransfer && noteFiles(event.dataTransfer,office());
+    const files = event.dataTransfer && noteFiles(event.dataTransfer,office(),note);
     if (!files?.length) return;
     const batch = files.some(file => isPresentation(file.name));
     if (!note && !batch) return;
@@ -113,10 +113,9 @@ export function bindFileDrop(root:HTMLElement, signal:AbortSignal, rowsOf:()=>Ro
         placeSelection(root,rows,{start:point,end:point});
       }
     } else if (!batch && !readSelection(root,rows)) root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
-    for (const group of batch ? [files] : files.map(file => [file])) {
-      const transfer = new view.DataTransfer();
-      for (const file of group) transfer.items.add(file);
-      root.dispatchEvent(new view.ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
-    }
+    if (!batch) return attach(files);
+    const transfer = new view.DataTransfer();
+    for (const file of files) transfer.items.add(file);
+    root.dispatchEvent(new view.ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
   },bind);
 }

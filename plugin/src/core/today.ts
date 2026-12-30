@@ -1,10 +1,14 @@
 import type { Issue } from '../contract';
-import { addDays, isoWeek } from './dates';
+import { addDays, dDay, isoWeek } from './dates';
 
 const ids = new Intl.Collator('en', { numeric: true });
 
 export type TodayBucket = 'late' | 'today' | 'week' | 'next' | 'later';
 type Scope = { all: boolean; marked: boolean };
+
+export function issueDueDays(issue: Pick<Issue, 'due' | 'status'>, today: string): number | null {
+  return issue.status === 'done' ? null : dDay(issue.due, today);
+}
 
 // Planned work and overdue deadlines are independent. A task can contribute to both.
 export function todayCounts(issues: Iterable<Issue>, date: string) {

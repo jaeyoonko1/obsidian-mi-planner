@@ -18,7 +18,7 @@
 }
 .mi-root #side #lbody {
   position: relative;
-  padding: calc(var(--jr-u) * 10);
+  padding: 0 calc(var(--jr-u) * 10) calc(var(--jr-u) * 10);
   overflow-anchor: none;
 }
 .mi-root #side #lbody button.find,
@@ -53,7 +53,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: calc(var(--jr-u) * 12);
+  font-size: var(--mi-t-sm);
   white-space: nowrap;
 }
 .mi-root #side #lbody button.nv { margin-bottom: var(--jr-u); }
@@ -164,3 +164,8 @@
   transition: none;
 }
 .mi-root #side #lbody .mi-tree-line:is(:hover, :focus-within) .tr[aria-expanded] .tw { color: var(--mi-muted); }
+.mi-root #side .mi-nav-main {
+  position: sticky; top: 0; z-index: 3; background: var(--mi-bg-side);
+  padding-block: calc(var(--jr-u) * 10) calc(var(--jr-u) * 6);
+  border-bottom: var(--mi-px-1) solid var(--mi-line);
+}

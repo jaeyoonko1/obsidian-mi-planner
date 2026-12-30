@@ -29,7 +29,6 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  await p.locator('.mi-root:visible').first().waitFor({timeout:12000})
  const wizard=p.getByRole('button',{name:'시작하기',exact:true})
  if(await wizard.isVisible()){
-   await p.locator('.mi-welcome [name=user]').fill('합성 담당')
    await wizard.click()
  }
  const nav=p.locator('.workspace-leaf-content[data-type=mi-nav]:visible')

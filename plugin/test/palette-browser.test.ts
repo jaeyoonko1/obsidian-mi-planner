@@ -9,6 +9,8 @@ test('palette, journal navigation and in-editor find in the same window', async 
   const { build } = load('esbuild') as typeof import('esbuild');
   const bundle = await build({
     stdin:{contents:`
+      export { watchWordCount,renderStatusbar } from './src/views/statusbar';
+      export { renderHelp } from './src/ui/shortcutHelp';
       export { routePaletteKey } from './src/editor/keys';
       export { openPalette } from './src/views/palette';
       export { FindController } from './src/editor/findBar';
@@ -29,7 +31,7 @@ test('palette, journal navigation and in-editor find in the same window', async 
     await p.addStyleTag({path});
   await p.addScriptTag({content:`
     window.require = () => ({
-      setIcon(){}, editorBookmark(){}, createHash:()=>({ update:value=>({digest:()=>value}) }),
+      PluginSettingTab: class {}, setIcon(){}, editorBookmark(){}, createHash:()=>({ update:value=>({digest:()=>value}) }),
       Scope: class { register(){} },
       Modal: class {
         scope = { register(){} };
@@ -55,6 +57,7 @@ test('palette, journal navigation and in-editor find in the same window', async 
       window.moving = root.parentElement.animate([{transform:'translateX(20px)'},{transform:'none'}],300);
     }};
     mi.registerFindEditor(data,{root,path,text:()=>root.textContent,bookmark:()=>()=>root.focus(),
+      async flush(){return true},async replace(before,after){root.textContent=after},
       reveal(){},range(hit){ const r = new Range(); r.setStart(root.firstChild,hit.start); r.setEnd(root.firstChild,hit.end); return r; }
     },new AbortController().signal);
     new mi.FindController(ctx,()=>true,async()=>{}).install({app:{workspace:{containerEl:document.body,on(){}},
@@ -187,6 +190,59 @@ test('palette, journal navigation and in-editor find in the same window', async 
       await new Promise(requestAnimationFrame);
       return [el.isConnected,el.inert,document.querySelectorAll('.mi-ghost').length];
     })()`),[true,false,0]);
+  });
+  await t.test('replace reports the next location and completed all, even when no matches remain',async()=>{
+    await p.locator('.le').fill('합성 합성 합성');
+    await p.keyboard.press('Control+f');
+    const bar = p.locator('.mi-find');
+    await bar.locator('input').first().fill('합성');
+    if (!await bar.locator('[data-find=all]').isVisible()) await bar.locator('[data-find=options]').click();
+    await bar.locator('input').last().fill('변경');
+    await bar.locator('[data-find=one]').click();
+    await bar.locator('.find-status').filter({hasText:/1곳을 바꿨어요.*2곳 남음.*다음/}).waitFor();
+    await bar.locator('[data-find=all]').click();
+    await bar.locator('.find-status').filter({hasText:'2곳을 바꿨어요.'}).waitFor();
+    assert.equal(await p.locator('.le').innerText(),'변경 변경 변경');
+    await p.keyboard.press('Escape');
+  });
+  await t.test('status tracks the selected day, edits and new notes without counting buttons',async()=>{
+    await p.evaluate(`
+      window.pane = document.body.appendChild(document.createElement('section'));
+      window.statusHost = document.body.appendChild(document.createElement('div'));
+      statusHost.className = 'mi-root mi-status';
+      window.watch = mi.watchWordCount(statusHost);
+      pane.innerHTML = '<div class="mi-jr"><div class="jr-sheet"><div class="jr-day"><div class="jr-editor"><div class="le"><span class="le-t">이전</span></div></div></div><div class="jr-day selected"><div class="jr-editor"><div class="le"><button>무시</button><span class="le-t">합성 기록</span></div></div></div></div></div>';
+      mi.renderStatusbar(statusHost,ctx,'normal','저장 안 됨');
+      watch.update(pane);
+    `);
+    const words = p.locator('.mi-status [data-words]');
+    assert.match(await words.innerText(),/^2개 단어/);
+    const color = await p.locator('.mi-status .dot').evaluate(el=>getComputedStyle(el).backgroundColor);
+    await p.evaluate(`mi.renderStatusbar(statusHost,ctx,'normal','저장됨'); watch.update(pane);
+      pane.innerHTML = '<div class="mi-note"><div data-editor-host><div class="le"><div class="le-t" contenteditable><br></div></div></div></div>'`);
+    assert.notEqual(await p.locator('.mi-status .dot').evaluate(el=>getComputedStyle(el).backgroundColor),color);
+    await p.locator('.mi-note .le-t').fill('첫 노트 편집');
+    await p.waitForFunction("document.querySelector('[data-words]').textContent.startsWith('3개 단어')");
+    await p.evaluate('watch.update(); watch.dispose(); pane.remove(); statusHost.remove()');
+  });
+  await t.test('help finds a single contextual chord and the animation setting',async()=>{
+    await p.evaluate(`
+      HTMLElement.prototype.createEl = function(tag,props={}) {
+        const el = this.appendChild(document.createElement(tag));
+        for(const [name,value] of Object.entries(props.attr || {})) el.setAttribute(name,value);
+        if(props.text) el.textContent = props.text;
+        return el;
+      };
+      const help = document.body.appendChild(document.createElement('aside'));
+      mi.renderHelp(help);
+    `);
+    const field = p.locator('aside input');
+    for (const [q,label] of [['Ctrl+Shift+.','밀도 바꾸기'],['애니메이션','설정'],['ctrl+k','링크 삽입']]) {
+      await field.fill(q);
+      const rows = p.locator('aside li:visible');
+      assert.equal(await rows.count(),1);
+      assert.ok((await rows.innerText()).includes(label));
+    }
   });
   assert.deepEqual(errors,[]);
 });

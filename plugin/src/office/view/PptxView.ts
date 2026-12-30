@@ -8,7 +8,7 @@ import { openEquation } from "../ui/equation";
 import { runRegistry } from "../render/renderSlide";
 import { FileView, Scope, Menu, type TFile, type WorkspaceLeaf } from "obsidian";
 import { loadDeck, createPresentation, exportOffice, imageBytes, type LoadedDeck } from "../source/documents";
-import { createUnique, BrokenDocument, ProtectedDocument } from "../source";
+import { createUnique, BrokenDocument, ProtectedDocument, UnknownDocument } from "../source";
 import {
 	applyParagraphFormat, applyTextFormat, clearCopiedFormat, clearTextFormat, copyFormatting,
 	hasCopiedFormat, hyperlinkState, pasteFormatting, setHyperlink, textState,
@@ -35,6 +35,7 @@ import {
 	reorderSelection,
 	selectedCells,
 	selectedShapes,
+	isGroup,
 	ungroupSelection,
 	writeCellText,
 } from "../edit/commands";
@@ -189,7 +190,7 @@ export class PptxView extends FileView {
 			this.contentEl.toggleClass("mi-office-no-copy", !loaded.policy.copy);
 			this.contentEl.addEventListener("contextmenu", this.preventMediaMenu, true);
 			this.contentEl.addEventListener("keydown", this.onKeyDown, true);
-			this.contentEl.addEventListener("dblclick", this.editEquation, true);
+			this.contentEl.addEventListener("dblclick", this.onContentDoubleClick, true);
 			this.contentEl.addEventListener("paste", this.onPaste, true);
 			for (const type of ["copy", "cut", "dragstart"]) this.contentEl.addEventListener(type, this.preventCopy, true);
 			const warm = (deadline: IdleDeadline) => {
@@ -232,7 +233,7 @@ export class PptxView extends FileView {
 			const box = this.contentEl.createDiv({ cls: "pptx-message pptx-error" });
 			box.createDiv({ cls: "pptx-error-title", text: error instanceof ProtectedDocument ? "보호된 문서" : t("view.openFailed") });
 			box.createDiv({ text: error instanceof ProtectedDocument ?
-				"승인된 문서 소스와 열람 권한을 확인하세요." : error instanceof BrokenDocument ? error.message : "파일 형식과 읽기 권한을 확인하고 다시 여세요." });
+				"승인된 문서 소스와 열람 권한을 확인하세요." : error instanceof BrokenDocument || error instanceof UnknownDocument ? error.message : "파일 형식과 읽기 권한을 확인하고 다시 여세요." });
 		} finally {
 			window.clearTimeout(loading);
 		}
@@ -1093,6 +1094,10 @@ export class PptxView extends FileView {
 				add(t("cmd.splitTooltip"), () => structural(c => splitTableCells(c, sel)));
 			}
 		} else {
+			if (shape.dataset.officeFrame) {
+				add(this.frameHint(shape), () => miNotice(this.frameHint(shape)));
+				menu.addSeparator();
+			}
 			add(t("cmd.cut"), () => this.run(cutSelection), "Ctrl+X", !ctx.policy.copy);
 			add(t("cmd.copy"), () => this.run(copySelection), "Ctrl+C", !ctx.policy.copy);
 			add(t("cmd.paste"), () => this.pasteFromClipboard(), "Ctrl+V");
@@ -1112,7 +1117,7 @@ export class PptxView extends FileView {
 			add(t("cmd.sendToBack"), () => this.run(c => reorderSelection(c, "back")));
 			menu.addSeparator();
 			add(t("cmd.group"), () => this.run(groupSelection), "Ctrl+G", shapes.length < 2);
-			add(t("cmd.ungroup"), () => this.run(ungroupSelection), "Ctrl+Shift+G", !shapes.some(s => s.kind === "group"));
+			add(t("cmd.ungroup"), () => this.run(ungroupSelection), "Ctrl+Shift+G", !shapes.some(isGroup));
 			menu.addSeparator();
 			add(t("cmd.delete"), () => this.run(deleteSelection), "Del");
 		}
@@ -1310,7 +1315,20 @@ export class PptxView extends FileView {
 		openEquation(this.contentEl, ctx, this.editController, () => this.viewer?.focus(), existing);
 	}
 
-	private editEquation = (event: MouseEvent): void => {
+	private frameHint(shape: HTMLElement): string {
+		return shape.dataset.officeFrame === "chart"
+			? "차트 값은 PowerPoint에서 고칠 수 있어요. 여기서는 옮기기, 크기, 지우기가 됩니다."
+			: "개체 내용은 PowerPoint에서 고칠 수 있어요. 여기서는 옮기기, 크기, 지우기가 됩니다.";
+	}
+
+	private onContentDoubleClick = (event: MouseEvent): void => {
+		const frame = (event.target as Element).closest<HTMLElement>("[data-office-frame]");
+		if (frame && this.activeSlideEl?.contains(frame) && this.loaded?.policy.edit) {
+			event.preventDefault();
+			event.stopPropagation();
+			miNotice(this.frameHint(frame));
+			return;
+		}
 		const span = (event.target as Element).closest<HTMLElement>(".pptx-math");
 		if (!span || !this.activeSlideEl?.contains(span) || !span.closest('[data-editable="1"]')) return;
 		const existing = runRegistry.get(span)?.equation;
@@ -1328,7 +1346,8 @@ export class PptxView extends FileView {
 		const activeBody = target === doc.body && this.app.workspace?.activeLeaf === this.leaf &&
 			!doc.querySelector(".modal-container,dialog[open],.menu");
 		if (!target?.closest || (!this.contentEl.contains(target) && !activeBody)) return false;
-		if (!this.editController?.isEditing && !this.selection.size && this.workspaceKey?.(event)) return true;
+		if (!this.editController?.isEditing && (!this.selection.size || event.code === "KeyK" || event.key.toLowerCase() === "k")
+			&& this.workspaceKey?.(event)) return true;
 		if (target.matches("textarea.pptx-notes-body") && pptShortcut(event, false, false) === "save") {
 			event.preventDefault();
 			event.stopPropagation();
@@ -1623,7 +1642,7 @@ export class PptxView extends FileView {
 		this.presenter = null;
 		this.contentEl.removeEventListener("contextmenu", this.preventMediaMenu, true);
 		this.contentEl.removeEventListener("keydown", this.onKeyDown, { capture: true });
-		this.contentEl.removeEventListener("dblclick", this.editEquation, true);
+		this.contentEl.removeEventListener("dblclick", this.onContentDoubleClick, true);
 		this.contentEl.removeEventListener("paste", this.onPaste, { capture: true });
 		this.selectionPane?.destroy();
 		this.selectionPane = null;

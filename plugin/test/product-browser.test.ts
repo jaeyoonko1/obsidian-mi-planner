@@ -190,10 +190,12 @@ test('Chromium drives a 9,549-row Plan, keyboard editing, lock and Excel preview
         open: () => undefined, refresh: () => undefined, source: () => undefined,
       };
       const host = document.querySelector('.view');
-      const cleanup = api.renderPlan(host, ctx, plan.id);
+      // During tab restoration Obsidian may supply the file path before indexing metadata.
+      const cleanup = api.renderPlan(host, ctx, plan.path);
       Object.assign(window, { demo: { api, ctx, plan, writes, toast, cleanup, rows: () => rows } });
     }, { path, sidecar });
 
+    assert.equal(await page.locator('[data-plan].on').textContent({timeout:2000}), 'Plan 1');
     await page.locator('[data-step="S-1"]').waitFor();
     assert.equal(await page.locator('.gr').getAttribute('aria-rowcount'), '9550');
     assert.ok(await page.locator('.grr').count() < 70);

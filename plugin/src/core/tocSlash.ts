@@ -42,6 +42,7 @@ const commands = [
   ['math','블록','수식','∑','math latex equation formula','$'],
   ['toc','블록','목차','☷','toc contents'],
   ['image','링크','이미지','▧','image picture'],
+  ['ppt','링크','PPT','▣','pptx powerpoint 파워포인트 슬라이드','파일명 또는 파일명#2'],
   ['link','링크','링크','↗','link'],
   ['note','링크','노트 링크','[[','note wiki','[['],
   ['issue','링크','이슈 링크','T','issue','T-'],

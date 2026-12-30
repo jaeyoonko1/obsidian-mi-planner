@@ -1,6 +1,6 @@
 import { setIcon } from "obsidian";
 import type { Issue, Level } from "../../contract";
-import { dDay } from "../../core/dates";
+import { issueDueDays } from "../../core/today";
 import type { BoardScope } from "../../core/structure/boards";
 import { LEVEL_COLORS } from "../../core/structure/definitions";
 import type { MiIcon } from "../../ui/icons";
@@ -36,11 +36,12 @@ export function mark(issue: Issue): string {
   return issue.mark === "star" ? '<span class="mk star" aria-label="중요">★</span>'
     : issue.mark === "urgent" ? '<span class="mk urgent" aria-label="긴급">!</span>' : "";
 }
-export function dueLabel(date: string, today: string): string {
+export function dueLabel(issue: Issue, today: string): string {
+  const date = issue.due;
   if (!date) return '<span class="meta">—</span>';
-  const days = dDay(date, today);
+  const days = issueDueDays(issue, today);
   const tone = days === null ? "" : days < 0 ? " over" : days <= 1 ? " today" : "";
-  const label = days === null ? date : days < 0 ? -days + "일 지남" : days === 0 ? "오늘" : days === 1 ? "내일" :
+  const label = days === null ? date.slice(5).replace("-", "/") : days < 0 ? -days + "일 지남" : days === 0 ? "오늘" : days === 1 ? "내일" :
     date.slice(5).replace("-", "/") + " · D-" + days;
   return '<span class="due' + tone + '" title="' + esc(date) + '">' + esc(label) + '</span>';
 }
@@ -65,11 +66,11 @@ export function syncBoardHeaders(header: HTMLElement, visible: number[]): void {
 
 export function boardBarHtml(all: boolean, scope: BoardScope, view: Pick<BoardView, "query" | "incomplete">): string {
   return '<button type="button" class="btn" data-action="all" aria-pressed="' + all + '">전체 이슈</button>' +
-    '<div class="seg" aria-label="Structure 범위">' +
+    '<div class="seg" aria-label="구조 범위">' +
     (["personal", "department"] as const).map(key => '<button type="button" data-board-scope="' + key +
       '" class="' + (key === scope ? "on" : "") + '" aria-pressed="' + (key === scope) + '">' +
       (key === "personal" ? "개인" : "부서") + '</button>').join("") + '</div>' +
-    '<button type="button" class="btn ghost" data-board-new="' + scope + '">+ Structure</button>' +
+    '<button type="button" class="btn ghost" data-board-new="' + scope + '">+ 구조 추가</button>' +
     (all ? "" : '<button type="button" class="btn ghost" data-action="rename">이름 변경</button>' +
       '<button type="button" class="btn" data-board-import data-action="import">이슈 불러오기</button>') +
     '<span class="sp"></span><input type="search" data-board-search aria-label="보드에서 검색" placeholder="번호 · 제목 검색" value="' +

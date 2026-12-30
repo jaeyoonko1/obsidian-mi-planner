@@ -1,3 +1,4 @@
+import { emptyAction } from '../ui/empty';
 import { isDateKey } from '../core/dates';
 import { setIcon } from 'obsidian';
 import type { Data, Kind, Note, Plan, Render } from '../contract';
@@ -166,16 +167,17 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   function paintBoards(): void {
     const slot = host.querySelector<HTMLElement>('.mi-board-nav');
     if (!slot) return;
+    const showingStructure = host.dataset.screen === 'structure';
     const row = (id: string, name: string, count: number) =>
-      `<button type="button" class="nv${id === currentBoard ? ' mi-board-current' : ''}" data-board-id="${esc(id)}"${
-        id === currentBoard ? ' aria-current="true"' : ''}>${icon('tree', 'xs')}<span class="mi-board-nav-name">${esc(name)}</span><span class="ct">${count}</span></button>`;
+      `<button type="button" class="nv${showingStructure && id === currentBoard ? ' mi-board-current' : ''}" data-board-id="${esc(id)}"${
+        showingStructure && id === currentBoard ? ' aria-current="true"' : ''}>${icon('tree', 'xs')}<span class="mi-board-nav-name">${esc(name)}</span><span class="ct">${count}</span></button>`;
     const scopes = (['personal', 'department'] as const).map(scope =>
       `<button type="button" data-board-nav-scope="${scope}" aria-pressed="${scope === boardScope}">${boardScopeLabels[scope]}</button>`).join('');
     const rows = [...boards].filter(([, board]) => board.scope === boardScope).map(([id, board]) =>
       row(id, board.name, board.issueIds?.reduce((count, member) => count + Number(data.issues.has(member)), 0) ?? 0));
-    const label = boardScopeLabels[boardScope] + ' Structure 추가';
+    const label = boardScopeLabels[boardScope] + ' 구조 추가';
     const html = row('default', '전체 이슈', data.issues.size) +
-      `<div class="mi-board-nav-tools"><div class="mi-board-nav-scopes" role="group" aria-label="Structure 범위">${scopes}</div>
+      `<div class="mi-board-nav-tools"><div class="mi-board-nav-scopes" role="group" aria-label="구조 범위">${scopes}</div>
         <button type="button" class="ib mi-board-nav-add" data-board-nav-new="${boardScope}" aria-label="${label}" title="${label}">${icon('plus', 'xs')}</button></div>` +
       rows.join('') + (boardScope === 'department' ? '<div class="meta mi-board-nav-hint">부서는 로컬 구분입니다.</div>' : '') +
       (boardError ? `<div class="meta mi-board-nav-hint" role="status">${esc(boardError)}</div>` : '');
@@ -228,6 +230,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   const childTool = (path:string) => `<button type="button" class="ib mi-tree-add" data-add-page="${esc(path)}" aria-label="하위 페이지 추가" title="하위 페이지 추가">${icon('plus','xs')}</button>`;
   const tool = (action: string, glyph: MiIcon, label: string) => `<button type="button" data-action="${action}" class="ib" aria-label="${label}" title="${label}">${icon(glyph, 'xs')}</button>`;
   host.innerHTML = `<div id="lbody">
+    <div class="mi-nav-main">
     <button type="button" class="find" data-action="palette" title="찾기 · 이동 · 명령">${icon('search')}<span>찾기</span><kbd>Ctrl K</kbd></button>
     ${nav('today', 'notebook-pen', '일지', c.today)}${nav('tasks', 'circle-check', '할 일', taskCount())}
     <div class="sec" id="mi-issue-nav-label">이슈</div>
@@ -235,18 +238,21 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       ${nav('issues', 'list-filter', '검색')}${nav('kanban', 'columns-3', '칸반')}${nav('structure', 'list-tree', '구조', data.issues.size)}
       ${nav('evaluation', 'table', '평가 현황판')}
     </div>
+    </div>
     <div class="sec" id="mi-saved-structure-label">저장한 구조</div>
     <div class="mi-board-nav" role="group" aria-labelledby="mi-saved-structure-label"></div>
     <div class="sec"><span>제품</span><span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div>
     <div class="mi-products"></div>
     <div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div>
     <div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div>
+    <div data-empty-notes hidden>${emptyAction('첫 노트를 작성해 보세요.','노트 만들기','data-empty-note')}</div>
   </div><button type="button" class="nv sfoot" data-action="settings" title="볼트 설정 · 로컬">${icon('gear')}<span>설정</span></button>`;
   boardMarkup = '';
   drawIcons(host);
   for (const el of host.querySelectorAll<HTMLElement>('[data-nav-icon]')) setIcon(el, 'lucide-' + el.dataset.navIcon);
   paintBoards();
   const body=host.querySelector<HTMLElement>('#lbody')!;
+  const pinned = body.querySelector<HTMLElement>('.mi-nav-main')!;
   const rows=body.querySelector<HTMLElement>('.mi-note-rows')!;
 
   const branchButton = body.querySelector<HTMLButtonElement>('[data-action="toggle-note-branches"]')!;
@@ -322,6 +328,18 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
           planCounts.has(plan.id) ? `${planCounts.get(plan.id)!.count} Step` : '') })) : []);
     });
     reconcile(productSlot, groups);
+    markPlan();
+  }
+
+  function markPlan() {
+    const id = host.dataset.activePlan;
+    const product = id && data.plans.get(id)?.productId;
+    for (const item of productSlot.querySelectorAll<HTMLElement>('[data-plan], [data-toggle]')) {
+      const selected = !!id && (item.dataset.plan === id || !!product && item.dataset.toggle === product && !open.has(product));
+      item.classList.toggle('on',selected);
+      if (selected) item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+    }
   }
 
   const monthFolds = data.state<Record<string,boolean>>('journalMonths',{});
@@ -367,6 +385,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       }
     }
     flatten(nodes.get(notesRoot)!,0);
+    body.querySelector<HTMLElement>('[data-empty-notes]')!.hidden = visible.length>0;
 
     if (focusKey) focusPath = visible.find(item => nodeKey(item.node) === nodeKey(focusKey))?.node.path ?? focusPath;
     while (focusPath && !visible.some(x => x.node.path === focusPath)) focusPath = dirname(focusPath);
@@ -461,7 +480,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (index < 0 && !date) return;
     const bounds = body.getBoundingClientRect();
     const top = (date?.getBoundingClientRect().top ?? rows.getBoundingClientRect().top + index * height) - bounds.top;
-    const delta = top < 0 ? Math.floor(top) : Math.max(0,Math.ceil(top + height - body.clientHeight));
+    const inset = pinned.getBoundingClientRect().bottom - bounds.top;
+    const delta = top < inset ? Math.floor(top - inset) : Math.max(0,Math.ceil(top + height - body.clientHeight));
     pendingReveal = '';
     if (delta) {
       body.scrollTo({top:body.scrollTop + delta,behavior:'instant'});
@@ -548,6 +568,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       return;
     }
     if (d.addPage) { showNewPage(ctx,d.addPage,button.ownerDocument); return; }
+    if (button.hasAttribute('data-empty-note')) { ctx.action('newnote'); return; }
     if (d.action === 'newpage') { showNewPage(ctx,'',button.ownerDocument); return; }
     if (d.root === workRoot) { showNewPage(ctx,workRoot,button.ownerDocument); return; }
     if (d.action) ctx.action(d.action);
@@ -652,7 +673,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     // Scrolling can move the row by a full height before the drop event arrives.
     const zone = hit(event, row);
     const bounds = body.getBoundingClientRect();
-    if (event.clientY < bounds.top + height) body.scrollTop -= height;
+    if (event.clientY < pinned.getBoundingClientRect().bottom + height) body.scrollTop -= height;
     else if (event.clientY > bounds.bottom - height) body.scrollTop += height;
     if (highlighted?.row === row && highlighted.zone === zone) return;
     clear();
@@ -740,6 +761,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
 
   function update(paths: ReadonlySet<string>) {
     if (!paths.size) {
+      paintBoards();
+      markPlan();
       if (paintedNote !== ctx.selection.note) previous = -1;
       follow();
       paintNotes();

@@ -12,7 +12,7 @@ import { NativeHost } from './host';
 import { MiSettingTab, readSettings, type MiSettings } from './settings';
 import { installBundledThemes } from './setup/themes';
 import { isNewer } from './setup/update';
-import { createWelcome, finishTrust, motionQuestion } from './setup/wizard';
+import { createWelcome, finishTrust } from './setup/wizard';
 import { applyMotion } from './ui/spring';
 import { watchTheme } from './util/themeClass';
 import { insertSample } from './setup/sampleFiles';
@@ -129,6 +129,12 @@ export default class MiPlannerPlugin extends Plugin {
       update: change => this.update(change),
       openStructure: () => host.context.open('structure'),
       openLink: url => host.action('open-link', url),
+      addSample: async () => {
+        if (!host.ready) throw Error('Index not ready');
+        const count = await insertSample(host.context.data,examples);
+        if (count) host.refresh();
+        miNotice(count ? `예시 파일 ${count}개를 넣었어요. 명령 팔레트에서 예시 데이터 치우기를 실행할 수 있어요.` : '이미 모든 예시가 있어요. 파일을 바꾸지 않았어요.');
+      },
       rebuild: async () => {
         if (!this.miPreferences.firstRunDone) throw new Error('첫 실행 설정을 먼저 완료하세요.');
         await this.loadIndex();
@@ -150,8 +156,6 @@ export default class MiPlannerPlugin extends Plugin {
       }
       void installBundledThemes(this.app.vault, this.manifest.dir);
       if (this.miPreferences.firstRunDone) {
-        host.welcome = motionQuestion(this.app.workspace.containerEl.ownerDocument, this.miPreferences,
-          advancedMotion => this.update({ advancedMotion }));
         void this.start().catch(error => {
           console.error('MI Planner could not initialize the workspace.', error);
           miNotice('MI 화면을 열지 못했어요. 볼트를 다시 열어 주세요.');
@@ -163,7 +167,7 @@ export default class MiPlannerPlugin extends Plugin {
         host.welcome = createWelcome(this.app.workspace.containerEl.ownerDocument, this.miPreferences, async (options, sample) => {
           if (sample) await insertSample(host.context.data, examples);
           await this.prepareGuide();
-          await this.update(options);
+          await this.update({firstRunDone:true,name:options.name,start:options.start,density:options.density});
           host.welcome = undefined;
           host.refresh('today');
           await host.showStart(true);
@@ -264,10 +268,6 @@ export default class MiPlannerPlugin extends Plugin {
       this.miPreferences = next;
       if (prev.advancedMotion !== next.advancedMotion) {
         this.motionDocuments.forEach(doc => applyMotion(doc, next.advancedMotion));
-        if (this.host?.welcome?.classList.contains('mi-motion-question')) {
-          this.host.welcome.remove();
-          this.host.welcome = undefined;
-        }
       }
       if (prev.recentShelf !== next.recentShelf) this.shelf?.sync();
       if (Object.keys(change).every(key => key === 'advancedMotion' || key === 'slashRecent' || key === 'tocHidden' || key.startsWith('recentShelf'))) return;

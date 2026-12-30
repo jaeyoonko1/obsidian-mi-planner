@@ -29,7 +29,7 @@ function vaultFixture(bytes = basic) {
 
 test('보호 문서와 누락 권한은 닫힌 상태로 유지한다', async () => {
   const { vault, files } = vaultFixture(Uint8Array.of(208,207,17,224,161,177,26,225));
-  await assert.rejects(openOffice(vault,file), ProtectedDocument);
+  await assert.rejects(openOffice(vault,file), /보호.*손상/);
   const source = { id:'test', label:'합성', matches: (_,head) => head[0] === 208,
     open: async () => ({bytes:basic, policy:{}, revision:'A'}), save: async () => { throw Error('unexpected'); } };
   const dispose = registerOfficeSource(source);
@@ -39,7 +39,7 @@ test('보호 문서와 누락 권한은 닫힌 상태로 유지한다', async ()
     assert.deepEqual(opened.policy,{edit:false,copy:false,cache:false,export:false});
     await assert.rejects(opened.save(basic), /읽기/);
   } finally { dispose(); }
-  await assert.rejects(openOffice(vault,file), ProtectedDocument);
+  await assert.rejects(openOffice(vault,file), /보호.*손상/);
   assert.equal(files.size,1);
 });
 
@@ -190,9 +190,9 @@ test('loop1 a non-container PPTX reports corruption, not protection',async()=>{
   const {vault}=vaultFixture(new TextEncoder().encode('bad pptx'));
   await assert.rejects(openOffice(vault,file), /파일이 깨졌어요. 원본을 다시 복사하세요./);
 });
-test('loop1 OLE is protected',async()=>{
+test('loop2 a bare OLE signature alone cannot prove protection',async()=>{
   const {vault}=vaultFixture(Uint8Array.of(208,207,17,224,161,177,26,225));
-  await assert.rejects(openOffice(vault,file),ProtectedDocument);
+  await assert.rejects(openOffice(vault,file),/보호.*손상/);
 });
 
 test('loop1 truncated OLE signature is damaged',async()=>{
@@ -202,5 +202,27 @@ test('loop1 truncated OLE signature is damaged',async()=>{
 test('loop1 encrypted ZIP is protected',async()=>{
   const bytes=basic.slice();
   bytes[6] |= 1;
+  const central = Buffer.from(bytes).indexOf(Buffer.from([80,75,1,2]));
+  bytes[central+8] |= 1;
+  await assert.rejects(openOffice(vaultFixture(bytes).vault,file),ProtectedDocument);
+});
+
+test('loop2 truncated ZIP is broken even when byte six looks like an encryption flag',async()=>{
+  for (const flags of [0,1]) {
+    const bytes=Uint8Array.of(80,75,3,4,20,0,flags,0,0,0,0,0);
+    await assert.rejects(openOffice(vaultFixture(bytes).vault,file),/파일이 깨졌어요/);
+  }
+});
+
+test('loop2 mismatched local encryption flag is damaged', async()=>{
+  const bytes=basic.slice();
+  bytes[6] |= 1;
+  await assert.rejects(openOffice(vaultFixture(bytes).vault,file),/파일이 깨졌어요/);
+});
+test('loop2 known encrypted Office streams are protected', async()=>{
+  const bytes=Buffer.alloc(1024);
+  bytes.set([208,207,17,224,161,177,26,225]);
+  bytes.write('EncryptionInfo\0',512,'utf16le');
+  bytes.write('EncryptedPackage\0',640,'utf16le');
   await assert.rejects(openOffice(vaultFixture(bytes).vault,file),ProtectedDocument);
 });

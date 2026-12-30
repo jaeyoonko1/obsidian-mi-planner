@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Issue } from '../src/contract';
-import { todayBucket, todayGroups } from '../src/core/today';
+import { issueDueDays, todayBucket, todayGroups } from '../src/core/today';
 
 const today = '2026-12-30';
 const issue = (id: string, values: Partial<Issue> = {}): Issue => ({
   id, title: id, path: '', level: 'issue', parent: '', order: 0, status: 'todo', priority: 'normal',
   mark: '', planned: '', due: '', requester: '', step: '', fields: {}, ...values,
+});
+
+test('completion clears deadline warnings without clearing the date', () => {
+  const past = issue('b',{due:'2026-12-22'});
+  assert.equal(issueDueDays(past,today),-8);
+  assert.equal(issueDueDays({...past,status:'done'},today),null);
+  assert.equal(issueDueDays(issue('c',{}),today),null);
 });
 
 test('a Sunday closes its week, and Monday starts the next calendar week', () => {

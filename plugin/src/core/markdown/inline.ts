@@ -263,7 +263,7 @@ export function serializeInline(source: readonly StyledChar[]): string {
     if (run.atom && run.atom.label === run.text) text += run.atom.raw;
     else {
       const literal = escapePlain(run.text);
-      text += text && /^\\[ \t]/.test(literal) ? literal.slice(1) : literal;
+      text += /^\\[ \t|]/.test(literal) ? literal.slice(1) : literal;
     }
   }
   return text + open.reverse().map(item => item.close).join('');

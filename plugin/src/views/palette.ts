@@ -328,12 +328,15 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         add(commandEntries,8);
       }
       const deadline = performance.now()+6;
-      current = orderedGroups([...pages.values()]).flatMap(page=>{
+      for (const page of pages.values()) {
         const {group} = page;
         if (group!=='노트' && group!=='기록' && group!=='이슈') page.advance();
         else if (!frame && page.advance(bodies,deadline)) {
           frame = win.requestAnimationFrame(()=>{ frame = 0; draw(true); });
         }
+      }
+      current = orderedGroups([...pages.values()]).flatMap(page=>{
+        const {group} = page;
         const {items:rows,more} = groupPage(page.rows,page.visible);
         if (more) rows.push({
           key:'more:'+group, group, glyph:'plus', title:group+' 더 보기', hint:'', haystack:'',
@@ -341,6 +344,13 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         });
         return rows;
       });
+      // A mixed group can contain both kinds. Keep scattered hits behind every visible phrase.
+      if (/\s/.test(query) && [...pages.values()].some(page=>page.phraseFirst)) {
+        const phrase = norm(query);
+        const partial = (entry:Entry) => entry.expand || (entry.hit &&
+          norm(entry.hit.text.slice(entry.hit.start,entry.hit.end))!==phrase);
+        current = [...current.filter(entry=>!partial(entry)),...current.filter(partial)];
+      }
     } else {
       const entries = new Map([...issueEntries, ...stepEntries, ...noteEntries, ...recordEntries].map(entry => [entry.key, entry]));
       const latest = (recent.get(ctx.data) ?? []).flatMap(key => entries.get(key) ?? []);

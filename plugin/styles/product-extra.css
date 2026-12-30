@@ -86,3 +86,20 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-product-dialog .mi-product-pages {justify-content:flex-end;margin-top:var(--mi-px-8)}
 .mi-product-dialog .banner {margin:var(--mi-px-8) 0 0}
 .mi-product-dialog [data-mi-product-icon],.mi-plan [data-mi-product-icon] {display:inline-flex;flex:none;align-items:center}
+.mi-product-dialog form:has(.mi-link-results) > input[type=search] { width: 100%; box-shadow: none; }
+.mi-product-dialog:has(.mi-link-results) .mf[hidden] { display: none; }
+.mi-product-dialog .mi-link-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--mi-px-8);
+  margin-top: var(--mi-px-10); padding-top: var(--mi-px-10); border-top: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-product-dialog .mi-link-actions p { margin: 0; }
+.mi-product-dialog .mi-link-current { margin-block: var(--mi-px-8); overflow-wrap: anywhere; }
+.mi-product-dialog .mi-link-results { max-height: min(38vh, var(--mi-px-300)); overflow: auto; }
+.mi-product-dialog .mi-link-results button {
+  width: 100%; display: flex; justify-content: start; gap: var(--mi-px-10);
+  padding: var(--mi-px-6) var(--mi-px-8); height: auto; background: none; border: none;
+  box-shadow: none; text-align: left; white-space: normal; overflow-wrap: anywhere; transition: none;
+}
+.mi-product-dialog .mi-link-results .mono { color: var(--mi-meta-fg); flex: none; }
+.mi-product-dialog .mi-link-results button:hover { background: var(--mi-hover); }
+.mi-product-dialog .mi-link-results button[aria-pressed=true] { background: var(--mi-sel); color: var(--mi-link-fg); }

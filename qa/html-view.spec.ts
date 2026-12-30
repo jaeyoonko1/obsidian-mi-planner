@@ -63,7 +63,7 @@ for(const plain of [true,false])test('HTML 탭 · '+(plain?'일반 파일':'MI �
     await expect(child.locator('output')).toHaveText('완료');
     await row(p,path).click({button:'right'});
     await p.getByRole('menuitem',{name:'수정',exact:true}).click();
-    const source=pane(p).getByLabel('HTML 원본');
+    const source=pane(p).getByLabel('HTML 원문');
     await expect(source).toHaveValue(body.replaceAll('\r\n','\n'));
     await source.fill((body+'<p>수정됨</p>\r\n').replaceAll('\r\n','\n'));
     await source.press('Control+s');

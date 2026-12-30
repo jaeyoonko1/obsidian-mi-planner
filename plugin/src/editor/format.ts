@@ -1,7 +1,7 @@
 import { emptyStyle, serializeInline, styledChars, type Style } from '../core/markdown/inline';
 import { COLORS, HIGHLIGHTS, SIZES, palette } from '../core/markdown/sanitize';
 
-export function formatText(text: string, start: number, end: number, operation: string): string {
+export function formatText(text: string, start: number, end: number, operation: string, baseSize = 13): string {
   const chars = styledChars(text);
   if (start === end) {
     start = 0;
@@ -24,9 +24,11 @@ export function formatText(text: string, start: number, end: number, operation: 
       break;
     case 'clear': update = emptyStyle; break;
     case 'larger': case 'smaller': {
-      const size = selectedStyle.size || 13;
-      const index = SIZES.indexOf(size) + (operation === 'larger' ? 1 : -1);
-      update = { size: SIZES[Math.max(0, Math.min(SIZES.length - 1, index))] };
+      const size = selectedStyle.size || baseSize;
+      // Zoom makes 13px text measure 12.5px; a step has to be visible.
+      const next = operation === 'larger' ? SIZES.find(px => px >= size + 1) : [...SIZES].reverse().find(px => px <= size - 1);
+      if (!next) return text;
+      update = { size: next };
       break;
     }
     default:

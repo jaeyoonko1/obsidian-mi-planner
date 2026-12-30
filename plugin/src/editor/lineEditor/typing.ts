@@ -49,11 +49,11 @@ export class TypingHistory {
 
 export function closeMarkup(chars: StyledChar[], offset: number) {
   const prefix = chars.slice(0,offset).map(char=>char.ch).join('');
-  const match = /(?:\*\*[^*]+\*\*|(?<!\*)\*[^*]+\*|\x60[^\x60]+\x60|~~[^~]+~~)$/.exec(prefix);
+  const match = /(?:\*\*[^*]+\*\*|(?<!\*)\*[^*]+\*|\x60[^\x60]+\x60|~~[^~]+~~|==[^=]+==|(?<![\p{L}\p{N}_])_[^_]+_)$/u.exec(prefix);
   if (!match || prefix[match.index-1] === '\\') return;
   const original = chars.slice(match.index,offset);
   if (original.some(char=>char.atom || Object.values(char.style).some(Boolean))) return;
-  const formatted = styledChars(match[0]);
+  const formatted = styledChars(match[0].startsWith('_') ? '*' + match[0].slice(1,-1) + '*' : match[0]);
   if (!formatted.length || formatted.length === original.length) return;
   chars.splice(match.index,original.length,...formatted);
   return match.index+formatted.length;

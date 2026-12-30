@@ -101,6 +101,16 @@ test('supports old image widths and writes safe local Obsidian syntax', () => {
   }
 });
 
+test('font steps start at the rendered journal size and respect explicit sizes', () => {
+  const larger = formatText('예시',0,2,'larger',16);
+  assert.equal(styledChars(larger)[0].style.size,18);
+  assert.equal(styledChars(formatText(larger,0,2,'larger',16))[0].style.size,22);
+  assert.equal(styledChars(formatText('예시',0,2,'smaller',16))[0].style.size,15);
+  assert.equal(styledChars(formatText('예시',0,2,'larger',13.5))[0].style.size,15);
+  assert.equal(styledChars(formatText('예시',0,2,'larger',12.5))[0].style.size,15);
+  assert.equal(styledChars(formatText('예시',0,2,'smaller',12.5))[0].style.size,11);
+});
+
 test('eight formats, selection-free whole-line fallback and nested runs', () => {
   const selected = ['bold', 'italic', 'underline', 'strike', 'highlight', 'color:#3b74e6', 'larger'];
   let line = '표본 [[Alpha]]';

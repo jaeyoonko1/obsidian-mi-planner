@@ -76,6 +76,45 @@ test('loop 1 editor in offline Chromium', async t => {
   };
   const disk = async()=>p.evaluate('flush().then(()=>bytes)');
   const rows = p.locator('.le-t');
+  await t.test('code edits keep the original fences and language',async()=>{
+    await start('above\r\n  ~~~~ js  \r\nlet x\r\n ~~~~~  \r\nbelow',true);
+    await press('ArrowDown'); await press('End'); await press('Enter'); await press('Tab');
+    await p.keyboard.type('**raw**');
+    await press('ArrowDown'); await press('End'); await p.keyboard.type('!');
+    assert.equal(await disk(),'above\r\n  ~~~~ js  \r\nlet x\r\n  **raw**\r\n ~~~~~  \r\nbelow!');
+  });
+  await t.test('typed paragraphs, table separators and inline style switches',async()=>{
+    await start('word',true);
+    for (const key of ['b','i','u']) {
+      await press('Control+'+key); await p.keyboard.type(key); await press('Control+'+key); await p.keyboard.type('.');
+    }
+    await press('Enter'); await p.keyboard.type(' lead'); await press('Enter'); await p.keyboard.type('| A | B |');
+    assert.equal(await disk(),'word**b**.*i*.<u>u</u>.\n lead\n| A | B |');
+  });
+  await t.test('select all and cut includes edge blocks, undo restores their bytes',async()=>{
+    const source = '***\ntext\n~~~\nraw\n~~~\n<div>html</div>';
+    await start(source,true);
+    await press('Control+a');
+    const cut = await p.locator('.le').evaluate(el=>{
+      const data = new DataTransfer();
+      el.dispatchEvent(new ClipboardEvent('cut',{bubbles:true,clipboardData:data,cancelable:true}));
+      return data.getData('text/plain');
+    });
+    assert.equal(cut,source);
+    assert.equal(await disk(),'');
+    await press('Control+z');
+    assert.equal(await disk(),source);
+  });
+  await t.test('file drops attach copies and add links in order',async()=>{
+    await p.evaluate("data.attach = async (_,name) => 'MI/첨부/'+name");
+    await start('body',true);
+    await rows.first().evaluate(el=>{
+      const dataTransfer = new DataTransfer();
+      for (const name of ['file.pdf','notes.txt']) dataTransfer.items.add(new File(['test'],name));
+      el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
+    });
+    assert.match(String(await disk()),/\[\[MI\/첨부\/file.pdf\]\]\n\[\[MI\/첨부\/notes.txt\]\]/);
+  });
   await t.test('undo after two lines removes only the second line',async()=>{
     await start('시작',true);
     await p.keyboard.insertText('유지');
@@ -290,6 +329,7 @@ test('loop 1 editor in offline Chromium', async t => {
     await p.keyboard.type('b');
     await press('Control+z'); assert.equal(await disk(),'시험 a붙임');
     await press('Control+z'); assert.equal(await disk(),'시험 a');
+    await press('Home'); await press('Shift+End');
     await press('Control+b'); await press('Control+z'); assert.equal(await disk(),'시험 a');
   });
   await t.test('a pause or a long phrase splits typing history',async()=>{

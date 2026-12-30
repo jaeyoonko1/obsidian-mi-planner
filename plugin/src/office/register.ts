@@ -6,7 +6,7 @@ import { editorInfoField, editorLivePreviewField, FuzzySuggestModal, MarkdownRen
 import { Decoration, ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { Context } from '../contract';
 import { standalonePresentation } from '../core/markdown/lines';
-import { ProtectedDocument } from './source';
+import { BrokenDocument, ProtectedDocument, UnknownDocument } from './source';
 
 const type = 'mi-office-pptx';
 const presentation = /\.p[op]tx(?:#(?:\d+|id=\d+))?$/i;
@@ -175,7 +175,8 @@ export function installOffice(plugin: Plugin, context: Context) {
       button.prepend(canvas);
     } catch (error) {
       if (!current()) return;
-      const reason = error instanceof ProtectedDocument ? '보호되었거나 읽을 수 없는 문서예요. 권한을 확인하세요.' :
+      const reason = error instanceof BrokenDocument ? '파일이 깨졌어요. 손상되지 않은 원본을 다시 복사하세요.' :
+        error instanceof UnknownDocument ? error.message : error instanceof ProtectedDocument ? '보호되었거나 읽을 수 없는 문서예요. 권한을 확인하세요.' :
         error instanceof Error && error.message.startsWith('ZIP ') ? '파일이 손상되었거나 지원하지 않는 형식이에요. 원본을 확인하세요.' :
         '슬라이드를 읽을 수 없어요. 파일과 슬라이드 번호를 확인하세요.';
       unavailable(button,reason);

@@ -1,6 +1,10 @@
 import { crc32 } from '../../import/zip';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
+export class EncryptedZip extends Error {
+  constructor() { super('ZIP 암호화된 항목은 지원하지 않습니다.'); }
+}
+
 export interface ZipArchive {
   names(): string[];
   has(name: string): boolean;
@@ -137,7 +141,12 @@ export function openZip(bytes: Uint8Array): ZipArchive {
     const { size, packed, start } = resolveExtra(extra, comment, u32(pos + 24), u32(pos + 20), u32(pos + 42), u16(pos + 34));
     pos = comment + u16(pos + 32);
     if (pos > directoryEnd) invalid('항목 정보가 잘렸습니다.');
-    if (flags & 0x2041) invalid('암호화된 항목은 지원하지 않습니다.');
+    if (flags & 0x2041) {
+      if (start + 30 + (extra - nameStart) + packed > directory || u32(start) !== local || u16(start + 6) !== flags) {
+        invalid('암호화 표시가 로컬 헤더와 일치하지 않습니다.');
+      }
+      throw new EncryptedZip();
+    }
     if ((flags & ~0x80e) || (method !== 0 && method !== 8)) invalid('지원하지 않는 압축 방식입니다.');
     total = addSize(total, size);
     if (method === 0 && packed !== size) invalid('무압축 항목의 크기가 일치하지 않습니다.');

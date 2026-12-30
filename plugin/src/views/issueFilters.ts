@@ -360,8 +360,8 @@ export function mountFilters(
       <p data-saved-description></p>
       <label class="mi-filter-dialog-label">필터 이름<input type="text" aria-label="필터 이름"></label>
       <div class="mi-filter-actions">
-        <button type="submit" class="btn pri"></button>
         <button type="button" class="btn" data-saved="cancel">취소</button>
+        <button type="submit" class="btn pri"></button>
       </div>
     </div>
     <p data-saved-error role="alert" hidden></p>

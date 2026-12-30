@@ -11,7 +11,7 @@ export const ribbonCommands = {
   fold:['모두 접기/펼치기'], date:['날짜','Alt+Shift+D'], time:['시간','Alt+Shift+T'], link:['링크','[['],
   h1:['제목 1','Ctrl+Alt+1'], h2:['제목 2','Ctrl+Alt+2'], h3:['제목 3','Ctrl+Alt+3'], body:['본문','Ctrl+Alt+0'],
   styles:['스타일'], promote:['할 일로 만들기','Ctrl+Shift+Enter'], star:['중요','Alt+8'], urgent:['긴급','Ctrl+Alt+!'],
-  table:['Excel 표'], chart:['차트'], columns:['두 단'], image:['이미지'], html:['HTML'], child:['하위 노트'], step:['Step 연결'],
+  table:['Excel 표'], chart:['차트'], columns:['두 단'], image:['이미지'], code:['코드 블록'], html:['HTML'], child:['하위 노트'], step:['Step 연결'],
   'row-above':['위에 행','Alt+Shift+↑'], 'row-below':['아래 행','Alt+Shift+↓'],
   'col-left':['왼쪽 열','Alt+Shift+←'], 'col-right':['오른쪽 열','Alt+Shift+→'], delete:['삭제','Alt+Shift+Delete'],
   left:['왼쪽 맞춤'], center:['가운데 맞춤'], right:['오른쪽 맞춤'], merge:['병합'], wrap:['줄 바꿈'],

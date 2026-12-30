@@ -185,6 +185,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   let busy = false, loading = false, jumping = false, generation = 0, navigation = 0;
   let groups:HitGroup[] = [], results:Result[] = [], pending:Change[] | undefined;
   let done:Change[] = [], notice = '', approval = '';
+  let replaced: {count:number; one:boolean} | undefined;
   const signature = () => JSON.stringify([query.value,replacement.value,sensitive,all]);
   let timer = 0, frame = 0;
   let restore = editor?.bookmark();
@@ -249,7 +250,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
       restore();
       for (const [el,x,y] of scroll) el.scrollTo(x,y);
     } else if (editor) {
-      const target = editor.root.querySelector<HTMLElement>('.col-cell[data-current] .le,textarea[aria-label="HTML 원본"]');
+      const target = editor.root.querySelector<HTMLElement>('.col-cell[data-current] .le,textarea[aria-label="HTML 원문"]');
       target?.focus({preventScroll:true});
     }
   }
@@ -284,8 +285,10 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     control('options').disabled = busy || !!pending;
     if (notice || failed || pending) expand(true);
     query.readOnly = replacement.readOnly = busy;
-    counter.textContent = query.value ? (hit ? current+1 : 0)+'/'+results.length : '';
-    const info = !query.value ? '검색어를 입력하세요.' : !hit ? '일치하는 결과가 없어요.' :
+    counter.textContent = query.value && (!replaced || hit) ? (hit ? current+1 : 0)+'/'+results.length : '';
+    const remaining = results.length ? ' · '+results.length+'곳 남음' : '';
+    const following = replaced?.one && hit ? ' · 다음 '+(current+1)+'번째 ('+hit.line+'줄)' : '';
+    const info = replaced ? replaced.count+'곳을 바꿨어요.'+remaining+following : !query.value ? '검색어를 입력하세요.' : !hit ? '일치하는 결과가 없어요.' :
       (all ? '노트 '+groups.length+'개 · ' : '')+'바꾸기 가능 '+eligible+'건'+(hit.reason ? ' · '+hit.reason+'은 찾기만 가능해요.' : '');
     status.textContent = busy ? '변경 내용을 저장하고 있어요.' : loading ? '본문을 찾고 있어요.' :
       notice || (failed ? failed+'개를 읽지 못했어요. 다시 찾으세요.' : info);
@@ -402,6 +405,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   async function apply(changes:Change[],undo=false,one=false) {
     if (busy) return;
     const batch=!!pending;
+    replaced=undefined;
     pending=undefined; busy=true; notice='';
     if (batch) done=[];
     render();
@@ -422,7 +426,8 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
         if (batch) done.push(change);
         if (undo) done=done.filter(c=>c.id!==change.id);
       }
-      if (batch || undo) notice=undo?'선택한 노트를 되돌렸어요.':'노트 '+completed+'개에서 '+count+'건을 바꿨어요.';
+      if (undo) notice='선택한 노트를 되돌렸어요.';
+      else replaced={count,one};
     } catch (error) {
       const failed=changes[completed], rest=changes.slice(completed+1);
       notice='완료 '+completed+'개 '+count+'건 · 실패 '+failed.path+' '+failed.hits.length+'건 · 미처리 '+
@@ -435,6 +440,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   }
   function focus(global:boolean) {
     if (busy) return;
+    replaced=undefined;
     all=global || !editor;
     expand(all || !options.hidden);
     query.placeholder = all ? '전체 노트에서 찾기' : '이 화면에서 찾기';
@@ -448,6 +454,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   }
   function input() {
     if (busy || !isOpen()) return;
+    replaced=undefined;
     if (doc.activeElement===replacement) { pending=undefined; notice=''; render(); return; }
     if (doc.activeElement===query && last===query.value) return;
     if (!root.contains(doc.activeElement) && !editor?.root.contains(doc.activeElement)) return;

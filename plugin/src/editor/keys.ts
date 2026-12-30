@@ -1,12 +1,13 @@
 import { plainText, serializeInline, sliceInline, styledChars } from '../core/markdown/inline';
 import { adoptTaskLink, MARK_ORDER, type LineKind, type Mark } from '../core/markdown/lines';
 import { makeRow, type DocumentModel, type EditableRow, type Row } from '../core/markdown/serialize';
+import { codeBody, replaceCode } from '../core/markdown/fence';
 import { childEnd, foldEnd } from './fold';
 import { parseImage } from './images';
 import type { Context } from '../contract';
 
 export interface Point { index: number; offset: number }
-export interface EditorSelection { start: Point; end: Point; backward?: boolean }
+export interface EditorSelection { start: Point; end: Point; backward?: boolean; whole?: boolean }
 export type KeyAction = 'indent' | 'outdent' | 'enter' | 'backspace' | 'bullet' | 'cycle' | 'done' |
   'promote' | 'up' | 'down' | 'previous' | 'next' | 'date' | 'time' | 'esc' | 'delete' | 'undo' | 'redo' |
   'h1' | 'h2' | 'h3' | 'p' | 'bold' | 'italic' | 'underline' | 'strike' | 'highlight' | 'clear' |
@@ -152,6 +153,7 @@ function indentRows(rows: Row[], selection: EditorSelection, direction: number):
     const prior = rows[index - 1];
     const cap = prior?.type === 'line' && (prior.text || prior.kind !== 'p') ? prior.depth + 1 : 0;
     const delta = direction < 0 ? -Math.min(1, row.depth) : Math.max(0, Math.min(1, cap - row.depth));
+    if (delta && row.kind === 'n') row.number = 1;
     for (; index < end; index++) {
       const child = rows[index];
       if (child.type === 'line') child.depth += delta;
@@ -177,10 +179,12 @@ function moveRows(doc: DocumentModel, selection: EditorSelection, direction: num
   const block = rows.slice(first, end);
   const adjacent = rows.slice(sibling, siblingEnd);
   const at = Math.min(first, sibling);
+  const prior = rows[at];
   const endings = rows.slice(at, Math.max(end, siblingEnd)).map(item => item.eol);
   const ordered = direction < 0 ? [...block, ...adjacent] : [...adjacent, ...block];
   ordered.forEach((item, index) => { item.eol = endings[index]; });
   rows.splice(at, ordered.length, ...ordered);
+  preserveListStart(prior,rows[at]);
   const offset = direction * adjacent.length;
   if (samePoint(selection.start, selection.end)) return caret(first + offset, selection.start.offset);
   if (selection.end.index > last) {
@@ -192,26 +196,69 @@ function moveRows(doc: DocumentModel, selection: EditorSelection, direction: num
     end: { ...selection.end, index: selection.end.index + offset }, backward: selection.backward };
 }
 
+export function preserveListStart(prior: Row, current: Row) {
+  if (prior.type === 'line' && prior.kind === 'n' && current.type === 'line' && current.kind === 'n' &&
+      prior.depth === current.depth) current.number = prior.number;
+}
+
+// Only visit the list containing the structural edit. A shallower row closes all child counters.
+export function renumber(rows: Row[], index: number): void {
+  const list = (row?: Row): row is EditableRow => row?.type === 'line' && (row.kind === 'n' || row.kind === 'b');
+  if (!list(rows[index])) return;
+  while (list(rows[index-1])) index--;
+  const counters = new Map<number,number>();
+  for (; index < rows.length; index++) {
+    const row = rows[index];
+    if (!list(row)) break;
+    for (const depth of counters.keys()) if (depth > row.depth) counters.delete(depth);
+    if (row.kind === 'b') counters.delete(row.depth);
+    else {
+      row.number = counters.get(row.depth) ?? row.number;
+      counters.set(row.depth,row.number+1);
+    }
+  }
+}
+
 export function removeSelection(doc: DocumentModel, selection: EditorSelection): Point | null {
   const { start, end } = selection;
   const first = doc.rows[start.index];
   const last = doc.rows[end.index];
-  if (!editable(first) || !editable(last)) return null;
-  if (samePoint(start, end)) return start;
-  const affected = doc.rows.slice(start.index, end.index + 1);
-  if (affected.some(row => !editable(row)) || (first !== last && first.link && last.link)) return null;
-  first.text = serializeInline([
-    ...styledChars(first.text).slice(0, start.offset),
-    ...styledChars(last.text).slice(end.offset),
-  ]);
-  if (!first.link && first !== last && last.link) {
-    first.link = last.link;
-    first.mark = last.mark;
-    if (first.kind !== 'n') first.kind = 'b';
+  if (!first || !last) return null;
+  if (selection.whole) {
+    doc.rows.splice(0,doc.rows.length,makeRow());
+    return {index:0,offset:0};
   }
-  first.eol = last.eol;
-  doc.rows.splice(start.index + 1, end.index - start.index);
-  return start;
+  if (samePoint(start, end)) return editable(first) ? start : null;
+  // A range can start or finish inside the editable code body. Keep unselected
+  // code inside its original fences, separate from the paragraph receiving input.
+  const left = codeBody(first), right = codeBody(last);
+  const before: Row[] = [], after: Row[] = [];
+  if (first.type === 'raw' && left && start.offset > 0) {
+    replaceCode(first,left,start.offset,left.text.length,'');
+    before.push(first);
+  }
+  if (last.type === 'raw' && right && end.offset < right.text.length) {
+    replaceCode(last,right,0,end.offset,'');
+    after.push(last);
+  }
+  const head = editable(first) ? styledChars(first.text).slice(0,start.offset) : [];
+  const tail = editable(last) ? styledChars(last.text).slice(end.offset) : [];
+  const joined = editable(first) && (first === last || start.offset) ? first :
+    editable(last) && tail.length ? last : makeRow();
+  joined.text = serializeInline([
+    ...head,
+    ...tail,
+  ]);
+  if (!joined.link && editable(last) && last.link && (tail.length || !end.offset)) {
+    joined.link = last.link;
+    joined.mark = last.mark;
+    if (joined.kind !== 'n') joined.kind = 'b';
+  }
+  joined.eol = after.length ? doc.eol : last.eol;
+  doc.rows.splice(start.index,end.index-start.index+1,...before,joined,...after);
+  const index = start.index + before.length;
+  if (first !== last) renumber(doc.rows,index);
+  return {index,offset:head.length};
 }
 
 export function insertMathBlock(doc: DocumentModel, selection: EditorSelection): EditorSelection | null {
@@ -238,26 +285,51 @@ function enter(doc: DocumentModel, selection: EditorSelection, folded: ReadonlyS
   const length = visibleLength(row);
   const children = childEnd(doc.rows, index);
   const child = doc.rows[index + 1];
+  if (row.kind === 'quote' && !folded.has(row.id)) {
+    for (let i=index; i>=0; i--) {
+      const parent = doc.rows[i];
+      if (parent.type !== 'line' || parent.kind !== 'quote' || (i < index && parent.quoteGap)) break;
+      if (!parent.callout) continue;
+      if (!row.text && !row.callout && i < index-1) {
+        row.kind = 'p';
+        return caret(index);
+      }
+      if (!row.text && !row.callout) break;
+      const next = makeRow({kind:'quote',text:sliceInline(row.text,offset)},row.eol);
+      next.quoteGap = row.quoteGap;
+      row.quoteGap = undefined;
+      row.eol ||= doc.eol;
+      row.text = sliceInline(row.text,0,offset);
+      doc.rows.splice(index+1,0,next);
+      return caret(index+1);
+    }
+  }
   if (offset === length && children > index + 1 && !folded.has(row.id) && child.type === 'line') {
     const kind = child.kind === 'n' || child.kind === 'b' ? child.kind : 'p';
-    doc.rows.splice(index + 1, 0, makeRow({ depth: child.depth, kind, number: child.number }, row.eol || doc.eol));
+    const mark = row.mark === ' ' || row.mark === 'x' ? ' ' : '';
+    doc.rows.splice(index + 1, 0, makeRow({ depth: child.depth, kind, number: child.number, mark }, row.eol || doc.eol));
     return caret(index + 1);
   }
   if (children === index + 1 && !row.text.trim() && !row.link && (row.kind === 'b' || row.kind === 'n')) {
-    if (row.depth) indentRows(doc.rows, caret(index), -1);
+    if (row.mark === ' ' || row.mark === 'x') {
+      row.depth = 0;
+      row.kind = 'p';
+    } else if (row.depth) indentRows(doc.rows, caret(index), -1);
     else row.kind = 'p';
     row.mark = '';
     return caret(index);
   }
   if (!offset && length) {
-    doc.rows.splice(index, 0, makeRow({}, row.eol || doc.eol));
+    const blank = row.kind === 'n' ? {kind:row.kind,depth:row.depth,number:row.number} : {};
+    doc.rows.splice(index, 0, makeRow(blank, row.eol || doc.eol));
     return caret(index);
   }
   const target = folded.has(row.id) ? foldEnd(doc.rows, index) : index + 1;
   // A plain line after a folded heading would still belong to it, so continue with a sibling heading.
   const sibling = row.kind.startsWith('h') && target > index + 1;
   const kind = row.kind === 'n' || row.kind === 'b' || sibling ? row.kind : 'p';
-  const next = makeRow({ depth: row.depth, kind, number: row.number + 1, text: sliceInline(row.text, offset) }, row.eol);
+  const task = offset === length && (row.mark === ' ' || row.mark === 'x');
+  const next = makeRow({ depth: row.depth, kind, mark: task ? ' ' : '', number: row.number + 1, text: sliceInline(row.text, offset) }, row.eol);
   row.text = sliceInline(row.text, 0, offset);
   const last = doc.rows[target - 1];
   if (!last.eol) { next.eol = ''; last.eol = doc.eol; }
@@ -276,6 +348,16 @@ function merge(doc: DocumentModel, first: number, second: number, selection: Edi
 
 export function runStructural(action: KeyAction, doc: DocumentModel, selection: EditorSelection,
   folded: ReadonlySet<number> = new Set()): EditorSelection {
+  if ((action === 'delete' || action === 'backspace') && (selection.whole || !samePoint(selection.start,selection.end))) {
+    const point = removeSelection(doc,selection);
+    return point ? caret(point.index,point.offset) : selection;
+  }
+  const result = structural(action,doc,selection,folded);
+  if (['enter','indent','outdent','up','down','backspace','delete'].includes(action)) renumber(doc.rows,result.start.index);
+  return result;
+}
+
+function structural(action: KeyAction, doc: DocumentModel, selection: EditorSelection, folded: ReadonlySet<number>): EditorSelection {
   const { index, offset } = selection.start;
   const line = doc.rows[index];
   if (!editable(line)) return selection;
@@ -286,10 +368,6 @@ export function runStructural(action: KeyAction, doc: DocumentModel, selection: 
     case 'enter': return enter(doc, selection, folded);
     case 'backspace': case 'delete': {
       const forward = action === 'delete';
-      if (!samePoint(selection.start, selection.end)) {
-        const point = removeSelection(doc, selection);
-        return point ? caret(point.index, point.offset) : selection;
-      }
       if (forward) return offset === visibleLength(line) ? merge(doc, index, index + 1, selection) : selection;
       if (offset) return selection;
       if (line.kind === 'p' && !line.depth && !line.mark && index > 0) {

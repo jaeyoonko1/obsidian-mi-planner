@@ -207,7 +207,7 @@ for (const key of paletteKeys) {
       await p.locator('.modal button[type=submit]').click();
       await nav(p).locator('[data-node="MI/노트/검색 시험.md"]').click({button:'right'});
       await p.getByRole('menuitem',{name:'수정',exact:true}).click();
-      const source = main(p).getByLabel('HTML 원본');
+      const source = main(p).getByLabel('HTML 원문');
       await source.fill('편집 초안');
       await exercise(source);
       await expect(source).toHaveValue('편집 초안');
