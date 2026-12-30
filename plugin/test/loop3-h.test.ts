@@ -21,7 +21,8 @@ test('H1 keeps journal Markdown together with a single day link', () => {
 
 test('H1 scopes work and separates untouched tasks from progress', () => {
   const mine = weekReport(date,people,new Map(),new Map(),'나');
-  assert.doesNotMatch(mine,/수연|1002|1003/);
+  assert.doesNotMatch(mine,/수연|1002/);
+  assert.match(mine,/1003.*미지정/);
   const all = weekReport(date,people,new Map());
   assert.match(all,/## 할 일\n[^#]*1001.*나/);
   assert.match(all,/1003.*미지정/);

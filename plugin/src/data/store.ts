@@ -22,13 +22,22 @@ function historyPaths(entry: HistoryEntry): string[] {
 
 const journalFile = /^MI\/일지\/\d{4}\/\d{4}-(\d\d)-(\d\d)\.md$/;
 
+const properties = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+// Writing in a note or a journal day. Undo elsewhere must not take it away unseen.
+function writing(entry: HistoryEntry): boolean {
+  return !entry.listAction && !entry.moves?.length && !!entry.changes.length && entry.changes.every(({path,before,after}) =>
+    /^MI\/(?:노트|일지)\/.*\.md$/.test(path) && before !== null && after !== null &&
+    before.replace(properties,'') !== after.replace(properties,''));
+}
+
 function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistoryScope): number {
   if (path === undefined) return stack.length - 1;
   const later = new Set<string>();
   const folders = new Set<string>();
   for (let i = stack.length - 1; i >= 0; i--) {
     const paths = historyPaths(stack[i]);
-    if (typeof path === 'string' ? paths.includes(path) : stack[i].listAction) {
+    if (typeof path === 'string' ? paths.includes(path) : 'list' in path ? stack[i].listAction :
+      !writing(stack[i]) || paths.every(target => path.open.includes(target))) {
       if (backwards && typeof path === 'string' && stack[i].changes.some(change =>
         change.path !== path && change.before === null && journalFile.test(change.path))) return -1;
       // A later edit may have restored identical bytes or moved a containing folder.

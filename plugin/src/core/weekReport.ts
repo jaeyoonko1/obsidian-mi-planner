@@ -41,13 +41,14 @@ export function weekReport(date:string, issues:Iterable<Issue>, journals:Readonl
   const linked = new Set(days.flatMap(({tasks})=>[...tasks.values()].map(task=>task.id).filter(Boolean)));
   for (const issue of issues) {
     const { id, title, planned, due, status, step } = issue;
-    if (me && issue.assignee !== me) { excluded.add(id); continue; }
+    // An issue made in the journal has no assignee. It is the writer's until someone else gets it.
+    if (me && issue.assignee && issue.assignee !== me) { excluded.add(id); continue; }
     const timestamp = issue.updated || issue.created || '';
     const at = Date.parse(timestamp);
     // The file format has no separate completion timestamp.
     const touched = Number.isFinite(at) && thisWeek(todayInSeoul(at));
     const product = products.get(step) ?? '';
-    const text = title + ' [[' + id + ']]' + (me ? '' : ' · ' + (issue.assignee || '담당 미지정'));
+    const text = title + ' [[' + id + ']]' + (me && issue.assignee ? '' : ' · ' + (issue.assignee || '담당 미지정'));
     if (status === 'done') {
       if (!touched && !(linked.has(id) && !timestamp)) continue;
       append(done,product,text);
@@ -55,7 +56,7 @@ export function weekReport(date:string, issues:Iterable<Issue>, journals:Readonl
     }
     const details = text + ' · ' + ISSUE_STATUS_LABELS[status] + ' · 납기 ' + (due || '미정');
     if (touched || thisWeek(planned) || linked.has(id) || status === 'hold' && thisWeek(due)) {
-      append(status === 'hold' ? blocked : status === 'doing' || touched ? open : todo,product,details);
+      append(status === 'hold' ? blocked : status === 'doing' ? open : todo,product,details);
     }
     if (nextWeek(planned) || nextWeek(due)) {
       append(next,product,details + (planned ? ' · 할 날 ' + planned : ''));

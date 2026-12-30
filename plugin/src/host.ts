@@ -885,8 +885,8 @@ export class NativeHost {
         },
         apply: (moves, writes) => record(data.tree!.apply(moves,writes), '노트 트리 편집') },
       commit: (label,writes,detail) => record(data.commit(label,writes,detail),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
-      undo: path => { dismissUndo(this.context); return this.track(data.undo(path)); },
-      redo: path => { dismissUndo(this.context); return this.track(data.redo(path)); },
+      undo: path => { dismissUndo(this.context); return this.track(data.undo(path ?? {open:this.openPaths()})); },
+      redo: path => { dismissUndo(this.context); return this.track(data.redo(path ?? {open:this.openPaths()})); },
     };
     Object.assign(this.context, actions(this.context));
     if (data.drafts) {
@@ -937,6 +937,19 @@ export class NativeHost {
   }
 
   welcome?: HTMLElement;
+
+  // Files whose text the user can see now.
+  private openPaths(): string[] {
+    const paths: string[] = [];
+    this.app.workspace.iterateAllLeaves(leaf => {
+      const view = leaf.view;
+      if (!view.containerEl.getClientRects().length) return;
+      if (view instanceof FileView && view.file) paths.push(view.file.path);
+      for (const day of view.containerEl.querySelectorAll<HTMLElement>('.mi-jr:not(.mi-ghost) .jr-day[data-day]'))
+        if (day.getClientRects().length) paths.push(journalPath(day.dataset.day!));
+    });
+    return paths;
+  }
 
   rememberJournal(mount: Mount, ref: string): void {
     const active = this.mainLeaf()?.view;
@@ -1341,9 +1354,23 @@ export class NativeHost {
     }
     this.closePeek(false);
     const scrim = container.createDiv({ cls: 'mi-peek-scrim' });
+    // Tab goes round inside the panel. Beyond it lies the page's selection, which typing would replace.
+    const edge = () => scrim.createSpan({ attr: { tabindex: '0', 'aria-hidden': 'true' } });
     const mount = new Mount('inspector', this, scrim);
     const panel = mount.attach();
     panel.addClass('mi-peek');
+    const before = edge();
+    scrim.prepend(before);
+    edge().addEventListener('focus', () => panel.focus({ preventScroll: true }));
+    before.addEventListener('focus', () => {
+      const fields = Array.from(panel.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex], [contenteditable=true]'));
+      const last = fields.reverse().find(field => {
+        if (field.tabIndex < 0) return false;
+        field.focus();
+        return field.ownerDocument.activeElement === field;
+      });
+      if (!last) panel.focus({ preventScroll: true });
+    });
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'MI 상세');
     const close = panel.createEl('button', { cls: 'mi-peek-close', attr: { type: 'button', 'aria-label': '닫기' } });

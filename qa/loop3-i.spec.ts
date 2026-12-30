@@ -1,5 +1,7 @@
-import { desktop, main, nav } from './auroraHarness';
-import { expect, test } from './harness';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { desktop, main, nav, note, openNote } from './auroraHarness';
+import { expect, journal, openJournal, test } from './harness';
 
 test('I3, I5, I6 · board counts, names and undo announcement', async ({},info)=>{
   await desktop(info,async p=>{
@@ -70,5 +72,60 @@ test('I11 · creating a task changes the action to opening it',async({},info)=>{
     await p.keyboard.press('Control+Shift+Enter');
     await expect(p.locator('.mi-undo-toast:visible')).toContainText('만들었어요');
     await expect(main(p).locator('[data-cmd=promote]:visible').first()).toHaveAttribute('aria-label','할 일 열기');
+  });
+});
+
+test('undo on the board never takes back writing in a note that is not on screen', async ({},info)=>{
+  await desktop(info,async (p,vault)=>{
+    await openNote(p);
+    await main(p).locator('.mi-note .le .le-t').last().click();
+    await p.keyboard.press('End');
+    await p.keyboard.insertText(' 회의 기록');
+    const disk = () => readFile(join(vault,note),'utf8');
+    await expect.poll(disk).toContain('회의 기록');
+    for (const screen of ['issues','kanban','structure']) {
+      await nav(p).locator('[data-nav='+screen+']').click();
+      await expect(main(p).locator('.mi-kanban,.mi-structure,.mi-issues-scroll').first()).toBeVisible();
+      await p.keyboard.press('Control+z');
+      await p.waitForTimeout(500);
+      expect(await disk()).toContain('회의 기록');
+    }
+  });
+});
+
+test('the selected day is the widest one in the week at laptop widths', async ({},info)=>{
+  await desktop(info,async p=>{
+    await openJournal(p,'week');
+    for (const width of [1366,1440,1536,1920]) {
+      await p.setViewportSize({width,height:900});
+      const widths = () => journal(p).locator('.jr-days:not(.mi-ghost) .jr-day:visible').evaluateAll(days=>days.map(day=>
+        ({on:day.classList.contains('selected'),w:day.getBoundingClientRect().width})));
+      await expect.poll(async()=>{const all=await widths();return all.find(day=>day.on)!.w>=Math.max(...all.map(day=>day.w)) && Math.min(...all.map(day=>day.w))>=139;}).toBe(true);
+    }
+  });
+});
+
+test('Tab stays in the detail panel, so typing never replaces the selected journal line', async ({},info)=>{
+  await desktop(info,async p=>{
+    await openJournal(p,'day');
+    await journal(p).locator('.jr-sheet:not(.mi-ghost) .jr-day.selected .le:visible').first().click();
+    await p.keyboard.press('End');
+    await p.keyboard.press('Shift+Home');
+    await p.keyboard.press('Control+k');
+    await p.keyboard.insertText('T-0501');
+    await p.waitForTimeout(400);
+    await p.keyboard.press('Enter');
+    const peek = p.locator('.mi-peek');
+    await expect(peek).toBeVisible();
+    const seen = new Set<string>();
+    for (const key of ['Shift+Tab','Tab']) for (let i=0;i<45;i++) {
+      await p.keyboard.press(key);
+      const [inside,name] = await p.evaluate(()=>[!!document.activeElement?.closest('.mi-peek'),document.activeElement?.outerHTML.slice(0,120) ?? '']);
+      expect(inside,key+' '+i+' '+name).toBe(true);
+      seen.add(String(name));
+    }
+    expect(seen.size).toBeGreaterThan(8);
+    await p.keyboard.press('Escape');
+    await expect(peek).toHaveCount(0);
   });
 });

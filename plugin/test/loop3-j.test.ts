@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { formatLength, parseLength } from '../src/office/ui/length';
 import { shortcutHelp } from '../src/ui/shortcutHelp';
 
@@ -17,4 +18,13 @@ test('J9 · cm in the ribbon, pixels in the deck', () => {
 
 test('J4 · help distinguishes leaving text edit from reverting it', () => {
   assert.ok(shortcutHelp['PPT 편집기'].some(row => /Esc.*편집 종료.*Ctrl\+Z.*되돌/.test(row)));
+});
+
+test('every pixel token is defined in the shared tokens or in the file that uses it', () => {
+  const shared = readFileSync('styles/tokens.css','utf8');
+  const missing = readdirSync('styles').filter(name=>name.endsWith('.css')).flatMap(name=>{
+    const css = readFileSync('styles/'+name,'utf8');
+    return [...css.matchAll(/var\((--mi-px-[\w-]+)\)/g)].map(match=>match[1]).filter(token=>!(shared+css).includes(token+':')).map(token=>name+' '+token);
+  });
+  assert.deepEqual([...new Set(missing)],[]);
 });

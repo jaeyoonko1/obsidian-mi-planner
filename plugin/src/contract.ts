@@ -14,7 +14,7 @@ export interface Plan { id:string; path:string; productId:string; productName:st
 export interface Step { [key:string]:string; id:string; code:string; name:string; kind:string; stage:string; owner:string; next_lot:string; tool_group:string; method:string; tool:string; ppid:string; note:string }
 export interface Level { key:string; name:string; icon:string; color:string; rank:number }
 export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
-export type HistoryScope = string | { list: true };
+export type HistoryScope = string | { list: true } | { open: string[] };
 export interface HistoryDetail { listAction?: string; otherTitles?: number }
 export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
 export type Write = {path:string; text:string; expected:string|null; iconKey?:string} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}

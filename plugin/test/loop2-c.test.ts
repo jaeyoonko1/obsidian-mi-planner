@@ -22,10 +22,12 @@ test('weekly report includes Sunday, linked tasks once, completed, blocked and n
     issue('1005','todo',{planned:'2027-01-10'}),
     issue('1006','done',{updated:'2027-01-03T15:00:00Z'}),
   ], new Map([['2027-01-03','- [x] 중복 [[T-1001]]\n- [x] 개별 작업\n일요일 기록\n']]), new Map([['a','제품 A'],['b','제품 B']]));
-  const [,done,open,,blocked,next,log] = report.split(/^## /m);
+  const [,done,open,todo,blocked,next,log] = report.split(/^## /m);
   assert.match(done,/\[\[T-1001\]\]/);
   assert.doesNotMatch(done,/개별 작업/);
-  assert.match(open,/### 제품 A[\s\S]*진행.*2027-01-04[\s\S]*### 제품 B/);
+  assert.match(open,/T-1002.*진행.*2027-01-04/);
+  assert.doesNotMatch(open,/T-1004/);
+  assert.match(todo,/T-1004.*할 일/);
   assert.match(blocked,/T-1003/);
   assert.doesNotMatch(blocked,/###/);
   assert.match(next,/T-1002[\s\S]*T-1005/);

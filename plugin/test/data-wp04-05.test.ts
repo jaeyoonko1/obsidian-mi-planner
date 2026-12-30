@@ -1335,6 +1335,26 @@ test('title synchronization offers one guarded undo and a redo for all affected 
   assert.equal(await data.read(journalPath),'수정');
 });
 
+test('undo on another screen leaves writing in an unseen note alone', async t => {
+  const f = fixture();
+  t.after(f.close);
+  const data = await createWorkspaceData(f.app,f.plugin,yaml);
+  await data.commit('노트',[{path:notePath,expected:null,text:'---\n{}\n---\n첫 줄'}]);
+  await data.commit('수정',[{path:issuePath,expected:null,text:'이전'}]);
+  await data.commit('수정',[{path:issuePath,expected:'이전',text:'이후'}]);
+  const written = '---\n{}\n---\n첫 줄\n회의 기록';
+  await data.commit('노트 편집',[{path:notePath,expected:'---\n{}\n---\n첫 줄',text:written}]);
+  await data.undo({open:[]});
+  assert.equal(await data.read(issuePath),'이전');
+  assert.equal(await data.read(notePath),written);
+  await data.redo({open:[]});
+  assert.equal(await data.read(issuePath),'이후');
+  await data.undo({open:[notePath]});
+  assert.equal(await data.read(issuePath),'이전');
+  await data.undo({open:[notePath]});
+  assert.equal(await data.read(notePath),'---\n{}\n---\n첫 줄');
+});
+
 test('list history never consumes offscreen typing, skips unrelated edits and binds redo to its entry', async t => {
   const f = fixture();
   t.after(f.close);
