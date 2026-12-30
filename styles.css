@@ -447,9 +447,12 @@ body:not(.is-focused) .mi-root {
     transition: opacity 200ms var(--mi-ease), transform 250ms var(--mi-ease);
   }
   body .mi-root:has(> .mi-native-inspector) > .toast {
-    position: absolute;
+    position: fixed;
+    /* Keep centering independent of the popover's animated transform. */
+    translate: calc(-1 * var(--mi-pct-50)) 0;
+    transform: none;
     inline-size: max-content;
-    max-inline-size: calc(var(--mi-pct-100) - 2 * var(--mi-px-8));
+    max-inline-size: calc(min(var(--mi-pct-100), var(--mi-px-300)) - 2 * var(--mi-px-8));
   }
   body .mi-root:has(> .mi-native-inspector) > .toast > span {
     min-inline-size: 0;
@@ -607,6 +610,13 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 .mi-root .ir button.tt {border:0; background:none; box-shadow:none; color:inherit; text-align:left; font:inherit; height:var(--mi-h-tag)}
 .mi-root .ir.done button.tt {color:var(--mi-meta-fg)}
 .mi-root #tl2 {border-top:var(--mi-px-1) solid var(--mi-line)}
+/* Leave all titles searchable and printable while skipping distant row layout. */
+@media screen {
+  .mi-root #tl2.mi-long-list .ir:not(:has([data-inline-editor])) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: var(--mi-row);
+  }
+}
 .mi-root .mi-virtual-space {height:calc(var(--mi-virtual-rows) * var(--mi-row))}
 .mi-root .mi-task-preview {white-space:pre-line; pointer-events:none; overflow-wrap:anywhere}
 .mi-root .wk > .pane {border-left:var(--mi-px-1) solid var(--mi-line)}
@@ -689,11 +699,35 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 .mi-root .mi-note [data-note-title] { flex: 1; margin: 0; }
 .mi-root .mi-editor [hidden] { display: none; }
 .mi-root .mi-editor .le { font: inherit; }
+/* A spanning day can fill the grid's bottom padding. Keep the scroll
+   allowance inside the editable column, away from adjacent day previews. */
+.mi-root .mi-jr :is(.jr-day.selected,.mi-month-edit) .jr-editor .mi-editor .le {
+  padding-block-end: calc(2 * var(--jr-text-line, 1lh));
+}
+textarea.mi-first-input {
+  position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
+  width: var(--mi-px-1); height: var(--mi-px-1);
+}
+textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var(--layer-modal); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);
   color: var(--mi-check-ink);
 }
 .mi-root .mi-editor .mbox.done svg.i { stroke-width: var(--mi-px-3); }
+.mi-root .mi-editor :is(.le,.note-table,.note-table-cell,.note-excel-field,[data-excel-slot],.note-excel-grid td):focus {
+  outline: none !important;
+}
+.mi-root .mi-editor .note-table-cellbox[data-editing] .note-table-cell:focus,
+.mi-root .mi-editor .note-excel-field:focus { box-shadow: none; }
+.mi-root .mi-editor .k-quote .le-t {
+  border-inline-start: var(--mi-px-2) solid var(--mi-muted);
+  padding-inline-start: var(--mi-pad);
+}
+.mi-root .mi-editor .le-l > hr { flex: 1; border-top: var(--mi-px-1) solid var(--mi-line); }
+.mi-root .mi-editor .le-m:has(> .bul, > .lnum) { cursor: grab; touch-action: none; }
+.mi-root .mi-editor .le-m:has(> .bul, > .lnum):active { cursor: grabbing; }
+.mi-root .mi-editor [data-line-drop="before"] { box-shadow: inset 0 var(--mi-px-2) var(--mi-link-fg); }
+.mi-root .mi-editor [data-line-drop="after"] { box-shadow: inset 0 calc(-1 * var(--mi-px-2)) var(--mi-link-fg); }
 .mi-root .mi-editor .le-f:focus-visible { opacity: 1; }
 .mi-root .mi-editor .le-f { transform: rotate(90deg); }
 .mi-root .mi-editor .le-f.closed { transform: none; }
@@ -720,7 +754,7 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 .mi-root .mi-editor .le-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-6); padding: var(--mi-px-8) var(--mi-pad); background: var(--mi-bg-input); }
 .mi-root .mi-editor .le-conflict span { color: var(--mi-error-fg); margin-inline-end: var(--mi-px-4); }
 .mi-root .mi-editor .le-compare { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--mi-px-8); padding: var(--mi-px-8) var(--mi-pad); }
-.mi-root .mi-editor .le-compare section { min-width: 0; border: var(--mi-px-1) solid var(--mi-line); padding: var(--mi-px-8); }
+.mi-root .mi-editor .le-compare section { min-width: 0; max-height: var(--mi-px-300); overflow: auto; border: var(--mi-px-1) solid var(--mi-line); padding: var(--mi-px-8); }
 .mi-root .mi-editor :is(.le-compare,.blkbox) pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mi-root .mi-editor .blkbox { min-width: 0; }
 .mi-root .mi-editor .blkbox .blkcap { width: var(--mi-pct-100); border-width: 0 0 var(--mi-px-1); text-align: start; }
@@ -1770,6 +1804,12 @@ body .mi-root.mi-palette-panel {
 .mi-root .pal .pi.on .dot { background:currentColor; }
 .mi-root .pal .empty { margin:0; padding:calc(var(--jr-u) * 14) calc(var(--jr-u) * 12) calc(var(--jr-u) * 18); color:var(--mi-muted); }
 
+.mi-root .le .le-l.mi-palette-hit,
+.mi-root .le.mi-palette-hit {
+  background-color: var(--mi-sel, var(--background-modifier-hover));
+  transition: none;
+}
+
 .mi-host-content > .mi-root:has(> #host > .view > .mi-html) { padding-bottom: 0; }
 .mi-root .mi-html {
   display: flex; flex: 1; flex-direction: column;
@@ -2240,7 +2280,13 @@ body .mi-root.mi-palette-panel {
   color: var(--mi-meta-fg);
 }
 
-.mi-root .mi-issues tbody tr.sel {
+.mi-root :is(.mi-issues tbody tr, .kb-card, .str, .ir)[data-new-issue] {
+  background-color: var(--mi-sel);
+  transition: none;
+}
+
+.mi-root .mi-issues tbody tr.sel,
+.mi-root .mi-issues tbody tr[aria-current=true] {
   background: var(--mi-sel);
 }
 
@@ -2255,6 +2301,12 @@ body .mi-root.mi-palette-panel {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Let the comparison and its buttons extend below the edited row. */
+.mi-root .mi-issues tbody td:has(> [data-inline-editor]),
+.mi-root .mi-issues tbody td > [data-inline-editor] {
+  overflow: visible;
 }
 
 .mi-root .mi-issues button:is([data-issue-sort], .mi-issues-key) {
@@ -2541,8 +2593,9 @@ body .mi-root.mi-palette-panel {
 }
 .mi-root .mi-jr .jr-list-head { flex: none; height: var(--jr-header); }
 .mi-root .mi-jr .jr-list { flex: 1; min-height: 0; overflow: auto; }
+.mi-root .mi-jr.jr-overlay .jr-body { flex-direction: column-reverse; }
 .mi-root .mi-jr.jr-overlay .jr-pane {
-  position: absolute; inset: 0 auto 0 0; z-index: 5; max-width: 100%; box-shadow: var(--mi-shadow);
+  flex: 0 0 40%; min-height: 0; width: 100%; border-right: none; border-top: var(--mi-px-1) solid var(--mi-line);
 }
 .mi-root .mi-jr .jr-main {
   position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column;
@@ -2650,7 +2703,8 @@ body .mi-root.mi-palette-panel {
   .mi-root .mi-jr [data-layout=week] .jr-day { padding-left: calc(var(--jr-u) * 10); }
 }
 @container jr-main (width < calc(720em / 14)) {
-  .mi-root .mi-jr .jr-days[data-layout=day] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  /* An auto track can shrink to the selected day's zero minimum when past days fill the viewport. */
+  .mi-root .mi-jr .jr-days[data-layout=day] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: max-content; }
   .mi-root .mi-jr [data-layout=day] .jr-day.selected { grid-row: 1; min-height: 0; margin-bottom: calc(var(--jr-u) * 28); }
   .mi-root .mi-jr [data-layout=day] .jr-day:not(.selected) { grid-column: 1; grid-row: calc(var(--jr-row) + 1); }
   .mi-root .mi-jr [data-layout=day] .jr-day.first-past { border-top: 1px solid var(--mi-line); padding-top: calc(var(--jr-u) * 24); }
@@ -2789,7 +2843,8 @@ body .mi-root.mi-palette-panel {
   overscroll-behavior: contain;
 }
 .mi-root .kb-card {
-  cursor: default;
+  user-select: none;
+  cursor: grab;
   height: var(--mi-kb-height);
   border-bottom: var(--mi-px-6) solid var(--mi-bg-side);
   border-radius: var(--mi-r-surface);
@@ -2931,7 +2986,7 @@ body .mi-root.mi-palette-panel {
 .mi-root .mog {
   position: relative;
   display: grid;
-  height: 100%;
+  min-height: 100%;
   padding: 0 var(--mi-month-inset) var(--mi-month-inset);
   font-size: calc(var(--jr-u) * 13);
   line-height: 1.5;
@@ -3313,13 +3368,15 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 @media (min-width: 2400px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 340px; } }
 @media (min-width: 3300px) { .workspace-split.mod-left-split:not(.is-sidedock-collapsed):has([data-type="mi-nav"]) { min-width: 440px; } }
 
-/* Every transparent accessory was its own compositing effect. A clear ink costs no layer in a long list. */
-.mi-root #side #lbody .mi-tree-line :is(.mi-tree-add, .tr[aria-expanded] .tw) {
+/* Keep the add button's ink stable when interaction.css reveals it by opacity. */
+.mi-root #side .mi-tree-add { color: var(--mi-muted); }
+/* Clear ink avoids a compositing layer for each disclosure arrow in a long list. */
+.mi-root #side #lbody .mi-tree-line .tr[aria-expanded] .tw {
   opacity: 1;
   color: transparent;
   transition: none;
 }
-.mi-root #side #lbody .mi-tree-line:is(:hover, :focus-within) :is(.mi-tree-add, .tr[aria-expanded] .tw) { color: var(--mi-muted); }
+.mi-root #side #lbody .mi-tree-line:is(:hover, :focus-within) .tr[aria-expanded] .tw { color: var(--mi-muted); }
 
 /* ---------------------------------------------------------------- layout */
 
@@ -5142,15 +5199,16 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 .mi-root .mi-plan .gr {overflow-anchor:none}
 .mi-root .mi-plan .gr .grh,
 .mi-root .mi-plan .gr .grr {
-  min-width:calc(var(--mi-px-6) + var(--mi-px-80) * 2 + var(--mi-px-110) + var(--mi-px-88) + var(--mi-px-92) + var(--mi-px-140) + var(--mi-px-54) + var(--mi-px-86) + var(--mi-px-40));
+  min-width:calc(var(--mi-px-6) + var(--mi-px-80) * 2 + var(--mi-px-110) + var(--mi-px-88) + var(--mi-px-92) + var(--mi-px-140) + var(--mi-px-54) + var(--mi-px-86) + var(--mi-px-72));
   box-sizing:border-box;
 }
 @container (max-width:800px) {
   .mi-root .mi-plan .gr .grh, .mi-root .mi-plan .gr .grr {
-    min-width:calc(var(--mi-px-6) + var(--mi-px-72) + var(--mi-px-100) + var(--mi-px-30) + var(--mi-px-80) + var(--mi-px-128) + var(--mi-px-50) + var(--mi-px-84) + var(--mi-px-36));
+    min-width:calc(var(--mi-px-6) + var(--mi-px-72) + var(--mi-px-100) + var(--mi-px-30) + var(--mi-px-80) + var(--mi-px-128) + var(--mi-px-50) + var(--mi-px-84) + var(--mi-px-72));
   }
 }
 .mi-root .mi-plan .grr {contain:strict}
+.mi-root .mi-plan .grr .c-iss {padding-inline:var(--mi-px-4);gap:var(--mi-px-2)}
 .mi-root .mi-plan .grr .cell {contain:layout style paint}
 .mi-root .mi-plan-window::before,
 .mi-root .mi-plan-window::after {content:"";display:block;pointer-events:none}
@@ -6231,9 +6289,9 @@ body > .mi-root.mi-notices {
   max-width: 92vw;
   height: auto;
   max-height: 50vh;
-  overflow: auto;
-  padding: 3em;
-  margin-bottom: -3em;
+  overflow: visible;
+  padding: 0;
+  margin: 0;
   align-items: center;
   gap: calc(var(--jr-u) * 8);
   background: transparent;
@@ -6264,6 +6322,12 @@ body .mi-notices .notice button {
   box-shadow: none;
   text-decoration: none;
   white-space: nowrap;
+}
+
+.mi-root .eval-toast[role=status] {
+  position: fixed;
+  left: var(--mi-pct-50);
+  transform: translateX(-50%);
 }
 
 .status-bar .mi-root.mi-update[hidden] { display: none; }
@@ -6496,7 +6560,7 @@ body .mi-notices .notice button {
 .mi-root .legend{display:flex;gap:var(--mi-px-11);font-size:var(--mi-t-sm);color:var(--mi-muted);flex-wrap:wrap}
 .mi-root .legend span{display:inline-flex;align-items:center;gap:var(--mi-px-5)}.mi-root .legend i{width:var(--mi-px-8);height:var(--mi-px-8);border-radius:var(--mi-r-ctl);display:block}
 .mi-root .gr{flex:1;min-height:0;overflow:auto;border-top:var(--mi-px-1) solid var(--mi-line);outline:none}
-.mi-root .grh, .mi-root .grr{display:grid;grid-template-columns:var(--mi-px-80) minmax(var(--mi-px-110),1fr) var(--mi-px-88) var(--mi-px-92) var(--mi-px-80) var(--mi-px-140) var(--mi-px-54) var(--mi-px-86) var(--mi-px-40);min-width:max-content;padding-left:var(--mi-px-6)}
+.mi-root .grh, .mi-root .grr{display:grid;grid-template-columns:var(--mi-px-80) minmax(var(--mi-px-110),1fr) var(--mi-px-88) var(--mi-px-92) var(--mi-px-80) var(--mi-px-140) var(--mi-px-54) var(--mi-px-86) var(--mi-px-72);min-width:max-content;padding-left:var(--mi-px-6)}
 .mi-root .grh{position:sticky;top:0;z-index:2;background:var(--mi-bg);height:var(--mi-px-30);border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm);color:var(--mi-meta-fg);font-weight:var(--mi-w-medium)}
 .mi-root .grh>div, .mi-root .grr>div{display:flex;align-items:center;gap:var(--mi-px-6);padding:0 var(--mi-px-8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .mi-root .grr{height:var(--mi-srh);border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm)}
@@ -6583,7 +6647,7 @@ body .mi-notices .notice button {
 .mi-root .guide ol{margin:var(--mi-px-6) 0 0;padding-left:var(--mi-px-20)}.mi-root .guide li{margin:var(--mi-px-3) 0}.mi-root .guide h3{font-size:var(--mi-t-md);margin:0}
 .mi-root .side-tabs .ib.on{color:var(--mi-link-fg)}
 
-@container (max-width:800px){.mi-root .grh, .mi-root .grr{grid-template-columns:var(--mi-px-72) minmax(var(--mi-px-100),1fr) var(--mi-px-30) var(--mi-px-80) var(--mi-px-128) var(--mi-px-50) var(--mi-px-84) var(--mi-px-36)}.mi-root .c-tool{display:none!important}.mi-root .mtx{display:none}.mi-root .packmeta{display:none}}
+@container (max-width:800px){.mi-root .grh, .mi-root .grr{grid-template-columns:var(--mi-px-72) minmax(var(--mi-px-100),1fr) var(--mi-px-30) var(--mi-px-80) var(--mi-px-128) var(--mi-px-50) var(--mi-px-84) var(--mi-px-72)}.mi-root .c-tool{display:none!important}.mi-root .mtx{display:none}.mi-root .packmeta{display:none}}
 @container (max-width:920px){.mi-root .sth, .mi-root .str{grid-template-columns:minmax(0,1fr) var(--mi-px-50) var(--mi-px-96) var(--mi-px-116) var(--mi-px-54) var(--mi-px-72)}.mi-root .cpath{display:none!important}}
 @container (max-width:700px){.mi-root .sth, .mi-root .str{grid-template-columns:minmax(0,1fr) var(--mi-px-92) var(--mi-px-54) var(--mi-px-72)}.mi-root .cpath, .mi-root .clv, .mi-root .str>div:nth-child(6), .mi-root .sth>div:nth-child(5){display:none!important}}
 
