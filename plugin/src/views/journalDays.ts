@@ -236,7 +236,7 @@ export function mountJournalDays(options: {
     current = place;
     records.clear();
     const { view, date } = place;
-    if (view === 'month') return;
+    if (view === 'month') return false;
     host.dataset.layout = view;
     const { monday, sunday } = isoWeek(date);
     const weekends = ctx.data.state('calendarWeekends', true);
@@ -273,7 +273,9 @@ export function mountJournalDays(options: {
         (doc.activeElement === doc.body || host.closest('.mi-root')?.contains(doc.activeElement))) {
       selected.editor.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
       selected.bookmark();
+      return true;
     }
+    return false;
   }
 
   const off = ctx.data.subscribe(path => {

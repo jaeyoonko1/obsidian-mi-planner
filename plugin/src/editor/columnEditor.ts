@@ -77,6 +77,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   const session = new ColumnSession(ctx.data, path, original, message);
   const shape = () => rowsOf(session.frame.columns.separators);
   const active = () => session.frame.focus;
+  const shapeKey = () => JSON.stringify([session.frame.ids, session.frame.layout, session.frame.columns.separators]);
   const closed = () => abort.signal.aborted;
   const cells: Cell[] = [];
   let raw = false;
@@ -438,7 +439,14 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
           id: excel?.dataset.excelId,
           index: Array.from(cells[owner]?.node.querySelectorAll('td,th') ?? []).indexOf(selected),
         };
+        const before = shapeKey();
         if (!await session.refresh()) return;
+        if (!raw && !selected && before === shapeKey()) {
+          // Moving the cells would drop the caret of the pane that did not save.
+          for (const cell of cells) cell.refresh();
+          toc?.refresh();
+          return;
+        }
         session.frame.focus = Math.max(0, Math.min(owner, session.frame.ids.length - 1));
         await arrange();
         if (raw) setMode(true);

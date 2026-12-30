@@ -1,5 +1,12 @@
 # 작업 기록
 
+## 2026-12-31 · WP-74 · 0.8.12 자료 안전 긴급 수정
+
+- `editor/columnEditor.ts`: 다른 창이 저장한 글을 받을 때 단의 구성이 그대로면 칸을 다시 끼우지 않는다. 다시 끼우면 커서가 첫 줄로 갔다. `editor/selection.ts`의 `followRows`가 위에 줄이 늘거나 줄어도 커서를 제 줄에 둔다.
+- `core/markdown/serialize.ts`: 인용 안의 목록, 할 일, 번호, 제목, 겹친 인용 기호를 고친 뒤에도 그대로 쓴다. 원문에 역슬래시가 있던 줄은 유지한다.
+- `views/journal.ts`, `views/journalDays.ts`: 보기를 이어서 바꾸거나 날짜를 오가면 쓰던 줄로 돌아온다. `editor/LineEditor.ts`는 포커스 없이 커서만 남은 편집기로 들어온 글도 저장한다.
+- 시험: `plugin/test/loop1-b.test.ts`, `qa/loop2-a.spec.ts`.
+
 ## 2026-12-31 · WP-73 · 0.8.11 평가 1회차에서 나온 문제 수정
 
 - 묶음: A 자료 안전(`data/drafts.ts`, `views/issueConflict.ts`, `data/backup.ts`), B 노트 편집기(`editor/lineEditor/`의 `caret.ts`, `typing.ts`, `bulletDrag.ts`), C 일지와 포커스, D 이슈·칸반·구조·Plan(`views/filterEscape.ts`), E 찾기와 이동(`ui/shortcutHelp.ts`, `ui/noticeLayout.ts`), P 화면 전환.

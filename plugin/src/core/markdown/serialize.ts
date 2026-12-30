@@ -60,7 +60,10 @@ export function readDocument(text: string): DocumentModel {
 export function rowSource(row: Row): string {
   if (row.type === 'raw') return row.src;
   const current = buildLine(row);
-  return current === row.sig ? row.src : current;
+  if (current === row.sig) return row.src;
+  // A quote can hold a list, a task or a heading. Editing the words must not turn its marker into plain text.
+  return row.kind === 'quote' && !/^[ \t]*> (?:\\|\d+\\)/.test(row.src)
+    ? current.replace(/^([ \t]*> )(?:\\(?=>|[-+*] |#{1,6} )|(\d{1,9})\\(?=[.)] ))/, '$1$2') : current;
 }
 
 export function writeDocument(doc: DocumentModel): string {

@@ -44,6 +44,21 @@ export function readSelection(root: HTMLElement, rows: readonly Row[]): EditorSe
   return { start: backward ? focus : anchor, end: backward ? anchor : focus, backward };
 }
 
+// Another pane saved this file. Keep the caret on its own line when lines above it were added or removed.
+export function followRows(selection: EditorSelection, before: readonly string[], after: readonly string[]): EditorSelection {
+  const shared = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < shared && before[head] === after[head]) head++;
+  let tail = 0;
+  while (tail < shared - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  const move = (point: Point): Point => point.index < head ? point : {
+    ...point,
+    index: point.index >= before.length - tail ? point.index + after.length - before.length :
+      Math.max(0, Math.min(point.index, after.length - 1)),
+  };
+  return { ...selection, start: move(selection.start), end: move(selection.end) };
+}
+
 export function rowText(root: HTMLElement, rows: readonly Row[], index: number): HTMLElement | null {
   const row = rows[index];
   return row ? root.querySelector<HTMLElement>('[data-row="' + row.id + '"] .le-t') : null;

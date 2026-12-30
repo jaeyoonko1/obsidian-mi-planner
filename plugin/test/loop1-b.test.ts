@@ -113,6 +113,39 @@ test('loop 1 editor in offline Chromium', async t => {
       assert.equal(await p.evaluate('bytes'),'처음 나중');
     } finally { await p.evaluate('data.commit = fastCommit'); }
   });
+  await t.test('editing inside a quote keeps its list, task, number and heading markers',async()=>{
+    await start(['> - 하나','> - [ ] 둘째','> 1. 셋','> # 제목','> > 겹','> \\- 글자 그대로'].join('\n'),true);
+    for (let i=0;i<6;i++) { await rows.nth(i).click(); await press('End'); await p.keyboard.insertText('+'); }
+    assert.equal(await disk(),['> - 하나+','> - [ ] 둘째+','> 1. 셋+','> # 제목+','> > 겹+','> \\- 글자 그대로+'].join('\n'));
+  });
+  await t.test('a save from another pane leaves this caret on its own line',async()=>{
+    await start('123.45 nm\n온도 22\n값9.50 nm',true);
+    await p.evaluate('window.listeners=[];data.subscribe=f=>{listeners.push(f);return ()=>{}}');
+    try {
+      await p.evaluate('editor(bytes,true)');
+      await rows.nth(2).click();
+      await press('Home');
+      await press('ArrowRight');
+      await p.evaluate("bytes='123.45 nm\\n온도 22\\n새 줄\\n값9.50 nm';listeners.forEach(f=>f(path))");
+      await rows.nth(3).waitFor();
+      await press('Delete');
+      assert.equal(await disk(),'123.45 nm\n온도 22\n새 줄\n값.50 nm');
+    } finally { await p.evaluate('data.subscribe=()=>()=>{}'); }
+  });
+  await t.test('text entered while the caret stayed here without focus is saved',async()=>{
+    await start('기준',true);
+    await p.evaluate(`
+      const main=document.querySelector('main');
+      main.tabIndex=-1;
+      const range=getSelection().getRangeAt(0).cloneRange();
+      main.focus();
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      main.focus();
+    `);
+    await p.keyboard.insertText(' 추가');
+    assert.equal(await disk(),'기준 추가');
+  });
   await t.test('journal end has room for two lines below the caret',async()=>{
     await start(Array.from({length:42},(_,i)=>'일지 '+i).join('\n'));
     await p.evaluate(`

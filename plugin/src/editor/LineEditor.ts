@@ -35,7 +35,7 @@ import { completeLink, completionQuery, followLink, linkCandidates, previewLink,
 import { clipboardImage, clipboardMarkdown, noteFiles } from './paste';
 import { offerPpt, registerPptTarget } from './pptDrop';
 import { closedSave, closingSave, EditorSave, keepBoth, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
-import { atVisualEdge, placeSelection, readSelection, rowText, withFocus } from './selection';
+import { atVisualEdge, followRows, placeSelection, readSelection, rowText, withFocus } from './selection';
 import { button, completionMarkup, editorMarkup } from './lineEditor/markup';
 import { changeJournalRows, noteTask, promoteButton, promoteRows, promotionTargets, renderEditorRows, richText,
   taskMarker, type JournalRowAction } from './lineEditor/rows';
@@ -185,9 +185,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   const typing = new TypingHistory();
   function applyFile(text: string | null): void {
     const restored = typing.restore(writeDocument(model), text);
-    const selection = restored ?? readSelection(root, model.rows);
+    const here = restored ? null : readSelection(root, model.rows);
+    const before = model.rows.map(rowSource);
     activeRowBytes = undefined;
     model = readDocument(text ?? initialText);
+    const selection = restored ?? (here && followRows(here, before, model.rows.map(rowSource)));
     folds = restoredFolds(ctx, path, model.rows);
     if (raw) source.textContent = writeDocument(model);
     else {
@@ -1007,6 +1009,17 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       deletion(event.inputType.endsWith('Forward') ? 'delete' : 'backspace', selection, event.inputType.includes('Word'));
     } else if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') history(event.inputType === 'historyUndo');
   }, bind);
+  // A view switch can move focus away and leave the caret here. The browser would then write into the page only.
+  document.addEventListener('beforeinput', event => {
+    const target = event.target as HTMLElement;
+    if (event.inputType !== 'insertText' || !event.data || root.contains(target) || target.isContentEditable ||
+        target.matches('input, textarea')) return;
+    const selection = !composing && enabled() ? getSelection() : null;
+    if (!selection) return;
+    event.preventDefault();
+    root.focus({ preventScroll: true });
+    insertText(selection, event.data, true);
+  }, { ...bind, capture: true });
   root.addEventListener('input', event => {
     // The browser already applied this edit because a composition looked active, but it was not part of one.
     if (composing && !(event as InputEvent).isComposing && dndFix(event)?.closest('.mi-editor') === shell) settle();

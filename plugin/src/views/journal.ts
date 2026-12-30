@@ -212,14 +212,14 @@ export const renderJournal: Render = (host, ctx, ref) => {
       raw.hidden = true;
       delete view.dataset.raw;
       paint();
-      days.show(place, !action || action === 'weekEdit');
+      const resumed = days.show(place, !action || action === 'weekEdit' || action === 'blank');
       after?.();
       if (place.view === 'month') month?.focus();
       publish();
       returnDate = action === 'edit' ? place.date : undefined;
       if (action === 'edit' || (action === 'weekEdit' && doc.activeElement === doc.body))
         void days.focusFirst(place.date, action === 'weekEdit').catch(report);
-      if (action === 'blank' || action === 'end') void days.focusBlank(place.date, action === 'end').catch(report);
+      if ((action === 'blank' && !resumed) || action === 'end') void days.focusBlank(place.date, action === 'end').catch(report);
       if (action === 'add') quick();
     } finally {
       moving = false;
@@ -353,14 +353,19 @@ export const renderJournal: Render = (host, ctx, ref) => {
     else if (button === more) menu();
   }, { signal });
 
+  // Alt+2, Alt+3 and back to Alt+1 is one trip. It ends at the line being written.
+  let resume = false;
+  view.addEventListener('pointerdown', () => { resume = false; }, { capture: true, signal });
   win.addEventListener('keydown', event => {
+    if (event.altKey) resume ||= typing(event);
+    else resume = false;
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || release ||
         event.ctrlKey || event.metaKey || event.shiftKey || !root.contains(event.target as Node)) return;
     const { key, code, altKey } = event;
     const digit = code.match(/^Digit([123])$/)?.[1] ?? key;
     if (altKey && (digit === '1' || digit === '2' || digit === '3')) {
       const mode = digit === '1' ? 'day' : digit === '2' ? 'week' : 'month';
-      if (desired.view !== mode || !raw.hidden) go({ ...desired, view: mode }, typing(event) ? undefined : 'browse');
+      if (desired.view !== mode || !raw.hidden) go({ ...desired, view: mode }, resume ? undefined : 'browse');
     } else if (altKey && key === 'Home') navigate('today');
     else if ((key === 'PageUp' || key === 'PageDown') && (altKey || !typing(event))) navigate(key === 'PageUp' ? 'prev' : 'next');
     else if (!altKey && !typing(event) && !eventTarget(event, '.jr-pane, .jr-tools, [data-day-panel]')) {
