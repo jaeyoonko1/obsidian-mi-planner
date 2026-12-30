@@ -128,7 +128,9 @@
   --mi-px-128: 128px;
   --mi-px-132: 132px;
   --mi-px-140: 140px;
+  --mi-px-152: 152px;
   --mi-px-176: 176px;
+  --mi-px-190: 190px;
   --mi-px-200: 200px;
   --mi-px-220: 220px;
   --mi-px-240: 240px;
@@ -2756,6 +2758,11 @@ body .mi-root.mi-palette-panel {
   .mi-root .mi-jr [data-layout=day] .jr-day.selected { grid-row: 1; min-height: 0; margin-bottom: calc(var(--jr-u) * 28); }
   .mi-root .mi-jr [data-layout=day] .jr-day:not(.selected) { grid-column: 1; grid-row: calc(var(--jr-row) + 1); }
   .mi-root .mi-jr [data-layout=day] .jr-day.first-past { border-top: 1px solid var(--mi-line); padding-top: calc(var(--jr-u) * 24); }
+}
+/* Seven days no longer fit here. The week scrolls sideways, so each day can be wide enough to read. */
+@container jr-main (width < calc(980em / 14)) {
+  .mi-root .mi-jr [data-layout=week] .jr-day { min-width: max(var(--mi-px-176), calc(var(--jr-u) * 176)); }
+  .mi-root .mi-jr [data-layout=week] .jr-day.selected { min-width: max(var(--mi-px-190), calc(var(--jr-u) * 190)); }
 }
 @container jr-main (width < max(800px, calc(810em / 14))) {
   .mi-root .mi-jr .jr-days[data-layout=week] { flex-direction: column; overflow: auto; }
