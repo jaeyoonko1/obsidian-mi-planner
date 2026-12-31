@@ -66,3 +66,12 @@ export function previewFolders(path: string, nodes: Map<string, TreeNode>): stri
   for (let part = path; part && part !== notesRoot && !nodes.has(part); part = dirname(part)) missing.unshift(basename(part));
   return missing;
 }
+
+export function quickNoteTarget(selected: string, occupied: (path:string) => boolean) {
+  const folder = selected.startsWith(notesRoot + '/') ? dirname(selected) : notesRoot;
+  let title = '새 노트';
+  for (let i = 2; basename(folder) === title || occupied(folder + '/' + title + '.md') || occupied(folder + '/' + title); i++) {
+    title = '새 노트 ' + i;
+  }
+  return {folder,title};
+}

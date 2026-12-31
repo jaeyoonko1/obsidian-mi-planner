@@ -74,8 +74,8 @@ for (const theme of ['MI Aurora','MI Graphite']) for (const mode of ['light','da
       const settings=await popup;
       await settings.setViewportSize({width:1440,height:900});
       const groups=settings.locator('.mi-settings .setting-group');
-      await expect(groups).toHaveCount(5);
-      await expect(groups.locator(':scope > .setting-item-heading .setting-item-name')).toHaveText(['시작','화면','편집','이슈와 일지','자료와 업데이트']);
+      await expect(groups).toHaveCount(6);
+      await expect(groups.locator(':scope > .setting-item-heading .setting-item-name')).toHaveText(['시작','화면','편집','이슈와 일지','백업','자료와 업데이트']);
       expect(await groups.evaluateAll(groups=>groups.every(group=>{
         const title=getComputedStyle(group.querySelector('.setting-item-heading')!);
         const cards=group.querySelectorAll(':scope > .setting-items');

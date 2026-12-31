@@ -1,3 +1,4 @@
+import { scaled, storedWidths, tableWidths } from './tableWidths';
 import { replay as replayHistory } from '../ui/undoToast';
 import { fieldDraft } from '../data/plans';
 import { guardFieldHistory, keyboard, restoreFocus } from '../contract';
@@ -13,7 +14,10 @@ import { pushScope } from '../util/keyScope';
 import * as obsidian from 'obsidian';
 import type { Issue, RecordFields, Render, Step } from '../contract';
 import { isDateKey } from '../core/dates';
-import { issueDate } from './issueInline';
+import { issueTone, loadTones } from '../ui/tones';
+import { ring } from '../ui/ring';
+import { ISSUE_STATUS_LABELS } from '../core/model';
+import { dateLabel, dueLabel } from './issueInline';
 import { isStage } from '../core/model';
 import { planTerms } from '../core/plan/terms';
 import { stepRisk, type StepRisk } from '../core/plan/risk';
@@ -148,6 +152,24 @@ export const renderPlan: Render = (host, ctx, requested) => {
   const toolHeader = find('.grh .c-tool');
   const toolColumn = columns.findIndex(([name]) => name === 'tool');
   const body = find('.mi-plan-window');
+  const widthKey = 'planWidths:' + ref;
+  const widths = storedWidths(ctx.data.state(widthKey,{}));
+  const head = find('.grh');
+  const sizing = tableWidths(grid,head,() => body.querySelectorAll('.grr[data-step]'),
+    () => {
+      const minima = toolHeader.offsetWidth ? [80,110,84,100,80,152,60,108,72] : [80,100,30,100,80,128,60,100,72];
+      return columns.map((_,key) => ({
+        key, header:head.children[key] as HTMLElement, width:widths[key],
+        min:minima[key], weight:[1,3,1,2,2,1,1,1,1][key],
+        padding:[20,32,40,30,22,96,20,20,24][key], cell:row => row.children[key],
+      }));
+    }, () => 6, (sizes,total) => {
+      grid.style.setProperty('--mi-table-grid',sizes.map(scaled).join(' '));
+      grid.style.setProperty('--mi-table-min',scaled(total));
+    }, (key,width) => {
+      widths[key] = width;
+      void ctx.data.remember(widthKey,{...widths}).catch(error => ctx.notify(String(error)));
+    },signal);
   const empty = find('.mi-plan-empty');
   const search = find<HTMLInputElement>('#pq');
   hydrateIcons(host);
@@ -198,6 +220,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     }
   }
 
+  void loadTones(ctx.data).catch(error => ctx.notify(String(error)));
   function stepIssues(step: Step, actions = false) {
     const linked = issues.get(step.id)?.all ?? [];
     const inspect = (id: string) => {
@@ -214,7 +237,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
       ui.close();
     };
     ui.content.innerHTML = linked.map(issue =>
-      '<button type="button" class="irow" data-linked="' + h(issue.id) + '">' + h(issue.id + ' · ' + issue.title) + '</button>'
+      '<button type="button" class="irow" data-linked="' + h(issue.id) + '">' + ring(issue.status,issueTone(ctx.data,issue)) +
+      h(issue.id + ' · ' + issue.title + ' · ' + ISSUE_STATUS_LABELS[issue.status]) + dueLabel(issue,ctx.today) + '</button>'
     ).join('') || '<p class="meta">연결된 이슈가 없어요.</p>';
     ui.footer.innerHTML = '<button type="button" class="btn" data-link>이슈 연결</button>' +
       '<button type="button" class="btn pri" data-new>새 이슈</button>';
@@ -267,7 +291,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
           matches = choices.filter(issue => (issue.id + ' ' + issue.title).normalize('NFC').toLowerCase().includes(term));
           results.innerHTML = matches.map(issue =>
             '<button type="button" tabindex="-1" data-link-issue="' + h(issue.id) + '" aria-pressed="false">' +
-            '<span class="mono">' + h(issue.id) + '</span><span>' + h(issue.title) + '</span></button>').join('');
+            ring(issue.status,issueTone(ctx.data,issue)) + '<span class="mono">' + h(issue.id) + '</span><span>' +
+            h(issue.title) + '</span>' + ISSUE_STATUS_LABELS[issue.status] + dueLabel(issue,ctx.today) + '</button>').join('');
           choose(0);
         };
         input.addEventListener('input', filter);
@@ -432,7 +457,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       + cell(4, '<span class="mono" title="' + h(row.ppid) + '">' + h(row.ppid) + '</span>')
       + cell(5, dots + '<span class="stg ' + risk + '">' + (stages[Number(row.stage) - 1] ?? '미지정') + '</span>')
       + cell(6, own(row.owner) ? '<b>' + h(row.owner) + '</b>' : h(row.owner))
-      + cell(7, '<span class="due ' + (risk === 'bad' ? 'over' : risk === 'warn' ? 'today' : '') + '" title="' + h(row.next_lot) + '">' + h(issueDate(row.next_lot, ctx.today)) + '</span>')
+      + cell(7, dateLabel(row.next_lot, ctx.today))
       + cell(8, '<button type="button" class="cnt" tabindex="-1" aria-label="열린 이슈 ' + count + '개">' + count + '</button>'
         + '<button type="button" class="ib" tabindex="-1" data-step-actions aria-label="이슈 연결 또는 새 이슈" title="이슈 연결 · 새 이슈">+</button>') + '</div>';
   }
@@ -478,7 +503,6 @@ export const renderPlan: Render = (host, ctx, requested) => {
         const risk = risks.get(row.id) ?? 'none';
         c[5].children[0].className = 'dots ' + risk;
         c[5].children[1].className = 'stg ' + risk;
-        c[7].children[0].className = 'due ' + (risk === 'bad' ? 'over' : risk === 'warn' ? 'today' : '');
       }
       if (prev.stage !== row.stage) {
         const dots = c[5].children[0].children;
@@ -521,6 +545,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       body.innerHTML = shown.slice(start, end).map((entry, index) => rowHtml(entry, start + index)).join('');
       hydrateIcons(body);
     }
+    sizing.ready();
     windowStart=start;
     const selected = state.cursor ? locations.get(state.cursor.id) : undefined;
     if (selected !== undefined && selected >= start && selected < end) {

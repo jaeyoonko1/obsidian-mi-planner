@@ -31,6 +31,9 @@ async function browserFixture(use: (page: Page) => Promise<void>): Promise<void>
     },
     bundle: true,
     platform: 'browser',
+    // Plan's linked issues share the desktop finder. Only initialise its native imports here.
+    external: ['node:fs', 'node:fs/promises', 'node:child_process', 'node:path'],
+    banner: { js: 'window.require = () => ({ realpath: { native() {} } });' },
     format: 'iife',
     globalName: 'productFixture',
     write: false,
@@ -40,8 +43,11 @@ async function browserFixture(use: (page: Page) => Promise<void>): Promise<void>
         plugin.onResolve({ filter: /^(?:obsidian|node:crypto|node:util)$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
         plugin.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
           contents: path === 'node:util'
-            ? 'export function isDeepStrictEqual() { throw new Error("Issue edits require the Node fixture"); }'
+            ? 'export const promisify = fn => fn; export function isDeepStrictEqual() { throw new Error("Issue edits require the Node fixture"); }'
             : path === 'obsidian' ? [
+            'export class Scope {} export class Modal {} export class Menu {} export class PluginSettingTab {}',
+            'export function addIcon() {} export function removeIcon() {}',
+            'export function finishRenderMath() {} export function loadMathJax() {} export function renderMath() {}',
             'export class Notice { constructor() { throw new Error("Unexpected native notice"); } }',
             'export function setIcon() {}',
             'export function getIconIds() { return []; }',
@@ -53,6 +59,7 @@ async function browserFixture(use: (page: Page) => Promise<void>): Promise<void>
             '}',
             'export const stringifyYaml = JSON.stringify;',
           ].join('\n') : [
+            'export const randomUUID = () => globalThis.crypto.randomUUID();',
             'export const randomBytes = (count) => globalThis.crypto.getRandomValues(new Uint8Array(count));',
             'export function createHash() { throw new Error("Native hash is covered by Node unit tests"); }',
           ].join('\n'),
@@ -68,7 +75,8 @@ async function browserFixture(use: (page: Page) => Promise<void>): Promise<void>
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, offline: true });
     await page.route('**/*', route => route.abort());
     await page.setContent('<main class="mi-root" style="width:860px;height:800px;position:relative"><div id="host"><div class="view"></div></div></main>');
-    const css = await Promise.all(['tokens.css', 'views.css', 'product-extra.css'].map(name => readFile('styles/' + name, 'utf-8')));
+    const css = await Promise.all(['tokens.css', 'views.css', 'product-extra.css', 'table-widths.css', 'issue-inline.css']
+      .map(name => readFile('styles/' + name, 'utf-8')));
     await page.addStyleTag({ content: css.join('\n') });
     await page.addScriptTag({ content: bundle.outputFiles![0].text });
     await use(page);

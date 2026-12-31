@@ -33,10 +33,7 @@ test('Obsidian에서 MI: 상태 명령을 실행하고 외부 요청이 0건인�
 
     await closeTrustSettings(page);
     await page.bringToFront();
-    const wizard = page.getByRole('button', {name:'시작하기',exact:true});
-    if (await wizard.isVisible()) {
-      await wizard.click();
-    }
+    await expect(page.locator('.mi-guide')).toHaveCount(0);
     const screens = join(repo, 'qa', 'screens', 'WP-00');
     await mkdir(screens, { recursive: true });
 

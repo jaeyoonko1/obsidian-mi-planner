@@ -38,6 +38,7 @@ async function saveLink(ctx: Context, noteId: string, target: string | Partial<I
     if ((splitDocument(next,yaml).fields.mi_issue ?? '') !== id) throw Error('노트 속성을 확인한 뒤 다시 연결하세요.');
     const label = prepared ? id+' 만들고 연결' : id ? id+' 연결' : current+' 연결 해제';
     await data.commit(label,[...(prepared?.writes ?? []),{path,text:next,expected:sha256(text)}],{note:path});
+    if (id && id !== current) ctx.guideStep?.(3);
     return prepared?.issue;
   });
 }

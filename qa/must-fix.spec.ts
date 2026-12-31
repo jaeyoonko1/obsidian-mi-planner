@@ -102,41 +102,37 @@ test('주간 드래그 뒤 추가 클릭 없이 계획일과 일지 복원 후 �
   });
 });
 
-for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 보호' : '시작하기는 이름만 저장', async ({},info) => {
+for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 보호' : '첫 화면은 예시 없이 시작', async ({},info) => {
   let root = '';
   await withIsolatedVault('MI-Welcome',info,async vault => {
     root = vault;
     await config(vault,false);
   },async p => {
     await enable(p);
-    const form = p.locator('.mi-welcome');
-    const name = form.locator('[name=user]');
-    const start = form.getByText('시작하기',{exact:true});
-    const demo = form.getByText('예시로 둘러보기',{exact:true});
-    await expect(name).toBeHidden();
-    await expect(demo).toBeVisible();
-    await expect(form.locator('[name=advancedMotion]')).toHaveCount(0);
-    await form.getByText('더 보기',{exact:true}).click();
-    await name.fill('합성 담당');
-    await (sample ? demo : start).click();
-    await expect(form).toHaveCount(0);
-    expect(JSON.parse(await readFile(join(root,'.obsidian/plugins/mi-planner/data.json'),'utf8')).name).toBe('합성 담당');
+    const guide = p.locator('.mi-guide');
+    await expect(guide).toBeVisible();
+    await expect(guide.locator('input,select')).toHaveCount(0);
+    await expect.poll(async () => JSON.parse(await readFile(join(root,'.obsidian/plugins/mi-planner/data.json'),'utf8')))
+      .toMatchObject({name:'나',firstRunDone:true,density:'compact',start:'today'});
     const counts = () => p.evaluate(() => {
       const data = (window.app!.plugins.plugins['mi-planner'] as any).host.context.data;
       return [data.issues.size, data.plans.size, window.app!.vault.getMarkdownFiles().filter(file =>
         file.path.startsWith('MI/제품/') && file.name === '_제품.md').length];
     });
     if (!sample) {
-      const hint=p.locator('.mi-start-hint');
-      await expect(hint).toContainText('첫 줄 쓰기');
-      await hint.getByText('다음').click();
-      await expect(hint).toContainText('할 일 만들기');
-      await hint.getByText('다음').click();
-      await expect(hint).toContainText('Ctrl+K');
-      await p.keyboard.press('Control+k');
-      await expect(hint).toHaveCount(0);
+      await expect(guide).toContainText('오늘 일지에 한 줄 쓰기');
+      await palette(p);
+      await p.keyboard.press('Escape');
+      await expect(guide.locator('[role=status]')).toHaveText('0 / 5');
       return expect.poll(counts).toEqual([0,0,0]);
     }
+    await guide.getByText('예시 데이터로 둘러보기').click();
+    await expect(guide.getByText('예시 데이터 지우기')).toBeEnabled();
+    await expect.poll(counts).toEqual([21,4,3]);
+    await expect(guide.locator('[role=status]')).toHaveText('0 / 5');
+    await guide.getByText('예시 데이터 지우기').click();
+    await p.locator('.mi-sample-confirm').getByText('취소').click();
+    await expect(guide.getByText('예시 데이터 지우기')).toBeEnabled();
     await expect.poll(counts).toEqual([21,4,3]);
     await p.evaluate(async () => {
       const app = window.app!;
@@ -152,7 +148,8 @@ for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 
       const adapter = window.app!.vault.adapter;
       return Promise.all(['MI/첨부/w03-edge-compare.png','MI/제품/DEMO-HBM12','MI/노트/연구 개발',
         'MI/_설명서.md','MI/.mi/schema.json'].map(path=>adapter.exists(path)));
-    }), {timeout:30000}).toEqual([false,false,false,false,false]);
+    // Startup now prepares the guide and schema before sample insertion, so neither belongs to the sample.
+    }), {timeout:30000}).toEqual([false,false,false,true,true]);
   });
 });
 

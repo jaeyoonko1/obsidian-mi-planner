@@ -120,8 +120,15 @@ export const noteIconColors = {
   sky: '하늘', blue: '파랑', indigo: '남색', violet: '보라', fuchsia: '자홍', pink: '분홍',
 };
 const shapes = new Set(noteIconGroups.flatMap(group => group.items.map(item => item.shape)));
-export type NoteIcon = { shape: string; color: keyof typeof noteIconColors };
+export type NoteTint = { color: keyof typeof noteIconColors; saturation?: number };
+export type NoteIcon = NoteTint & { shape: string };
 export const noteIconKey = (id: string) => 'noteIcon:' + id;
+// 0.8.23 rejects a third icon field and reserves the whole noteIcon: prefix.
+export const saturationKey = (id: string) => 'noteSaturation:' + id;
+export const maxSaturation = 150;
+export function readSaturation(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maxSaturation ? value : 100;
+}
 export function readNoteIcon(value: unknown): NoteIcon | null {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2) return null;
   const {shape, color} = value as NoteIcon;
@@ -132,14 +139,16 @@ export function readNoteIcon(value: unknown): NoteIcon | null {
 export const iconStatePath = 'MI/.mi/state.json';
 
 export function ownNoteIcon(data: Data, id: string) {
-  return readNoteIcon(data.state(noteIconKey(id), null));
+  const icon = readNoteIcon(data.state(noteIconKey(id), null));
+  if (icon) icon.saturation = readSaturation(data.state(saturationKey(id), null));
+  return icon;
 }
 
 // The workspace already indexes files by path. Only visit the ancestor chain.
-export function ancestorColor(data: Data, path: string): NoteIcon['color'] | undefined {
+export function ancestorColor(data: Data, path: string): NoteTint | undefined {
   for (let dir = dirname(nodePath(path)); dir.startsWith(notesRoot + '/'); dir = dirname(dir)) {
     const id = data.noteIdAt?.(folderBody(dir));
     const icon = id && ownNoteIcon(data, id);
-    if (icon) return icon.color;
+    if (icon) return {color:icon.color, saturation:icon.saturation};
   }
 }

@@ -1,4 +1,6 @@
 // Adapted from MI_Planner f04aa8c, web/js/note-columns.js:69-664.
+import { reportFolder } from '../core/weekReport';
+import { mountWeekNote } from './weekNote';
 import { draftNoteId } from '../data/drafts';
 import { createIssuePage } from '../actions';
 import { separateFrontmatter } from '../core/markdown/serialize';
@@ -360,12 +362,16 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     });
   }
 
-  async function history(undo: boolean) {
+  async function history(undo: boolean, expected?: Frame) {
     if (closed()) return;
     replays++;
     await run(async () => {
       toast.hidden = true;
       const previous = session.frame;
+      if (expected && (previous !== expected || closed() || raw || !root.getClientRects().length)) {
+        ctx.notify('보고가 바뀌었어요. 최근 편집을 확인하세요.');
+        return;
+      }
       if (!await session.replay(undo)) {
         message(undo ? '되돌릴 변경이 없어요.' : '다시 실행할 변경이 없어요.');
         return;
@@ -830,6 +836,10 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     },
   };
   registerFindEditor(ctx.data,finder,abort.signal);
+  if (path.startsWith(reportFolder+'/')) mountWeekNote(ctx,finder,abort.signal,()=>{
+    const expected = session.frame;
+    return () => history(true,expected);
+  });
   setMode(false);
   message('');
   scheduleSync();

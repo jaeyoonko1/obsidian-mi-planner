@@ -1,3 +1,4 @@
+import type { ReportFields } from './core/weekReport';
 import type { Context, Data, Issue, Level, Note, RecordFields, Write } from './contract';
 import { isDeepStrictEqual } from 'node:util';
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueFromFrontmatter, issueMetadata,
@@ -9,6 +10,7 @@ import { isDateKey } from './core/dates';
 import { Conflict } from './data/conflict';
 import { sha256 } from './core/hash';
 import { nextIssueId, usableIds } from './data/stateFiles';
+import { copyNoteIcon } from './data/folderNotes';
 import { nextSequentialId } from './core/ids';
 import { parentId } from './core/noteIssue';
 import { appendLines, issueLine, joinDocument, journalDate, journalPath, linkedText, newJournal, splitDocument, taskLines, unlinkText, type Document } from './core/journal/link';
@@ -138,7 +140,8 @@ export async function assignNumber(data:Data, path:string, duplicate?:string):Pr
     }
     const {id,write} = await allocate(data,duplicate?.startsWith('T-') ? 'T' : 'N');
     const text = numberedDocument(before,workspaceParser(data),id,duplicate);
-    await data.commit(duplicate ? '새 번호 주기' : 'MI 노트로 바꾸기',[write,textWrite(path,before,text)]);
+    const icons = duplicate?.startsWith('N-') ? await copyNoteIcon(data,duplicate,id) : [];
+    await data.commit(duplicate ? '새 번호 주기' : 'MI 노트로 바꾸기',[write,textWrite(path,before,text),...icons]);
     return id;
   });
 }
@@ -523,7 +526,7 @@ export async function promote(ctx: Context, path: string, index: number): Promis
     const row = tasks.get(index);
     if (!row || row.id) return;
     const text = taskTitle(row.title).replace(/(^|\s)\\(?=~(?:오늘|내일|모레|\d{1,2}\/\d{1,2})(?:\s|$)|!(?:\s|$))/g,'$1');
-    const tokens = parseTaskTokens(text, ctx.today);
+    const tokens = parseTaskTokens(text, entry.date);
     const fields = tokenFields(ctx, { ...tokens, urgent: tokens.urgent || row.mark === '[!]' });
     const parent = parentTask(entry.doc.lines, tasks, index, row.indent, id => ctx.data.issues.has(id)) || fields.parent;
     const { issue, writes } = await prepareIssue(ctx, {
@@ -627,7 +630,7 @@ export function noteTitle(title: string): string {
 }
 
 export function createIssuePage(ctx: Context, title: string, folder: string,
-  issueOrDraft: string | Partial<Issue> = '', page?: 'html', body = ''): Promise<Note> {
+  issueOrDraft: string | Partial<Issue> = '', page?: 'html', body = '', report?: ReportFields): Promise<Note> {
   return serial(ctx.data, async () => {
     title = noteTitle(title);
     const relative = folder.replace(/^MI\/노트(?:\/|$)/, '').replace(/\/$/, '');
@@ -646,13 +649,14 @@ export function createIssuePage(ctx: Context, title: string, folder: string,
     for (const note of ctx.data.notes.values()) {
       if (note.path.slice(0, note.path.lastIndexOf('/')) === path.slice(0, path.lastIndexOf('/'))) order = Math.max(order, note.order + 1);
     }
-    const table = body.includes('mi-excel-table');
+    const table = !report && body.includes('mi-excel-table');
     const note: Note = { id, path, title, order, ...(page ? {page} : {}), issue: parentId(issue), step: '' };
     const writes = prepared?.writes.filter(item => item !== prepared.ids) ?? [];
     writes.push(write, textWrite(path, null, frontmatter({
-      mi_type: 'note', mi_id: id, mi_order: order, ...(page || table ? {mi_page:page ?? 'table'} : {}), ...(note.issue ? { mi_issue: note.issue } : {}), tags: table ? ['mi','mi-table'] : ['mi'],
+      ...report, mi_type: 'note', mi_id: id, mi_order: order, ...(page || table ? {mi_page:page ?? 'table'} : {}), ...(note.issue ? { mi_issue: note.issue } : {}), tags: table ? ['mi','mi-table'] : ['mi'],
     }) + body));
     await ctx.data.commit(prepared ? `${issue} 이슈와 노트 만들기` : `${id} 노트 추가`, writes);
+    if (note.issue) ctx.guideStep?.(3);
     return note;
   });
 }

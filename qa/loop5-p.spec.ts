@@ -135,11 +135,11 @@ test('P4 P5 · preserve journal records, count exclusions and choose existing re
     await expect(editor).toBeFocused();
     const original = join(folder,(await readdir(folder)).find(name=>name.endsWith('.md'))!);
     const saved = await readFile(original,'utf8');
-    expect(saved).toContain('- [ ] 설비사 간 검출력 비교 [[T-0509]]');
-    expect(saved).toMatch(/다른 담당자 이슈 [1-9]\d*개 제외/);
-    const summary = saved.split('## 이번 주 기록')[0];
-    expect(summary.match(/T-0511/g)).toHaveLength(1);
-    expect(summary.split('## 다음 주')[1]).toContain('T-0511');
+    expect(saved).not.toContain('[[T-0509]]');
+    expect(saved).toMatch(/mi_report_excluded: [1-9]\d*/);
+    expect(await readFile(join(vault,'MI/일지/2026/2026-12-15.md'),'utf8')).toContain('- [ ] 설비사 간 검출력 비교 [[T-0509]]');
+    expect(saved.match(/T-0511/g)).toHaveLength(1);
+    expect(saved).toMatch(/### 다음 주\n[^#]*T-0511/);
     await gather(true);
     await dialog.locator('[data-copy]').click();
     await expect(editor).toBeFocused();

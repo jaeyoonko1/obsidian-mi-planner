@@ -159,15 +159,16 @@ for (const theme of ['dark','light']) test('loop 1 B · editor · '+theme,async 
         const add = nav.locator('[data-add-page="'+file+'"],[data-add-page="'+file.slice(0,-3)+'"]').first();
         await add.locator('..').hover(); await add.click();
       } else await nav.locator('[data-action=newnote]').click();
-      const input = p.locator(i%2 ? '.mi-page-dialog[open] input[name=title]' : '.modal input[aria-label="노트 제목"]');
+      const input = p.locator(i%2 ? '.mi-page-dialog[open] input[name=title]' : '.mod-root [data-type=mi-note]:visible [data-note-title]:focus');
       await input.fill(title);
       await press('Enter');
       await p.keyboard.type(body);
       await expect(pane.locator('[data-note-title]')).toHaveValue(title);
       await expect(editor).toBeFocused();
       await expect(rows.first()).toHaveText(body);
+      // One click puts a note next to the selected one: the subnote's folder from the second note on.
       // The pre-edit archive has the same basename and still contains only frontmatter.
-      const path = join(vault,i%2 ? file.slice(0,-3) : 'MI/노트',title+'.md');
+      const path = join(vault,i ? file.slice(0,-3) : 'MI/노트',title+'.md');
       await expect.poll(async()=> (await readFile(path,'utf8')).replace(/\r/g,'').split('\n---\n').at(-1))
         .toBe(body);
     }

@@ -27,10 +27,7 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click({timeout:8000})
  await closeTrustSettings(p)
  await p.locator('.mi-root:visible').first().waitFor({timeout:12000})
- const wizard=p.getByRole('button',{name:'시작하기',exact:true})
- if(await wizard.isVisible()){
-   await wizard.click()
- }
+
  const nav=p.locator('.workspace-leaf-content[data-type=mi-nav]:visible')
  await nav.waitFor({timeout:4500}).catch(async error=>{
  console.log('error',await p.evaluate(()=>[document.body.innerText.slice(-260),[...document.querySelectorAll('.workspace-leaf-content')].map(x=>x.getAttribute('data-type')),typeof window.app?.workspace.ensureSideLeaf]))
@@ -51,7 +48,7 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
   if(code.getBoundingClientRect().right>cell.getBoundingClientRect().right+1)issues.push('clipped code '+code.textContent)
  }
  const visible=(x:HTMLElement)=>x.offsetWidth>0&&x.offsetHeight>0
- const boxes=el.querySelectorAll<HTMLElement>('.jr-top,.jr-top button,.jr-head,.jr-head button,.vh,.vh > button,.toolbar,.grh,.mi-welcome,.topbar,.gr [role=gridcell].c-code,.gr .c-code,.mi-plan-code')
+ const boxes=el.querySelectorAll<HTMLElement>('.jr-top,.jr-top button,.jr-head,.jr-head button,.vh,.vh > button,.toolbar,.grh,.topbar,.gr [role=gridcell].c-code,.gr .c-code,.mi-plan-code')
  for(const b of boxes){
  if(!visible(b))continue
  if(b.scrollWidth>b.clientWidth+1)issues.push(b.className+' overflow '+(b.scrollWidth-b.clientWidth))

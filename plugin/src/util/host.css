@@ -10,10 +10,3 @@
 .mi-root #side button.tr { width: var(--mi-pct-100); border: 0; background: transparent; text-align: left; }
 .mi-root #side button.tr.drop-in { background: var(--mi-sel); }
 .mi-root.mi-status { flex-direction: row; align-items: center; gap: var(--mi-px-5); }
-
-.mi-root .mi-welcome, .mi-root .mi-welcome .mi-options, .mi-root .mi-welcome label {display:flex;align-items:center;flex-wrap:wrap;gap:var(--mi-px-8)}
-.mi-root .mi-welcome {padding:var(--mi-px-8) var(--mi-px-12); background:var(--mi-bg-side);border-bottom:var(--mi-px-1) solid var(--mi-line)}
-.mi-root .mi-welcome .mi-options[hidden]{display:none}
-.mi-root .mi-welcome .mi-options {flex-basis:100%}
-
-.mi-root .mi-welcome input[name=user]{background:var(--mi-bg-input);border:var(--mi-px-1) solid var(--mi-line-2);border-radius:var(--mi-r-ctl);padding:0 var(--mi-px-6);color:var(--mi-text);height:var(--mi-h-md)}

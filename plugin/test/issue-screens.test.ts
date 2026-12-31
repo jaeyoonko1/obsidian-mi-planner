@@ -46,9 +46,10 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
             setChecked(value){this.checked=value;return this}, onClick(run){this.run=run;return this}};
           build(item); this.items.push(item);
         }
+        onHide(callback){ this.hidden=callback }
+        hide(){ this.hidden?.() }
         addSeparator() {}
         showAtMouseEvent(){ window.items=this.items }
-        onHide() {}
         showAtPosition(){ window.items=this.items }
       }
     });
@@ -276,9 +277,13 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
     await el('.tb [data-action=focus]').click();
     assert.equal(await p.locator('.str[data-issue]').count(),6);
   });
-  await t.test('Structure keeps padded table dates and the countdown',async()=>{
+  await t.test('Structure, search and cards keep the same dates and countdown',async()=>{
     await show('Structure');
-    assert.equal(await el('[data-issue=T-0002] .due').textContent(),'01/03 · D-3');
+    assert.equal(await el('[data-issue=T-0002] .due').textContent(),'1/3 · D-3');
+    await show('Issues');
+    assert.equal(await el('[data-issue=T-0002] .due').textContent(),'1/3 · D-3');
+    await show('Kanban');
+    assert.equal(await el('[data-kb-card=T-0002] .due').textContent(),'1/3 · D-3');
   });
   await t.test('Structure uses the shared ring', async()=>{
     await show('Structure');
@@ -292,6 +297,74 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
   await t.test('Plan uses the same overdue label as the inspector',async()=>{
     await show('Plan');
     assert.equal(await el('[data-step=S-1] .due').textContent(),'3일 지남');
+  });
+  await t.test('unclassified is folded above ten, searchable, and can be expanded',async()=>{
+    await show('Structure',14);
+    const group = el('[data-group=":unclassified"] button');
+    assert.equal(await group.getAttribute('aria-expanded'),'false');
+    assert.match(await group.textContent() ?? '',/미분류11/);
+    await el('[data-board-search]').fill('T-0013');
+    assert.equal(await el('[data-issue=T-0013]').isVisible(),true);
+    await el('[data-board-search]').fill('');
+    await group.click();
+    assert.equal(await p.locator('.str[data-issue]').count(),14);
+  });
+  await t.test('resize, fit and restore per table without sorting',async()=>{
+    for (const [name,selector] of [['Structure','.sth'],['Issues','thead'],['Plan','.grh']]) {
+      await show(name);
+      const handle = el(selector+' [data-resize-column="0"]');
+      await handle.scrollIntoViewIfNeeded();
+      const width = () => handle.evaluate(b=>b.parentElement!.getBoundingClientRect().width);
+      const before = await width();
+      const box = (await handle.boundingBox())!;
+      const x = box.x+box.width/2, y = box.y+box.height/2;
+      await p.mouse.move(x,y);
+      await p.mouse.down();
+      await p.mouse.move(x+50,y,{steps:4});
+      await p.mouse.up();
+      assert.ok(Math.abs(await width()-before-50)<2,name+' resize');
+      await show(name);
+      assert.ok(Math.abs(await width()-before-50)<2,name+' restore');
+      await handle.dblclick();
+      assert.ok(await width()<before+49,name+' fit');
+      assert.equal(await p.locator('[aria-sort=ascending], [aria-sort=descending]').count(),0);
+    }
+  });
+  await t.test('selected cards follow the pointer and Escape clears the lift',async()=>{
+    await show('Kanban');
+    const grip = el('[data-kb-card=T-0001] [data-kb-grip]');
+    await grip.click({modifiers:['Control']});
+    await el('[data-kb-card=T-0002] [data-kb-grip]').click({modifiers:['Control']});
+    const box = (await grip.boundingBox())!;
+    await p.mouse.move(box.x+4,box.y+4);
+    await p.mouse.down();
+    try {
+      await p.mouse.move(box.x+60,box.y+50,{steps:4});
+      assert.equal(await el('.kb-lift .kb-drag-count').textContent(),'2개');
+      const first=(await el('.kb-lift').boundingBox())!;
+      await p.mouse.move(box.x+80,box.y+80);
+      const last=(await el('.kb-lift').boundingBox())!;
+      assert.equal(last.x-first.x,20);
+      assert.equal(last.y-first.y,30);
+      await p.keyboard.press('Escape');
+      assert.equal(await p.locator('.kb-lift,.kb-source,[data-drop]').count(),0);
+    } finally { await p.mouse.up(); }
+  });
+  await t.test('ten thousand rows keep a bounded DOM and reuse width samples on scroll',async()=>{
+    await p.evaluate(`window.measureCalls=0;
+      const measure=CanvasRenderingContext2D.prototype.measureText;
+      CanvasRenderingContext2D.prototype.measureText=function(text){measureCalls++;return measure.call(this,text)}`);
+    await show('Structure',10000);
+    const group = el('[data-group=":unclassified"] button');
+    if (await group.getAttribute('aria-expanded') === 'false') await group.click();
+    await el('.mi-structure-spacer').first().waitFor({state:'attached'});
+    const table = el('.mi-structure .st');
+    const before = await p.evaluate('measureCalls');
+    assert.ok(Number(before)>0 && Number(before)<500);
+    await table.evaluate(e=>{e.scrollTop=e.scrollHeight});
+    await el('[data-issue=T-10000]').waitFor({state:'attached'});
+    assert.ok(await p.locator('.str[data-issue]').count()<64);
+    assert.equal(await p.evaluate('measureCalls'),before);
   });
   await t.test('open detail follows moves, renames and levels without replacing a field being edited',async()=>{
     await show('Inspector');

@@ -76,7 +76,7 @@ for(const theme of ['dark','light']) test('WP-22 HTML '+theme,async({},info)=>{
     await menu('수정');await input.fill('');
     await btn('완료').click();
     await expect(inner.locator('body')).toHaveText('');
-    await nav.locator('[data-action=newhtml]').click();
+    await p.evaluate(()=>{(window as any).app.commands.executeCommandById('mi-planner:new-html')});
     await p.locator('.modal input[aria-label="노트 제목"]').fill('새 문서');
     await p.locator('.modal button[type=submit]').click();
     await expect(nav.locator('[data-node="MI/노트/새 문서.md"]')).toBeVisible();

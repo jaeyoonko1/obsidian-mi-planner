@@ -138,8 +138,10 @@ test('page dialog · preview, cancel, note, HTML and editable table', async ({},
     await p.screenshot({path:info.outputPath('page-dialog-light.png'),scale:'css'});
     await button(p,'취소').click();
     expect(await p.evaluate(() => !!window.app!.vault.getAbstractFileByPath('MI/노트/미리보기'))).toBe(false);
-    await nav(p).locator('[data-action=newpage]').click();
-    await create('새 묶음','노트');
+    await p.evaluate(()=>{(window as any).app.commands.executeCommandById('mi-planner:new-note')});
+    await p.locator('.modal input[aria-label="노트 제목"]').fill('새 묶음');
+    await p.locator('.modal [type=submit]').click();
+    await expect(note(p).locator('[data-note-title]')).toHaveValue('새 묶음');
     await right(p,'새 묶음.md');
     await command(p,'다른 형식으로 만들기…').click();
     await create('내부 화면','HTML');

@@ -10,7 +10,7 @@ import { ring } from '../ui/ring';
 import { M, leave, motionOff, picture, play } from '../ui/spring';
 import { issueTone } from '../ui/tones';
 import type { JournalMonthOptions } from './journalContract';
-import { addRow, bindInline, editCell, issueDate } from './issueInline';
+import { addRow, bindInline, editCell } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { bindIssueList, dayName, escapeHTML, eventTarget, icon, icons, inspect, markHTML, shortDate } from './today';
 
@@ -69,7 +69,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     const done = issue.status === 'done';
     const due = issue.planned !== date;
     const late = (issueDueDays(issue, ctx.today) ?? 0) < 0;
-    const deadline = editCell(issue, 'due', issue.due ? issueDate(issue.due, ctx.today, done ? 'done' : 'list') : '납기');
+    const deadline = editCell(issue, 'due', issue.due ? undefined : '납기', false, ctx);
     return `<div class="ir${done ? ' done' : ''}${due ? ' due-only' : ''}${late ? ' late' : ''}${ctx.selection.issue === issue.id ? ' sel' : ''}" draggable="true" data-iss="${escapeHTML(issue.id)}">
       <button type="button" class="ck" data-a="toggle" aria-label="${done ? '완료 취소' : '완료'} ${escapeHTML(issue.title)}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
       <div class="ti">${editCell(issue, 'title').replace('<button ', '<button data-inline-dblclick ')}${markHTML(issue.mark)}</div>

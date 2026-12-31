@@ -11,6 +11,17 @@
 .mi-root > #insp {padding:0}
 .mi-root.mi-overlay-root {display:contents}
 .mi-root :is(button,input,select,textarea) {box-shadow:none}
+.mi-root .mi-icon-saturation, .mi-root .mi-icon-saturation label {
+  display: flex; align-items: center; gap: var(--mi-px-8); font-size: var(--mi-t-sm);
+}
+.mi-root .mi-icon-saturation label, .mi-root .mi-icon-saturation input {
+  flex: 1; min-width: 0; accent-color: var(--mi-accent);
+}
+.mi-root .mi-icon-saturation [data-value] {
+  min-width: var(--mi-px-40); justify-content: flex-end; font-variant-numeric: tabular-nums;
+}
+.mi-root .mi-icon-saturation .btn { height: var(--mi-h-sm); padding-inline: var(--mi-px-6); }
+.mi-root .mi-icon-save-hint { color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
 .mi-root button {appearance:none; height:var(--mi-h-md); border:0; border-radius:var(--mi-r-ctl)}
 .mi-root input:where(:not([type=checkbox],[type=radio],[type=color],[type=range])), .mi-root select {height:var(--mi-h-md);border-radius:var(--mi-r-ctl)}
 .mi-root :is(b,strong,h1,h2,h3,h4,h5,h6,th) {font-weight:var(--mi-w-bold)}

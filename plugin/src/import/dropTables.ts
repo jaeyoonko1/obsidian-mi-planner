@@ -32,7 +32,7 @@ export function dropTables(sheets:Sheet[]) {
     const cells = [];
     for (const [row,values] of sheet.rows.entries()) for (let col=0;col<cols;col++) {
       if (sheet.covered?.[row]?.has(col)) continue;
-      const displayText = sheet.display?.[row]?.[col] ?? values[col] ?? '';
+      const displayText = sheet.tableDisplay?.[row]?.[col] ?? sheet.display?.[row]?.[col] ?? values[col] ?? '';
       cells.push({row,col,displayText,value:{type:'text',raw:displayText},...spans.get(row+':'+col)});
     }
     const table = excelTableFromPaste({rows:sheet.rows,cols,hasFormat:true,

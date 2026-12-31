@@ -51,7 +51,6 @@ test('MI motion settings and compositor budget', async t => {
   const bundle = await build({
     stdin: { contents: `
       export * from './src/ui/spring';
-      export * from './src/setup/wizard';
       export { selectWeekColumn } from './src/views/journalMotion';
       export { bindTopLayerMotion } from './src/ui/motion';
       export { readSettings } from './src/settings';
@@ -163,16 +162,16 @@ test('MI motion settings and compositor budget', async t => {
       mi.readSettings(JSON.parse(JSON.stringify(mi.readSettings({advancedMotion})))).advancedMotion)`),
       [undefined, undefined, false, true]);
   });
-  await t.test('first use needs no answers and preserves motion and other settings', async () => {
+  await t.test('first use preserves settings and restores the guide independently of motion', async () => {
     for (const advancedMotion of [true, false]) {
-      await p.evaluate(value => {
-        const mi = (window as any).mi;
-        document.body.replaceChildren(mi.createWelcome(document,mi.readSettings({advancedMotion:value,name:'합성'}),
-          async (settings:unknown) => (window as any).answer = settings));
+      const answer = await p.evaluate(advancedMotion => {
+        const { readSettings } = (window as any).mi;
+        const settings = readSettings({advancedMotion,name:'합성',start:'plan',density:'normal'});
+        const firstFive = {active:2,done:[1],folded:true,closed:false};
+        const saved = readSettings(JSON.parse(JSON.stringify({...settings,firstRunDone:true,firstFive})));
+        return [saved.advancedMotion,saved.name,saved.start,saved.density,saved.firstFive];
       },advancedMotion);
-      assert.equal(await p.locator('[name=advancedMotion], .mi-welcome input:visible').count(),0);
-      await p.locator('button[type=submit]').first().click();
-      assert.deepEqual(await p.evaluate('[answer.advancedMotion,answer.name]'),[advancedMotion,'합성']);
+      assert.deepEqual(answer,[advancedMotion,'합성','plan','normal',{active:2,done:[1],folded:true,closed:false}]);
     }
   });
   await t.test('instant finish, explicit cancellation and ghost cleanup preserve callbacks', async () => {

@@ -4,7 +4,7 @@ import { isExcelBlock } from '../core/markdown/excelBlock';
 import { searchKey } from './keys';
 import { hasHeader, styleTable, type Area } from '../core/ribbonTable';
 import { escapeHtml } from '../core/markdown/sanitize';
-import { makeRow, readDocument, type DocumentModel, type RawRow } from '../core/markdown/serialize';
+import { makeRow, readDocument, type DocumentModel, type RawRow, type Row } from '../core/markdown/serialize';
 import { chartForm, chartHtml } from './excelChart';
 import type { TableReplay } from './save';
 import { excelGridHtml, excelTableFromPaste, fitExcelText, inspectExcelTableBlock, mountNoteExcel, mountTable,
@@ -325,6 +325,29 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
     const replace = anchor?.type === 'line' && !anchor.src && !anchor.text && !anchor.mark && !anchor.link;
     return insert(src, replace ? index : index + 1, replace);
   }
+  function prepareTables(rows: Row[], start: number, end: number) {
+    // Mounted entries include folded tables and other columns. Replaced rows release their IDs.
+    const removed = new Set(host.model().rows.slice(start,end + 1));
+    const ids = new Set(all(root).filter(item => !removed.has(item.row) && item.row.block && isExcelBlock(item.row.block)).map(item => item.id));
+    for (const row of rows) {
+      if (row.type !== 'raw' || !row.block || !isExcelBlock(row.block)) continue;
+      const parsed = inspectExcelTableBlock(row.block);
+      if (!parsed) continue;
+      if (!ids.has(parsed.id)) { ids.add(parsed.id); continue; }
+      const id = crypto.randomUUID();
+      const src = parsed.table && serializeExcelTable({...parsed.table,id},host.model().eol);
+      if (!src) {
+        toast('표를 복사할 수 없어요. 원본 형식과 크기를 확인하세요.');
+        return false;
+      }
+      const copy = readDocument(src,true).rows[0] as RawRow;
+      row.src = src;
+      row.block = copy.block;
+      row.physical = copy.physical;
+      ids.add(id);
+    }
+    return true;
+  }
   function paste(data: DataTransfer, index: number, format: boolean) {
     const html = data.getData('text/html'), text = data.getData('text/plain');
     if (!/<table[\s>]/i.test(html) && !text.includes('\t')) return false;
@@ -439,5 +462,5 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
     if (entry) entry.el.querySelector<HTMLButtonElement>('[data-xl=chart]')?.click();
     else toast('연결할 표가 없어요. 먼저 Excel 표를 넣으세요.');
   }
-  return { mount, paste, create, key, add, chart };
+  return { mount, paste, prepareTables, create, key, add, chart };
 }

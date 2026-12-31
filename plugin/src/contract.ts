@@ -48,6 +48,8 @@ export interface Mention { path:string; kind:RecentKind; title:string; date:stri
 /** `line` is 1-based. `find` is the link as the editor shows it, `lines` how many lines mention the note. */
 export interface MentionText { before:string; label:string; find:string; after:string; line:number; lines:number }
 export interface Data {
+ flushBackup?():Promise<void>;
+ restoreBackup?(request:import('./backup/restore').RestoreRequest,guard:import('./backup/restore').Guard):Promise<import('./backup/restore').RestoreRequest>;
  problems?: ReadonlyMap<string,string>;
  drafts?: import('./data/drafts').Drafts;
  mentions?:{ find(path:string):Mention[]; text(source:string,path:string):Promise<MentionText|undefined>; watch(fn:()=>void):()=>void };
@@ -62,6 +64,7 @@ export interface Data {
  visitJournal(date:string):void;
  listBoardIds():Promise<string[]>;
  reviewBoardViews():Promise<boolean>;
+ reviewNoteIcons?():Promise<void>;
  tree?: TreeFiles;
  presentationPaths?():Iterable<string>;
  isDropAppend?(path:string,before:string,after:string):boolean;
@@ -88,6 +91,8 @@ export interface Data {
  subscribe(fn:(path:string)=>void):()=>void
 }
 export interface Context {
+ guideStep?(step: import('./core/firstFive').Step): void;
+ guideLine?(editor: HTMLElement, hasText: () => boolean, enter: boolean): void;
  commandUsage?: {
    readonly mode:import('./core/commandOrder').CommandMode;
    readonly recentCount:import('./core/commandOrder').RecentCount;

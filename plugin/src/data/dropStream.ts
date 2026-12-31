@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { publish } from '../util/fsLink';
 
 export interface Transfer {
   signal?:AbortSignal;
   progress?:(bytes:number)=>void;
 }
-type Disk = Pick<typeof fs,'open'|'statfs'|'link'|'unlink'>;
+type Disk = Pick<typeof fs,'open'|'statfs'|'link'|'copyFile'|'unlink'>;
 const mismatch = '파일 크기나 내용이 바뀌었어요. 원본을 확인하세요.';
 const full = '디스크 공간이 부족해요. 공간을 확보하거나 링크만 넣으세요.';
 
@@ -53,7 +54,7 @@ export async function transferFile(source:string,dest:string,size:number,options
       throw Error(mismatch);
     checkCancel(options);
     // Publish without replacement. Node rename can overwrite a file created after the name check.
-    await disk.link(temp,dest);
+    await publish(disk,temp,dest);
     return digest;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;

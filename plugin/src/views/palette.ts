@@ -1,3 +1,5 @@
+import { dateLabel, dueLabel } from './issueInline';
+import { ISSUE_STATUS_LABELS } from '../core/model';
 import { otherTitle, otherTitles } from '../data/vaultTitles';
 import { IssueEdit } from '../actions';
 import { chooseIssueValue } from './issueConflict';
@@ -164,6 +166,7 @@ async function openResult(app:App, doc:Document, ctx:Context, entry:Entry, signa
         if (!line || !view.containerEl.contains(line) || selection?.toString() !== term) continue;
         line.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
         highlightLine(line,signal);
+        ctx.guideStep?.(5);
         return;
       }
       break;
@@ -193,6 +196,7 @@ async function openResult(app:App, doc:Document, ctx:Context, entry:Entry, signa
     const line = parent.closest('.le-l') ?? parent;
     line.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
     highlightLine(line,signal);
+    ctx.guideStep?.(5);
     return;
   }
   if (!signal.aborted) ctx.notify('본문에서 일치하는 위치를 찾지 못했어요. 다시 검색하세요.');
@@ -414,7 +418,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       for (const row of matches.slice(0,outsideLimit)) current.push({
         key:row.path, group:'노트', outside:true, glyph:'file', title:row.title, hint:row.folder, haystack:row.search,
         run:()=>{
-          if (otherTitle(ctx.data,row.path)) ctx.source(row.path);
+          if (otherTitle(ctx.data,row.path)) return ctx.source(row.path);
           else ctx.notify('노트를 열 수 없어요. 위치와 제외 설정을 확인하세요.');
         },
       });
@@ -451,8 +455,10 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       const record = entry.group==='기록' && entry.hit;
       const title = record ? snippet(record) : markedTitle(entry.title,query);
       const hint = record ? esc(entry.key) : entry.hit ? snippet(entry.hit) : esc(entry.hint);
+      const meta = issue ? ISSUE_STATUS_LABELS[issue.status] + (issue.due ? ' · ' + dueLabel(issue,ctx.today)
+        : issue.planned ? ' · ' + dateLabel(issue.planned,ctx.today,'planned') : '') + (hint ? ' · ' + hint : '') : hint;
       const shortcut = issue && !entry.expand ? '<span class="mi-reveal-key"><kbd>Ctrl+Enter</kbd> 구조에서 보기</span>' : '';
-      return `${index===recentStart?recentHeader:''}${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}"${isRecent?' data-recent':''}>${glyph}<span class="tt">${title}</span><span class="k meta">${hint}</span>${shortcut}</button>`;
+      return `${index===recentStart?recentHeader:''}${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}"${isRecent?' data-recent':''}>${glyph}<span class="tt">${title}</span><span class="k meta">${meta}</span>${shortcut}</button>`;
     }).join('') + (recentStart===current.length ? recentHeader : '') +
       (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">본문을 읽고 있어요.</div>' :
       loading ? '<div class="empty" role="status">색인을 만드는 중입니다.</div>' :
@@ -520,7 +526,20 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       });
     } else {
       if (entry.group==='명령') usage?.record(entry.key);
-      entry.run();
+      const reveal = entry.group === '이슈' && key?.ctrlKey && !key.altKey && !key.shiftKey && !key.metaKey;
+      const opening = reveal ? ctx.open('structure','reveal:' + entry.key) : entry.run();
+      if (!linkIssue && entry.group !== '명령' && ctx.guideStep) {
+        void Promise.resolve(opening).then(() => {
+          const view = app.workspace.activeLeaf?.view;
+          if (!view) return;
+          const opened = entry.group === '이슈' ? ctx.data.issues.has(entry.key) &&
+            (reveal ? view.getViewType() === 'mi-structure' : ctx.selection.issue === entry.key && !!doc.querySelector('.mi-peek')) :
+            entry.group === 'Step' ? view.getViewType() === 'mi-plan' && ctx.selection.step === entry.key :
+            entry.group === '기록' ? !!view.containerEl.querySelector('.mi-jr[data-ref="day:' + entry.key + '"]') :
+            app.workspace.getActiveFile()?.path === (entry.path ?? entry.key);
+          if (opened) ctx.guideStep?.(5);
+        });
+      }
     }
   }
 
@@ -630,8 +649,9 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
             ctx.notify(error instanceof Error ? error.message : 'Step을 연결하지 못했어요. 이슈를 다시 여세요.');
           });
         } else {
-          ctx.open('plan', step.plan);
+          const opening = ctx.open('plan', step.plan);
           ctx.select({ plan: step.plan, step: step.step });
+          return opening;
         }
       } }));
     loading = false;

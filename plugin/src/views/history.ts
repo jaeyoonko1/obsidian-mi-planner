@@ -1,7 +1,7 @@
 import { createIssuePage } from '../actions';
 import type { Context } from '../contract';
 import { separateFrontmatter } from '../core/markdown/serialize';
-import { compareLines } from '../data/backup';
+import { compareText,versionsFor } from '../backup/history';
 import { readIssueHeader } from '../data/document';
 import { flushColumnEditor } from '../editor/columnEditor';
 import { flushEditor } from '../editor/LineEditor';
@@ -21,7 +21,7 @@ export async function showHistory(host:HTMLElement, ctx:Context, path:string) {
   }
   const current = await data.read(path);
   const identity = current && readIssueHeader(data,current).mi_id;
-  const versions = await data.archives?.(path,typeof identity==='string' ? identity : '') ?? [];
+  const versions = await versionsFor(ctx,path,current,await data.archives?.(path,typeof identity==='string' ? identity : '') ?? []);
   if (current === null || !versions.length) {
     ctx.notify('아직 보관된 글이 없어요. 글을 고치면 이전 글이 남아요.');
     return;
@@ -51,6 +51,8 @@ export async function showHistory(host:HTMLElement, ctx:Context, path:string) {
     const original = readIssueHeader(data,current), archive = readIssueHeader(data,selected);
     if (original.mi_id !== archive.mi_id || original.mi_type !== archive.mi_type)
       throw Error('문서 번호가 달라요. 새 노트로 열어 내용을 확인하세요.');
+    const source = versions.find((_,i)=>dialog.querySelector('[data-version="'+i+'"]')?.getAttribute('aria-pressed')==='true');
+    if (source?.restore) { await source.restore(host); return; }
     await data.commit('이전 글 복원',[{path,expected:current,text:selected}]);
     offerUndo(host,ctx,'이전 글로 되돌렸어요.');
   },'이 글로 되돌리기');
@@ -74,16 +76,11 @@ export async function showHistory(host:HTMLElement, ctx:Context, path:string) {
     selected = null;
     restore.disabled = copy.disabled = true;
     lines.textContent = '읽는 중…';
-    const archive = versions[Number(button.dataset.version)].path;
-    const text = await data.read(archive);
+    const archive = versions[Number(button.dataset.version)];
+    const text = await (archive.read?.() ?? data.read(archive.path));
     if (token !== request || !dialog.open) return;
     if (text === null) throw Error('보관 파일이 없어요. 다른 글을 선택하세요.');
-    const cell = (line:string|null) => '<span>' + esc(line ?? '') + '</span>';
-    const [before,after] = [separateFrontmatter(text),separateFrontmatter(current)];
-    // File headers mean nothing to a reader: show only the header lines that changed.
-    const headers = compareLines(before.header,after.header).filter(([left,right]) => left !== right);
-    lines.innerHTML = [...headers,...compareLines(before.body,after.body)].map(([left,right]) =>
-      '<div' + (left!==right?' class="mi-changed"':'') + '>' + cell(left) + cell(right) + '</div>').join('');
+    lines.innerHTML = compareText(text,current);
     const count = lines.querySelectorAll('.mi-changed').length;
     button.querySelector('small')!.textContent = count ? '달라진 줄 ' + count + '개' : '현재 글과 같음';
     const change = lines.querySelector<HTMLElement>('.mi-changed');

@@ -98,7 +98,7 @@ for (const theme of ['dark', 'light']) test('WP65 completed setup opens without 
     const question = page.locator('.mi-motion-question');
     await expect(journal(page).locator('.jr-day.selected .le').first()).toBeVisible();
     await expect(question).toHaveCount(0);
-    await expect(page.locator('form.mi-welcome')).toHaveCount(0);
+    await expect(page.locator('.mi-guide')).toHaveCount(0);
     expect(JSON.parse(await readFile(file, 'utf8')).advancedMotion).toBeUndefined();
     await expect(page.locator('body')).not.toHaveClass(/mi-motion-off/);
   }, theme);

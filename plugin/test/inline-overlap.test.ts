@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { emptyStyle, plainText, serializeInline, styledChars, type Style } from '../src/core/markdown/inline';
+import { emptyStyle, escapePlain, plainText, serializeInline, styledChars, type Style } from '../src/core/markdown/inline';
 import { HIGHLIGHTS } from '../src/core/markdown/sanitize';
 
 const paint = (text: string, start: number, end: number, style: Partial<Style>) => {
@@ -19,13 +19,14 @@ test('overlapping styles never change the words', () => {
   let seed = 7;
   const random = (n: number) => (seed = seed * 48271 % 2147483647) % n;
   const styles: Partial<Style>[] = [{ bold: true }, { italic: true }, { strike: true }, { underline: true }, { highlight: HIGHLIGHTS[0] }, { highlight: HIGHLIGHTS[1] }];
+  const alphabet = 'ab 가 =~*\\';
   const lost: string[] = [], changed: string[] = [];
   for (let i = 0; i < 8000; i++) {
-    const words = Array.from({ length: 3 + random(9) }, () => 'ab 가 '[random(5)]).join('');
+    const words = Array.from({ length: 3 + random(9) }, () => alphabet[random(alphabet.length)]).join('');
     let text = words.trim();
     const plain = text;
     if (!plain) continue;
-    const chars = styledChars(text);
+    const chars = styledChars(escapePlain(text));
     for (let k = 1 + random(3); k--;) {
       const start = random(plain.length), end = start + 1 + random(plain.length), style = styles[random(styles.length)];
       chars.forEach((char, at) => { if (at >= start && at < end) char.style = { ...char.style, ...style }; });

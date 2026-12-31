@@ -67,6 +67,13 @@ for (const theme of ['light','dark'] as const) test('Focus line is whole on ever
       await look(kind,'.mod-root .mi-root:visible'.replace(':visible',''));
     }
     await look('nav','[data-type=mi-nav] .mi-root, [data-type=mi-navigator] .mi-root');
+    await p.locator('#side [data-action=guide-help]').click();
+    await p.locator('.menu:visible').getByText('처음 5분 다시 보기').click();
+    await look('처음 5분','.mi-guide');
+    await p.locator('.mi-guide [data-guide=fold]').click();
+    await look('접은 안내','.mi-guide');
+    await p.locator('.mi-guide [data-guide=expand]').click();
+    await p.locator('.mi-guide [data-guide=close]').click();
     await openNote(p);
     await look('note','.mod-root .mi-root');
     await p.evaluate(()=>(window as any).app.commands.executeCommandById('mi-planner:palette'));

@@ -1,6 +1,6 @@
 import type { Data, Issue } from "../contract";
 import type { BoardScope } from "../core/structure/boards";
-import { ancestors, buildTree, type Board } from "../core/structure/tree";
+import { ancestors, buildTree, type Board, type Tree, type Row } from "../core/structure/tree";
 import { planMove, type DropZone } from "../core/structure/move";
 
 export type Mode = "tree" | "class";
@@ -21,6 +21,9 @@ export interface BoardView {
   incomplete: boolean;
   columns: number[];
   widths: number[];
+  fixed: number[];
+  flatRoots: boolean;
+  otherFolded?: boolean;
   sort: "" | "title" | "due" | "priority";
   descending: boolean;
 }
@@ -72,6 +75,10 @@ export function boardView(saved: Partial<BoardView> = {}, all = false): BoardVie
     cursor: saved.cursor || "", selected: ids(saved.selected), focus: saved.focus || "", branchFolds: ids(saved.branchFolds),
     scroll: offset(saved.scroll), left: offset(saved.left), query: typeof saved.query === "string" ? saved.query : "",
     incomplete: !!saved.incomplete, columns: [...new Set([0, ...order])],
+    fixed: Array.isArray(saved.fixed) ? saved.fixed.filter(i => Number.isInteger(i) && i >= 0 && i < widths.length)
+      : widths.flatMap((w,i) => saved.widths?.[i] && saved.widths[i] !== w ? [i] : []),
+    flatRoots: saved.flatRoots === true,
+    otherFolded: typeof saved.otherFolded === 'boolean' ? saved.otherFolded : undefined,
     widths: widths.map((width, i) => {
       const n = saved.widths?.[i];
       return n && Number.isInteger(n) && n >= 48 && n <= 800 ? n : width;
@@ -109,4 +116,18 @@ export function moveBoard(board: Board, issues: ReadonlyMap<string, Issue>, ids:
     if (roots.length > 1) tree = buildTree(nodes, { ...board, placements });
   }
   return { ...board, placements };
+}
+
+// Keep subtrees together even if the filter hides their root. Never edit placements.
+export function splitRoots(rows: Row[], tree: Tree, itemLevel: string | undefined) {
+  const regular: Row[] = [], other: Row[] = [];
+  let count = 0, grouped = false;
+  for (const row of rows) {
+    if (!row.depth) {
+      grouped = row.issue.level === itemLevel && !tree.placement.get(row.issue.id)?.parent;
+      if (grouped) count++;
+    }
+    (grouped ? other : regular).push(row);
+  }
+  return {regular, other, count};
 }

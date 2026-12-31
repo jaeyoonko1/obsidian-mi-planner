@@ -246,3 +246,20 @@
 }
 .mi-root .mi-structure-status > .mi-inline-cell > .mi-ring { display: none; }
 .mi-root .mi-inline-cell[data-completed] { color: var(--mi-meta-fg); }
+
+/* A countdown wraps as a unit onto the clipped second line. */
+:is(.mi-root, .mi-palette, .mi-overlay) .mi-date {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  vertical-align: middle;
+  line-height: var(--mi-px-20);
+  max-height: var(--mi-px-20);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--mi-muted);
+}
+:is(.mi-root, .mi-palette, .mi-overlay) .mi-date > span { flex: none; white-space: pre; }
+:is(.mi-root, .mi-palette, .mi-overlay) .mi-date.over { color: var(--mi-error-fg); }
+:is(.mi-root, .mi-palette, .mi-overlay) .mi-date:is(.today,.soon) { color: var(--mi-warning-fg); }

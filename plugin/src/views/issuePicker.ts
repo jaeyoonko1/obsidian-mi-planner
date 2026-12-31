@@ -10,7 +10,7 @@ import { issueTone } from '../ui/tones';
 import { undoToast } from '../ui/undoToast';
 import { drawIcons, esc, icon } from '../util/dom';
 import { rememberFocus } from './palette';
-import { issueDate } from './issueInline';
+import { dateLabel, dueLabel, issueDate } from './issueInline';
 
 export function issueWhen(issue: Partial<Issue>, today: string): string {
   const date = issue.due || issue.planned;
@@ -25,7 +25,7 @@ export function pickerRows(choices: IssueChoice[], active: number, idPrefix: str
     const meta = fields && [issueWhen(fields,today),fields.requester,fields.labels?.map(label=>'#'+label).join(' '),
       fields.mark === 'urgent' && '!',fields.fields?.f_product,fields.parent].filter(Boolean).join(' · ');
     const content = issue ? ring(issue.status,tone(issue)) + '<span class="mi-issue-meta">' + esc(issue.id) + '</span>' +
-      '<span class="mi-issue-title">' + esc(title) + '</span><span class="mi-issue-meta">' + esc(issueWhen(issue,today)) + '</span>' :
+      '<span class="mi-issue-title">' + esc(title) + '</span><span class="mi-issue-meta">' + (issue.due ? '납기 ' + dueLabel(issue,today) : issue.planned ? '할 날 ' + dateLabel(issue.planned,today,'planned') : '') + '</span>' :
       icon('plus','xs') + '<span class="mi-issue-title"><span class="mi-issue-new">새 이슈</span>  ' + esc(title) + '</span>' +
       (meta ? '<span class="mi-issue-meta">' + esc(meta) + '</span>' : '');
     return heading + '<button type="button" class="mi-issue-option" role="option" tabindex="-1" id="' + esc(idPrefix+i) +

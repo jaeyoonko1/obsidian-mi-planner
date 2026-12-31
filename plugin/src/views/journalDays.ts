@@ -329,7 +329,7 @@ export function mountJournalDays(options: {
     const pane = host.closest('.mi-root');
     const before = doc.activeElement;
     if (!day || (before !== doc.body && !pane?.contains(before)) ||
-        before?.closest('.jr-pane, .jr-tools, .mi-welcome, [data-inline-editor]')) return;
+        before?.closest('.jr-pane, .jr-tools, [data-inline-editor]')) return;
     const waiting = last && before === pane && !day.editor.querySelector('.le') && !workspaceBlocked(doc)
       ? journalInput(day.section, message=>ctx.notify(message)) : undefined;
     try { await day.ready; }

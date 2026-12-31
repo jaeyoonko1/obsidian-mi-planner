@@ -131,7 +131,7 @@ test('WP38 kanban parity', async ({}, info) => {
     await expect(cards(p).locator('[data-kb-field=status]')).toHaveCount(0);
     await expect(card(p, 'T-0501').locator(':is([data-kb-field=assignee], [data-kb-field=due], [data-kb-field=priority])')).toHaveCount(0);
     await expect(card(p, 'T-0511').locator('[data-kb-field=priority]')).toHaveText('높음');
-    await expect(card(p, 'T-0520').locator('[data-kb-field=due]')).toHaveClass(/\bred\b/);
+    await expect(card(p, 'T-0520').locator('[data-kb-field=due] .mi-date')).toHaveClass(/\bover\b/);
     await expect(card(p, 'T-0520').locator('[data-kb-field=mark]')).toHaveText('!');
     // The first card is ready for the arrow keys, so its grip already shows.
     const grip = card(p, 'T-0502').locator('[data-kb-grip]');

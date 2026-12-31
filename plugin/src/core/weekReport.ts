@@ -1,7 +1,12 @@
 import type { Issue } from '../contract';
-import { addDays, isoWeek, todayInSeoul } from './dates';
-import { ISSUE_STATUS_LABELS } from './model';
-import { splitDocument, taskLines } from './journal/link';
+import { addDays, isoWeek } from './dates';
+import { buildTree, visibleRows, ancestors } from './structure/tree';
+import { escapePlain, runs, styledChars } from './markdown/inline';
+import { parseLine } from './markdown/lines';
+import { escapeHtml } from './markdown/sanitize';
+import { separateFrontmatter } from './markdown/serialize';
+import { segment } from './markdown/blocks';
+import { issueLinks } from './reportJournal';
 
 export const reportFolder = 'MI/노트/주간 보고';
 
@@ -12,66 +17,157 @@ export function reportTitle(date: string, number = 1): string {
     (number > 1 ? ' (' + number + ')' : '');
 }
 
-type Section = Map<string,string[]>;
-function append(section:Section, product:string, text:string) {
-  if (!section.has(product)) section.set(product,[]);
-  section.get(product)!.push('- ' + text);
+export function reportDate(title:string) {
+  const match = /^주간 보고 (\d{4})-W(\d\d)\b/.exec(title);
+  if (!match || !Number(match[1]) || +match[2] < 1 || +match[2] > 53) return;
+  const monday = addDays(isoWeek(match[1]+'-01-04').monday,(Number(match[2])-1)*7);
+  if (isoWeek(monday).year === Number(match[1])) return monday;
 }
 
-function sectionText(section:Section) {
-  if (!section.size) return '없음';
-  const group = [...section.keys()].filter(Boolean).length > 1;
-  return [...section].map(([product,lines]) =>
-    (group ? '### ' + (product || '제품 미지정') + '\n' : '') + lines.join('\n')).join(group ? '\n\n' : '\n');
+export interface ReportFields {
+  mi_report_scope: '내 일'|'모두';
+  mi_report_at: string;
+  mi_report_excluded: number;
+}
+
+export function reportInfo(text:string) {
+  const {header,body} = separateFrontmatter(text);
+  const scope = /^mi_report_scope:[ \t]*["']?(내 일|모두)["']?[ \t]*$/m.exec(header)?.[1];
+  const time = /^mi_report_at:[ \t]*["']?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)["']?[ \t]*$/m.exec(header)?.[1];
+  const excluded = Number(/^mi_report_excluded:[ \t]*(\d+)/m.exec(header)?.[1] ?? 0);
+  if (scope && time) return {scope,time,excluded};
+  const old = /^보고 범위 · (내 일|모두) · 작성 (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$/m.exec(body);
+  if (old) return {scope:old[1],time:old[2],excluded:Number(/^다른 담당자 이슈 (\d+)개 제외/m.exec(body)?.[1] ?? 0)};
+}
+
+export function memoLine(text:string) {
+  return separateFrontmatter(text).body.trimStart().split(/\r\n?|\n/,1)[0].trimEnd();
+}
+
+const columns = {done:'한 일',doing:'진행 중',todo:'다음 주',hold:'막힌 일'};
+type Group = {title:string; rows:Map<Issue['status'], Issue[]>};
+const container = (i:Issue) => ['project','type','epic'].includes(i.level);
+
+export function planReport(date:string, issues:Iterable<Issue>, journals:ReadonlyMap<string,string>, me = '') {
+  const {monday,sunday} = isoWeek(date);
+  const end = addDays(sunday,7);
+  const current = (key:string) => key >= monday && key <= sunday;
+  const upcoming = (key:string) => key > sunday && key <= end;
+  const startMs = Date.parse(monday+'T00:00:00+09:00');
+  const endMs = Date.parse(sunday+'T23:59:59.999+09:00');
+  const linked = new Set<string>();
+  for (const [day,text] of journals) if (current(day)) {
+    for (const block of segment(separateFrontmatter(text).body).blocks) {
+      if (['code','html','comment'].includes(block.kind)) continue;
+      for (const line of block.src.split(/\r\n?|\n/)) for (const id of issueLinks(line)) linked.add(id);
+    }
+  }
+  const tree = buildTree(issues);
+  const order = visibleRows(tree,new Set());
+  const groups = new Map<string,Group>();
+  for (const {issue} of order) if (container(issue) && tree.children.has(issue.id))
+    groups.set(issue.id,{title:issue.title,rows:new Map()});
+  groups.set('',{title:'그 밖의 일',rows:new Map()});
+  const owners = new Map<string,{project?:Issue; fallback?:Issue}>();
+  const memoIssues:Issue[] = [];
+  let excluded = 0;
+  for (const {issue} of order) {
+    const {id,parent,planned,due,status} = issue;
+    // Structure normally visits parents first. A disconnected cycle can start at any node.
+    let owner = owners.get(parent);
+    if (!owner && tree.nodes.has(parent)) {
+      const chain = ancestors(tree,id).reverse();
+      owner = {project:chain.find(i=>i.level==='project'),fallback:chain.find(container)};
+    }
+    owners.set(id,container(issue) ? {project:issue.level==='project' ? issue : owner?.project,fallback:issue} : owner ?? {});
+    if (groups.has(id)) continue;
+    const timestamp = issue.updated || issue.created || '';
+    const at = timestamp ? Date.parse(timestamp) : NaN;
+    const touched = at >= startMs && at <= endMs;
+    const scheduled = current(planned) || linked.has(id) || upcoming(planned) || upcoming(due);
+    const include = status === 'done' ? touched || (!timestamp && linked.has(id))
+      : status === 'todo' ? scheduled || current(due)
+      : scheduled || touched || (status === 'hold' && current(due));
+    if (!include) continue;
+    if (me && issue.assignee && issue.assignee !== me) { excluded++; continue; }
+    const group = groups.get((owner?.project ?? owner?.fallback)?.id ?? '')!;
+    if (!group.rows.has(status)) group.rows.set(status,[]);
+    group.rows.get(status)!.push(issue);
+    if (status !== 'todo') memoIssues.push(issue);
+  }
+  return {groups:[...groups.values()].filter(group=>group.rows.size),excluded,memoIssues,current,me};
+}
+
+function literal(text:string) {
+  return escapePlain(text.replace(/[\r\n]+/g,' ')).replace(/^\[([ xX*!])\](?=\s|$)/,'\\[$1]');
+}
+
+function reportLine(issue:Issue, today:string, plan:ReturnType<typeof planReport>) {
+  const {id,title,assignee,requester,due,status} = issue;
+  const parts = [literal(title)+' [['+id+']]'];
+  if (!plan.me && assignee) parts.push(literal(assignee));
+  if (status==='hold' && requester) parts.push(literal(requester)+' 요청');
+  if (due) {
+    const day = Number(due.slice(5,7))+'월 '+Number(due.slice(8))+'일';
+    parts.push(due<today ? '납기 '+day+' 지남' : day+'까지');
+    if (status==='todo' && plan.current(due)) parts.push('이월');
+  }
+  return '- '+parts.join(' · ');
+}
+
+export function reportBody(plan:ReturnType<typeof planReport>, today:string, memos:ReadonlyMap<string,string>) {
+  const lines:string[] = [];
+  for (const group of plan.groups) {
+    lines.push('## '+literal(group.title));
+    for (const status of Object.keys(columns) as Issue['status'][]) {
+      const issues = group.rows.get(status);
+      if (!issues) continue;
+      lines.push('### '+columns[status]);
+      for (const issue of issues) {
+        lines.push(reportLine(issue,today,plan));
+        const memo = memos.get(issue.id);
+        if (status!=='todo' && memo) lines.push('  - '+memo);
+      }
+    }
+  }
+  return lines.length ? lines.join('\n')+'\n' : '';
 }
 
 export function weekReport(date:string, issues:Iterable<Issue>, journals:ReadonlyMap<string,string>,
-  products:ReadonlyMap<string,string> = new Map(), me = ''):string {
-  const { monday, sunday } = isoWeek(date);
-  const end = addDays(sunday,7);
-  const thisWeek = (key:string) => key >= monday && key <= sunday;
-  const nextWeek = (key:string) => key > sunday && key <= end;
-  const done:Section = new Map(), open:Section = new Map(), blocked:Section = new Map(), next:Section = new Map();
-  const todo:Section = new Map();
-  let excluded = 0;
-  const days = Array.from({length:7}, (_,i)=>addDays(monday,i)).map(day=>{
-    const { lines } = splitDocument(journals.get(day) ?? '');
-    return { day, lines, tasks:taskLines(lines) };
-  });
-  const linked = new Set(days.flatMap(({tasks})=>[...tasks.values()].map(task=>task.id).filter(Boolean)));
-  for (const issue of issues) {
-    const { id, title, planned, due, status, step } = issue;
-    const timestamp = issue.updated || issue.created || '';
-    const at = Date.parse(timestamp);
-    // The file format has no separate completion timestamp.
-    const touched = Number.isFinite(at) && thisWeek(todayInSeoul(at));
-    const current = status === 'done' ? touched || (linked.has(id) && !timestamp)
-      : touched || thisWeek(planned) || linked.has(id) || (status === 'hold' && thisWeek(due));
-    const upcoming = status !== 'done' && (nextWeek(planned) || nextWeek(due));
-    if (!current && !upcoming) continue;
-    if (me && issue.assignee && issue.assignee !== me) { excluded++; continue; }
-    const product = products.get(step) ?? '';
-    const text = title + ' [[' + id + ']]' + (me && issue.assignee ? '' : ' · ' + (issue.assignee || '담당 미지정'));
-    if (status === 'done') {
-      append(done,product,text);
-      continue;
-    }
-    const details = text + ' · ' + ISSUE_STATUS_LABELS[status] + ' · 납기 ' + (due || '미정');
-    if (current && !(status === 'todo' && upcoming)) {
-      append(status === 'hold' ? blocked : status === 'doing' ? open : todo,product,details);
-    }
-    if (upcoming) {
-      append(next,product,details + (planned ? ' · 할 날 ' + planned : ''));
+  memos:ReadonlyMap<string,string> = new Map(), me = ''):string {
+  return reportBody(planReport(date,issues,journals,me),date,memos);
+}
+
+export function reportCopy(text:string) {
+  const plain:string[] = [], html:string[] = [];
+  let depth = 0;
+  function close(level:number) {
+    while (depth>level) { html.push('</li></ul>'); depth--; }
+  }
+  for (const raw of separateFrontmatter(text).body.split(/\r\n?|\n/)) {
+    const row = parseLine(raw);
+    const mark = row.mark ? '['+row.mark+'] ' : '';
+    const value = mark+runs(styledChars(row.text)).map(({atom,text}) =>
+      atom?.kind==='wiki' && atom.label===atom.target && /(?:^|\/)T-\d{4,}(?:\.md)?(?:#.*)?$/.test(atom.target)
+        ? '' : text).join('')
+      .replace(/\bT-\d{4,}\b/g,'').replace(/https?:\/\/\S+/gi,'').replace(/ +·/g,' ·').trim();
+    if (!value) continue;
+    const safe = escapeHtml(value);
+    if (row.kind==='b' || row.kind==='n') {
+      const level = Math.min(depth+1,row.depth+1);
+      close(level);
+      if (depth===level) html.push('</li>');
+      else { html.push('<ul>'); depth++; }
+      html.push('<li>'+safe);
+      plain.push('    '.repeat(row.depth)+'- '+value);
+    } else {
+      close(0);
+      const tag = row.kind.startsWith('h') ? row.kind : 'p';
+      html.push('<'+tag+'>'+safe+'</'+tag+'>');
+      if (tag==='h2' && plain.length) plain.push('');
+      plain.push(value);
     }
   }
-  const records:string[] = [];
-  for (const {day,lines} of days) {
-    // Copy physical lines as one block. Re-listing a line loses indentation and splits tables.
-    const items = lines.map(line => line.text);
-    if (items.some(line => line.trim())) records.push('### [[' + day + ']]\n' + items.join('\n'));
-  }
-  const summary = excluded ? '다른 담당자 이슈 ' + excluded + '개 제외 · 내 일지 기록은 모두 포함\n\n' : '';
-  return summary + ['## 한 일\n' + sectionText(done), '## 진행 중\n' + sectionText(open),
-    '## 할 일\n' + sectionText(todo), '## 막힌 일\n' + sectionText(blocked), '## 다음 주\n' + sectionText(next),
-    '## 이번 주 기록\n' + (records.join('\n\n') || '없음')].join('\n\n') + '\n';
+  close(0);
+  return {plain:plain.join('\n'),html:html.join('')};
 }

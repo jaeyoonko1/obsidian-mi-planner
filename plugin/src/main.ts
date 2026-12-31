@@ -17,7 +17,8 @@ import { NativeHost } from './host';
 import { MiSettingTab, readSettings, type MiSettings } from './settings';
 import { installBundledThemes } from './setup/themes';
 import { isNewer } from './setup/update';
-import { createWelcome, finishTrust, startHint } from './setup/wizard';
+import { FirstFive, finishTrust } from './setup/wizard';
+import { beginGuide } from './core/firstFive';
 import { applyMotion } from './ui/spring';
 import { watchTheme } from './util/themeClass';
 import { insertSample, sampleCount, usedSample } from './setup/sampleFiles';
@@ -27,6 +28,9 @@ import { installDragFlag } from './ui/dragFlag';
 import { installOffice } from './office/register';
 import type { OfficeSource } from './office/source';
 import { RecentShelf } from './ui/recentShelf';
+import { mountBackup } from './backup/settings';
+import { registerRestore } from './backup/window';
+import { BackupService } from './backup/service';
 import { UpdateBadge } from './ui/updateBadge';
 
 const updatedKey = 'mi-planner-updated';
@@ -104,6 +108,8 @@ export default class MiPlannerPlugin extends Plugin {
     const host = new NativeHost(this, { settings: () => this.miPreferences, update: change => this.update(change) });
     this.host = host;
     host.register();
+    const backup = new BackupService(this, host);
+    registerRestore(backup);
     if (this.miPreferences.officeEnabled) installOffice(this, host.context);
     this.shelf = new RecentShelf(host, () => this.app.workspace.getActiveFile()?.path,
       () => this.miPreferences, recentShelfFilter => this.update({ recentShelfFilter }));
@@ -141,8 +147,23 @@ export default class MiPlannerPlugin extends Plugin {
         } else void this.app.workspace.openLinkText('#' + button.textContent,context.sourcePath);
       });
     });
+    const addSample = async () => {
+      if (!host.ready) throw Error('Index not ready');
+      const count = await insertSample(host.context.data,examples);
+      if (count) host.refresh();
+      miNotice(count ? `예시 파일 ${count}개를 넣었어요. 설정에서 예시를 치울 수 있어요.` : '이미 모든 예시가 있어요. 파일을 바꾸지 않았어요.');
+    };
+    const doc = workspace.containerEl.ownerDocument;
+    const guide = host.guide = new FirstFive(doc, host.context, () => host.guideLeaf(),
+      firstFive => {
+        void this.update({firstFive}).catch(() => miNotice('안내 진행을 저장하지 못했어요. 설정 파일 권한을 확인하세요.'));
+      }, remove => remove ? host.removeSample(doc) : addSample());
+    this.register(() => guide.dispose());
+    this.registerEvent(workspace.on('active-leaf-change', () => guide.schedule()));
+    this.registerEvent(workspace.on('layout-change', () => guide.schedule()));
     this.addSettingTab(new MiSettingTab(this, {
       updates,
+      backup: root => { if (root) mountBackup(root,backup); else backup.changed=undefined; },
       agents: () => host.ready ? host.context.data.agents : undefined,
       conflicts: () => host.conflicts(),
       settings: () => this.miPreferences,
@@ -152,12 +173,7 @@ export default class MiPlannerPlugin extends Plugin {
       usedSample: () => host.ready && usedSample(host.context.data),
       sampleCount: () => host.ready ? sampleCount(host.context.data, examples) : Promise.resolve(0),
       removeSample: doc => host.removeSample(doc),
-      addSample: async () => {
-        if (!host.ready) throw Error('Index not ready');
-        const count = await insertSample(host.context.data,examples);
-        if (count) host.refresh();
-        miNotice(count ? `예시 파일 ${count}개를 넣었어요. 설정에서 예시를 치울 수 있어요.` : '이미 모든 예시가 있어요. 파일을 바꾸지 않았어요.');
-      },
+      addSample,
       rebuild: async () => {
         if (!this.miPreferences.firstRunDone) throw new Error('첫 실행 설정을 먼저 완료하세요.');
         await this.loadIndex();
@@ -178,44 +194,10 @@ export default class MiPlannerPlugin extends Plugin {
         }, 60_000);
       }
       void installBundledThemes(this.app.vault, this.manifest.dir);
-      if (this.miPreferences.firstRunDone) {
-        void this.start().catch(error => {
-          console.error('MI Planner could not initialize the workspace.', error);
-          miNotice('MI 화면을 열지 못했어요. 볼트를 다시 열어 주세요.');
-        });
-      } else {
-        const hasContent = this.app.vault.getMarkdownFiles().some(file => file.path.startsWith('MI/'));
-        const bundled = !hasContent && this.app.vault.getName() === 'MI-Vault'
-          && this.app.vault.getFiles().length === 0;
-        host.welcome = createWelcome(this.app.workspace.containerEl.ownerDocument, this.miPreferences, async (options, sample) => {
-          if (sample) await insertSample(host.context.data, examples);
-          await this.prepareGuide();
-          await this.update({firstRunDone:true,name:options.name,start:options.start,density:options.density});
-          const form = host.welcome;
-          host.welcome = undefined;
-          if (!sample) {
-            const guide = startHint(this.app.workspace.containerEl.ownerDocument, host.context.data, () => { host.welcome = undefined; });
-            host.welcome = guide.hint;
-            form?.replaceWith(guide.hint);
-            this.register(guide.finish);
-          }
-          host.refresh('today');
-          await host.showStart(true);
-          if (sample) miNotice('예시를 넣었어요. 설정에서 예시를 치울 수 있어요.');
-        });
-        void this.loadIndex().then(async () => {
-          if (this.unloaded) return;
-          await host.showStart(true);
-          if (bundled) {
-            finishTrust(this.app);
-            // The detached community tab can finish attaching after the vault layout.
-            this.registerInterval(window.setTimeout(() => finishTrust(this.app), 250));
-          }
-        }).catch(error => {
-          console.error('MI Planner setup failed.', error);
-          miNotice('MI 준비에 실패했어요. 볼트를 다시 열어 주세요.');
-        });
-      }
+      void this.start().catch(error => {
+        console.error('MI Planner could not initialize the workspace.', error);
+        miNotice('MI 화면을 열지 못했어요. 볼트를 다시 열어 주세요.');
+      });
     });
   }
 
@@ -253,7 +235,25 @@ export default class MiPlannerPlugin extends Plugin {
 
   private async start(): Promise<void> {
     await this.loadIndex();
-    if (!this.unloaded) await this.host?.showStart();
+    if (this.unloaded || !this.host) return;
+    const { firstRunDone, firstFive } = this.miPreferences;
+    const files = firstRunDone ? [] : this.app.vault.getFiles();
+    const bundled = !firstRunDone && !files.length && this.app.vault.getName() === 'MI-Vault';
+    const state = beginGuide(firstRunDone, firstFive, files.map(file => file.path));
+    await this.host.showStart(!firstRunDone);
+    if (this.unloaded) return;
+    if (bundled) {
+      finishTrust(this.app);
+      // The detached community tab can finish attaching after the vault layout.
+      this.registerInterval(window.setTimeout(() => finishTrust(this.app), 250));
+    }
+    if (!firstRunDone) {
+      void this.update({firstRunDone:true, firstFive:state ?? firstFive}).catch(() =>
+        miNotice('첫 실행 설정을 저장하지 못했어요. 설정 파일 권한을 확인하세요.'));
+      void this.prepareGuide();
+    }
+    const saved = state ?? firstFive;
+    if (saved) this.host.guide?.show(saved);
   }
 
   private async loadIndex(): Promise<void> {
@@ -309,7 +309,7 @@ export default class MiPlannerPlugin extends Plugin {
         this.motionDocuments.forEach(doc => applyMotion(doc, next.advancedMotion));
       }
       if (prev.recentShelf !== next.recentShelf) this.shelf?.sync();
-      if (isDeepStrictEqual(prev,latest) && Object.keys(change).every(key => key === 'advancedMotion' || key === 'slashRecent' || key === 'tocHidden' || key.startsWith('recentShelf'))) return;
+      if (isDeepStrictEqual(prev,latest) && Object.keys(change).every(key => key === 'firstFive' || key === 'firstRunDone' || key === 'advancedMotion' || key === 'slashRecent' || key === 'tocHidden' || key.startsWith('recentShelf'))) return;
       if (prev.explorerVaultWide !== next.explorerVaultWide || prev.explorerDrag !== next.explorerDrag) {
         this.refreshExplorer?.();
       }

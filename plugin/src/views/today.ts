@@ -59,13 +59,6 @@ export function markHTML(mark: Issue['mark']): string {
   return mark ? `<span class="mk ${mark}" title="${mark === 'star' ? '중요' : '긴급'}">${mark === 'star' ? '★' : '!'}</span>` : '';
 }
 
-function dueHTML(issue: Issue, today: string): string {
-  const date = issue.due;
-  const days = issueDueDays(issue, today);
-  const tone = days === null ? '' : days < 0 ? ' over' : days <= 1 ? ' today' : days === 2 ? ' soon' : '';
-  const label = issueDate(date, today, issue.status === 'done' ? 'done' : 'list');
-  return `<span class="due${tone}">${escapeHTML(label)}</span>`;
-}
 
 export function issueMeta(issue: Issue, planned?: boolean, stepName?: string, today?: string): string {
   return [issue.id, issue.requester && '@' + issue.requester, stepName || issue.step,
@@ -80,7 +73,7 @@ export function issueRow(ctx: Context, issue: Issue, options: { planned?: boolea
     <div class="ti">${markHTML(issue.mark)}${editCell(issue, 'title').replace('<button ', '<button data-inline-dblclick ')}
       <span class="mi-inline-meta"><span class="meta">${escapeHTML(meta)}</span>
         <span class="mi-inline-fields">${editCell(issue, 'status', ISSUE_STATUS_LABELS[issue.status])}${editCell(issue, 'assignee')}${editCell(issue, 'priority')}</span></span></div>
-    ${editCell(issue, 'due').replace(/>[^<]*<\/button>$/, () => '>' + dueHTML(issue, ctx.today) + '</button>')}</div>`;
+    ${editCell(issue, 'due', undefined, false, ctx)}</div>`;
 }
 
 export async function toggleIssue(ctx: Context, issue: Issue, view?: HTMLElement): Promise<void> {

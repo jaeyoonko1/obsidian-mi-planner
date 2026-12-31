@@ -301,6 +301,42 @@ for(const kind of ['html','child'] as const)test('Aurora create '+kind,async({},
     console.log('ROUNDTRIP',kind);
   });
 });
+for(const kind of ['html','child'] as const)test('undo in the tree keeps focus there · '+kind,async({},info)=>{
+  await desktop(info,async(p,root)=>{
+    await openNote(p);
+    const parent=join(root,note),before=await readFile(parent,'utf8');
+    await focusText(p);
+    await tab(p,'insert');
+    await command(p,kind);
+    const title='합성 '+kind;
+    const input=p.locator('.modal input[aria-label="노트 제목"]:visible');
+    await input.fill(title);
+    await input.press('Enter');
+    const file=join(root,kind==='child'?note.slice(0,-3):note.slice(0,note.lastIndexOf('/')),title+'.md');
+    const created=()=>readFile(file,'utf8').catch(()=>null);
+    await expect.poll(created).not.toBeNull();
+    const snapshot=await created();
+    const row=p.locator('[data-type=mi-nav] [data-node]:visible').first();
+    await row.focus();
+    for(let i=0;i<2;i++){
+      await p.keyboard.press('Control+z');
+      await expect.poll(created).toBeNull();
+      await p.waitForTimeout(1500);
+      expect(await p.evaluate(()=>!!document.activeElement?.closest('[data-type=mi-nav]'))).toBe(true);
+      await p.keyboard.press('Control+Shift+z');
+      await expect.poll(created).toBe(snapshot);
+    }
+    await p.keyboard.press('Control+z');
+    await expect.poll(created).toBeNull();
+    await p.waitForTimeout(1500);
+    await p.keyboard.press('ArrowDown');
+    await p.keyboard.press('q');
+    await p.waitForTimeout(1500);
+    // A note with a subnote lives in its own folder, and stays there after the undo.
+    const inside=join(root,note.slice(0,-3),note.slice(note.lastIndexOf('/')+1));
+    expect(await readFile(kind==='child'?inside:parent,'utf8')).toBe(before);
+  });
+});
 test('Aurora promotion · real issue, undo and journal',async({},info)=>{
   await desktop(info,async(p,root)=>{
     const read=()=>readFile(join(root,'MI/일지/2026/2026-12-15.md'),'utf8');

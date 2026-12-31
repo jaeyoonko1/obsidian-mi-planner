@@ -106,7 +106,9 @@ test('whole table selection preserves MI and native Markdown source, skips unsup
   const html = render(source)!;
   assert.equal(html.match(/<table\b/g)?.length, 2);
   assert.match(render('간단 <내용>\n\n' + plain)!, /간단 &lt;내용&gt;/);
-  assert.equal(render('**강조**\n\n' + plain), undefined);
+  const mixed = render('**강조**\n\n' + plain)!;
+  assert.match(mixed, /<b>강조<\/b>/);
+  assert.match(mixed, /<table\b/);
   assert.equal(render('~~~mi-excel-chart\n{}\n~~~'), undefined);
   assert.equal(render('~~~mi-excel-table\n{}\n~~~'), undefined);
   const types = { 'text/html': html, 'text/plain': source, 'application/x-mi-lines': source };

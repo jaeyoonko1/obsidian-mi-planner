@@ -1,3 +1,4 @@
+import { reportFolder } from '../core/weekReport';
 import { drawIcons } from '../util/dom';
 import { hideWithMotion, openWithMotion } from '../ui/motion';
 import { findShortcut } from './findBar';
@@ -345,6 +346,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }, bind);
 
   const note = path.startsWith('MI/노트/');
+  const report = path.startsWith(reportFolder+'/');
   const toc = noteToc ?? (note ? createNoteToc(root,owner,abort.signal) : undefined);
   const updateGestures = note ? bindPageGestures(root, abort.signal,
     () => ({ rows: model.rows, sections: shown, folds }), () => enabled() && !composing, selection => {
@@ -442,7 +444,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (selection) selection = visibleRange(model.rows,shown,selection);
     lastSelection = selection ?? null;
     updateGestures?.();
-    const rows = renderEditorRows(ctx, model, shown, note, !!date, issueTone);
+    const rows = renderEditorRows(ctx, model, shown, note, !!date, issueTone, report);
     root.innerHTML = rows + (model.rows.some(row => editable(row) || codeBody(row)) ? '' : blankButton);
     updateOutline();
     excel.mount();
@@ -500,7 +502,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const text = rowText(root, model.rows, index);
       const row = model.rows[index];
       if (text && editable(row)) {
-        text.innerHTML = (math.inBlock(index) ? escapeHtml(row.text) : richText(row,ctx)) || '<br>';
+        text.innerHTML = (math.inBlock(index) ? escapeHtml(row.text) : richText(row,ctx,report)) || '<br>';
         if (date && !row.link) {
           const marker = text.previousElementSibling!;
           marker.querySelector('.le-promote')?.remove();
@@ -928,6 +930,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     return true;
   }
 
+  function guideLine(row: EditableRow) {
+    if (date && date === ctx.today) ctx.guideLine?.(root, () => !closed && !composing && !composingRelease &&
+      model.rows.includes(row) && !!plainText(row.text).trim(), false);
+  }
+
   function insertText(selection: EditorSelection, text: string, typingInput = false): void {
     if (!allowEdit(selection)) {
       // The rows were folded. Drop the selection, or the next letter would replace rows the user has only just seen.
@@ -974,6 +981,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     // A literal opener must not consume the following inline code delimiter.
     if (chars[0]?.ch === '\x60' && !chars[0].atom && chars[1]?.atom?.kind === 'code')
       row.text = row.text.replace('\x60','\\\x60');
+    if (typingInput) guideLine(row);
     const nextSelection = caret(point.index, offset);
     const sameRow = !selection.whole && selection.start.index === selection.end.index &&
       !!rowText(root,model.rows,point.index);
@@ -991,6 +999,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   function insertMarkdown(selection: EditorSelection, md: string, image = false, tableSource = false): void {
     if (!md || !allowEdit(selection,image || tableSource || /[\r\n]/.test(md) || parseLine(md).kind !== 'p' ? 'structure' : 'range')) return;
+    const fenced = /^ {0,3}(?:\x60{3,}|~{3,})/m.test(md);
+    const blocks = fenced || tableSource ? readDocument(md,true).rows : undefined;
+    if (fenced && blocks && !excel.prepareTables(blocks,selection.start.index,selection.end.index)) return;
     const point = removeSelection(model, selection);
     if (!point) { ctx.notify('읽기 전용 블록을 지나지 않는 위치에 붙여넣으세요.'); return; }
     const row = model.rows[point.index] as EditableRow;
@@ -999,18 +1010,18 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const lines = md.split(/\r\n|\r|\n/);
     if (!image && lines.length === 1 && parseLine(lines[0]).kind === 'p' && parseLine(lines[0]).depth === 0) {
       row.text = serializeInline([...styledChars(head), ...styledChars(lines[0]), ...styledChars(tail)]);
+      guideLine(row);
       changed(caret(point.index, point.offset + plainText(lines[0]).length),
         !selection.whole && selection.start.index === selection.end.index,undefined,selection);
       return;
     }
-    const fenced = /^ {0,3}(?:`{3,}|~{3,})/m.test(md);
     const structured = image || fenced || tableSource || (row.link && !point.offset) || lines.some(line => {
       const parsed = parseLine(line);
       return parsed.depth || parsed.kind !== 'p';
     });
     const ending = row.eol;
     if (structured) {
-      const inserted = fenced || tableSource ? readDocument(md,true).rows : lines.map(line => {
+      const inserted = blocks ?? lines.map(line => {
         const parsed = parseLine(line);
         return makeRow({ ...parsed, depth: parsed.depth + row.depth }, model.eol);
       });
@@ -1035,6 +1046,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
           ? serializeInline([...styledChars(line), ...styledChars(tail)]) : line },
       index === all.length - 1 ? ending : model.eol));
     model.rows.splice(point.index + 1, 0, ...following);
+    guideLine(following.find(item => plainText(item.text).trim()) ?? row);
     changed(caret(point.index + following.length, plainText(lines[lines.length - 1]).length),false,undefined,selection);
   }
 
@@ -1345,6 +1357,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const mathCaret = math.replace(selection, '\n');
     if (mathCaret) { changed(mathCaret); return; }
     const row = model.rows[selection.start.index];
+    if (date === ctx.today && editable(row) && !composing && !composingRelease)
+      ctx.guideLine?.(root, () => !!plainText(row.text).trim(), true);
     if (note && editable(row) && row.kind === 'p' && !row.depth && !row.link && !row.mark &&
         samePoint(selection.start,selection.end) && selection.start.offset === 3 && plainText(row.text) === '```') {
       const code = readDocument(['```','','```'].join(model.eol)).rows[0];
@@ -2607,6 +2621,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     root.focus({preventScroll:true});
     if (root.ownerDocument.activeElement !== root) return false;
     let index = date ? model.rows.length-1 : model.rows.findIndex((r,i)=>editable(r) && !shown[i].hidden && !r.text && !r.mark && !r.link);
+    // Opening a report must not append a synthetic blank to a hand-edited final line.
+    if (report && !text && index<0) index = model.rows.findIndex((row,i)=>editable(row) && !shown[i].hidden);
     const last = model.rows[index];
     if (date && (!editable(last) || shown[index].hidden || last.text || last.mark || last.link || last.kind !== 'p')) index = -1;
     if (index < 0) {

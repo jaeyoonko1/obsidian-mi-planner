@@ -17,10 +17,112 @@ async function fixture(t: TestContext, entry: string) {
   page.on('pageerror', error => { throw error; });
   await page.setContent('<main class="mi-root" style="width:228px;height:800px"><aside id="side"></aside></main>');
   await page.addScriptTag({ content: `
-    function require() { return { realpath: {}, promisify: fn => fn, Modal: class {}, Menu: class {}, getIconIds: () => ['lucide-star'], setIcon(el) { el.innerHTML = '<svg></svg>'; } }; }
+    function require() { return { isDeepStrictEqual: (a,b) => JSON.stringify(a) === JSON.stringify(b), realpath: {}, promisify: fn => fn, Modal: class {}, Menu: class {}, getIconIds: () => ['lucide-star'], setIcon(el) { el.innerHTML = '<svg></svg>'; } }; }
     ${bundle.outputFiles[0].text}` });
   return page;
 }
+
+test('saturation · all twelve icon colours keep 3:1 on the tree, hover and selection',async t=>{
+  const page=await fixture(t,'src/ui/icons.ts');
+  for (const name of ['tokens','navigator','interaction']) await page.addStyleTag({path:'styles/'+name+'.css'});
+  const theme=await page.addStyleTag({path:'../theme/MI Aurora/theme.css'});
+  for (const skin of ['Aurora','Graphite']) {
+    if (skin==='Graphite') {
+      await theme.evaluate(el=>el.remove());
+      await page.addStyleTag({path:'../theme/MI Graphite/theme.css'});
+    }
+    for (const mode of ['light','dark']) {
+      const ratios=await page.evaluate(mode=>{
+        document.body.className='is-focused theme-'+mode;
+        const side=document.querySelector('#side')!;
+        side.innerHTML='<div id="lbody"><button class="tr" aria-current="page"><span data-note-icon="N"></span></button></div>';
+        const row=side.querySelector('button')!, marker=row.firstElementChild as HTMLElement;
+        const css=getComputedStyle(row), canvas=document.createElement('canvas').getContext('2d')!;
+        function luminance(...colors:string[]) {
+          canvas.clearRect(0,0,1,1);
+          for (const color of colors) { canvas.fillStyle=color; canvas.fillRect(0,0,1,1); }
+          const [r,g,b]=[...canvas.getImageData(0,0,1,1).data].map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+          return .2126*r+.7152*g+.0722*b;
+        }
+        const bg=css.getPropertyValue('--mi-bg-side');
+        const backgrounds=[luminance(bg),luminance(bg,css.getPropertyValue('--mi-hover')),luminance(bg,getComputedStyle(row,'::before').backgroundColor)];
+        const ratios:number[]=[];
+        for (const color of ['red','orange','amber','lime','green','teal','sky','blue','indigo','violet','fuchsia','pink']) {
+          const paint=(saturation:number)=>{
+            (window as any).ui.paintNoteIcon(marker,{shape:'star',color,saturation});
+            return getComputedStyle(marker).color;
+          };
+          const original=paint(100);
+          for (const end of [0,150]) {
+            const ink=paint(end);
+            if (ink===original) throw Error('No change at '+end+' for '+color);
+            const value=luminance(ink);
+            for (const base of backgrounds) ratios.push((Math.max(base,value)+.05)/(Math.min(base,value)+.05));
+          }
+          if (original!==paint(100)) throw Error('Default colour changed');
+        }
+        return ratios;
+      },mode);
+      assert.equal(ratios.length,72);
+      console.log(skin,mode,Math.min(...ratios));
+      assert.ok(Math.min(...ratios)>=3);
+    }
+  }
+});
+
+test('saturation · live preview, one write per drag or held key, reset and Escape',async t=>{
+  const page=await fixture(t,'src/views/note.ts');
+  for (const name of ['tokens','panel','views']) await page.addStyleTag({path:'styles/'+name+'.css'});
+  await page.evaluate(()=>{
+    const win=window as any, anchor=document.querySelector('#side')!;
+    anchor.innerHTML='<button class="tr"><span data-note-icon="N"></span></button>';
+    const state={'noteIcon:N':{shape:'star',color:'teal'}} as Record<string,unknown>;
+    win.writes=[];
+    const data={notes:new Map([['N',{title:'합성',path:'MI/노트/A.md'}]]),
+      state:(key:string,defaultValue:unknown)=>state[key]??defaultValue,read:async()=>JSON.stringify(state),
+      commit:async (_:string,[write]:any[])=>{
+        if (win.locked) throw Error('권한을 확인하세요.');
+        win.writes.push(JSON.parse(write.text));
+        for (const key of write.iconKeys) state[key]=win.writes.at(-1)[key];
+      }};
+    win.ui.openNoteIconPicker({data,action(){}},'N',anchor.firstElementChild);
+  });
+  const range=page.getByRole('slider',{name:'채도'}), row=page.locator('.tr span');
+  const count=()=>page.evaluate(()=>(window as any).writes.length);
+  assert.equal(await range.getAttribute('aria-valuetext'),'100%');
+  const rect=(await range.boundingBox())!;
+  await page.mouse.move(rect.x+rect.width*.65,rect.y+rect.height/2);
+  await page.mouse.down();
+  await page.mouse.move(rect.x+rect.width*.2,rect.y+rect.height/2,{steps:6});
+  assert.equal(await count(),0);
+  assert.equal(await row.getAttribute('data-saturation'),await range.inputValue());
+  assert.equal(await page.locator('[data-preview] span').getAttribute('data-saturation'),await range.inputValue());
+  await page.mouse.up();
+  assert.equal(await count(),1);
+  await range.focus();
+  for (let i=0;i<3;i++) await page.keyboard.down('ArrowRight');
+  assert.equal(await count(),1);
+  await page.keyboard.up('ArrowRight');
+  assert.equal(await count(),2);
+  await page.getByRole('button',{name:'기본',exact:true}).click();
+  assert.equal(await count(),3);
+  assert.equal(await range.inputValue(),'100');
+  assert.equal(await page.evaluate(()=>(window as any).writes.at(-1)['noteSaturation:N']),undefined);
+  await page.evaluate(()=>{ (window as any).locked=true; });
+  await range.press('End');
+  await page.getByRole('alert').waitFor();
+  assert.equal(await row.getAttribute('data-saturation'),'100');
+  assert.equal(await range.inputValue(),'100');
+  assert.equal(await count(),3);
+  await page.evaluate(()=>{ (window as any).locked=false; });
+  await page.mouse.move(rect.x+rect.width*.4,rect.y+rect.height/2);
+  await page.mouse.down();
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.equal(await count(),3);
+  assert.equal(await row.getAttribute('data-saturation'),'100');
+  assert.equal(await page.locator('.tr:focus').count(),1);
+});
 
 test('Task Q · hidden virtual navigator follows files, respects collapse and repaints inherited icons', async t => {
   const page = await fixture(t, 'src/views/navigator.ts');
@@ -39,7 +141,8 @@ test('Task Q · hidden virtual navigator follows files, respects collapse and re
     const data = {notes:new Map([['P',{id:'P',title:'부모',path,order:Number.MAX_SAFE_INTEGER}]]),
       noteIdAt:(file:string)=>file===path?'P':undefined, tree:{files,folders:[]},
       plans:new Map(),issues:new Map(),journals:new Map([['2026-12-15','journal']]),
-      state:(key:string,v:unknown)=>key==='navigationOpen'?[]:key==='noteIcon:P'?{shape:'star',color:win.color}:v,
+      state:(key:string,v:unknown)=>key==='navigationOpen'?[]:key==='noteIcon:P'?{shape:'star',color:win.color}:
+        key==='noteSaturation:P'?win.saturation:v,
       remember:async (_:string,v:unknown)=>win.saved.push(v), read:async()=>'',listBoardIds:async()=>[]};
     win.sync=()=>win.ui.updateNavigator(side,new Set());
     await win.ui.renderNavigator(side,{selection:{},data,activeTreeItem:()=>win.current},'');
@@ -52,6 +155,11 @@ test('Task Q · hidden virtual navigator follows files, respects collapse and re
   });
   assert.equal(await current.getAttribute('data-node'),'MI/노트/부모/하위/자료.pptx');
   assert.equal(await current.locator('[data-color=teal][data-shape=presentation]').count(),1);
+  await page.evaluate(()=>{
+    (window as any).saturation=0;
+    document.dispatchEvent(new CustomEvent('mi-note-icon-changed',{detail:{noteId:'P'}}));
+  });
+  assert.equal(await current.locator('[data-color=teal][data-shape=presentation][data-saturation="0"]').count(),1);
   assert.equal(await page.locator('input:focus').count(),1);
   assert.deepEqual(await page.evaluate(()=>(window as any).saved),[]);
   await page.evaluate(()=>{

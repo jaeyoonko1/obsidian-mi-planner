@@ -144,9 +144,9 @@ test('WP38 issues sort and bulk', async ({}, info) => {
     const expected = (await readdir(join(vault, issueDir))).map(file => file.replace(/\.md$/, '')).sort();
     await expect.poll(async () => (await ids(view)).sort()).toEqual(expected);
     const due = view.getByRole('columnheader', { name: '납기' });
-    await due.getByRole('button').click();
+    await due.getByRole('button', { name: /^납기(?! 너비)/ }).click();
     await expect(due).toHaveAttribute('aria-sort', 'ascending');
-    await due.getByRole('button').click();
+    await due.getByRole('button', { name: /^납기(?! 너비)/ }).click();
     await expect(due).toHaveAttribute('aria-sort', 'descending');
     await view.getByRole('button', { name: '고급', exact: true }).click();
     await expect(view.getByRole('textbox', { name: '고급 조건식' })).toHaveValue(/ORDER BY due DESC/i);

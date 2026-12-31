@@ -1,3 +1,5 @@
+import { issueTone, loadTones } from '../ui/tones';
+import { scaled, storedWidths, tableWidths } from './tableWidths';
 import { Menu } from 'obsidian';
 import { keyboard, restoreFocus, guardFieldHistory } from '../contract';
 import { listHistory } from '../ui/undoToast';
@@ -19,11 +21,11 @@ import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { eventTarget, icons, inspect, viewRoot } from './today';
 
 const columns: readonly { field: Sort['field'] | 'labels'; name: string; width: number }[] = [
-  { field: 'key', name: '번호', width: 72 }, { field: 'title', name: '제목', width: 330 },
-  { field: 'status', name: '상태', width: 64 }, { field: 'due', name: '납기', width: 72 },
+  { field: 'key', name: '번호', width: 64 }, { field: 'title', name: '제목', width: 330 },
+  { field: 'status', name: '상태', width: 68 }, { field: 'due', name: '납기', width: 96 },
   { field: 'assignee', name: '담당자', width: 60 }, { field: 'requester', name: '요청자', width: 60 },
-  { field: 'priority', name: '우선순위', width: 64 }, { field: 'mark', name: '표시', width: 48 },
-  { field: 'labels', name: '라벨', width: 48 }, { field: 'project', name: '프로젝트', width: 120 },
+  { field: 'priority', name: '우선순위', width: 64 }, { field: 'mark', name: '표시', width: 44 },
+  { field: 'labels', name: '라벨', width: 44 }, { field: 'project', name: '프로젝트', width: 120 },
   { field: 'product', name: '제품', width: 120 }, { field: 'created', name: '생성', width: 100 },
   { field: 'updated', name: '수정', width: 100 },
 ];
@@ -209,21 +211,39 @@ export const renderIssues: Render = (host, owner, ref) => {
   const body = table.tBodies[0];
   const cols = table.querySelectorAll('col');
   let columnCount = 1;
+  const widths = storedWidths(ctx.data.state('issueWidths',{}));
+  const emptyPeople = new Set<string>();
+  const sizing = tableWidths(scroll,head,() => body.querySelectorAll('tr[data-issue]'),
+    () => columns.flatMap(({field,width},key) => !visible(field) ? [] : [{
+      key, header: head.rows[0].cells[key+1], width: widths[key],
+      // The default columns fit a 1440 px window with a readable title. With added ones the list scrolls.
+      min: field === 'title' ? widths[key] ? 120 : 320 : emptyPeople.has(field) ? 48 : width,
+      // Every other column already fits its content, so spare room goes to the title.
+      weight: field === 'title' ? 1 : 0, padding: field === 'status' ? 40 : 20,
+      cell: (row:Element) => row.children[key+1],
+    }]), () => 36, (sizes,total) => {
+      let index = 0;
+      columns.forEach(({field},key) => { if (visible(field)) cols[key+1].style.width = scaled(sizes[index++]); });
+      table.style.width = scaled(total);
+    }, (key,width) => {
+      widths[key] = width;
+      void ctx.data.remember('issueWidths',{...widths}).catch(error => ctx.notify(String(error)));
+    },signal);
   function showColumns() {
-    const widths = ['var(--mi-px-36)'];
-    columns.forEach(({ field, width }, i) => {
+    emptyPeople.clear();
+    for (const field of ['assignee','requester'] as const) {
+      if (!results.some(({issue}) => issue[field])) emptyPeople.add(field);
+    }
+    columnCount = 1;
+    columns.forEach(({ field }, i) => {
       const col = cols[i + 1];
       const hidden = !visible(field);
-      const narrow = (field === 'assignee' || field === 'requester') && !results.some(({issue}) => issue[field]);
-      const size = `var(--mi-px-${narrow ? 48 : width})`;
-      if (field !== 'title') col.style.width = size;
-      if (!hidden) widths.push(size);
+      if (!hidden) columnCount++;
       if (col.hidden === hidden) return;
       col.hidden = head.rows[0].cells[i + 1].hidden = hidden;
       for (const row of body.rows) if (row.dataset.issue) row.cells[i + 1].hidden = hidden;
     });
-    table.style.minWidth = 'calc(' + widths.join(' + ') + ')';
-    columnCount = widths.length;
+    sizing.schedule();
     for (const cell of body.querySelectorAll<HTMLTableCellElement>('.mi-issues-spacer td')) cell.colSpan = columnCount;
   }
   showColumns();
@@ -312,8 +332,8 @@ export const renderIssues: Render = (host, owner, ref) => {
       <td><input type="checkbox" data-issue-pick="${esc(issue.id)}" aria-label="${esc(issue.id)} 선택"></td>
       <td><button type="button" class="mi-issues-key" data-issue-detail="${esc(issue.id)}">${esc(issue.id)}</button></td>
       <td>${editCell(issue, 'title', undefined, true)}</td>
-      <td>${editCell(issue, 'status')}</td>
-      <td>${editCell(issue, 'due')}</td>
+      <td>${editCell(issue, 'status', undefined, false, {today:ctx.today,tone:issueTone(ctx.data,issue)})}</td>
+      <td>${editCell(issue, 'due', undefined, false, ctx)}</td>
       <td>${editCell(issue, 'assignee', issue.assignee || '—')}</td>
       <td>${cell(issue.requester)}</td>
       <td>${editCell(issue, 'priority')}</td>
@@ -355,6 +375,7 @@ export const renderIssues: Render = (host, owner, ref) => {
     for (const [i, { field }] of columns.entries()) {
       if (!visible(field)) for (const cell of body.querySelectorAll<HTMLTableCellElement>(`tr[data-issue] td:nth-child(${i + 2})`)) cell.hidden = true;
     }
+    sizing.ready();
     table.setAttribute('aria-rowcount', String(results.length + 1));
     icons(body);
     if (reveal >= 0) {
@@ -418,7 +439,7 @@ export const renderIssues: Render = (host, owner, ref) => {
 
   async function reload(version: number) {
     try {
-      const next = await loadRows(ctx.data);
+      const [next] = await Promise.all([loadRows(ctx.data),loadTones(ctx.data)]);
       if (signal.aborted || version !== loadVersion) return;
       rows = next;
       ready = true;

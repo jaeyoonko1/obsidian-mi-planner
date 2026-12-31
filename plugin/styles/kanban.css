@@ -161,7 +161,7 @@
 }
 .mi-root .kb-card .kb-meta [data-kb-field] { font-size: var(--mi-t-xs); }
 .mi-root .kb-card [data-kb-field=assignee] > button { background-color: var(--mi-sel); }
-.mi-root .kb-card [data-kb-field=due].red { color: var(--mi-error-fg); }
+.mi-root .kb-card [data-kb-field=due] { flex: 0 1 auto; min-width: var(--mi-px-72); }
 .mi-root .kb-card [data-kb-field] :is(button, input, select) {
   min-width: 0;
   max-width: var(--mi-pct-100);
@@ -193,3 +193,21 @@
 .mi-root [data-kb-config] input[type=checkbox] { margin: 0; }
 .mi-root [data-kb-config] [data-name] { flex: 1; min-width: var(--mi-px-110); }
 .mi-root [data-kb-config] [data-wip] { width: var(--mi-px-72); }
+
+.mi-root .kb-card.kb-selected { box-shadow: inset 0 0 0 var(--mi-px-1) var(--mi-accent); }
+.mi-root .kb-card.kb-source { opacity: .5; }
+.mi-root .kb-card.kb-lift {
+  position: fixed;
+  inset: 0 auto auto 0;
+  margin: 0;
+  border: 0;
+  box-sizing: border-box;
+  pointer-events: none;
+  color: var(--mi-text);
+  font: inherit;
+  box-shadow: var(--mi-shadow);
+  opacity: .95;
+}
+.mi-root .kb-grid .kb-card[data-drop=before] { margin-block-start: var(--mi-px-16); }
+.mi-root .kb-grid .kb-card[data-drop=after] { margin-block-end: var(--mi-px-16); }
+.mi-root .kb-grid [data-drop=in] .kb-list:empty { border-top: var(--mi-px-16) solid var(--mi-sel); }

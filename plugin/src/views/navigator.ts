@@ -1,6 +1,7 @@
 import { emptyAction } from '../ui/empty';
 import { isDateKey } from '../core/dates';
-import { setIcon } from 'obsidian';
+import { Menu, setIcon } from 'obsidian';
+import { command, showMenu } from '../ui/menu';
 import type { Data, Kind, Note, Plan, Render } from '../contract';
 import { productTone } from '../ui/ring';
 import { dirname, extension, isBranch, noteBranchPaths, nodeKey, nodePath, sameNoteDisplay, noteTree, notesRoot, treePath, zone, type TreeNode as Node, type FolderOrder, type Zone } from '../core/noteTree';
@@ -9,7 +10,9 @@ import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry, pendingChild } from '../data/folderNotes';
 import { bodyShortcut } from '../editor/keys';
 import { showFileDrop } from './fileDrop';
-import { pageError } from './pageDialog';
+import { titleFirst } from '../editor/newNoteFocus';
+import { quickNoteTarget } from './pageModel';
+import { pageError, showOtherPage } from './pageDialog';
 import { showPageMenu, showNewPage } from './pageMenu';
 import { drawNoteIcons, fileGlyph, watchNoteIcons, type MiIcon } from '../ui/icons';
 import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
@@ -249,10 +252,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     <div class="mi-board-nav" role="group" aria-labelledby="mi-saved-structure-label"></div>
     <div class="sec">${section('products','제품')}<span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div>
     <div class="mi-products"></div>
-    <div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div>
+    <div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newnote', 'plus', '새 노트')}${tool('newpage','chevd','다른 페이지 만들기')}</div>
     <div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div>
     <div data-empty-notes hidden>${emptyAction('첫 노트를 작성해 보세요.','노트 만들기','data-empty-note')}</div>
-  </div><button type="button" class="nv sfoot" data-action="settings" title="볼트 설정 · 로컬">${icon('gear')}<span>설정</span></button>`;
+  </div><div class="mi-nav-footer"><button type="button" class="nv sfoot" data-action="settings" title="볼트 설정 · 로컬">${icon('gear')}<span>설정</span></button><button type="button" class="ib" data-action="guide-help" aria-label="도움말" aria-haspopup="menu">${icon('help')}</button></div>`;
   boardMarkup = '';
   drawIcons(host);
   for (const el of host.querySelectorAll<HTMLElement>('[data-nav-icon]')) setIcon(el, 'lucide-' + el.dataset.navIcon);
@@ -595,8 +598,27 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       return;
     }
     if (d.addPage) { showNewPage(ctx,d.addPage,button.ownerDocument); return; }
-    if (button.hasAttribute('data-empty-note')) { ctx.action('newnote'); return; }
-    if (d.action === 'newpage') { showNewPage(ctx,'',button.ownerDocument); return; }
+    if (button.hasAttribute('data-empty-note') || d.action === 'newnote') {
+      if (button.hasAttribute('aria-busy')) return;
+      const doc = button.ownerDocument;
+      const selected = ctx.activeTreeItem ? current : nodePath(data.notes.get(ctx.selection.note ?? '')?.path ?? '');
+      const {folder,title} = quickNoteTarget(selected,path => !!data.tree?.kind(path) || nodes.has(path));
+      button.setAttribute('aria-busy','true');
+      void ctx.newNote(title,undefined,folder).then(async note => {
+        titleFirst.set(doc,note.id);
+        await ctx.open('note',note.id);
+      }).catch(error => ctx.notify(error instanceof Error ? error.message : '새 노트를 열지 못했어요. 트리를 확인하세요.'))
+        .finally(() => button.removeAttribute('aria-busy'));
+      return;
+    }
+    if (d.action === 'guide-help') {
+      const menu = new Menu();
+      command(menu, '처음 5분 다시 보기', () => ctx.action('first-five'));
+      command(menu, '단축키 모두 보기', () => ctx.action('help'));
+      showMenu(menu,button);
+      return;
+    }
+    if (d.action === 'newpage') { showOtherPage(ctx,button.ownerDocument); return; }
     if (d.root === workRoot) { showNewPage(ctx,workRoot,button.ownerDocument); return; }
     if (d.action) ctx.action(d.action);
     if (d.nav) choose(button, '.nv[data-nav]', () => ctx.open(d.nav as Kind));

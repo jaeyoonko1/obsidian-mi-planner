@@ -13,7 +13,7 @@ import { todayBucket, todayCounts, todayGroups, todaySummary, type TodayBucket }
 import { ring } from '../ui/ring';
 import { issueTone } from '../ui/tones';
 import { M, motionOff, play } from '../ui/spring';
-import { addQueue, addRow, bindInline, editCell, issueDate, taskTitle, type InlineField } from './issueInline';
+import { addQueue, addRow, bindInline, editCell, dateLabel, dueLabel, issueDate, taskTitle, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { escapeHTML as esc, eventTarget, icon, icons, inspect, shortDate } from './today';
 import { command, showMenu } from '../ui/menu';
@@ -57,7 +57,7 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
       <button type="button" data-a="tomorrow" tabindex="-1" title="하루 미루기  T" aria-label="하루 미루기">${icon('move')}</button>
       <button type="button" data-a="menu" tabindex="-1" title="더 보기" aria-label="할 일 메뉴" aria-haspopup="menu">${icon('more')}</button></span>
       ${carry ? '<time data-carry class="today-when" datetime="'+esc(issue.planned)+'">'+esc(carry)+'</time>' : ''}
-      <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}">${esc(date).replace(/ · D-\d+$/,'<span class="today-left">$&</span>')}</span></span>`;
+      <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}">${date ? issue.due ? dueLabel(issue,ctx.today) : dateLabel(issue.planned,ctx.today,'planned') : ''}</span></span>`;
   icons(row);
 }
 

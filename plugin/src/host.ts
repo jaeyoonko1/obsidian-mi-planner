@@ -28,6 +28,7 @@ import { formatJournalRef, parseJournalRef } from './core/journal/view';
 import { openImport } from './import/importModal';
 import { openPack } from './pack/packModal';
 import { DENSITIES, type Density, type MiSettings } from './settings';
+import type { FirstFive } from './setup/wizard';
 import { clearSample } from './setup/sampleFiles';
 import examples from 'mi:sample';
 import { around } from './util/around';
@@ -253,10 +254,6 @@ class Mount {
       this.notePath = this.host.context.data.notes.get(ref)?.path;
     }
     if (this.kind === 'inspector') this.detailSelection = this.host.context.selection;
-    const welcome = this.host.welcome;
-    if (welcome && this.root && isJournal(this.kind)) {
-      this.root.prepend(welcome);
-    }
     if (this.kind === 'navigator') {
       if (this.navigatorData === this.host.context.data) {
         updateNavigator(slot, new Set(['']));
@@ -629,11 +626,14 @@ export class NativeHost {
 
   constructor(private readonly plugin: Plugin, private readonly options: HostOptions) {
     const host = this;
-    const ctx = {
+    // setData installs the issue and note actions only after the index is ready.
+    const initial: Omit<Context, keyof ReturnType<typeof actions>> = {
       get data() {
         if (!host.data) throw new Error('MI workspace data is not ready.');
         return host.data;
       },
+      guideStep: step => host.guide?.complete(step),
+      guideLine: (editor, hasText, enter) => host.guide?.line(editor, hasText, enter),
       get officeEnabled() { return options.settings().officeEnabled; },
       filePath: file => webUtils?.getPathForFile?.(file) || (file as File & {path?:string}).path || '',
       // The renderer's own shell.trashItem fails on Windows (no COM there).
@@ -641,9 +641,9 @@ export class NativeHost {
       trashItem: remote && (path => remote!.shell.trashItem(path)),
       get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
       open: (kind: Kind, ref?: string): ReturnType<Context['open']> => host.run(host.open(kind, ref)),
-      source: (path: string) => void host.run(host.source(path)),
+      source: path => host.run(host.source(path)),
       assignNumber: (path:string,duplicate?:string) => void host.run(host.numberFile(path,duplicate)),
-      openFile: (path:string,external?:boolean) => void host.run(host.openFile(path,external)),
+      openFile: (path, external) => host.run(host.openFile(path, external)),
       showInFolder: (path:string) => host.showInFolder(path),
       htmlAction: (path,action) => void host.run(host.htmlAction(path,action)),
       activeTreeItem: () => host.activeTreeItem(),
@@ -653,7 +653,8 @@ export class NativeHost {
       refresh: () => host.refresh(),
       notify: (message: string) => { miNotice(message); },
       action: (name: string, ref?: string) => host.action(name, ref),
-    } as Context;
+    };
+    const ctx = initial as Context;
     this.context = ctx;
     this.finder = new FindController(ctx,()=>this.ready,id=>this.open('note',id));
     this.status = plugin.addStatusBarItem();
@@ -991,7 +992,11 @@ export class NativeHost {
     if (!cancelled) this.context.notify(count ? `예시 파일과 빈 폴더 ${count}개를 휴지통으로 옮겼어요. 수정한 파일은 남겼어요.` : '치울 예시 파일이 없어요.');
   }
 
-  welcome?: HTMLElement;
+  guide?: FirstFive;
+
+  guideLeaf() {
+    return this.mainLeaf()?.view.containerEl;
+  }
 
   private historyLeaf() {
     const workspace = this.app.workspace;
@@ -1002,6 +1007,25 @@ export class NativeHost {
   }
 
   /** Files on screen. Undo never reaches text in a file that is not visible. */
+  /** A closing pane hands focus to the note beside it, where the next key would edit that note. */
+  private keepDockFocus(): ()=>void {
+    const doc = this.viewDocument(), from = doc.activeElement as HTMLElement;
+    const dock = from.closest('.mod-left-split,.mod-right-split')!;
+    const stop = new AbortController(), options = {capture:true,signal:stop.signal};
+    doc.addEventListener('focusin', event => {
+      if (!(event.target as Element).closest('.mod-root')) return;
+      const target = from.isConnected ? from : dock.querySelector<HTMLElement>('[data-node][tabindex="0"]') ??
+        dock.querySelector<HTMLElement>('[data-type="mi-nav"] button');
+      target?.focus({preventScroll:true});
+    }, options);
+    doc.addEventListener('pointerdown', () => stop.abort(), options);
+    // These may leave the dock on purpose. Arrows, letters and another undo stay in it.
+    doc.addEventListener('keydown', event => {
+      if (['Enter','Tab','Escape',' '].includes(event.key) || /^F\d/.test(event.key) ||
+        ((event.ctrlKey || event.metaKey || event.altKey) && !/^[zy]$|^(Control|Shift|Alt|Meta)$/i.test(event.key))) stop.abort();
+    }, options);
+    return () => { this.app.workspace.containerEl.win.setTimeout(() => stop.abort(), 3000); };
+  }
   private openPaths(): string[] {
     const paths: string[] = [];
     this.app.workspace.iterateAllLeaves(({view}) => {
@@ -1230,6 +1254,7 @@ export class NativeHost {
       !!doc.querySelector('.modal-container, dialog[open], .prompt') ||
       !leaf.view.containerEl.contains(doc.activeElement) && isEditing(doc.activeElement));
     if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: !preserveFocus });
+    this.guide?.schedule();
     const activeKind = this.activeKind();
     for (const mount of this.mounts) mount.updateActive(activeKind);
     enter?.(surface(leaf));
@@ -1740,7 +1765,6 @@ export class NativeHost {
       case 'back': this.selection = this.history.pop() ?? {}; this.refresh('inspector'); break;
       case 'palette':
         this.pendingPalette = false;
-        this.welcome?.dispatchEvent(new Event('mi-palette-open'));
         inOwnerWindow(this.viewDocument(),()=>openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined));
         break;
       case 'clear-sample': this.run(this.removeSample(this.viewDocument())); break;
@@ -1827,23 +1851,28 @@ export class NativeHost {
         const target = leaf && this.historyTarget(leaf);
         const refuse = () => ctx.notify('작업한 파일이나 목록을 열고 다시 시도하세요.');
         if (!leaf || !target) { refuse(); break; }
+        const docked = typeof target === 'object' && !!this.viewDocument().activeElement?.closest('.mod-left-split,.mod-right-split');
         const offer = name === 'undo' && leaf.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button');
         if (offer && offer.getClientRects().length) { offer.click(); break; }
         const board = leaf.view.containerEl.querySelector('.mi-kanban');
+        const release = docked ? this.keepDockFocus() : undefined;
         this.run(afterActions(ctx.data, async () => {
           // A queued move may have renamed the files on screen, but never another day or list.
-          const scope = this.historyLeaf()?.view.containerEl === leaf.view.containerEl && this.historyTarget(leaf);
+          // Undoing a new note closes its pane. A redo pressed in the note tree meanwhile still means the files on screen.
+          const scope = docked ? {open:this.openPaths()}
+            : this.historyLeaf()?.view.containerEl === leaf.view.containerEl && this.historyTarget(leaf);
           if (!scope || typeof scope !== typeof target || (typeof scope === 'string' && scope !== target)) return refuse();
           let changed = false;
           const stop = board && name === 'undo' ? ctx.data.subscribe(path => {
             if (path.startsWith('MI/이슈/') || path === 'MI/.mi/kanban.json') changed = true;
           }) : undefined;
-          try { await ctx.data[name](scope); } finally { stop?.(); }
+          try { await ctx.data[name](scope); } finally { stop?.(); release?.(); }
           if (board && changed) board.dispatchEvent(new Event('mi-undo'));
           ctx.refresh();
         }));
         break;
       }
+      case 'first-five': this.guide?.reopen(); break;
       case 'help': inOwnerWindow(this.viewDocument(),()=>this.help()); break;
       case 'zoom': zoomScreen(this.app, webFrame.getZoomLevel(), Number(ref)); break;
       case 'zoom-reset': this.app.commands?.executeCommandById('window:reset-zoom'); break;
@@ -1930,6 +1959,9 @@ export class NativeHost {
     modal.setTitle('MI 단축키');
     const screen = this.app.workspace.activeLeaf?.getViewState().type ?? '';
     const input = renderHelp(modal.contentEl, screen.replace(/^mi-/,''));
+    const guide = modal.contentEl.createEl('button',{text:'처음 5분 다시 보기',attr:{type:'button'}});
+    input.after(guide);
+    guide.onclick = () => { modal.close(); this.guide?.reopen(); };
     modal.open();
     input.focus();
   }
@@ -1989,6 +2021,7 @@ export class NativeHost {
       ...(register || remove ? [image] : []),
       command('undo', '되돌리기', 'undo', 'undo'), command('redo', '다시 실행', 'undo', 'redo'),
       command('clear-sample', '예시 데이터 치우기', 'trash', 'clear-sample'),
+      command('first-five', '처음 5분 다시 보기', 'help', 'first-five'),
       command('settings', '설정', 'gear', 'settings'), command('help', '단축키 도움말', 'help', 'help', '?'),
     ];
   }

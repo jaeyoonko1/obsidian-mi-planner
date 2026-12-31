@@ -106,49 +106,26 @@
 .mi-root .mi-board-zones { border: 0; margin-top: var(--mi-px-8); }
 .mi-root .mi-board-zones label { display: inline-flex; align-items: center; gap: var(--mi-px-4); }
 
-/* Follow the native table's breakpoints until the user chooses explicit widths. */
+/* Factory layouts hide cells here. The width controller sizes the remaining tracks. */
 @container (max-width: 920px) {
-  .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) {
-    min-width: 0;
-    grid-template-columns: minmax(var(--mi-px-220), 1fr) var(--mi-px-50) var(--mi-px-116)
-      var(--mi-px-116) var(--mi-px-54) var(--mi-px-72) var(--mi-px-54);
-  }
   .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) > div.cpath { display: none !important; }
 }
-@container (max-width: 700px) {
-  .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) {
-    grid-template-columns: minmax(var(--mi-px-220), 1fr) var(--mi-px-92) var(--mi-px-116)
-      var(--mi-px-72) var(--mi-px-54);
-    min-width: calc(var(--mi-px-220) + var(--mi-px-92) + var(--mi-px-116) + var(--mi-px-72) +
-      var(--mi-px-54) + var(--mi-px-40) + 2 * var(--mi-pad) + var(--mi-px-6));
-  }
-  .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) > div:is(.clv, :nth-of-type(6)) {
-    display: none !important;
-  }
-}
-/* Only the two factory layouts adapt. Explicit column widths keep horizontal scrolling. */
 @container (max-width: 760px) {
-  .mi-root .mi-structure .st:is(:not(.mi-board-grid),.mi-board-auto) :is(.sth,.str) {
-    min-width: 0; grid-template-columns: minmax(0,1fr) var(--mi-px-110) var(--mi-px-116) var(--mi-px-72);
-    column-gap: var(--mi-px-6);
-  }
-  .mi-root .mi-structure .st:is(:not(.mi-board-grid),.mi-board-auto) :is(.sth,.str) > div:is(.clv,.cpath,:nth-of-type(6),.mi-board-rank) { display: none !important; }
-  .mi-root .mi-structure .st:is(:not(.mi-board-grid),.mi-board-auto) :is(.sth,.str) > div:nth-of-type(5) { display: block !important; }
+  .mi-root .mi-structure .st.mi-board-auto :is(.sth,.str) { column-gap: var(--mi-px-6); }
+  .mi-root .mi-structure .st.mi-board-auto :is(.sth,.str) > div:is(.clv,.cpath,:nth-of-type(6),.mi-board-rank) { display: none !important; }
+  .mi-root .mi-structure .st.mi-board-auto :is(.sth,.str) > div:nth-of-type(5) { display: block !important; }
   .mi-root .mi-structure .str .nm {
     gap: var(--mi-px-3); padding-left: min(calc(var(--mi-lvl) * var(--mi-px-10)), var(--mi-px-40));
   }
   .mi-root .mi-structure .str .nm .mi-structure-inline-fields:not(:has([data-inline-editor])) { display: none; }
 }
 @container (max-width: 600px) {
-  .mi-root .mi-structure .st:is(:not(.mi-board-grid),.mi-board-auto) :is(.sth,.str) {
-    grid-template-columns: minmax(0,1fr) var(--mi-px-110) var(--mi-px-72);
-  }
-  .mi-root .mi-structure .st:is(:not(.mi-board-grid),.mi-board-auto) :is(.sth,.str) > div:nth-of-type(5) { display: none !important; }
+  .mi-root .mi-structure .st.mi-board-auto :is(.sth,.str) > div:nth-of-type(5) { display: none !important; }
 }
 @container (max-width: 460px) {
-  .mi-root .mi-structure .st:is(:not(.mi-board-grid),.mi-board-auto) :is(.sth,.str) {
-    grid-template-columns: minmax(0,1fr) var(--mi-px-92); padding-right: var(--mi-px-6);
+  .mi-root .mi-structure .st.mi-board-auto :is(.sth,.str) {
+    padding-right: var(--mi-px-6);
   }
-  .mi-root .mi-structure .st:is(:not(.mi-board-grid),.mi-board-auto) :is(.sth,.str) > div.mi-structure-due,
+  .mi-root .mi-structure .st.mi-board-auto :is(.sth,.str) > div.mi-structure-due,
   .mi-root .mi-structure .mi-structure-status .tnum { display: none !important; }
 }

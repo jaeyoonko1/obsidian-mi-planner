@@ -1,3 +1,4 @@
+import { issueTone, loadTones } from '../ui/tones';
 import { Menu } from 'obsidian';
 import { command, showMenu } from '../ui/menu';
 import { tomorrowKey } from './issueMenu';
@@ -345,13 +346,15 @@ export const renderTasks: Render = (host, owner) => {
       observer.observe(box);
     }
   });
-  if (ctx.data.plans.size) void loadSteps(ctx).then(steps => {
+  if (ctx.data.plans.size) void Promise.all([loadSteps(ctx),loadTones(ctx.data)]).then(([steps]) => {
     if (signal.aborted) return;
     names = stepNames(steps);
     if (query.value.trim()) return draw();
     for (const row of box.querySelectorAll<HTMLElement>('[data-iss]')) {
       const issue = ctx.data.issues.get(row.dataset.iss!);
       const meta = row.querySelector('.mi-inline-meta .meta');
+      const ring = row.querySelector<HTMLElement>('.ck .mi-ring');
+      if (issue && ring) ring.dataset.tone = String(issueTone(ctx.data,issue));
       if (issue && meta && names.has(issue.step)) meta.textContent = issueMeta(issue, true, names.get(issue.step), ctx.today);
     }
   }, report);

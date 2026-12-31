@@ -1,6 +1,8 @@
 import { isElement } from '../util/node';
 import { isFindKey } from './keys';
 import { selectField } from './selection';
+// Only the leaf opening this newly committed note should clear its title control.
+export const titleFirst = new WeakMap<Document,string>();
 type Start = {path: string; focus: (text: string) => boolean};
 const starts = new WeakMap<HTMLElement,Start>();
 const pendingStarts = new WeakSet<HTMLElement>();

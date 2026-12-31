@@ -1,10 +1,10 @@
-import { issueDueDays } from '../core/today';
+import { issueTone, loadTones } from '../ui/tones';
 import { ring } from '../ui/ring';
 import { emptyAction } from '../ui/empty';
 import { listHistory } from '../ui/undoToast';
 import { keyboard, restoreFocus, type Context, type Issue, type Render } from '../contract';
 import { changeIssues, listContext } from '../actions';
-import { cardDragStarted, moveRank, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile, type Column, type Lane } from '../core/kanban';
+import { cardDragStarted, moveRanks, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile, type Column, type Lane } from '../core/kanban';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { parseQuery, runQuery, type Expr, type Query, type Row, type Snapshot, type Status } from '../core/query';
 import { loadRows } from '../data/index';
@@ -116,14 +116,14 @@ function hasMeta(issue: Issue): boolean {
   return !!(issue.assignee?.trim() || issue.due || issue.priority === 'high' || issue.priority === 'low');
 }
 
-function card(issue: Issue, today: string, mark: string, levels: ReturnType<Context['levels']>): string {
+function card(issue: Issue, today: string, mark: string, levels: ReturnType<Context['levels']>, tone:number): string {
   const id = esc(issue.id);
   const assignee = issue.assignee?.trim() ? '<div data-kb-field="assignee">' + editCell(issue, 'assignee') + '</div>' : '';
-  const due = issue.due ? `<div data-kb-field="due"${(issueDueDays(issue, today) ?? 0) < 0 ? ' class="red"' : ''}>${editCell(issue, 'due')}</div>` : '';
+  const due = issue.due ? `<div data-kb-field="due">${editCell(issue, 'due', undefined, false, {today})}</div>` : '';
   const priority = issue.priority === 'high' || issue.priority === 'low' ?
     `<div data-kb-field="priority">${editCell(issue, 'priority')}</div>` : '';
   return `<article class="kb-card"${mark} data-kb-card="${id}">
-    <div>${issue.level === 'issue' ? '' : levelIcon(levels.find(level => level.key === issue.level))}<button type="button" data-kb-field="key" title="상세 열기">${id}</button>
+    <div><span title="${ISSUE_STATUS_LABELS[issue.status]}">${ring(issue.status,tone)}</span>${issue.level === 'issue' ? '' : levelIcon(levels.find(level => level.key === issue.level))}<button type="button" data-kb-field="key" title="상세 열기">${id}</button>
       <span data-kb-field="mark">${markHTML(issue.mark)}</span><span class="sp"></span>
       <button class="ib" type="button" aria-label="${id} 이동" title="끌어서 이동 · Space로 위치 선택" data-kb-grip>${icon('grip')}</button></div>
     <div data-kb-field="title">${editCell(issue, 'title')}</div>
@@ -173,7 +173,7 @@ type Cell = {
   metaCounts: number[];
 };
 type Move = {
-  base: Base; source: Cell; issue: Issue; original: Promise<string | Error>; dest: Cell;
+  base: Base; source: Cell; issue: Issue; items: Issue[]; original: Promise<(string | Error)[]>; dest: Cell;
   anchor: Issue | null; side: 'before' | 'after'; keyboard: boolean; rank: string[];
 };
 
@@ -196,6 +196,17 @@ export const renderKanban: Render = (host, owner, ref) => {
   let cells = new Map<string, Cell>();
   const elements = new WeakMap<Element, Cell>();
   let move: Move | undefined;
+  const selected = new Set<string>();
+  let sourceCell: Cell | undefined;
+  let lift: HTMLElement | undefined;
+  let offsetX = 0, offsetY = 0;
+  function paintSelection(list: HTMLElement) {
+    for (const card of list.querySelectorAll<HTMLElement>('[data-kb-card]')) {
+      const id = card.dataset.kbCard!;
+      card.classList.toggle('kb-selected',selected.has(id));
+      card.classList.toggle('kb-source',!!lift && (id === move?.issue.id || selected.has(id)));
+    }
+  }
   let composing = false;
   let saving = false;
   let generation = 0;
@@ -266,6 +277,7 @@ export const renderKanban: Render = (host, owner, ref) => {
   function makeCell(column: Column, key: string, mode: Lane): Cell {
     const el = doc.createElement('section');
     el.dataset.kbColumn = column.id;
+    if (column.statuses.includes('doing')) el.dataset.kbDoing = '';
     const product = mode === 'product' && key;
     el.innerHTML = `<div class="kb-list"></div><div class="kb-add">${addRow(`${column.name} 이슈 추가`, {
       openLabel: '이슈 추가',
@@ -343,7 +355,8 @@ export const renderKanban: Render = (host, owner, ref) => {
       `<div aria-hidden="true" style="height:calc(var(--mi-kb-height) * ${to-from} + var(--mi-h-tag) * ${cell.metaCounts[to]-cell.metaCounts[from]})"></div>` : '';
     const levels = ctx.levels();
     const focused = list.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
-    list.innerHTML = spacer(0, start) + rows.slice(start, end).map(row => card(row.issue, today, fill.mark(row.issue.id), levels)).join('') + spacer(end, rows.length);
+    list.innerHTML = spacer(0, start) + rows.slice(start, end).map(row => card(row.issue, today, fill.mark(row.issue.id), levels,issueTone(ctx.data,row.issue))).join('') + spacer(end, rows.length);
+    if (selected.size || lift) paintSelection(list);
     icons(list);
     bindIcons(list);
     if (focused) {
@@ -470,6 +483,10 @@ export const renderKanban: Render = (host, owner, ref) => {
     const index = new Map<Status, number>();
     board.columns.forEach((column, i) => column.statuses.forEach(status => index.set(status, i)));
     const groups = groupsFor(board, ordered, index);
+    if (selected.size) {
+      selected.clear();
+      paintSelection(grid);
+    }
     // A filter or external edit can remove the last issue in a lane with an unsaved add row.
     for (const [key, cell] of cells) {
       if (!cell.root.hasAttribute('data-inline-held')) continue;
@@ -535,7 +552,7 @@ export const renderKanban: Render = (host, owner, ref) => {
   async function reload() {
     const ticket = ++generation;
     try {
-      const [raw, next] = await Promise.all([ctx.data.read(path), loadRows(ctx.data)]);
+      const [raw, next] = await Promise.all([ctx.data.read(path), loadRows(ctx.data),loadTones(ctx.data)]);
       const result = parseKanban(raw);
       if (!result.ok) throw new Error(result.error.message);
       const options = result.value.lane === 'product' ? await (choices ??= stepChoices(ctx)) : [];
@@ -587,9 +604,15 @@ export const renderKanban: Render = (host, owner, ref) => {
     const id = card.dataset.kbCard;
     const issue = source?.rows.find(row => row.issue.id === id)?.issue;
     if (!base || !source || !issue || !error.hidden || saving || composing || move || source.inline.busy()) return;
-    const original = ctx.data.read(issue.path).then(text => text ?? new Error('이슈가 없어요.'),
-      () => new Error('이슈 원문을 읽지 못했어요.'));
-    move = { base, source, dest: source, issue, original, rank, keyboard, anchor: issue, side: 'before' };
+    if (keyboard || !selected.has(issue.id) || sourceCell !== source) selected.clear();
+    const items = selected.size ? source.rows.filter(row => selected.has(row.issue.id)).map(row => row.issue) : [issue];
+    if (selected.size && selected.size !== items.length) {
+      say('선택한 카드가 바뀌었어요. 다시 선택하세요.');
+      return;
+    }
+    const original = Promise.all(items.map(item => ctx.data.read(item.path).then(text => text ?? new Error('이슈가 없어요.'),
+      () => new Error('이슈 원문을 읽지 못했어요.'))));
+    move = { base, source, dest: source, issue, items, original, rank, keyboard, anchor: issue, side: 'before' };
     preview(move);
     return move;
   }
@@ -600,7 +623,7 @@ export const renderKanban: Render = (host, owner, ref) => {
     const status = targetStatus(m.dest.column, m.issue.status);
     const where = !m.anchor || m.anchor.id === m.issue.id || query.order.length ? '' :
       ` · ${m.anchor.id} ${m.side === 'before' ? '앞' : '뒤'}`;
-    return `${m.issue.id} → ${m.dest.column.name} (${ISSUE_STATUS_LABELS[status]})${where}`;
+    return `${m.items.length > 1 ? m.items.length + '개' : m.issue.id} → ${m.dest.column.name} (${ISSUE_STATUS_LABELS[status]})${where}`;
   }
   function preview(m: Move) {
     clearMarker();
@@ -654,8 +677,9 @@ export const renderKanban: Render = (host, owner, ref) => {
     const status = targetStatus(m.dest.column, m.issue.status);
     const sorted = query.order.length > 0;
     if (sorted && status === m.issue.status) return cancel('위치를 바꾸려면 수동 순서를 선택하세요.');
-    if (m.anchor?.id === m.issue.id) return cancel('같은 위치예요.');
-    const nextRank = sorted ? m.base.value.rank : moveRank(m.rank, m.issue.id, m.anchor?.id ?? null, m.side);
+    const ids = m.items.map(item => item.id);
+    if (m.anchor && ids.includes(m.anchor.id)) return cancel('같은 위치예요.');
+    const nextRank = sorted ? m.base.value.rank : moveRanks(m.rank, ids, m.anchor?.id ?? null, m.side);
     if (status === m.issue.status && nextRank.every((id, i) => id === m.rank[i])) return cancel('같은 위치예요.');
     const label = destination(m);
     const index = m.source.rows.findIndex(row => row.issue.id === m.issue.id);
@@ -664,23 +688,31 @@ export const renderKanban: Render = (host, owner, ref) => {
     move = undefined;
     clearMarker();
     try {
-      const [original, now, anchor, raw, latest] = await Promise.all([m.original, ctx.data.read(m.issue.path),
+      const [original, now, anchor, raw, latest] = await Promise.all([m.original, Promise.all(m.items.map(item => ctx.data.read(item.path))),
         m.anchor ? ctx.data.read(m.anchor.path) : null, ctx.data.read(path), loadRows(ctx.data)]);
       if (signal.aborted) return;
-      if (original instanceof Error) throw original;
-      if (raw !== m.base.raw || now !== original) throw new Error('다른 곳에서 칸반이나 이슈를 바꿨어요.');
-      checkIssue(m.issue, now, m.base.value.lane);
+      const targets = m.items.map((item,i) => {
+        const text = original[i];
+        if (text instanceof Error) throw text;
+        if (raw !== m.base.raw || now[i] !== text) throw new Error('다른 곳에서 칸반이나 이슈를 바꿨어요.');
+        checkIssue(item, text, m.base.value.lane);
+        return {id:item.id,path:item.path,text};
+      });
       if (m.anchor) checkIssue(m.anchor, anchor, m.base.value.lane);
-      const involved = latest.filter(row => row.issue.id === m.issue.id || row.issue.id === m.anchor?.id);
+      const moved = new Set(ids);
+      const involved = latest.filter(row => moved.has(row.issue.id) || row.issue.id === m.anchor?.id);
       const eligible = runQuery(involved, withQuick(query, active), { me: ctx.me, nowMs: Date.now() });
-      if (eligible.length !== (m.anchor ? 2 : 1) ||
+      if (eligible.length !== ids.length + Number(!!m.anchor) ||
         (m.base.value.lane === 'product' && eligible.some(row => (row.ref?.productId ?? '') !== m.source.key))) {
         throw new Error('이동할 카드나 기준 카드의 검색 결과가 바뀌었어요.');
       }
       const extra = sorted ? [] : [writeBoard(m.base, { ...m.base.value, rank: nextRank })];
       if (status === m.issue.status) await ctx.data.commit('칸반 순서', extra);
-      else await changeIssues(ctx, [{ id: m.issue.id, path: m.issue.path, text: original }], { status }, extra);
-      history(sorted ? m.issue.path : path, m.issue.id + ' 카드 이동');
+      else {
+        await changeIssues(ctx, targets, {status}, extra);
+        ctx.guideStep?.(4);
+      }
+      history(sorted ? m.issue.path : path, (ids.length > 1 ? ids.length + '개' : m.issue.id) + ' 카드 이동');
       announcement = `${label} 이동했어요.`;
       savedId = m.issue.id;
       const visible = runQuery([{ ...m.source.rows[index], issue: { ...m.issue, status } }], withQuick(query, active),
@@ -705,6 +737,15 @@ export const renderKanban: Render = (host, owner, ref) => {
       return false;
     }
     const el = target?.closest<HTMLElement>('[data-kb-card]');
+    if (!el && dest === m.dest && m.anchor) {
+      const marker = findCard(dest,m.anchor.id);
+      if (marker?.hasAttribute('data-drop')) {
+        const rect = marker.getBoundingClientRect();
+        const style = win.getComputedStyle(marker);
+        if (event.clientY >= rect.top - parseFloat(style.marginTop) &&
+            event.clientY <= rect.bottom + parseFloat(style.marginBottom)) return true;
+      }
+    }
     const rect = el?.getBoundingClientRect();
     let anchor = el ? dest.rows.find(row => row.issue.id === el.dataset.kbCard)?.issue : dest.rows.at(-1)?.issue;
     let side: Move['side'] = rect && event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
@@ -750,6 +791,36 @@ export const renderKanban: Render = (host, owner, ref) => {
     point(event, move);
     scrollFrame = win.requestAnimationFrame(() => scrollWhileDragging(event));
   }
+  function liftCard(card: HTMLElement, x:number, y:number, count:number) {
+    const rect = card.getBoundingClientRect();
+    offsetX = x - rect.left;
+    offsetY = y - rect.top;
+    lift = card.cloneNode(true) as HTMLElement;
+    lift.removeAttribute('data-kb-card');
+    lift.removeAttribute('data-drop');
+    lift.removeAttribute('data-new-issue');
+    lift.className = 'kb-card kb-lift';
+    lift.inert = true;
+    lift.setAttribute('aria-hidden','true');
+    lift.style.width = rect.width + 'px';
+    if (count > 1) {
+      const badge = doc.createElement('span');
+      badge.className = 'chip kb-drag-count';
+      badge.textContent = count + '개';
+      lift.firstElementChild!.append(badge);
+    }
+    lift.popover = 'manual';
+    root.append(lift);
+    lift.showPopover();
+    paintSelection(grid);
+  }
+  function removeLift() {
+    win.cancelAnimationFrame(scrollFrame);
+    lift?.remove();
+    lift = undefined;
+    paintSelection(grid);
+  }
+  signal.addEventListener('abort',removeLift);
   grid.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || move) return;
     dragged = false;
@@ -764,11 +835,14 @@ export const renderKanban: Render = (host, owner, ref) => {
     if (press?.id !== event.pointerId) return;
     if (!move) {
       if (!cardDragStarted(event.clientX - press.x, event.clientY - press.y)) return;
-      if (!begin(press.card, false)) { press = undefined; return; }
+      const started = begin(press.card, false);
+      if (!started) { press = undefined; return; }
+      liftCard(press.card,press.x,press.y,started.items.length);
       dragged = true;
       grid.setPointerCapture(event.pointerId);
     }
     event.preventDefault();
+    if (lift) lift.style.transform = 'translate3d(' + (event.clientX-offsetX) + 'px,' + (event.clientY-offsetY) + 'px,0)';
     if (move) { point(event, move); scrollWhileDragging(event); }
   }, { signal });
   function stopPointer() {
@@ -776,16 +850,32 @@ export const renderKanban: Render = (host, owner, ref) => {
     const { id } = press;
     press = undefined;
     if (grid.hasPointerCapture(id)) grid.releasePointerCapture(id);
-    if (dragged) cancel();
+    if (dragged) { removeLift(); cancel(); }
   }
   win.addEventListener('pointerup', event => {
     if (press?.id !== event.pointerId) return;
     press = undefined;
     if (!dragged || !move) return;
+    removeLift();
     if (point(event, move)) void commitMove(move);
     else cancel('같은 레인 안에서 옮기세요. 다른 레인은 담당자·우선순위나 Step을 변경하세요.');
   }, { signal });
   grid.addEventListener('click', event => {
+    const card = eventTarget(event,'[data-kb-card]');
+    if (!dragged && card && (event.ctrlKey || event.metaKey) && !saving && !move) {
+      const column = card.closest('[data-kb-column]');
+      const cell = column && elements.get(column);
+      if (!cell || cell.inline.busy()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (cell !== sourceCell) selected.clear();
+      sourceCell = cell;
+      const id = card.dataset.kbCard!;
+      if (!selected.delete(id)) selected.add(id);
+      paintSelection(grid);
+      say(selected.size + '개 선택');
+      return;
+    }
     if (dragged && event.detail) {
       dragged = false;
       event.preventDefault();
@@ -793,7 +883,7 @@ export const renderKanban: Render = (host, owner, ref) => {
     }
   }, { signal, capture: true });
   win.addEventListener('keydown', event => {
-    if (!press || event.key !== 'Escape' || composing || keyboard(event,root)!=='list') return;
+    if (!press || event.key !== 'Escape' || composing || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     event.stopPropagation();
     stopPointer();

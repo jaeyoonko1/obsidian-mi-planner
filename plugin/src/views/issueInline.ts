@@ -4,7 +4,9 @@ import { quickFields } from '../actions';
 import { taskPreview } from '../core/journal/promote';
 import type { Context, Issue } from '../contract';
 import { ring } from '../ui/ring';
-import { dDay, isDateKey, todayInSeoul } from '../core/dates';
+import { dateParts, type DateMode } from '../core/issueDate';
+export { issueDate } from '../core/issueDate';
+import { isDateKey, todayInSeoul } from '../core/dates';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { splitDocument } from '../data/markdown';
 import { miNotice } from '../ui/notice';
@@ -87,33 +89,29 @@ export function taskTitle(title: string): string {
     (match[3] ? `<span class="mi-title-extra">${esc(match[3])}</span>` : '');
 }
 
-export function issueDate(date: string, today: string, mode: 'list' | 'table' | 'planned' | 'done' | 'structure' = 'list'): string {
-  if (!isDateKey(date)) return date || '—';
-  if (mode === 'table') return date.slice(5).replace('-', '/');
-  const days = dDay(date,today);
-  if (days === null) return date;
-  const year = date.slice(0,4);
-  const prefix = year !== today.slice(0,4) && Math.abs(days) > 183 ? year + '/' : '';
-  const short = mode === 'structure' ? issueDate(date, today, 'table')
-    : prefix + Number(date.slice(5,7)) + '/' + Number(date.slice(8));
-  if (mode === 'done') return short;
-  if (days === 0) return '오늘';
-  if (days === 1) return '내일';
-  if (mode === 'planned') return short;
-  return days < 0 ? -days + '일 지남' : short + ' · D-' + days;
+export function dateLabel(date:string, today:string, mode?:DateMode):string {
+  const {label,extra,tone} = dateParts(date,today,mode);
+  return '<span class="due mi-date ' + tone + '" title="' + esc(date) + '"><span>' + esc(label) + '</span>' +
+    (extra ? '<span class="today-left">' + esc(extra) + '</span>' : '') + '</span>';
 }
 
-export function editCell(issue: Issue, field: InlineField, display?: string, keepEnd = false): string {
+export function dueLabel(issue:Issue,today:string):string {
+  return dateLabel(issue.due,today,issue.status === 'done' ? 'done' : 'list');
+}
+
+export function editCell(issue: Issue, field: InlineField, display?: string, keepEnd = false,
+  context?: {today:string; tone?:number}): string {
   const value = valueOf(issue, field);
   const date = field === 'due' || field === 'planned';
-  const today = date && value ? todayInSeoul() : '';
+  const today = date && value ? context?.today ?? todayInSeoul() : '';
   const overdue = field === 'due' && issue.status !== 'done' && isDateKey(value) && value < today;
-  const text = display ?? (date ? issueDate(value,today,'table') : labelOf(field,value));
-  const marker = field === 'status' && display === undefined && Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS,value) ? ring(issue.status,0) : '';
+  const text = date && display === undefined ? field === 'due' ? dueLabel(issue,today) : dateLabel(value,today,'planned')
+    : esc(display ?? labelOf(field,value));
+  const marker = field === 'status' && display === undefined && Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS,value) ? ring(issue.status,context?.tone ?? 0) : '';
   return `<button type="button" class="mi-inline-cell${field === 'title' ? ' tt' : ''}" data-inline-id="${esc(issue.id)}"${field === 'title' && issue.status === 'done' ? ' data-completed' : ''}` +
     ` data-inline-field="${field}"${overdue ? ' data-overdue' : ''} data-inline-value="${esc(value)}" aria-keyshortcuts="F2"` +
     ` title="${esc(labels[field] + ' · ' + labelOf(field, value))}"${field === 'title' ? '' :
-      ` aria-label="${esc(labels[field] + ' · ' + labelOf(field, value))}"`}>${marker}${keepEnd ? taskTitle(value) : esc(text)}</button>`;
+      ` aria-label="${esc(labels[field] + ' · ' + labelOf(field, value))}"`}>${marker}${keepEnd ? taskTitle(value) : text}</button>`;
 }
 
 async function readSnapshot(data: Context['data'], id: string, path: string, field: InlineField): Promise<Snapshot> {

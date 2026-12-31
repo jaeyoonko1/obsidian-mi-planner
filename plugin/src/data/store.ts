@@ -1,3 +1,4 @@
+import { publish } from '../util/fsLink';
 import { jsonText, repairState, stateFiles } from './stateFiles';
 import { objectParticle } from '../core/korean';
 import { constants, existsSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { App, TAbstractFile, TFile } from 'obsidian';
 import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from '../contract';
 import { draftPath } from './drafts';
+import { applyBytes, type Guard, type RestoreRequest } from '../backup/restore';
 import { archiveRoot, backupPath, BackupWindow } from './backup';
 import { inNoteTree } from '../core/noteTree';
 import { separateFrontmatter } from '../core/markdown/serialize';
@@ -329,7 +331,7 @@ export class Store {
     try {
       try { await file.writeFile(text); await file.sync(); }
       finally { await file.close(); }
-      try { await link(temp, target); }
+      try { await publish({ link, copyFile, unlink }, temp, target); }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
@@ -520,6 +522,15 @@ export class Store {
   commit(label: string, writes: Write[], detail?: HistoryDetail): Promise<void> {
     const submitted = structuredClone(writes);
     return this.enqueue(() => this.commitQueued(label, submitted, undefined, undefined, detail));
+  }
+
+  async restoreBackup(request:RestoreRequest, guard:Guard) {
+    const {adapter}=this.app.vault;
+    if (!('getBasePath' in adapter) || typeof adapter.getBasePath!=='function') throw Error('로컬 볼트에서 다시 시도하세요.');
+    const root=adapter.getBasePath();
+    let inverse:RestoreRequest;
+    await this.enqueueState(async()=>{inverse=await applyBytes(root,request,guard,p=>adapter.trashLocal(p))});
+    return inverse!;
   }
 
   async quarantineDrafts(bytes: string) {
@@ -1038,7 +1049,7 @@ export class Store {
         for (const change of desired) {
           const current = await this.read(change.path);
           // Navigation and other preferences may have changed since the icons did.
-          if (change.iconKeys && current) {
+          if (change.iconKeys && current && current !== change.before) {
             const state = JSON.parse(current);
             const before = JSON.parse(change.before ?? '{}'), after = JSON.parse(change.after ?? '{}');
             for (const key of change.iconKeys) {

@@ -25,6 +25,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { followLink, previewLink } from '../src/editor/links';
 import { assignNumber } from '../src/actions';
+import { ancestorColor, noteIconGroups, noteIconColors, ownNoteIcon, readSaturation } from '../src/core/noteTree';
+import { isDeepStrictEqual } from 'node:util';
 import { pageFamily, pageFolder } from '../src/views/pageModel';
 
 const yaml = { parse: JSON.parse, stringify: JSON.stringify };
@@ -1270,6 +1272,150 @@ test('WP25-4 접기 대상은 모델 전체의 일반 폴더와 폴더 노트뿐
 const iconStatePath = 'MI/.mi/state.json';
 const noteIconKey = 'noteIcon:N-0012';
 const microscope = {shape:'microscope',color:'teal'};
+
+// Frozen 0.8.23 noteTree reader and workspace.remember callbacks. The store loads
+// the entire object and writes it back, including keys for temporarily absent IDs.
+function oldWorkspace(raw:string, ids:string[]) {
+  const shapes = new Set(noteIconGroups.flatMap(group=>group.items.map(item=>item.shape)));
+  function readNoteIcon(value:unknown) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 2) return null;
+    const {shape,color} = value as {shape:string;color:string};
+    return shapes.has(shape) && typeof color === 'string' && Object.prototype.hasOwnProperty.call(noteIconColors,color)
+      ? {shape,color} : null;
+  }
+  const notes=new Set(ids);
+  function loadState() {
+    // 0.8.23 repairState's state.json branch checks only named settings.
+    const values={...JSON.parse(raw)};
+    const object=(v:any)=>!!v && typeof v==='object' && !Array.isArray(v);
+    const strings=(v:any)=>Array.isArray(v) && v.every(item=>typeof item==='string');
+    const check=(key:string,valid:(value:any)=>boolean)=>{
+      if (Object.prototype.hasOwnProperty.call(values,key) && !valid(values[key])) delete values[key];
+    };
+    for (const key of ['navigationOpen','autoPageFolders','issueColumns','removedSampleHelpers']) check(key,strings);
+    for (const key of ['calendarWeekends','shortcuts','quickAddRemember']) check(key,v=>typeof v==='boolean');
+    for (const key of ['structureBoards','structureView','quickAddDefaults','journalMonths','pageRootTitles','archivePaths']) check(key,object);
+    check('todayScope',v=>object(v) && ['all','marked'].every(k=>!(k in v) || typeof v[k]==='boolean'));
+    return values;
+  }
+  let state=loadState();
+  return {
+    own:(id:string)=>readNoteIcon(state['noteIcon:'+id]),
+    remember(key:string,value:unknown,guard?:{expected:unknown}) {
+      let latest=loadState();
+      if (key.startsWith('noteIcon:')) {
+        const id=key.slice('noteIcon:'.length);
+        const icon=readNoteIcon(value);
+        if (!guard || (value!==null && !icon)) throw Error('아이콘 모양과 색을 다시 선택하세요.');
+        if (!notes.has(id)) throw Error('노트를 찾지 못했어요.');
+        if (!isDeepStrictEqual(latest[key] ?? null,guard.expected)) throw Error('다른 창');
+        if (icon===null) {
+          if (!(key in latest)) return raw;
+          delete latest[key];
+        } else {
+          if (isDeepStrictEqual(latest[key],icon)) return raw;
+          latest[key]=icon;
+        }
+      } else latest={...latest,[key]:value};
+      raw=JSON.stringify(latest);
+      state=loadState();
+      return raw;
+    },
+  };
+}
+
+test('saturation survives 0.8.23 full state saves, missing notes and icon changes',async t=>{
+  const id='N-0001', key='noteIcon:'+id, sat='noteSaturation:'+id, missing='noteSaturation:N-0099';
+  const fx=fixture({...pair,[iconStatePath]:JSON.stringify({[missing]:25,extra:{x:2}})});
+  t.after(fx.close);
+  const data=await fx.setup();
+  await setBranchColor(data,id,{shape:'star',color:'teal',saturation:0},null);
+  const legacy=oldWorkspace(fx.files.get(iconStatePath)!,[id,'N-0002']);
+  const icon={shape:'star',color:'teal'};
+  assert.deepEqual(legacy.own(id),icon);
+  legacy.remember('navigationOpen',[]);
+  legacy.remember(key,null,{expected:icon});
+  const saved=legacy.remember(key,microscope,{expected:null});
+  assert.deepEqual(JSON.parse(saved),{[missing]:25,extra:{x:2},[key]:microscope,[sat]:0,navigationOpen:[]});
+  fx.files.set(iconStatePath,saved);
+  assert.deepEqual(ownNoteIcon(await fx.setup(),id),{...microscope,saturation:0});
+});
+
+test('saturation rejects damaged values and repaired state still accepts an icon save',async t=>{
+  for (const bad of [null,undefined,false,'25',{},[42],-1,151,1.5,NaN,Infinity]) assert.equal(readSaturation(bad),100);
+  for (const raw of ['{"bad":','[]','null','{"noteSaturation:N-0001":"50"}']) {
+    const fx=fixture({...pair,[iconStatePath]:raw});
+    t.after(fx.close);
+    const data=await fx.setup();
+    await setBranchColor(data,'N-0001',{shape:'star',color:'red',saturation:150},null);
+    assert.equal(ownNoteIcon(data,'N-0001')?.saturation,150);
+  }
+});
+
+test('saturation · exact undo, stale picker rejection and reopening after external edits',async t=>{
+  const id='N-0001', key='noteIcon:'+id, sat='noteSaturation:'+id;
+  const raw=JSON.stringify({[sat]:35,[key]:microscope,unknown:7},null,4)+'\r\n';
+  const fx=fixture({...pair,[iconStatePath]:raw});
+  t.after(fx.close);
+  const data=await fx.setup();
+  await setBranchColor(data,id,null,microscope,35,false);
+  assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!),{unknown:7});
+  await data.undo();
+  assert.equal(fx.files.get(iconStatePath),raw);
+  const external=JSON.stringify({[key]:microscope,[sat]:82,unknown:7});
+  fx.files.set(iconStatePath,external);
+  await assert.rejects(setBranchColor(data,id,{shape:'star',color:'red',saturation:5},microscope,35),/다른 창/);
+  assert.equal(fx.files.get(iconStatePath),external);
+  await data.reviewNoteIcons!();
+  assert.equal(ownNoteIcon(data,id)?.saturation,82);
+});
+
+test('saturation alone follows colour through branches, guarded undo, redo, reset and moves',async t=>{
+  const folder=prefix+'P', parent='N-0001', child='N-0002', leaf=folder+'/C.md';
+  const a='noteSaturation:'+parent, b='noteSaturation:'+child;
+  const before={['noteIcon:'+parent]:microscope,['noteIcon:'+child]:{shape:'star',color:'teal'},[a]:35,[b]:60};
+  const fx=fixture({[folderBody(folder)]:text(parent,1),[leaf]:text(child,2),[iconStatePath]:JSON.stringify(before)});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const change=(saturation:number)=>setBranchColor(data,parent,{shape:'microscope',color:'teal',saturation},microscope);
+  assert.equal(await change(0),1);
+  assert.deepEqual(ancestorColor(data,leaf),{color:'teal',saturation:0});
+  assert.deepEqual(ownNoteIcon(data,child),{shape:'star',color:'teal',saturation:0});
+  await data.remember('extra',7);
+  await data.undo();
+  assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!),{...before,extra:7});
+  await data.redo();
+  assert.equal(data.state(b,null),0);
+  await change(100);
+  assert.equal(data.state(a,null),null);
+  assert.equal(data.state(b,null),null);
+  const top=await moveEntry(ctx,leaf,folder,'a');
+  await change(150);
+  await moveEntry(ctx,top,folder,'in');
+  assert.equal(data.state(b,null),150);
+  await data.undo();
+  assert.equal(data.state(b,null),null);
+  await data.redo();
+  assert.equal(data.state(b,null),150);
+  await data.archives?.(leaf);
+  const external={...JSON.parse(fx.files.get(iconStatePath)!),[b]:20};
+  fx.files.set(iconStatePath,JSON.stringify(external));
+  await assert.rejects(change(55),/다른 창/);
+  await assert.rejects(data.undo());
+  assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!),external);
+});
+
+test('numbering a note copy carries the icon and saturation in the same undo step',async t=>{
+  const copy=notePath.replace('.md','_복사.md'), source='---\nmi_type: note\nmi_id: N-0001\n---\n합성';
+  const raw=JSON.stringify({'noteIcon:N-0001':microscope,'noteSaturation:N-0001':75});
+  const fx=fixture({[notePath]:source,[copy]:source,[iconStatePath]:raw},simpleHeader);
+  t.after(fx.close);
+  const data=await fx.setup(), fresh=await assignNumber(data,copy,'N-0001');
+  assert.deepEqual(ownNoteIcon(data,fresh),{...microscope,saturation:75});
+  await data.undo(copy);
+  assert.equal(fx.files.get(iconStatePath),raw);
+  assert.equal(fx.files.get(copy),source);
+});
 test('Task Q · inherited destination colour applies only on a parent change',async t=>{
   const key='noteIcon:N-0002', own={shape:'star',color:'pink'};
   const parent=prefix+'부모', nested=parent+'/중간', other=prefix+'무색';

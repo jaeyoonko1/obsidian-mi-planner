@@ -81,6 +81,10 @@ export function showNewPage(ctx: Context, folder = '', doc = document): void {
   void openSheet(ctx, { folder },doc).catch(error => pageError(ctx, error));
 }
 
+export function showOtherPage(ctx: Context, doc: Document): void {
+  void openSheet(ctx,{other:true},doc).catch(error => pageError(ctx,error));
+}
+
 export function showPresentationPage(ctx: Context, template?: {path:string; basename:string}): boolean {
   if (!findPageHost()) return false;
   void openSheet(ctx, { ppt:true, template }).catch(error => pageError(ctx,error));
@@ -112,10 +116,10 @@ export function showIssuePage(ctx: Context, issue?: Issue, relocate = false, doc
   void openSheet(ctx, { issue, existing, task: true },doc).catch(error => pageError(ctx, error));
 }
 
-interface Options { issue?: Issue; existing?: Note; task?: boolean; folder?: string;
+interface Options { other?: boolean; issue?: Issue; existing?: Note; task?: boolean; folder?: string;
   ppt?: boolean; template?: {path:string; basename:string} }
 
-async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt, template }: Options, doc = document) {
+async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt, template, other }: Options, doc = document) {
   const { data, today } = ctx;
   if (folder && !folder.startsWith(notesRoot + '/')) throw Error('노트 트리에서 상위 페이지를 선택하세요.');
   const host = pageHost(doc);
@@ -150,11 +154,11 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   const fields = create ? fieldList(config.fields).filter(f => f.options?.length) : [];
   const props: RecordFields = {};
   const defaults = data.state('quickAddRemember', true) ? data.state<RecordFields>('quickAddDefaults', {}) : {};
-  const state: Record<string, string> = { kind: ppt ? 'ppt' : 'note', mode: folder ? 'folder' : 'auto', planned: today };
+  const state: Record<string, string> = { kind: ppt ? 'ppt' : other ? 'html' : 'note', mode: folder ? 'folder' : 'auto', planned: today };
   const heading = existing ? '페이지 위치 변경' : create ? '이슈와 노트 만들기' : issue ? '페이지로 확장' :
     folder ? '하위 페이지 추가' : '새 페이지';
   const apply = existing ? '여기로 이동' : create ? '이슈와 노트 만들기' : issue ? '페이지 만들기' : '만들기';
-  const kinds = group('종류', choice('kind','note','노트',!ppt) + choice('kind','html','HTML') +
+  const kinds = group('종류', (other ? '' : choice('kind','note','노트',!ppt)) + choice('kind','html','HTML',!!other) +
     choice('kind','table','표') + (ctx.office && ctx.officeEnabled !== false && !task ? choice('kind','ppt','PPT',!!ppt) : ''));
   const values = group('할 날', choice('planned','','없음') + choice('planned',today,'오늘',true) +
     choice('planned',addDays(today,1),'내일')) + fields.map(field => {

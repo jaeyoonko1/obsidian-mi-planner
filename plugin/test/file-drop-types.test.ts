@@ -59,7 +59,7 @@ test('workbook values, hidden and empty sheets, merged cells, cached formulas an
   assert.equal(result.match(/mi-excel-table/g)?.length,2);
   assert.doesNotMatch(dropTables([parsed[0]]),/###/);
   assert.match(dropTables([parsed[2]]),/"displayText":\s*"3"/);
-  put('workbook.xml',el('workbook',{},[el('workbookProtection'),el('sheets',{},sheets)]));
+  put('workbook.xml',el('workbook',{},[el('workbookProtection',{lockStructure:'true'}),el('sheets',{},sheets)]));
   assert.match((await tableChoice('책.xlsm',()=>parseXlsx(writeZip(parts),parser))).reason!,/보호/);
 });
 test('too large or unreadable sheets refuse the operation and offer copy',async()=>{

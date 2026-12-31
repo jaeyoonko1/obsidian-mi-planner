@@ -101,41 +101,15 @@ test('lost startup read resumes once, slow original can still win and late repli
   assert.ok(!calls.includes('unexpected'));
 });
 
-test('welcome requires an explicit choice and the palette fits the native modal', async t => {
+test('the palette fits the native modal', async t => {
   const load = createRequire(resolve('package.json'));
   const {chromium} = load('playwright') as typeof import('playwright');
   const {build} = load('esbuild') as typeof import('esbuild');
-  const bundle = await build({entryPoints:['src/setup/wizard.ts'],bundle:true,platform:'browser',
-    external:['obsidian'],globalName:'wizard',write:false});
   const browser = await chromium.launch({channel:'msedge'});
   t.after(() => browser.close());
   const p = await browser.newPage({offline:true});
   await p.setContent('<div class="mi-palette"><div class="modal" style="width:558px;overflow:auto"><div class="modal-content" style="width:526px"><div class="mi-root mi-overlay-root"><div class="pal"><input></div></div></div></div></div>');
   for (const path of ['styles/tokens.css','styles/views.css','src/util/host.css']) await p.addStyleTag({path});
-  await p.addScriptTag({content:`
-    window.require = () => ({PluginSettingTab:class {},Modal:class {}});
-    HTMLElement.prototype.createEl = function(tag,props) { return this.appendChild(Object.assign(document.createElement(tag),props)); };
-    ${bundle.outputFiles[0].text}
-    window.saved = [];
-    window.start = () => document.body.append(wizard.createWelcome(document,{name:'나',start:'today',density:'compact'},
-      async (options,sample) => saved.push([options.name,sample])));
-    start();
-  `});
-  await t.test('empty name, normal submit, explicit demo', async () => {
-    const field = p.locator('[name=user]');
-    assert.equal(await field.isVisible(),false);
-    const start = p.getByText('시작하기',{exact:true});
-    await start.click();
-    await p.evaluate('start()');
-    await p.getByText('더 보기',{exact:true}).click();
-    await field.fill('합성');
-    await field.press('Enter');
-    await p.evaluate('start()');
-    await p.getByText('더 보기',{exact:true}).click();
-    await field.fill('예시');
-    await p.getByText('예시로 둘러보기',{exact:true}).click({timeout:1000});
-    assert.deepEqual(await p.evaluate('saved'),[['나',false],['합성',false],['예시',true]]);
-  });
   await t.test('no overflow', async () => {
     for (const selector of ['.modal','.modal-content'])
       assert.equal(await p.locator(selector).evaluate(el => el.scrollWidth-el.clientWidth),0);

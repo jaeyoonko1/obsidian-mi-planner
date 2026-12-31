@@ -36,9 +36,17 @@ function marker(row: EditableRow, journal: boolean): string {
   return '';
 }
 
-export function richText(row: EditableRow, ctx: Context): string {
+export function richText(row: EditableRow, ctx: Context, report = false): string {
   const autoSlides = ctx.officeEnabled !== false && !row.link && !row.kind.startsWith('h');
-  const html = inlineToHtml(row.text, true, autoSlides).replace(/<button /g, '<button contenteditable="false" ');
+  let html = inlineToHtml(row.text, true, autoSlides).replace(/<button /g, '<button contenteditable="false" ');
+  if (report && row.kind==='h3' && /^(한 일|진행 중|다음 주|막힌 일)$/.test(row.text))
+    html = '<span class="mi-report-heading">'+html+'</span>';
+  if (report && row.kind==='b' && row.text.includes(' · ')) {
+    // Only wrap escaped text following an issue button. Keep its caret stops and Markdown intact.
+    html = html.replace(/(<button [^>]*data-link="T-\d{4,}"[^>]*>[^<]*<\/button>)( · [^<]+)/,
+      (_,link,tail:string)=>link+'<span class="mi-report-tail">'+tail.replace(/납기 \d+월 \d+일 지남/,
+        '<span class="mi-report-overdue">$&</span>')+'</span>');
+  }
   // Chromium needs an editable caret position after a trailing non-editable link.
   return /<\/button>(?:<\/(?:b|i|u|s|mark|span)>)*$/.test(html) ? html + '<br>' : html;
 }
@@ -159,6 +167,7 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
         notice:promotionNotice(deadlines),
         listAction:'할 일로 만들기', isSourceOpen: isSourceOpen && (()=>isSourceOpen(created)),
       } : undefined);
+    if (path && created.length) ctx.guideStep?.(2);
   });
 }
 
@@ -260,7 +269,7 @@ export function taskMarker(issue: Issue, tone: number) {
 }
 
 export function renderEditorRows(ctx: Context, model: DocumentModel, shown: ReturnType<typeof foldPlan>, withToc = false,
-  journal = false, tone: (data: Data, issue: Issue) => number = () => 0): string {
+  journal = false, tone: (data: Data, issue: Issue) => number = () => 0, report = false): string {
   return model.rows.map((row, index) => {
     if (shown[index].hidden) return '';
     const code = codeBody(row);
@@ -268,7 +277,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
       escapeHtml(code.text)+'<br></div></div>';
     if (row.type === 'raw') return '<div contenteditable="false">' + renderReadonly(row, true, withToc) + '</div>';
     const image = parseImage(row.text);
-    const attrs = ' data-row="' + row.id + '" style="--mi-d:' + row.depth + '"';
+    const attrs = (report && row.depth && row.kind==='b' ? ' data-report-child' : '') + ' data-row="' + row.id + '" style="--mi-d:' + row.depth + '"';
     const fold = shown[index];
     const foldButton = fold.count ? button('fold', '▸', ' class="le-f' + (fold.closed ? ' closed' : '') +
       '" aria-expanded="' + !fold.closed + '" aria-label="' + (fold.closed ? '하위 줄 펴기' : '하위 줄 접기') + '"') : '';
@@ -282,7 +291,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
     return '<div class="le-l k-' + row.kind + (row.callout && row.kind === 'quote' ? ' le-callout' : '') + ' m-' + marks[row.mark] + '"' + attrs + '>' + foldButton +
       '<span class="le-m" contenteditable="false">' + mark + (journal ? promoteButton(row) : '') +
       '</span><div class="le-t">' +
-      (richText(row,ctx) || '<br>') + '</div>' + chip +
+      (richText(row,ctx,report) || '<br>') + '</div>' + chip +
       (fold.closed ? '<span class="fcnt" contenteditable="false">+' + fold.count + '</span>' : '') + '</div>';
   }).join('');
 }

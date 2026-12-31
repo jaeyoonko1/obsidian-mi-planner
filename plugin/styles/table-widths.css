@@ -1,0 +1,26 @@
+.mi-root :is(.sth > div, .grh > div, .mi-issues th):has([data-resize-column]) {
+  position: relative;
+  min-height: var(--mi-px-20);
+  padding-inline-end: var(--mi-px-8);
+}
+/* The narrowest column still shows its whole name. The handle lies over the empty end. */
+.mi-root .mi-issues th:has([data-resize-column]) { padding-inline-end: 0; }
+.mi-root .mi-issues th button[data-issue-sort] { padding-inline-end: 0; }
+.mi-root :is(.sth, .grh, .mi-issues th) button[data-resize-column] {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--mi-px-8);
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  cursor: col-resize;
+  touch-action: none;
+  border-right: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-root button[data-resize-column]:is(:hover,:focus-visible,:active) {
+  border-right-color: var(--mi-accent);
+}
+.mi-root .mi-plan .gr :is(.grh,.grr) {
+  grid-template-columns: var(--mi-table-grid);
+  min-width: var(--mi-table-min);
+}

@@ -129,7 +129,7 @@
   width: calc(var(--jr-u) * 13);
   height: calc(var(--jr-u) * 13);
 }
-.mi-root #side .sec:not(:hover, :focus-within) .ib { opacity: 0 !important; }
+.mi-root #side .sec:not(:hover, :focus-within) .ib:not([data-action=newnote],[data-action=newpage]) { opacity: 0 !important; }
 .mi-root #side #lbody button.tr {
   padding-left: calc(var(--mi-nav-pad) + var(--jr-u) * 14 * var(--mi-depth));
 }

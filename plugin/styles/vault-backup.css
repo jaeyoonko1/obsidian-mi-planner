@@ -1,0 +1,46 @@
+.mi-settings .mi-backup.mi-root { display: block; height: auto; overflow: visible; }
+.mi-backup .setting-item-description { overflow-wrap: anywhere; }
+.mi-backup-mark {
+  color: var(--mi-green); background: color-mix(in srgb,var(--mi-green) 12%,transparent);
+  display: grid; place-items: center; width: var(--mi-px-36); height: var(--mi-px-36);
+  border-radius: var(--mi-px-8); margin-right: var(--mi-px-12); flex-shrink: 0;
+}
+.mi-backup-summary[data-state=warn] .mi-backup-mark { color: var(--mi-red); background: var(--mi-hover); }
+.mi-backup-summary[data-state=busy] .mi-backup-mark { color: var(--mi-accent); background: var(--mi-sel); }
+.mi-backup-summary[data-state=off] .mi-backup-mark { color: var(--mi-muted); background: var(--mi-hover); }
+.mi-backup-summary progress { width: 100%; height: var(--mi-px-4); accent-color: var(--mi-accent); }
+.mi-backup.mi-root button.mi-backup-date {
+  display: grid; grid-template-columns: 35% 1fr auto; text-align: left; width: 100%; padding: var(--mi-px-10) var(--mi-px-20);
+  height: auto; color: var(--mi-text); box-shadow: none; background: transparent; border-top: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-backup.mi-root button.mi-backup-date:hover { background: var(--mi-hover); }
+.mi-backup-date span + span { color: var(--mi-muted); }
+.mi-root.modal.mi-restore {
+  width: min(var(--mi-vw-94),var(--mi-px-1040)); height: min(var(--mi-vh-80),var(--mi-px-640));
+  max-width: var(--mi-vw-94); flex: none; overflow: hidden; border-radius: var(--mi-r-surface);
+}
+.mi-restore .modal-header { margin: 0; padding: var(--mi-px-16); }
+.mi-restore .modal-title { font-size: var(--mi-t-lg); }
+.mi-restore .modal-content { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; }
+.mi-restore-grid {
+  display: grid; grid-template-columns: 16% 32% minmax(0,1fr); flex: 1; min-height: 0;
+  border-block: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-restore-middle { display: flex; flex-direction: column; min-height: 0; border-right: var(--mi-px-1) solid var(--mi-line); }
+.mi-restore-middle > input, .mi-restore-middle .mi-setting-segment { margin: var(--mi-px-8); }
+.mi-restore-middle .mi-setting-segment button { flex: 1; }
+.mi-restore-list { overflow: auto; padding: var(--mi-px-6); }
+.mi-restore-list > div, .mi-restore-list button, .mi-restore-actions { display: flex; align-items: center; gap: var(--mi-px-8); }
+.mi-restore-list > div { padding-inline: var(--mi-px-6); border-radius: var(--mi-r-ctl); }
+.mi-restore-list > div[aria-current=true] { background: var(--mi-sel); }
+.mi-root .mi-restore-list button { flex: 1; min-width: 0; height: auto; padding: var(--mi-px-8); justify-content: space-between; text-align: left; background: transparent; }
+.mi-restore-list button span:first-child { overflow-wrap: anywhere; white-space: normal; }
+.mi-restore-list button span:last-child { flex: none; font-size: var(--mi-t-sm); }
+.mi-restore-list small { display: block; color: var(--mi-muted); }
+.mi-restore-list > div:hover { background: var(--mi-hover); }
+.mi-restore-actions { padding: var(--mi-px-12); }
+.mi-restore-actions [role=status] { flex: 1; text-align: right; color: var(--mi-muted); font-size: var(--mi-t-sm); max-height: var(--mi-px-88); overflow: auto; overflow-wrap: anywhere; }
+.mi-root.mi-restore button.mod-cta:enabled, .mi-root.mi-backup button.mod-cta:enabled { color: var(--mi-on-accent); background: var(--mi-accent); }
+.mi-root.mi-restore button.mod-cta:enabled:hover, .mi-root.mi-backup button.mod-cta:enabled:hover {
+  background: color-mix(in srgb, var(--mi-accent) 94%, black);
+}

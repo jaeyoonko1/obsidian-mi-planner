@@ -213,21 +213,27 @@ export function runs(chars: readonly StyledChar[]) {
 
 export function serializeInline(source: readonly StyledChar[]): string {
   const text = serialize(source, false);
-  if (!/==|\*|~~/.test(text)) return text;
+  if (!/==|\*|~~|\\/.test(text)) return text;
   // Markers cannot touch a space, so overlapping styles next to one can break. The words must survive that.
   const words = source.map(char => char.ch).join('');
   if (plainText(text) === words) return text;
+  if (/[\\=~*]/.test(words)) {
+    for (const bare of [false, true]) {
+      const escaped = serialize(source, true, bare, true);
+      if (plainText(escaped) === words) return escaped;
+    }
+  }
   const upright = () => source.map(char => ({ ...char, style: { ...char.style, italic: false } }));
   // Italic that ends exactly where bold starts under a third style leaves '*****', which nothing can read.
-  for (const next of [() => serialize(source, true), () => serialize(source, true, true), () => serialize(upright(), true, true)]) {
+  for (const next of [() => serialize(source, true), () => serialize(source, true, true), () => serialize(upright(), true, true, true)]) {
     const other = next();
     if (plainText(other) === words) return other;
   }
-  // Something other than the styles is at work, such as a backtick that the caller escapes.
-  return text;
+  // Leave caller-owned syntax (such as a backtick) intact if the mismatch is unrelated.
+  return /[\\=~*]/.test(words) && !source.some(char => char.atom) ? escapePlain(words) : text;
 }
 
-function serialize(source: readonly StyledChar[], tags: boolean, bare = false): string {
+function serialize(source: readonly StyledChar[], tags: boolean, bare = false, protect = false): string {
   const chars = source.map(char => ({ ...char, atom: char.atom?.kind === 'math' ? undefined : char.atom, style: { ...char.style } }));
   for (const key of ['bold', 'italic', 'strike', 'highlight'] as const) {
     // Markdown delimiters need a non-space on both sides of a styled run.
@@ -287,7 +293,10 @@ function serialize(source: readonly StyledChar[], tags: boolean, bare = false): 
     const next = [...kept, ...added];
     open = next;
     if (run.atom && run.atom.label === run.text) text += run.atom.raw;
-    else {
+    else if (protect && /[\\=~*]/.test(run.text)) {
+      // Literal delimiters can combine with the wrappers of either neighbouring run.
+      text += run.text.replace(/[\\=~*<\x60\[]/g, ch => '\\' + ch);
+    } else {
       const literal = escapePlain(run.text);
       text += /^\\[ \t|]/.test(literal) ? literal.slice(1) : literal;
     }
@@ -314,6 +323,8 @@ export function inlineToHtml(text: string, interactive = true, autoSlides = true
       (atom.raw.startsWith('![[') || atom.target === slide ? '" data-office-embed title="프레젠테이션 열기">' :
         (atom.kind === 'link' && atom.label === linkIcon ? '" aria-label="' + escapeHtml(linkTitle(atom.raw) || atom.target) : '') +
         '" title="Ctrl+클릭으로 열기">') + html + '</button>';
+    if (!interactive && atom?.kind === 'link' && safeHref(atom.target))
+      html = '<a href="' + escapeHtml(atom.target) + '">' + html + '</a>';
     if (style.bold) html = '<b>' + html + '</b>';
     if (style.italic) html = '<i>' + html + '</i>';
     if (style.strike) html = '<s>' + html + '</s>';

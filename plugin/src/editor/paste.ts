@@ -1,9 +1,9 @@
 import { physicalLines, segment, joinBlocks } from '../core/markdown/blocks';
-import { emptyStyle, escapePlain, plainText, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
+import { emptyStyle, escapePlain, inlineToHtml, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
 import { buildLine, parseLine } from '../core/markdown/lines';
 import { mathBlocks } from '../core/markdown/math';
 import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from '../core/markdown/sanitize';
-import type { Row } from '../core/markdown/serialize';
+import { rowSource, type Row } from '../core/markdown/serialize';
 import { excelClipboardDocument, excelTableBlockHtml, noteTableBlockHtml } from './excel/bridge.js';
 import type { Data } from '../contract';
 import { isPresentation } from '../core/noteTree';
@@ -127,12 +127,19 @@ export function tableSelectionHtml(rows: Row[], lines: string[]): string | undef
   if (!rows.some(row => row.type === 'raw')) return;
   const parts: string[] = [];
   let table = false;
+  let list = '';
   for (const [i, row] of rows.entries()) {
     const line = lines[i];
+    const next = row.type === 'line' && line.trim() ? row.kind === 'b' ? 'ul' : row.kind === 'n' ? 'ol' : '' : '';
+    if (list && list !== next) parts.push('</' + list + '>');
+    if (next && list !== next) parts.push('<' + next + '>');
+    list = next;
     if (!line.trim()) { parts.push('<br>'); continue; }
     if (row.type === 'line') {
-      if (row.kind !== 'p' || row.depth || row.link || row.mark || plainText(line) !== line) return;
-      parts.push('<p>' + escapeHtml(line) + '</p>');
+      const full = line === rowSource(row);
+      const tag = list ? 'li' : row.kind.startsWith('h') ? row.kind : 'p';
+      const text = full && !row.mark && !row.link && !row.callout ? row.text : line;
+      parts.push('<' + tag + '>' + inlineToHtml(text, false) + '</' + tag + '>');
       continue;
     }
     if (!row.block || row.src !== line) return;
@@ -141,6 +148,7 @@ export function tableSelectionHtml(rows: Row[], lines: string[]): string | undef
     table = true;
     parts.push(html);
   }
+  if (list) parts.push('</' + list + '>');
   return table ? excelClipboardDocument('<div data-mi-table-source="1">' + parts.join('') + '</div>') : undefined;
 }
 

@@ -297,12 +297,12 @@ scenario('shared status rings and due labels agree across the list, search and p
   await styles(p);
   await p.evaluate(`
     ctx.selection={};
-    root.innerHTML='<div class="mi-issues">'+api.editCell(issue,'status')+api.editCell({...issue,due:'2027-01-02'},'due')+'</div>'+
+    root.innerHTML='<div class="mi-issues">'+api.editCell(issue,'status')+api.editCell({...issue,due:'2027-01-02'},'due',undefined,false,ctx)+'</div>'+
       api.issueRow(ctx,issue)+api.pickerRows([{issue,title:issue.title}],0,'id-',ctx.today,()=>0);
   `);
   assert.equal(await p.locator('.mi-issues .mi-ring[data-status=doing]').count(),1);
   assert.equal(await p.locator('.ir .mi-ring[data-status=doing]').count(),1);
-  assert.equal(await p.locator('.mi-issues [data-inline-field=due]').innerText(),'01/02');
+  assert.equal(await p.locator('.mi-issues [data-inline-field=due]').textContent(),'1/2 · D-2');
   assert.match(await p.locator('[data-option]').innerText(),/1일 지남/);
 });
 scenario('journal task due uses the same relative date as the task list',async p=>{

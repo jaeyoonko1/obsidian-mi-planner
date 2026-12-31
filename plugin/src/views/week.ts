@@ -1,11 +1,11 @@
 import { caretRange, collapseAt } from '../editor/selection';
-import { createIssuePage, listContext } from '../actions';
+import { listContext } from '../actions';
 import type { Context } from '../contract';
-import { addDays, isoWeek, isDateKey, todayInSeoul } from '../core/dates';
-import { eventTarget, loadSteps, notifyError, shortDate } from './today';
+import { isDateKey } from '../core/dates';
+import { eventTarget, notifyError, shortDate } from './today';
 import { offerUndo, showDialog } from './structure';
-import { journalPath } from '../core/journal/link';
-import { reportFolder, reportTitle, weekReport } from '../core/weekReport';
+import { createReport, reportsForWeek } from './reportFiles';
+import { reportTitle } from '../core/weekReport';
 import { focusCreatedNote } from './pageDialog';
 import { escapeValue } from '../core/markdown/sanitize';
 
@@ -77,10 +77,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
 
 export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me = ctx.me) {
   const { data } = ctx;
-  const path = (n:number) => reportFolder + '/' + reportTitle(date,n) + '.md';
   const scope = me ? '내 일' : '모두';
-  const clock = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const stamp = (at:number) => todayInSeoul(at) + ' ' + clock.format(at);
   async function openReport(id:string) {
     await focusCreatedNote(host,ctx,id);
     const doc = host.ownerDocument;
@@ -91,36 +88,10 @@ export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me
     if (line && range?.collapsed && !range.startContainer.textContent) collapseAt(line);
   }
   async function create(n:number) {
-    const { monday } = isoWeek(date);
-    const days = Array.from({length:7},(_,i)=>addDays(monday,i));
-    const [entries,steps] = await Promise.all([
-      Promise.all(days.map(async day => [day,await data.read(data.journals.get(day) ?? journalPath(day)) ?? ''] as const)),
-      loadSteps(ctx),
-    ]);
-    const products = new Map(steps.map(({step,plan})=>[step.id,plan.productName]));
-    const body = '보고 범위 · ' + scope + ' · 작성 ' + stamp(Date.now()) + '\n\n'
-      + weekReport(date,data.issues.values(),new Map(entries),products,me);
-    const note = await createIssuePage(ctx,reportTitle(date,n),reportFolder,'',undefined,body);
+    const note = await createReport(ctx,date,me,n);
     await openReport(note.id);
   }
-  // Reports can have gaps after a move or deletion. Read only this week's candidates.
-  const base = path(1).slice(0,-3);
-  const numbers = new Set<number>([1]);
-  for (const note of data.notes.values()) {
-    if (!note.path.startsWith(base)) continue;
-    const number = Number(/^ \((\d+)\)\.md$/.exec(note.path.slice(base.length))?.[1]);
-    if (Number.isSafeInteger(number) && number > 1) numbers.add(number);
-  }
-  const reports: { number:number; file:string; id?:string; scope:string; time:string }[] = [];
-  for (const number of numbers) {
-    const file = path(number);
-    const text = await data.read(file);
-    if (text === null) continue;
-    const mark = /^보고 범위 · (내 일|모두) · 작성 (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$/m.exec(text);
-    const created = data.linkInfo(file)?.created;
-    reports.push({ number, file, id:data.noteIdAt?.(file), scope:mark?.[1] ?? '범위 미상',
-      time:mark?.[2] ?? (created ? stamp(created) : '시간 미상') });
-  }
+  const reports = await reportsForWeek(data,date);
   if (!reports.length) return create(1);
   reports.sort((a,b)=>Number(b.scope === scope) - Number(a.scope === scope)
     || b.time.localeCompare(a.time) || b.number - a.number);

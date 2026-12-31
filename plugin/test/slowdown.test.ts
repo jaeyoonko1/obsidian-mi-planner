@@ -44,7 +44,7 @@ test('workspace regressions in offline Edge', async t => {
           step:'',planned:today,requester:'',parent:i===1?'T-1000':'',assignee:'',fields:{},path:'MI/이슈/'+id+'.md'}];
       }));
       const listeners = new Set();
-      const data = {issues, plans:new Map(), journals:new Map(), notes:new Map(), state:(_,v)=>v,
+      const data = {issues, plans:new Map(), journals:new Map(), notes:new Map(), state:(k,v)=>k==='structureView'?{otherFolded:false}:v,
         subscribe:f=>{listeners.add(f);return ()=>listeners.delete(f)}, read:async()=>null, remember:async()=>{}};
       const ctx = {data,today,me:'',selection:{},select:v=>ctx.selection=v,levels:()=>api.DEFAULT_LEVELS,
         notify:msg=>{throw Error(msg)},refresh(){}};
@@ -261,26 +261,33 @@ test('workspace regressions in offline Edge', async t => {
       } finally {v.dispose();v.pane.remove()}
     })()`),[true,'','할 일 ▾',true]);
   });
-  await t.test('Structure shows the countdown at default, legacy and narrow custom widths',async()=>{
+  await t.test('Structure preserves the date before the countdown at default, legacy and narrow custom widths',async()=>{
     for(const name of ['tokens','views','structure-extra','structure-boards','issue-inline'])
       await page.addStyleTag({path:'styles/'+name+'.css'});
     const sizes=await page.evaluate(`(async()=>{
       const sizes=[];
       for(const width of [undefined,72,52,130]){
         const {ctx}=fixture();
-        ctx.data.state=(k,v)=>k==='structureView' && width ? {widths:[220,50,96,130,116,54,width]} : v;
+        ctx.data.state=(k,v)=>k==='structureView' ? {otherFolded:false,widths:width?[220,50,96,130,116,54,width]:undefined} : v;
         const v=mount('Structure',ctx);
         await settle();
         try {
           const cell=v.pane.querySelector('.str .mi-structure-due');
           const label=cell.querySelector('.due');
-          sizes.push([Math.round(cell.getBoundingClientRect().width),label.innerText.trim(),
-            label.getBoundingClientRect().right<=cell.getBoundingClientRect().right+1]);
+          const date=label.firstElementChild, extra=label.querySelector('.today-left');
+          sizes.push([Math.round(cell.getBoundingClientRect().width),label.textContent,
+            date.getBoundingClientRect().right<=cell.getBoundingClientRect().right+1,
+            extra.getBoundingClientRect().top<label.getBoundingClientRect().bottom]);
         } finally {v.dispose();v.pane.remove()}
       }
       return sizes;
     })()`);
-    assert.deepEqual(sizes,[[96,'01/02 · D-3',true],[96,'01/02 · D-3',true],[52,'D-3',true],[130,'01/02 · D-3',true]]);
+    assert.ok(sizes[0][0]>=88);
+    assert.deepEqual(sizes[0],sizes[1]);
+    assert.deepEqual(sizes.map(row=>row.slice(1,3)),Array(4).fill(['1/2 · D-3',true]));
+    assert.deepEqual(sizes[3],[130,'1/2 · D-3',true,true]);
+    assert.equal(sizes[2][0],88);
+    assert.equal(sizes[0][3],true);
   });
   assert.deepEqual(errors,[]);
 });

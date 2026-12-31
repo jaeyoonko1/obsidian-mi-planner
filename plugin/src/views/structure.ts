@@ -17,13 +17,14 @@ import { dropZone, planMove, type DropZone } from "../core/structure/move";
 import { ancestors, branchIds, buildTree, visibleRows, type Board, type Row } from "../core/structure/tree";
 import { boardPath, excludeFromBoard, issuesForBoard, newBoardId, parseBoard, validateBoardName, type BoardScope } from "../core/structure/boards";
 import { icon } from "../util/dom";
+import { issueTone, loadTones } from "../ui/tones";
 import { isElement, isNode, isTag } from "../util/node";
-import { issueTone } from "../ui/tones";
 import { editLevels, notifyError, offerUndo, showDialog } from "./structure/dialogs";
 import { groupMenu, rowMenu, type AddPosition } from "./structure/menu";
 import { copyIssues, jsonObject, readDefinitions, snapshotIssue, stepRefs, trashBranch } from "./structure/records";
-import { bindIcons, boardBarHtml, dueLabel, esc, levelIcon, mark, patchRow, statusRing, structureMarkup, syncBoardHeaders, tool } from "./structure/render";
-import { allIssueColumns, attachMembers, boardColumns, boardState, boardView, columns, moveBoard, widths, type BoardView, type Mode } from "./structureBoards";
+import { bindIcons, boardBarHtml, esc, levelIcon, mark, patchRow, statusRing, structureMarkup, syncBoardHeaders, tool } from "./structure/render";
+import { scaled, tableWidths } from "./tableWidths";
+import { allIssueColumns, boardColumns, splitRoots, attachMembers, boardState, boardView, columns, moveBoard, type BoardView, type Mode } from "./structureBoards";
 import { addRow, bindInline, editCell, newIssueFill } from "./issueInline";
 
 export { icon };
@@ -38,8 +39,7 @@ interface ViewState extends Omit<BoardView, "selected" | "branchFolds"> {
 type BoardEdit = { label: string; apply: (current: Board) => Board; writes: Write[] };
 const drafts = new WeakMap<Data, Map<string, BoardEdit>>();
 const states = new WeakMap<HTMLElement, ViewState>();
-const dueColumn = 6;
-const dueWidth = 96;
+const otherKey = ":unclassified";
 
 export const structureJumps = new WeakMap<HTMLElement, (id: string) => void>();
 export const newChildEdit = new WeakMap<Data, Issue>();
@@ -88,6 +88,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   let contiguous: string[] = [];
   let folds = new Set<string>();
   // A search starts unfolded and folds on its own, so clearing it brings the saved folds back.
+  let searchOtherFolded = false;
   let searchFolds = new Set<string>();
   const savedFolds = () => view.query.trim() ? searchFolds : view.focus ? view.branchFolds : view.folded[view.mode];
   let entries: Array<Row | { group: string; label: string; count: number; footer?: true }> = [];
@@ -109,10 +110,27 @@ export const renderStructure: Render = (host, owner, ref) => {
   const bar = host.querySelector<HTMLElement>(".mi-board-bar")!;
   const toolbar = host.querySelector<HTMLElement>("[data-structure-toolbar]")!;
   const scroller = host.querySelector<HTMLElement>(".st")!;
-  // Both responsive factory grids use this track for the due column.
-  scroller.style.setProperty("--mi-px-72", "var(--mi-px-96)");
   const body = host.querySelector<HTMLElement>("[data-structure-rows]")!;
   const header = scroller.querySelector<HTMLElement>(".sth")!;
+  const table = tableWidths(scroller,header,() => body.querySelectorAll(".str[data-issue]"),
+    () => view.columns.map(key => ({
+      key, header: header.querySelector<HTMLElement>(key === 8 ? ".mi-board-code" : ":scope > div:nth-child(" + (key+1) + ")")!,
+      min: [170,50,116,72,84,60,88,64,68][key], weight: [4,1,1,2,2,1,1,1,1][key],
+      padding: [84,8,46,8,24,8,12,10,10][key], width: view.fixed.includes(key) ? view.widths[key] : undefined,
+      cell: row => row.children[key === 8 && !view.columns.includes(7) ? 8 : key+1],
+    })), count => {
+      const style = getComputedStyle(header);
+      return ((count-1) * parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) /
+        (Number(style.getPropertyValue("--mi-wide")) || 1);
+    },
+    (sizes,total) => {
+      scroller.style.setProperty("--mi-board-grid", sizes.map(scaled).join(" "));
+      scroller.style.setProperty("--mi-board-min", scaled(total));
+    }, (key,width) => {
+      view.widths[key] = width;
+      if (!view.fixed.includes(key)) view.fixed.push(key);
+      persist(true);
+    },listeners.signal);
   const inlineArea = host.querySelector<HTMLElement>("[data-structure-inline]")!;
   const childButton = inlineArea.querySelector<HTMLButtonElement>("[data-inline-child]")!;
   let inlineParent = "";
@@ -129,6 +147,11 @@ export const renderStructure: Render = (host, owner, ref) => {
   const fill = newIssueFill(body, listeners.signal);
   function showCreated(id: string) {
     if (!active()) return;
+    if (!contiguous.includes(id) && view.mode === "tree" && folds.has(otherKey) && !view.query && !view.focus &&
+        tree.nodes.has(id) && !tree.placement.get(id)?.parent) {
+      view.revealed = id;
+      redraw();
+    }
     if (!contiguous.includes(id)) return fill.outside(ctx, id);
     reveal(id);
     const row = body.querySelector<HTMLElement>('[data-issue="' + CSS.escape(id) + '"]');
@@ -183,9 +206,6 @@ export const renderStructure: Render = (host, owner, ref) => {
     const summary = stats.get(issue.id);
     const linked = links.get(issue.step);
     const selected = view.selected.has(issue.id);
-    const due = dueLabel(issue, ctx.today);
-    const compactDue = view.widths[dueColumn] < dueWidth ||
-      (view.widths[dueColumn] === dueWidth && /D-\d{3,}</.test(due));
     return '<div class="str lv' + (level ? levels.indexOf(level) : 3) + (selected ? " sel" : "") +
       (view.cursor === issue.id ? " cur" : "") + (issue.status === "done" ? " done" : "") +
       '"' + fill.mark(issue.id) + ' data-issue="' + esc(issue.id) + '" draggable="true" style="--mi-lvl:' + depth + '">' +
@@ -205,8 +225,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       '<div>' + (issue.step ? '<button type="button" class="pslink" data-action="step" title="' + esc(issue.step) + '">' +
         icon("box") + esc(linked ? linked.plan.plan + " · " + linked.step.code : issue.step) + '</button>' : '<span class="meta">—</span>') +
       '</div><div>' + esc(issue.requester || "—") + '</div><div class="mi-structure-due">' +
-      editCell(issue, "due").replace(/>[^<]*<\/button>$/, () => '>' +
-        (compactDue ? due.replace(/>\d\d\/\d\d · D-/, ">D-") : due) + '</button>') + '</div>' +
+      editCell(issue, "due", undefined, false, ctx) + '</div>' +
       (view.columns.includes(7) ? '<div class="mi-board-rank"><button type="button" data-action="priority" aria-label="' +
         esc(issue.id) + ' 중요도 ' + ISSUE_PRIORITY_LABELS[issue.priority] + '" data-priority="' + issue.priority + '">' +
         ISSUE_PRIORITY_LABELS[issue.priority] + '</button></div>' : "") +
@@ -234,7 +253,7 @@ export const renderStructure: Render = (host, owner, ref) => {
         '<div class="mi-structure-group-add" data-inline-group="' + esc(item.group) + '">' + addRow(item.label + " 이슈 추가") + '</div>' :
         '<div class="gh mi-structure-group" data-group="' + esc(item.group) + '"><button type="button" class="pslink" data-action="group-fold" aria-expanded="' +
         !folds.has(item.group) + '">' + icon(folds.has(item.group) ? "chev" : "chevd") +
-        (grouping === "status" ? statusRing(item.group as Issue["status"]) : "") + esc(item.label) +
+        (view.mode === "class" && grouping === "status" ? statusRing(item.group as Issue["status"]) : "") + esc(item.label) +
         '<span class="meta">' + item.count + '</span></button></div>').join("");
     const previous = windowStart;
     const reuse = dense && view.mode !== "class" && !force && size === windowSize && Math.abs(first - previous) < size;
@@ -273,6 +292,7 @@ export const renderStructure: Render = (host, owner, ref) => {
         : !all && data.issues.size ? emptyAction('이 구조에 연결할 이슈를 고르세요.', '이슈 불러오기', 'data-action="import"')
         : emptyAction('첫 이슈를 추가해 구조를 만드세요.', '이슈 추가', 'data-action="add"');
     bindIcons(body);
+    table.ready();
     if (view.mode === "class") {
       groupController = new AbortController();
       const key = grouping;
@@ -303,26 +323,16 @@ export const renderStructure: Render = (host, owner, ref) => {
       bar.innerHTML = boardBarHtml(all, scope, view);
       bindFilterEscape(bar.querySelector<HTMLInputElement>("[data-board-search]")!, scroller);
     }
-    if (view.widths[dueColumn] === widths[dueColumn]) view.widths[dueColumn] = dueWidth;
-    const matchesLayout = (defaults: number[]) => view.columns.length === defaults.length &&
-      view.columns.every((key, i) => key === defaults[i] && view.widths[key] === (key === dueColumn ? dueWidth : widths[key]));
-    const custom = !matchesLayout(allIssueColumns);
-    scroller.classList.toggle("mi-board-grid", custom);
-    scroller.classList.toggle("mi-board-auto", matchesLayout(boardColumns));
-    if (custom) {
-      // Keep saved widths in design pixels. Only the rendered grid follows the window.
-      const scaled = (width: number) => "calc(" + width + "px * var(--mi-wide))";
-      const sizes = view.columns.map(key => key ? scaled(view.widths[key]) : "minmax(" + scaled(view.widths[0]) + ",1fr)");
-      scroller.style.setProperty("--mi-board-grid", sizes.join(" "));
-      const total = view.columns.reduce((sum, key) => sum + view.widths[key], 0);
-      scroller.style.setProperty("--mi-board-min", "calc(" + scaled(total) + " + " + (sizes.length - 1) +
-        " * var(--mi-px-10) + 2 * var(--mi-pad) + var(--mi-px-6))");
-      for (let i = 0; i < columns.length; i++) {
-        scroller.style.setProperty("--mi-board-order-" + i, String(view.columns.indexOf(i)));
-        scroller.style.setProperty("--mi-board-show-" + i, view.columns.includes(i) ? (i === 0 || i === 2 ? "flex" : "block") : "none");
-      }
+    scroller.classList.add("mi-board-grid");
+    const defaults = all ? allIssueColumns : boardColumns;
+    scroller.classList.toggle("mi-board-auto", view.columns.length === defaults.length &&
+      view.columns.every((key,i) => key === defaults[i]));
+    for (let i = 0; i < columns.length; i++) {
+      scroller.style.setProperty("--mi-board-order-" + i, String(view.columns.indexOf(i)));
+      scroller.style.setProperty("--mi-board-show-" + i, view.columns.includes(i) ? (i === 0 || i === 2 ? "flex" : "block") : "none");
     }
     syncBoardHeaders(header, view.columns);
+    table.schedule();
   }
 
   function requestColumns(): void {
@@ -331,6 +341,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       '<div class="mi-board-sort"><label>정렬 <select name="sort">' + [["", "직접 배치"], ["title", "제목"], ["due", "납기"], ["priority", "중요도"]]
         .map(([key, name]) => '<option value="' + key + '"' + (view.sort === key ? " selected" : "") + '>' + name + '</option>').join("") +
       '</select></label><label><input type="checkbox" name="descending"' + (view.descending ? " checked" : "") + '>역순</label></div>' +
+      '<label><input type="checkbox" name="flatRoots"' + (view.flatRoots ? " checked" : "") + '>미분류를 최상위에 표시</label>' +
       '<div class="mi-board-choices"><div class="mi-width-heading"><span>너비(px)</span></div>' + order.map(i =>
         '<div data-column="' + i + '"><label><input type="checkbox"' + (i ? "" : " disabled") +
         (view.columns.includes(i) ? " checked" : "") + '>' + columns[i] + '</label>' +
@@ -341,11 +352,14 @@ export const renderStructure: Render = (host, owner, ref) => {
         const fields = new FormData(form);
         view.sort = fields.get("sort") as BoardView["sort"];
         view.descending = fields.has("descending");
+        view.flatRoots = fields.has("flatRoots");
         view.columns = [];
         for (const row of form.querySelectorAll<HTMLElement>("[data-column]")) {
           const key = Number(row.dataset.column);
           if (row.querySelector<HTMLInputElement>('[type="checkbox"]')!.checked) view.columns.push(key);
-          view.widths[key] = row.querySelector<HTMLInputElement>('[type="number"]')!.valueAsNumber;
+          const width = row.querySelector<HTMLInputElement>('[type="number"]')!.valueAsNumber;
+          if (view.widths[key] !== width && !view.fixed.includes(key)) view.fixed.push(key);
+          view.widths[key] = width;
         }
         persist();
         redraw();
@@ -453,8 +467,30 @@ export const renderStructure: Render = (host, owner, ref) => {
         return [{ group, label, count: rows.length }, ...(folds.has(group) ? [] :
           [...rows.map(issue => ({ issue, depth: 0 })), { group, label, count: rows.length, footer: true as const }])];
       });
-    } else entries = visibleRows(tree, folds, view.focus);
-    if (view.mode !== "class" && (query || view.incomplete)) entries = entries.filter(item => "issue" in item && matches(item.issue));
+    } else {
+      const rows = visibleRows(tree, folds, view.focus);
+      const filter = (row: Row) => matches(row.issue);
+      if (view.focus || view.flatRoots) entries = query || view.incomplete ? rows.filter(filter) : rows;
+      else {
+        const {regular,other,count} = splitRoots(rows,tree,itemLevel);
+        entries = query || view.incomplete ? regular.filter(filter) : regular;
+        const visible = query || view.incomplete ? other.filter(filter) : other;
+        if (visible.length) {
+          const matchingRoots = query || view.incomplete ? visible.reduce((n,row) => n + Number(!row.depth),0) : count;
+          const closed = query ? searchOtherFolded : view.otherFolded ?? (regular.length > 0 && matchingRoots > 10);
+          const reveal = target && visible.some(row => row.issue.id === target.id);
+          if (closed && !reveal) {
+            folds.add(otherKey);
+            for (const row of visible) {
+              view.selected.delete(row.issue.id);
+              if (row.issue.id === view.cursor) view.cursor = view.anchor = "";
+            }
+          }
+          entries.push({group:otherKey,label:"미분류",count:matchingRoots || visible.length});
+          if (!folds.has(otherKey)) for (const row of visible) entries.push(row);
+        }
+      }
+    }
     contiguous = entries.flatMap(item => "issue" in item ? [item.issue.id] : []);
     const count = [...tree.children.keys()].filter(Boolean).length;
     const chain = view.mode === "class" ? '<span class="lvchip">' + icon("filter") + esc(fieldNames().get(grouping)) +
@@ -590,6 +626,14 @@ export const renderStructure: Render = (host, owner, ref) => {
         keys.add(key);
       }
       if (closed) view.revealed = "";
+    }
+    if (view.mode === "tree" && !view.focus && !view.flatRoots) {
+      const closed = keys.delete(otherKey);
+      if (replace || closed !== folds.has(otherKey)) {
+        if (view.query.trim()) searchOtherFolded = closed;
+        else view.otherFolded = closed;
+        if (closed) view.revealed = "";
+      }
     }
     if (view.query.trim()) searchFolds = keys;
     else if (view.focus) view.branchFolds = keys;
@@ -1034,6 +1078,7 @@ export const renderStructure: Render = (host, owner, ref) => {
 
   function search(input: HTMLInputElement): void {
     view.revealed = "";
+    searchOtherFolded = false;
     view.query = input.value;
     searchFolds = new Set();
     boardMessage = "";
@@ -1192,7 +1237,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       case "definitions": requestConfig(); return;
       case "expand": setFolded(new Set(), true); return;
       case "collapse": setFolded(new Set(view.mode === "class" ? groupOptions(grouping, levels, fields, [...tree.nodes.values()], links).map(([key]) => key) :
-        [...tree.children.keys()].filter(Boolean)), true); return;
+        [otherKey,...[...tree.children.keys()].filter(Boolean)]), true); return;
       case "focus": focusBranch(); return;
       case "delete": requestDelete(); return;
       case "undo": history(); return;
@@ -1504,9 +1549,14 @@ export const renderStructure: Render = (host, owner, ref) => {
     }
   }, error => { if (active()) { loadError = String(error); redraw(); } });
 
-  if (data.plans.size > 0) void stepRefs(data).then(result => {
+  if (data.plans.size > 0) void Promise.all([stepRefs(data),loadTones(data)]).then(([result]) => {
     if (!active()) return;
     links = result;
+    for (const row of body.querySelectorAll<HTMLElement>("[data-issue]")) {
+      const issue = tree.nodes.get(row.dataset.issue!);
+      const ring = row.querySelector<HTMLElement>(".mi-status-ring .mi-ring");
+      if (issue && ring) ring.dataset.tone = String(issueTone(data,issue));
+    }
     if (view.mode === "class" && grouping === "product" && !inline.busy() && !body.querySelector("[data-inline-held]")) {
       redraw();
       return;

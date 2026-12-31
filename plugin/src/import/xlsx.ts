@@ -5,6 +5,7 @@ import { readZip, safeSegment, type WorkbookRanges } from './zip';
 export interface Sheet {
   name: string;
   rows: string[][];
+  tableDisplay?: Record<number,string[]>;
   display?: Record<number,string[]>;
   errors?: Record<number,number[]>;
   protected?: boolean;
@@ -84,6 +85,60 @@ function identifierMask(format: string) {
   };
 }
 
+const builtins: Record<string,string> = {
+  9:'0%', 10:'0.00%', 14:'yyyy-mm-dd', 15:'d-mmm-yy', 16:'d-mmm', 17:'mmm-yy',
+  18:'h:mm AM/PM', 19:'h:mm:ss AM/PM', 20:'hh:mm', 21:'hh:mm:ss', 22:'yyyy-mm-dd hh:mm',
+  45:'mm:ss', 46:'[h]:mm:ss', 47:'mm:ss.0',
+  // Korean, Japanese and Chinese Excel keep these numbers for their own dates and times.
+  ...Object.fromEntries([27,28,29,30,31,34,35,36,50,51,52,53,54,55,56,57,58].map(id => [id,'yyyy-mm-dd'])),
+  32:'h:mm', 33:'h:mm:ss',
+};
+
+// Excel stores most dates with escapes, quoted units, a locale and more sections: [$-412]yyyy"년"\ m"월";@
+function tableMask(format:string, date1904:boolean) {
+  const section = /^(?:"[^"]*"|\\.|\[[^\]]*\]|[^;"\\[])*/.exec(format)![0];
+  // A condition such as [<1] picks a section by value. Leave those cells numeric.
+  if (/\[[<>=]/.test(section)) return;
+  const spaced = section.replace(/"[^"]*"|\\[^ ]|[_*].|\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi,'\0').replace(/\\ /g,' ').toLowerCase();
+  const percent = /^[#,0]*0(?:\.([0#]{1,15}))?( *)%$/.exec(spaced.replace(/\0/g,'').trim());
+  if (percent) {
+    const places = percent[1]?.length ?? 0;
+    const formatter = new Intl.NumberFormat('en-US',{style:'percent',useGrouping:false,
+      minimumFractionDigits:percent[1]?.replace(/#/g,'').length ?? 0,maximumFractionDigits:places});
+    return (raw:string) => raw && Number.isFinite(Number(raw)) ? formatter.format(Number(raw)).replace('%',percent[2]+'%') : undefined;
+  }
+  const code = spaced.replace(/am\/pm|a\/p/,'p').replace(/(s\]?)\.0+/,'$1');
+  if (/[^ymdhsap\s\0[\]:./,()-]/.test(code)) return;
+  const tokens = code.match(/\[?(?:y+|m+|d+|h+|s+|a+|p)\]?/g) ?? [];
+  // m is a minute after an hour or before a second, a month anywhere else.
+  const units = tokens.map((token,i) => {
+    const unit = token.replace(/\W/g,'')[0], near = (at:number) => tokens[at]?.replace(/\W/g,'')[0];
+    return unit === 'm' && (token[0] === '[' || near(i-1) === 'h' || near(i+1) === 's') ? 'n' : unit;
+  });
+  const has = (unit:string) => units.includes(unit);
+  const date = has('y') || has('m') || has('d'), time = has('h') || has('n') || has('s');
+  if (!date && !time) return;
+  const seconds = has('s'), ampm = has('p'), elapsed = tokens.find(token => token[0] === '[')?.[1];
+  const wide = tokens.some(token => token.includes('hh'));
+  return (raw:string) => {
+    const value = Number(raw);
+    if (!raw || !Number.isFinite(value) || value < 0 || value > 2958466) return;
+    // Whole seconds first: a minute shown without its seconds is cut, never rounded up to the next one.
+    const total = Math.round(value * 86400);
+    const day = date ? excelDate(String(Math.floor(time ? total / 86400 : value)),date1904) : '';
+    if (date && !day) return;
+    // Without a day in the format the first of the month would be invented.
+    const shownDay = has('d') || !has('y') ? day : has('m') ? day.slice(0,7) : day.slice(0,4);
+    if (!time) return shownDay;
+    const pad = (n:number) => String(n).padStart(2,'0');
+    const hour = Math.floor(total / 3600) % 24;
+    const h = elapsed === 'h' ? Math.floor(total / 3600) : ampm ? hour % 12 || 12 : hour;
+    const minute = Math.floor(total / 60) % (elapsed === 'm' ? Infinity : 60);
+    const clock = elapsed === 's' ? String(total) : (has('h') ? (wide ? pad(h) : h) + ':' : '') + pad(minute) + (seconds ? ':' + pad(total % 60) : '');
+    return (shownDay ? shownDay + ' ' : '') + clock + (ampm ? hour < 12 ? ' AM' : ' PM' : '');
+  };
+}
+
 export async function parseXlsx(bytes: Uint8Array | WorkbookRanges, parser: DOMParser = new DOMParser()): Promise<Sheet[]> {
   const entries = await readZip(bytes);
   const workbook = xml(entries.get('xl/workbook.xml'), '통합 문서', parser).documentElement;
@@ -100,10 +155,16 @@ export async function parseXlsx(bytes: Uint8Array | WorkbookRanges, parser: DOMP
   const stylesPath = stylesRel ? sheetPath(stylesRel.getAttribute('Target') ?? '') : 'xl/styles.xml';
   const styles = entries.has(stylesPath) ? xml(entries.get(stylesPath), '셀 서식', parser).documentElement : undefined;
   const formats = new Map(styles && children(styles,'numFmts').flatMap(list => children(list,'numFmt'))
-    .map(fmt => [fmt.getAttribute('numFmtId'),identifierMask(fmt.getAttribute('formatCode') ?? '')] as const));
-  const masks = styles && children(styles,'cellXfs').flatMap(list => children(list,'xf'))
-    .map(xf => formats.get(xf.getAttribute('numFmtId')));
-  const date1904 = /^(1|true)$/.test(children(workbook, 'workbookPr')[0]?.getAttribute('date1904') ?? '');
+    .map(fmt => [fmt.getAttribute('numFmtId'),fmt.getAttribute('formatCode') ?? ''] as const));
+  const date1904 = /^(1|true)$/i.test(children(workbook, 'workbookPr')[0]?.getAttribute('date1904') ?? '');
+  const masks = styles && children(styles,'cellXfs').flatMap(list => children(list,'xf')).map(xf => {
+    const id = xf.getAttribute('numFmtId') ?? '0';
+    const code = formats.get(id) ?? builtins[Number(id)] ?? '';
+    return { identifier:identifierMask(code), table:tableMask(code,date1904) };
+  });
+  const locked = children(workbook,'workbookProtection').some(node =>
+    ['lockStructure','lockWindows','lockRevision'].some(key => /^(1|true)$/i.test(node.getAttribute(key) ?? '')) ||
+    ['workbookPassword','revisionsPassword','workbookHashValue','revisionsHashValue'].some(key => node.getAttribute(key)?.trim()));
   const descriptors = children(workbook, 'sheets').flatMap(sheets => children(sheets, 'sheet'));
   const results: Sheet[] = [];
   let cellsRead = 0;
@@ -116,7 +177,7 @@ export async function parseXlsx(bytes: Uint8Array | WorkbookRanges, parser: DOMP
     const path = sheetPath(rel.getAttribute('Target') ?? '');
     const root = xml(entries.get(path), '시트', parser).documentElement;
     const sheet: Sheet = { name: item.getAttribute('name') ?? '', rows: [], rowNumbers: [], date1904 };
-    if (children(workbook,'workbookProtection').length || children(root,'sheetProtection').length) sheet.protected = true;
+    if (locked || children(root,'sheetProtection').length) sheet.protected = true;
     let rowNumber = 0;
     for (const row of children(root, 'sheetData').flatMap(data => children(data, 'row'))) {
       const previous = rowNumber;
@@ -144,7 +205,10 @@ export async function parseXlsx(bytes: Uint8Array | WorkbookRanges, parser: DOMP
         } else if (type === 'b') {
           value = /^(1|true)$/i.test(value) ? 'TRUE' : 'FALSE';
         } else if (!type || type === 'n') {
-          const display = masks?.[Number(cell.getAttribute('s'))]?.(value);
+          const mask = masks?.[Number(cell.getAttribute('s'))];
+          const formatted = mask?.table?.(value);
+          if (formatted !== undefined) ((sheet.tableDisplay ??= {})[sheet.rows.length] ??= [])[col] = formatted;
+          const display = mask?.identifier?.(value);
           if (display !== undefined) ((sheet.display ??= {})[sheet.rows.length] ??= [])[col] = display;
         }
         cells[col] = value;

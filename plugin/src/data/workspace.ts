@@ -881,6 +881,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const pendingCopies = new Set<string>();
   return {
     issues, notes, plans, journals, html, problems, drafts,
+    flushBackup: async () => { planStore.flushAll(); await store.enqueue(async()=>{}); },
+    restoreBackup: (request,guard) => store.restoreBackup(request,guard),
     agents: new AgentFiles(app,store),
     canConvert: path => inNoteTree(path) && indexable(path) && files.has(path) && !indexed.has(path),
     duplicateTitle: path => duplicates.has(path) ? string(metadata.get(path)?.title) : undefined,
@@ -1001,6 +1003,15 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         await store.commitQueued(label, submitted, undefined, undefined, detail);
       });
     },
+    reviewNoteIcons: () => store.enqueue(async () => {
+      const latest = await store.loadInternal<RecordFields>(STATE,{});
+      if (!object(latest)) throw new Error('저장된 설정의 형식을 확인하세요.');
+      for (const key of new Set([...Object.keys(state),...Object.keys(latest)])) {
+        if (!key.startsWith('noteIcon:') && !key.startsWith('noteSaturation:')) continue;
+        if (key in latest) state[key] = latest[key];
+        else delete state[key];
+      }
+    }),
     reviewBoardViews: () => store.enqueue(async () => {
       const latest = await store.loadInternal<RecordFields>(STATE, {});
       if (!object(latest)) throw new Error('저장된 설정의 형식을 확인하세요.');

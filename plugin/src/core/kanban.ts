@@ -64,12 +64,16 @@ export function rankedIds(rank: readonly string[], ids: readonly string[]): stri
 }
 
 export function moveRank(rank: readonly string[], id: string, anchor: string | null, side: 'before' | 'after'): string[] {
-  if (anchor === id || !rank.includes(id)) return [...rank];
-  const next = rank.filter(key => key !== id);
-  if (anchor === null) return [...next, id];
-  const at = next.indexOf(anchor);
+  return moveRanks(rank,[id],anchor,side);
+}
+
+export function moveRanks(rank: readonly string[], ids: string[], anchor: string | null, side: 'before' | 'after'): string[] {
+  const selected = new Set(ids);
+  const next = rank.filter(key => !selected.has(key));
+  if (selected.size !== ids.length || rank.length - next.length !== ids.length) return [...rank];
+  const at = anchor === null ? next.length : next.indexOf(anchor);
   if (at < 0) return [...rank];
-  next.splice(at + Number(side === 'after'), 0, id);
+  next.splice(at + Number(anchor !== null && side === 'after'),0,...ids);
   return next;
 }
 

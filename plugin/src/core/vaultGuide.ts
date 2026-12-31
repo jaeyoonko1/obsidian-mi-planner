@@ -3,8 +3,7 @@ import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, STAGE_LA
 import { PLAN_COLUMNS } from './plan/table';
 import { DEFAULT_LEVELS, fieldList, levelList, type Definitions } from './structure/definitions';
 
-export const GUIDE = 'MI/_설명서.md';
-export const SCHEMA = 'MI/.mi/schema.json';
+export { GUIDE, SCHEMA } from './guidePaths';
 type Field = { label: string; type: string; allowed?: (string | number)[]; labels?: Record<string,string> };
 const field = (label: string, type = 'string', allowed?: (string | number)[]): Field => ({ label, type, allowed });
 const choice = (label: string, labels: Record<string,string>): Field =>

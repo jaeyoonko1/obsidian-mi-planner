@@ -1,6 +1,6 @@
 import { addIcon, getIconIds, removeIcon, setIcon, type Plugin } from "obsidian";
 import type { Data } from "../contract";
-import { ancestorColor, inNoteTree, isPresentation, ownNoteIcon, type NoteIcon } from "../core/noteTree";
+import { ancestorColor, inNoteTree, isPresentation, ownNoteIcon, readSaturation, type NoteIcon } from "../core/noteTree";
 
 // Obsidian custom ribbon icons have a 100 × 100 viewBox.
 export function registerRibbonIcons(plugin: Plugin) {
@@ -122,21 +122,27 @@ export function noteIcon(data: Data, id: string): NoteIcon | null {
   }
   if (!inNoteTree(path)) return null;
   const glyph = note ? note.page === 'html' ? 'code' : note.page === 'table' ? 'table' : 'file' : fileGlyph(path);
-  const color = glyph && ancestorColor(data,path);
-  return color ? {shape:MI_ICONS[glyph],color} : null;
+  const tint = glyph && ancestorColor(data,path);
+  return tint ? {shape:MI_ICONS[glyph],...tint} : null;
 }
 
 export function paintNoteIcon(el: HTMLElement, choice: NoteIcon | null, fallback: MiIcon = 'file') {
-  if (el.querySelector('svg') && el.dataset.shape === choice?.shape && el.dataset.color === choice?.color) return;
+  const saturation = readSaturation(choice?.saturation);
+  const sameShape = el.dataset.shape === choice?.shape && el.querySelector('svg');
+  if (sameShape && el.dataset.color === choice?.color && (el.dataset.saturation ?? '100') === String(saturation)) return;
   if (choice) {
     el.dataset.shape = choice.shape;
     el.dataset.color = choice.color;
-    el.style.color = 'var(--mi-note-icon-' + choice.color + ')';
+    el.dataset.saturation = String(saturation);
+    const base = 'var(--mi-note-icon-' + choice.color + ')';
+    el.style.color = saturation === 100 ? base : 'oklch(from ' + base + ' l calc(c * ' + saturation / 100 + ') h)';
+    if (sameShape) return;
     setIcon(el, 'lucide-' + choice.shape);
     el.querySelector('svg')?.classList.add('i', 's');
   } else {
     delete el.dataset.shape;
     delete el.dataset.color;
+    delete el.dataset.saturation;
     el.style.removeProperty('color');
     setMiIcon(el, fallback, 's');
   }

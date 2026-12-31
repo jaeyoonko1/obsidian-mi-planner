@@ -1,3 +1,4 @@
+import { issueDate } from './issueInline';
 import { isNode } from '../util/node';
 import { issueDueDays } from '../core/today';
 import type { Issue } from '../contract';
@@ -274,7 +275,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
     const late = (issueDueDays(issue, today) ?? 0) < 0;
     const title = escapeHTML(issue.title);
     const mark = issue.mark === 'urgent' ? ' · 긴급' : issue.mark === 'star' ? ' · 중요' : '';
-    const tip = `${due ? '납기' : '할 날'} · ${escapeHTML(issue.id)} · ${ISSUE_STATUS_LABELS[issue.status]}${mark}${late ? ' · 지남' : ''}\n${title}`;
+    const tip = `${due ? '납기' : '할 날'} · ${escapeHTML(issue.id)} · ${ISSUE_STATUS_LABELS[issue.status]}${mark} · ${escapeHTML(issueDate(date,today,done ? 'done' : due ? 'list' : 'planned'))}\n${title}`;
     const flag = !done && (due || late) ? icon('flag') : '';
     return `<button type="button" class="it${done ? ' done' : ''}${due ? ' due' : ''}${late ? ' late' : ''}"
       draggable="true" data-iss="${escapeHTML(issue.id)}" title="${tip}" aria-label="${tip}">

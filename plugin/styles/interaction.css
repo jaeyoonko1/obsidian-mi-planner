@@ -60,7 +60,7 @@
 
 /* Preserve the layout slot and keyboard target while the accessory is hidden. */
 .mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip,
-             .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
+             .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches],[data-action=newnote],[data-action=newpage])) {
   opacity: 0;
 }
 /* The fixed-size grip remains a drag and keyboard target. Its SVG is
@@ -257,7 +257,6 @@ body.theme-light .mi-root :is(.jr-list .today-mark.star, .mi-jr .jr-day-tasks .j
 }
 .mi-root .mi-plan-empty:has(.mi-empty-action) { padding: 0; }
 .mi-root #side [data-empty-notes] .mi-empty-action { padding-block: var(--mi-px-10); }
-.mi-root .mi-welcome button { font-size: var(--mi-t-sm); }
 .mi-root.mi-status .dot[data-saved=false] { background: var(--mi-warning-fg); }
 .status-bar:has(.mi-status [data-words]:not([hidden])) .plugin-word-count { display: none; }
 .mi-root.mi-status [data-words] { white-space: nowrap; color: var(--mi-meta-fg); }
@@ -477,7 +476,7 @@ body .mi-root :is(.toast, .eval-toast, .notice) button {
   --mi-jr-date: calc(var(--jr-u) * 28);
 }
 .mi-root .mi-jr :is(.jr-list-head, .jr-list) { --mi-today-small: var(--mi-jr-caption); }
-.mi-root .mi-jr :is(.jr-strip small, .jr-list .today-section, .jr-day-head span, .today-mark.star, .jr-star, .jr-ribbon kbd, .jr-strip .meta),
+.mi-root .mi-jr :is(.today-when .mi-date, .jr-strip small, .jr-list .today-section, .jr-day-head span, .today-mark.star, .jr-star, .jr-ribbon kbd, .jr-strip .meta),
 .mi-root .mi-jr [data-layout=day] .jr-day-head span { font-size: var(--mi-jr-caption); }
 .mi-root .mi-jr .jr-strip b, .mi-root .mi-jr [data-layout=week] .jr-day,
 .mi-root .mi-jr .mog .ls { font-size: var(--mi-jr-body); }
@@ -495,9 +494,3 @@ dialog.mi-root.mi-sample-confirm[open] {
   background: var(--mi-bg-elev); color: var(--mi-text);
 }
 .mi-sample-confirm .mf { display: flex; justify-content: flex-end; gap: var(--mi-px-8); }
-
-.mi-root .mi-start-hint {
-  display: flex; align-items: center; gap: var(--mi-px-8); padding: var(--mi-px-8) var(--mi-px-12);
-  background: var(--mi-bg-side); border-bottom: var(--mi-px-1) solid var(--mi-line); font-size: var(--mi-t-sm);
-}
-.mi-root .mi-start-hint [role=status] { flex: 1; }

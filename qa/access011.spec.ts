@@ -202,7 +202,7 @@ for (const key of paletteKeys) {
       await main(p).locator('[data-day="2026-12-14"]').getByRole('button',{name:/일지 편집/}).click();
       await exercise(main(p).locator('[data-day-panel] .le'));
       await p.keyboard.press('Escape');
-      await nav(p).locator('[data-action=newhtml]').click();
+      await p.evaluate(()=>{(window as any).app.commands.executeCommandById('mi-planner:new-html')});
       await p.locator('.modal input[aria-label="노트 제목"]').fill('검색 시험');
       await p.locator('.modal button[type=submit]').click();
       await nav(p).locator('[data-node="MI/노트/검색 시험.md"]').click({button:'right'});

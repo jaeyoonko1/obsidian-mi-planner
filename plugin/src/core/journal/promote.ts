@@ -28,8 +28,22 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
   const words = taskWords(text.trim());
   // Only one of these fits in an issue. The last one counts and the others stay in the title.
   const later = (index: number, mark: RegExp) => words.some((word, i) => i > index && mark.test(word.trimStart()));
+  let consumed = -1, past = false;
   const parts = words.filter((word, index) => {
     const raw = word.trimStart();
+    if (index <= consumed) return past;
+    if (/^(다음|이번|지난)(주)?$/.test(raw)) {
+      const end = index + (words[index + 1]?.trim() === '주' ? 2 : 1);
+      const day = /^([월화수목금토일])요일까지$/.exec(words[end]?.trim() ?? '');
+      if (day && (raw.endsWith('주') || end === index + 2 || raw === '지난')) {
+        consumed = end;
+        past = raw.startsWith('지난');
+        if (past) return true;
+        const mondayOffset = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7;
+        result.due = addDays(today, (raw.startsWith('다음') ? 7 : 0) + '월화수목금토일'.indexOf(day[1]) - mondayOffset);
+        return false;
+      }
+    }
     const deadline = /^(오늘|내일|모레|[일월화수목금토]요일|\d{1,2}\/\d{1,2})까지$/.exec(raw);
     const part = deadline ? '~' + deadline[1].replace(/요일$/, '') : raw;
     if ([/^@./, /^제품:./, /^에픽:./].some(mark => mark.test(part) && later(index, mark))) return true;

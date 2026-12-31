@@ -42,8 +42,8 @@ test('Git 새 버전을 조용히 표시하고 메뉴에서 업데이트한 뒤 
       await publish(['remote', 'add', 'origin', join(root, 'remote.git')]);
       const path = join(source, 'manifest.json');
       const manifest = JSON.parse(await readFile(path, 'utf8'));
-      expect(manifest.version).toBe('0.8.24');
-      await commit('0.8.24');
+      expect(manifest.version).toBe('0.8.25');
+      await commit('0.8.25');
       await git(['clone', '-b', 'dist', '--separate-git-dir', join(root, 'clone.git'), 'remote.git', plugin]);
       await writeFile(join(config, 'community-plugins.json'), '["mi-planner"]');
       await writeFile(join(plugin, 'data.json'), '{"firstRunDone":true,"updateCheck":false}');

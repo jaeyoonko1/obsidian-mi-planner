@@ -2,7 +2,7 @@ import { isStage, STAGE_LABELS } from '../core/model';
 import { stepRisk } from '../core/plan/risk';
 import { mountStalled } from './eval/evalToday';
 import type { JournalList, JournalListOptions } from './journalContract';
-import { issueDate } from './issueInline';
+import { dateLabel } from './issueInline';
 import { ring } from '../ui/ring';
 import { escapeHTML, eventTarget, icon, icons, loadSteps, stepNames } from './today';
 import { mountTodayTasks } from './todayTasks';
@@ -86,7 +86,7 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
         button.title = `${plan.productName} · ${step.code} ${step.name} · ${step.next_lot || '다음 Lot 미정'}`;
         button.innerHTML = `${ring(isStage(stage) ? stage : 0, 0)}
           <span class="today-text"><span>${escapeHTML(step.name)}</span><small>${escapeHTML(plan.plan)} · ${label}</small></span>
-          <span class="today-when ${risk}" aria-label="다음 Lot ${escapeHTML(step.next_lot)}">${step.next_lot ? escapeHTML(issueDate(step.next_lot,ctx.today)) : '날짜 없음'}</span>`;
+          <span class="today-when ${risk}" aria-label="다음 Lot ${escapeHTML(step.next_lot)}">${step.next_lot ? dateLabel(step.next_lot,ctx.today) : '날짜 없음'}</span>`;
       }
       if (cursor !== button) stepList.insertBefore(button,cursor);
       cursor = button.nextElementSibling;

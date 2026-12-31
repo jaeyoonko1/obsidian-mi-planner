@@ -131,7 +131,7 @@ test('D9 · Step picker searches issue titles and numbers and links by keyboard'
     await expect(box).toContainText('T-0513');
     const rows = box.locator('[data-link-issue]');
     const id = await rows.nth(1).getAttribute('data-link-issue');
-    const title = await rows.nth(1).locator('span').last().innerText();
+    const title = await rows.nth(1).locator('.mono + span').innerText();
     await search.fill(title.slice(0,3));
     await expect(rows.filter({hasText:id!})).toHaveCount(1);
     await search.fill(id!.slice(2));

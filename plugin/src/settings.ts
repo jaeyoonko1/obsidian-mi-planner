@@ -1,4 +1,5 @@
 import { Modal, PluginSettingTab, Setting, type Plugin } from 'obsidian';
+import { readGuide, type GuideState } from './core/firstFive';
 import { MI_THEMES } from './core/themes';
 import { commandHistory } from './core/tocSlash';
 import { shelfSettings, type ShelfFilter } from './ui/recentShelfFlow';
@@ -22,6 +23,7 @@ export interface MiSettings {
   explorerDrag: boolean;
   explorerAutoCreate: boolean;
   firstRunDone: boolean;
+  firstFive?: GuideState;
   advancedMotion?: boolean;
   updateCheck: boolean;
   skipVersion: string;
@@ -58,6 +60,7 @@ export function readSettings(value: unknown): MiSettings {
     explorerVaultWide: data.explorerVaultWide === true,
     explorerDrag: data.explorerDrag !== false,
     explorerAutoCreate: data.explorerAutoCreate !== false,
+    firstFive: readGuide(data.firstFive),
     firstRunDone: data.firstRunDone === true || data.setupComplete === true,
     advancedMotion: typeof data.advancedMotion === 'boolean' ? data.advancedMotion : undefined,
     updateCheck: data.updateCheck !== false,
@@ -121,6 +124,7 @@ export async function agentSettings(root:HTMLElement, app:Plugin['app'], agents:
 }
 
 interface SettingActions {
+  backup?(root?:HTMLElement):void;
   agents():AgentFiles|undefined;
   updates: UpdateBadge;
   conflicts(): string[];
@@ -142,6 +146,7 @@ export class MiSettingTab extends PluginSettingTab {
   }
 
   hide(): void {
+    this.actions.backup?.();
     this.actions.updates.onChange = undefined;
   }
 
@@ -260,6 +265,7 @@ export class MiSettingTab extends PluginSettingTab {
     new Setting(items).setName('최근 제품 기억').setDesc('이슈와 노트를 함께 만들 때 마지막 제품을 표시합니다.').addToggle(toggle => toggle
       .setValue(current.quickAddRemember).onChange(quickAddRemember => update({ quickAddRemember })));
     new Setting(items).setName('수준·필드·위치 규칙').setDesc('구조에서 이슈의 계층과 분류를 정합니다.').addButton(button => button.setButtonText('구조 열기').onClick(actions.openStructure));
+    actions.backup?.(section('백업'));
     items = section('자료와 업데이트');
     new Setting(items).setName('색인').setDesc('목록이나 검색에서 빠진 파일을 다시 읽습니다.').addButton(button => button.setButtonText('색인 다시 만들기').onClick(async () => {
       button.setDisabled(true);

@@ -122,6 +122,7 @@ test('screen switches retain task rows, focused controls and icon instances', as
     await page.evaluate(`(() => {
       dispose();
       data.issues = makeIssues(320);
+      data.state = (key,value)=>key==='structureView'?{otherFolded:false}:value;
       dispose = api.renderTasks(document.querySelector('#host'),ctx,'');
     })()`);
     const result = await page.evaluate(async () => {
@@ -262,14 +263,14 @@ test('screen switches retain task rows, focused controls and icon instances', as
     finally { await page.evaluate('closeTestPanel()'); }
   });
   for (const [date, label, tone, status] of [
-    ['2027-01-02','D-3',''], ['2027-01-01','D-2','orange'], ['2026-12-30','오늘','orange'],
-    ['2026-12-29','1일 지남','red'], ['2026-12-29','','','done'],
+    ['2027-01-02','1/2 · D-3',''], ['2027-01-01','1/1 · D-2','soon'], ['2026-12-30','오늘','today'],
+    ['2026-12-29','1일 지남','over'], ['2026-12-29','','','done'],
   ]) await t.test('next Lot '+date+' '+(status ?? 'todo'), async () => {
     const panel = await issuePanel(date,status);
     try {
       const detail = panel.locator('[data-action=step] small');
       assert.equal(await detail.textContent(), '검사'+(label ? ' · '+label : ''));
-      assert.deepEqual(await detail.locator('.red,.orange').evaluateAll(nodes => nodes.map(n=>[n.className,n.textContent])),
+      assert.deepEqual(await detail.locator('.mi-date:is(.over,.soon,.today)').evaluateAll(nodes => nodes.map(n=>[n.classList.item(2),n.textContent])),
         tone ? [[tone,label]] : []);
     } finally { await page.evaluate('closeTestPanel()'); }
   });

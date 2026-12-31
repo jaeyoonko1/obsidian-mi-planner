@@ -430,3 +430,12 @@ for (const side of ['source','target']) test('journal move rejects a note at the
   assert.equal(files.get(path),source);
   assert.equal(files.get(next),side==='target' ? note : undefined);
 });
+
+test('journal promotion reads tomorrow from the entry while quick add uses today', async t => {
+  const {ctx,data,promote} = await fixture(t,'- 내일까지 정리\n- 다음 주 금요일까지 검토');
+  Object.assign(ctx,{today:'2027-01-01'});
+  await promote();
+  assert.deepEqual([...data.issues.values()].map(issue=>issue.due).sort(),['2026-12-24','2027-01-01']);
+  const {quickFields} = await import('../src/actions');
+  assert.equal(quickFields(ctx,'내일까지 정리').due,'2027-01-02');
+});

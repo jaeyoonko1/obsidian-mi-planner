@@ -1,12 +1,12 @@
 import { setIcon } from "obsidian";
 import type { Issue, Level } from "../../contract";
-import { issueDueDays } from "../../core/today";
 import type { BoardScope } from "../../core/structure/boards";
 import { LEVEL_COLORS } from "../../core/structure/definitions";
 import type { MiIcon } from "../../ui/icons";
 import { drawIcons, esc as escapeText, icon } from "../../util/dom";
 import { columns, type BoardView } from "../structureBoards";
-import { addRow, issueDate } from "../issueInline";
+export { dueLabel } from "../issueInline";
+import { addRow } from "../issueInline";
 import { ring } from "../../ui/ring";
 
 export function esc(value: unknown): string {
@@ -36,14 +36,6 @@ export function statusRing(status: Issue["status"], tone = 0): string {
 export function mark(issue: Issue): string {
   return issue.mark === "star" ? '<span class="mk star" aria-label="중요">★</span>'
     : issue.mark === "urgent" ? '<span class="mk urgent" aria-label="긴급">!</span>' : "";
-}
-export function dueLabel(issue: Issue, today: string): string {
-  const date = issue.due;
-  if (!date) return '<span class="meta">—</span>';
-  const days = issueDueDays(issue, today);
-  const tone = days === null ? "" : days < 0 ? " over" : days <= 1 ? " today" : "";
-  const label = issueDate(date, today, days === null ? "table" : "structure");
-  return '<span class="due' + tone + '" title="' + esc(date) + '">' + esc(label) + '</span>';
 }
 
 export const structureMarkup = '<div class="tb mi-board-bar"></div><div data-structure-toolbar></div><div class="st" tabindex="0" role="region" aria-label="구조 표"><div class="sth">' +

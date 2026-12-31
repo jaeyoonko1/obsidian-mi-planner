@@ -3,7 +3,7 @@ import type { Context, Data, Note, TreeMove, Write } from '../contract';
 import { replaceFrontmatter, splitDocument, workspaceParser } from './document';
 import { sha256 } from '../core/hash';
 import {
-  ancestorColor, iconStatePath, noteIconKey, ownNoteIcon, readNoteIcon, assertMove, available, basename, conversion, dirname, extension, folderBody, isBody, isPresentation, join, nodePath,
+  ancestorColor, iconStatePath, noteIconKey, ownNoteIcon, readNoteIcon, readSaturation, saturationKey, assertMove, available, basename, conversion, dirname, extension, folderBody, isBody, isPresentation, join, nodePath,
   notesRoot, noteTree, remap, treePath, type FolderOrder, type NoteIcon, type Zone,
 } from '../core/noteTree';
 
@@ -184,8 +184,9 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   const next = drop?.create ? order : remap(order, source, path);
   const id = src?.note?.id;
   const own = id && dirname(source) !== parent && managed(parent) && ownNoteIcon(data,id);
+  const originalSaturation = id && own ? data.state(saturationKey(id),null) : null;
   const parentNote = nodes.get(convertTarget ? target : parent)?.note;
-  const color = own && ((parentNote && ownNoteIcon(data,parentNote.id)?.color) ??
+  const tint = own && ((parentNote && ownNoteIcon(data,parentNote.id)) ??
     ancestorColor(data,convertTarget ? target : parent));
   // A reorder has no native rename step to run the store's save guard.
   if (path === source && file && isPresentation(source)) await ctx.office?.flush(source);
@@ -210,15 +211,10 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
       }
     }
     if (managed(source) || managed(path)) writes.push(write(next));
-    if (id && own && color && own.color !== color) {
-      const iconKey = noteIconKey(id);
-      const expected = await data.read(iconStatePath);
-      const state = JSON.parse(expected ?? '{}');
-      const current = readNoteIcon(state?.[iconKey]);
-      if (current?.shape !== own.shape || current.color !== own.color)
-        throw Error('다른 창에서 아이콘을 바꿨어요. 다시 열어 확인하세요.');
-      state[iconKey] = {...own,color};
-      writes.push({path:iconStatePath,expected,text:JSON.stringify(state),iconKeys:[iconKey]});
+    if (id && own && tint && (own.color !== tint.color || own.saturation !== tint.saturation)) {
+      const icons = await iconEdit(data);
+      icons.set(id,{...tint,shape:own.shape},{shape:own.shape,color:own.color},originalSaturation);
+      writes.push(...icons.writes());
     }
     return writes;
   }, (path === source ? '순서를 바꿨어요 · ' : '옮겼어요 · ') + basename(path).replace(/\.md$/i,''));
@@ -229,33 +225,59 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   return path;
 }
 
-/** Give a note and every note below it one colour, as a single undo step. Returns how many own colours it replaced. */
-export async function setBranchColor(data:Data, noteId:string, choice:NoteIcon, original:unknown):Promise<number> {
-  const root = data.notes.get(noteId);
-  if (!root) throw new Error('노트를 찾지 못했어요. 탐색기에서 다시 확인하세요.');
-  const branch = nodePath(root.path) + '/';
-  const key = noteIconKey(noteId);
+// Only changed keys participate in replay. An older client may edit the shape
+// while a saturation-only change is on the undo stack.
+async function iconEdit(data:Data) {
   const expected = await data.read(iconStatePath);
   const state = JSON.parse(expected ?? '{}');
   if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('보기 설정 파일의 형식을 확인한 뒤 다시 시도하세요.');
-  if (!isDeepStrictEqual(state[key] ?? null, original ?? null)) throw new Error('다른 창에서 아이콘을 바꿨어요. 다시 열어 확인하세요.');
   const iconKeys:string[] = [];
-  // Notes without their own colour already follow the nearest ancestor.
-  for (const note of data.notes.values()) {
-    if (note.id === noteId || !nodePath(note.path).startsWith(branch)) continue;
-    const childKey = noteIconKey(note.id), own = readNoteIcon(state[childKey]);
-    if (!own || own.color === choice.color) continue;
-    if (!isDeepStrictEqual(own,ownNoteIcon(data,note.id)))
-      throw Error('다른 창에서 하위 노트 아이콘을 바꿨어요. 다시 열어 확인하세요.');
-    state[childKey] = {...own,color:choice.color};
-    iconKeys.push(childKey);
-  }
-  const replaced = iconKeys.length;
-  if (!isDeepStrictEqual(state[key], choice)) {
-    state[key] = choice;
+  function put(key:string, value:unknown) {
+    if (isDeepStrictEqual(state[key],value)) return;
+    if (value === undefined) delete state[key];
+    else state[key] = value;
     iconKeys.push(key);
   }
-  if (iconKeys.length) await data.commit('노트 아이콘 색',[{path:iconStatePath,expected,text:JSON.stringify(state),iconKeys}]);
+  function set(id:string, choice:NoteIcon|null, original:unknown=data.state(noteIconKey(id),null),
+      originalSaturation:unknown=data.state(saturationKey(id),null)) {
+    const key = noteIconKey(id), sat = saturationKey(id);
+    if (!isDeepStrictEqual(state[key] ?? null, original ?? null) ||
+        !isDeepStrictEqual(state[sat] ?? null, originalSaturation ?? null))
+      throw Error('다른 창에서 아이콘을 바꿨어요. 다시 열어 확인하세요.');
+    const value = readSaturation(choice?.saturation);
+    put(key, choice ? {shape:choice.shape,color:choice.color} : undefined);
+    put(sat, value === 100 ? undefined : value);
+  }
+  const writes = ():Write[] => iconKeys.length ? [{path:iconStatePath,expected,text:JSON.stringify(state),iconKeys}] : [];
+  return {state,set,writes};
+}
+
+export async function copyNoteIcon(data:Data, source:string, id:string):Promise<Write[]> {
+  const icons = await iconEdit(data);
+  const icon = readNoteIcon(icons.state[noteIconKey(source)]);
+  if (icon) icons.set(id,{...icon,saturation:readSaturation(icons.state[saturationKey(source)])},null,null);
+  return icons.writes();
+}
+
+/** Give a note and every note below it one colour, as a single undo step. Returns how many own colours it replaced. */
+export async function setBranchColor(data:Data, noteId:string, choice:NoteIcon|null, original:unknown,
+    originalSaturation:unknown=data.state(saturationKey(noteId),null), cascade=true):Promise<number> {
+  const root = data.notes.get(noteId);
+  if (!root) throw new Error('노트를 찾지 못했어요. 탐색기에서 다시 확인하세요.');
+  const branch = nodePath(root.path) + '/';
+  const icons = await iconEdit(data);
+  icons.set(noteId,choice,original,originalSaturation);
+  let replaced = 0;
+  if (choice && cascade) for (const note of data.notes.values()) {
+    if (note.id === noteId || !nodePath(note.path).startsWith(branch)) continue;
+    const own = readNoteIcon(icons.state[noteIconKey(note.id)]);
+    if (!own || (own.color === choice.color &&
+        readSaturation(icons.state[saturationKey(note.id)]) === readSaturation(choice.saturation))) continue;
+    icons.set(note.id,{...choice,shape:own.shape});
+    replaced++;
+  }
+  const writes = icons.writes();
+  if (writes.length) await data.commit('노트 아이콘 색',writes);
   return replaced;
 }
 
