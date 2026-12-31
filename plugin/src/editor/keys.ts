@@ -1,3 +1,6 @@
+import type { App, Scope } from 'obsidian';
+import { pushScope } from '../util/keyScope';
+
 import { plainText, serializeInline, sliceInline, styledChars } from '../core/markdown/inline';
 import { adoptTaskLink, MARK_ORDER, type LineKind, type Mark } from '../core/markdown/lines';
 import { makeRow, type DocumentModel, type EditableRow, type Row } from '../core/markdown/serialize';
@@ -415,4 +418,26 @@ function structural(action: KeyAction, doc: DocumentModel, selection: EditorSele
 export function isFindKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'keyCode'>): boolean {
   return !event.isComposing && event.keyCode !== 229 && !event.altKey && !event.shiftKey && !!(event.ctrlKey || event.metaKey) &&
     (event.code === 'KeyF' || event.code === 'KeyH' || ['f','h'].includes(event.key.toLowerCase()));
+}
+
+// Push after the containing view, and only while this editor owns the keyboard.
+export function bindEditorScope(app: App, scope: Scope, root: HTMLElement, signal: AbortSignal, pane?: HTMLElement) {
+  const owner = pane ?? root;
+  let pushed = false;
+  const leave = () => {
+    if (pushed) app.keymap.popScope(scope);
+    pushed = false;
+  };
+  owner.addEventListener('focusin', () => queueMicrotask(() => {
+    const el = root.ownerDocument.activeElement;
+    if (!signal.aborted && !pushed && el && (el === pane || root.contains(el) && !(pane && el.closest('.mi-editor')))) {
+      // On the pane itself the view's own shortcuts, such as Ctrl+K and F2, must still work.
+      const keymap = app.keymap as typeof app.keymap & { getWindowStack?(win: Window | null): { scope?: Scope } };
+      (scope as Scope & { parent?: Scope }).parent = el === pane && keymap.getWindowStack?.(root.ownerDocument.defaultView)?.scope || app.scope;
+      pushScope(app, scope, root);
+      pushed = true;
+    }
+  }), {signal});
+  owner.addEventListener('focusout', leave, {signal});
+  signal.addEventListener('abort', leave, {once:true});
 }

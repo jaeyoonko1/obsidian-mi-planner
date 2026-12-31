@@ -1,6 +1,6 @@
 // 저장 중 종료, 깨진 복구 기록, 옛 인코딩, 속성 보존을 실제 앱에서 확인한다. 자료는 모두 가상이다.
 
-import { cp, mkdir, readdir, readFile, rename as renameDisk, unlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rename as renameDisk, unlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
@@ -220,4 +220,30 @@ for (const [name, text] of [['빈', ''], ['0으로 채워진', '\0'.repeat(64)],
     await expect.poll(async () => JSON.parse(await readFile(join(v, recovery), 'utf8'))).toEqual({});
     expect((await readdir(join(v, 'MI/.mi'))).filter(file => file.endsWith('.tmp'))).toEqual([]);
   }, 'light', async v => { await seed(v); await put(v, recovery, text); });
+});
+const archivedTexts = async (vault: string) => Promise.all((await readdir(join(vault, 'MI'), { recursive: true }))
+  .filter(path => path.endsWith('.bak')).map(path => readFile(join(vault, 'MI', path))));
+// 이슈처럼 마저 쓸 수 있는 저장 기록이다.
+const finishing = interrupted.replace('"saving":true', '"saving":true,"finish":true');
+for (const [name, text, record, later, full] of [
+  ['한글 한 글자 중간에서 잘린 노트', Buffer.from(cut).subarray(0, -2), finishing, 0, true],
+  ['끝이 잘린 노트', Buffer.from(cut.slice(0, -5)), interrupted, 0, true],
+  ['꺼진 뒤 다른 프로그램에서 줄인 노트', Buffer.from(cut.slice(0, -5)), finishing, 60, false],
+] as const) test(name + ' · 두 글이 모두 남고 이어서 저장된다', async ({}, info) => {
+  await desktop(info, async (p, v) => {
+    await expect.poll(async () => JSON.parse(await readFile(join(v, recovery), 'utf8')), { timeout: 20000 }).toEqual({});
+    expect(await read(v, 'A.md')).toBe(full ? cut : text.toString());
+    await expect(p.locator('.notice', { hasText: '이전 글 보기' })).toBeVisible();
+    // The version that is not in the note is in the archive.
+    const other = full ? text.toString() : cut;
+    expect((await archivedTexts(v)).some(bytes => bytes.toString() === other)).toBe(true);
+    await p.screenshot({ path: info.outputPath('recovered.png') });
+    await open(p, 'A.md'); await typeEnd(p, ' 새글');
+    await expect.poll(() => read(v, 'A.md')).toContain(' 새글');
+  }, 'light', async v => {
+    await seed(v); await put(v, recovery, record); await writeFile(join(v, notes, 'A.md'), text);
+    const now = Date.now() / 1000;
+    await utimes(join(v, recovery), now - 600, now - 600);
+    await utimes(join(v, notes, 'A.md'), now - 600 + later, now - 600 + later);
+  });
 });

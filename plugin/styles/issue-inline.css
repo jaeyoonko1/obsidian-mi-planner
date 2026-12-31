@@ -159,21 +159,58 @@
 .mi-root .mi-structure-status > .stc { min-width: 0; }
 .mi-root .mi-structure-status > .mi-inline-cell { flex: none; }
 .mi-root .mi-structure-inline-fields { flex: 0 1 auto; }
-.mi-root .mi-inspector-inline-heading {
-  display: flex;
-  align-items: center;
-  gap: var(--mi-px-6);
-  padding-inline: var(--mi-px-8);
-}
 .mi-root .mi-inspector-inline-row > .mi-inline-fields {
   flex-wrap: wrap;
   padding-inline: var(--mi-px-8);
 }
-.mi-root .mi-inspector-labels { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--mi-px-4); }
-.mi-root .mi-inspector-labels > div { display: contents; }
-.mi-root .mi-inspector-labels > input { min-width: 0; flex: 1 1 var(--mi-px-72); }
-.mi-root .mi-inspector-labels > [hidden] { display: none; }
-.mi-root :is(.mi-inspector-labels [data-action=open-label], [data-inline-assignee] [data-inline-value=""]) {
-  color: var(--mi-meta-fg);
-}
+.mi-root [data-inline-assignee] [data-inline-value=""] { color: var(--mi-meta-fg); }
 .mi-root [data-week-date][aria-pressed=true] { color: var(--mi-accent); }
+
+.mi-root #insp.mi-issue-mode {
+  .mi-child-row {
+    display: flex; align-items: center; height: var(--mi-px-34); margin-left: calc(-1 * var(--mi-px-8));
+    padding-left: var(--mi-px-4); border-radius: var(--mi-r-ctl); gap: var(--mi-px-4);
+  }
+  .mi-child-row:hover { background: var(--mi-hover); }
+  .mi-child-row > button {
+    flex: none; height: var(--mi-px-26); min-width: 0; padding: 0 var(--mi-px-4); background: none;
+    color: var(--mi-muted); font-size: var(--mi-t-sm); text-align: right;
+  }
+  .mi-child-row > [data-action=issue] {
+    display: flex; align-items: center; justify-content: flex-start; gap: var(--mi-px-6); flex: 1; overflow: hidden;
+    color: var(--mi-text); font-size: var(--mi-t-md); text-align: left;
+  }
+  .mi-child-row .tt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mi-child-row > :is([data-inline-field=status],[data-inline-field=title]) { display: grid; place-items: center; width: var(--mi-px-22); }
+  .mi-child-row > [data-inline-field=priority] { width: var(--mi-px-36); }
+  .mi-child-row > [data-inline-field=assignee] { width: var(--mi-px-64); padding-inline: 0; }
+  .mi-child-row > [data-inline-field=due] { width: calc(82px * var(--mi-wide)); }
+  .mi-child-row:not(:hover,:focus-within) > :is(.mi-quiet,[data-inline-field=title]) { opacity: 0; }
+  .mi-child-row .mi-inline-editor { flex: 0 0 var(--mi-px-88); }
+  .mi-child-row .mi-inline-editor:has([data-inline-input=due]) { flex-basis: var(--mi-px-152); }
+  .mi-child-row .mi-inline-editor:has([data-inline-input=title]) { flex: 1; }
+  .mi-child-row:has([data-inline-input=title]) > [data-action=issue] { flex: 0; padding: 0; }
+  .mi-child-row [data-inline-input] { height: var(--mi-px-26); font-size: var(--mi-t-sm); }
+  .mi-child-row .mi-inline-editor:not(:first-child) .mi-inline-problem { inset-inline: auto 0; }
+  @container style(--mi-detail-layout: narrow) {
+    .mi-child-row:not(:hover,:focus-within) > :is([data-inline-field=title],[data-inline-field=priority],[data-inline-field=assignee]) {
+      width: 0; padding: 0; margin-left: calc(-1 * var(--mi-px-4)); overflow: hidden;
+    }
+    .mi-child-row:has([data-inline-editor]) > .mi-inline-cell { flex-shrink: 1; }
+  }
+  .mi-inline-compact { padding: 0; }
+  .mi-inline-compact > [data-inline-open] {
+    height: calc(32px * var(--mi-wide)); width: auto; margin-left: calc(-1 * var(--mi-px-4));
+    padding-inline: var(--mi-px-5) var(--mi-px-8); gap: var(--mi-px-9); color: var(--mi-muted); font-weight: var(--mi-w-regular);
+  }
+  .mi-inspector-labels {
+    display: flex; flex-wrap: wrap; gap: var(--mi-px-4); min-width: 0;
+    padding-block: var(--mi-px-2);
+  }
+  .mi-inspector-labels:has([data-action=remove-label]) { padding-inline-start: var(--mi-px-7); }
+  .mi-inspector-labels > div { display: contents; }
+  .mi-inspector-labels > [hidden] { display: none; }
+  .mi-prop .mi-inspector-labels :is(.chip,input) { min-height: var(--mi-px-22); font-size: var(--mi-t-sm); }
+  .mi-inspector-labels [data-action=remove-label] { color: var(--mi-text); background: var(--mi-active); }
+  .mi-prop .mi-inspector-labels input { width: var(--mi-px-84); max-width: 100%; height: var(--mi-px-22); }
+}

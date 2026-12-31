@@ -247,3 +247,46 @@ test('lost first read retries only the missing note, without publishing an empty
   assert.deepEqual(f.reads,[a.path,a.path]);
   assert.equal(data.notes.get('N-0001')?.order,20);
 });
+
+test('safe index · a late change cannot resurrect a deleted file or replace its successor',async t=>{
+  const a=note('N-0001'), files=[a];
+  const f=fixture(t,files,{});
+  const data=await f.start();
+  files.pop();
+  f.vault.emit('delete',a);
+  f.metadata.emit('changed',a,source(a.fields),{frontmatter:a.fields});
+  assert.equal(data.notes.size,0);
+  const b={...note('N-0002'),path:a.path};
+  files.push(b);
+  f.cache.set(b.path,{frontmatter:b.fields});
+  f.vault.emit('create',b);
+  f.metadata.emit('changed',a,source(a.fields),{frontmatter:a.fields});
+  assert.equal(data.noteIdAt!(a.path),'N-0002');
+});
+
+test('safe index · a late change cannot beat the current cache for the same file',async t=>{
+  const a=note('N-0001'), f=fixture(t,[a],{});
+  const latest={...a.fields,mi_order:42};
+  let disk=a.fields;
+  const data=await f.start(async()=>source(disk));
+  disk=latest;
+  f.cache.set(a.path,{frontmatter:latest});
+  f.metadata.emit('changed',a,source(latest),{frontmatter:latest});
+  f.metadata.emit('changed',a,source(a.fields),{frontmatter:a.fields});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(data.notes.get(a.fields.mi_id)?.order,42);
+  assert.equal((await f.saved()).files[a.path].fields.mi_order,42);
+});
+
+test('safe index · stat change during cold read does not certify stale bytes',async t=>{
+  const a=note('N-0001'), f=fixture(t,[a],{});
+  const data=await f.start(async file=>{
+    if (f.reads.length===1) {
+      file.stat.mtime++;
+      return source({...file.fields,mi_order:1});
+    }
+    return source(file.fields);
+  });
+  assert.equal(data.notes.get(a.fields.mi_id)?.order,20);
+  assert.equal((await f.saved()).files[a.path].fields.mi_order,20);
+});

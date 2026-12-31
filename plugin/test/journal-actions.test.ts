@@ -5,6 +5,7 @@ import type { Context, Data, Issue, Note, RecordFields, Write } from '../src/con
 import { joinDocument, journalPath, newJournal, splitDocument, taskLines } from '../src/core/journal/link';
 import { parseTaskTokens } from '../src/core/journal/promote';
 import { todayGroups } from '../src/core/today';
+import { workspaceYaml } from '../src/data/document';
 import { assertCurrent } from '../src/data/conflict';
 
 const today = '2026-12-15';
@@ -29,6 +30,7 @@ function frontmatter(fields: RecordFields): string {
 function fixture() {
   const files = new Map<string, string>();
   const issues = new Map<string, Issue>();
+  workspaceYaml.set(issues, { parse: value => fieldsOf('---\n'+value+'---\n'), stringify: JSON.stringify });
   const notes = new Map<string, Note>();
   const journals = new Map<string, string>();
   const state = new Map<string, unknown>();

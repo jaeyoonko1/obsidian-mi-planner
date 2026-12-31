@@ -1,4 +1,5 @@
 import type { App } from 'obsidian';
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { Draft, SaveStatus } from '../editor/save';
 import type { Store } from './store';
@@ -34,6 +35,7 @@ export class Drafts {
   private writing = Promise.resolve();
   changed = () => {};
 
+  private diskDrafts = new Map<string,SavedDraft>();
   private localDrafts = new Map<string,SavedDraft>();
   private warned = false;
 
@@ -43,26 +45,31 @@ export class Drafts {
   // The vault-scoped cache bridges the debounce and pending disk writes. Never truncate
   // a document or evict another pane to fit the synchronous budget.
   private checkpoint(id:string, draft?:SavedDraft) {
-    if (!this.local?.saveLocalStorage) return;
+    if (!this.local?.saveLocalStorage) return false;
     const previous = this.localDrafts.get(id);
-    if (previous?.text===draft?.text && previous?.before===draft?.before) return;
+    if (isDeepStrictEqual(previous,draft)) return true;
     try {
+      // Other windows may have checkpointed their own panes since load().
+      const latest = decode(this.local.loadLocalStorage(localKey) ?? {});
+      if (!isDeepStrictEqual(latest.get(id),previous)) throw Error('Draft changed in another window');
       if (draft) {
         let size = draft.text.length + (draft.before?.length ?? 0);
-        for (const [key,value] of this.localDrafts)
+        for (const [key,value] of latest)
           if (key!==id) size += value.text.length + (value.before?.length ?? 0);
         if (size>maxLocalChars) throw Error('Draft exceeds the local recovery budget');
-        this.localDrafts.set(id,draft);
-      } else this.localDrafts.delete(id);
-      this.local.saveLocalStorage(localKey,this.localDrafts.size ? Object.fromEntries(this.localDrafts) : null);
-    } catch (error) {
-      if (previous) this.localDrafts.set(id,previous);
+        latest.set(id,draft);
+      } else latest.delete(id);
+      this.local.saveLocalStorage(localKey,latest.size ? Object.fromEntries(latest) : null);
+      if (draft) this.localDrafts.set(id,draft);
       else this.localDrafts.delete(id);
+      return true;
+    } catch (error) {
       if (!this.warned) {
         this.warned = true;
         console.warn('MI Planner could not checkpoint pending text.',error);
         this.notice('임시 저장 공간이 부족해요. 저장됨을 확인한 뒤 창을 닫으세요.');
       }
+      return false;
     }
   }
 
@@ -87,10 +94,10 @@ export class Drafts {
       console.warn('MI Planner could not read pending text.',error);
       this.notice('임시 저장한 글을 읽지 못했어요. 마지막으로 쓴 줄을 확인하세요.');
     }
-    const durable = new Set(saved.keys());
+    this.diskDrafts = new Map(saved);
     for (const [id,item] of this.localDrafts) saved.set(id,item);
     for (const [id,{path,...draft}] of saved) {
-      const entry: Entry = {id,path,draft,durable:durable.has(id),state:'conflict'};
+      const entry: Entry = {id,path,draft,durable:this.diskDrafts.has(id),state:'conflict'};
       this.entries.set(id,entry);
       this.available.push(entry);
     }
@@ -120,14 +127,14 @@ export class Drafts {
       const changed = entry.state !== state;
       entry.state = state;
       entry.draft = draft;
-      this.checkpoint(entry.id,draft ? {path,...draft} : undefined);
+      const local = this.checkpoint(entry.id,draft ? {path,...draft} : undefined);
       if (draft) this.entries.set(entry.id,entry);
       else {
         this.entries.delete(entry.id);
         const i = this.available.indexOf(entry);
         if (i >= 0) this.available.splice(i,1);
       }
-      if (state === 'conflict' || state === 'failed') entry.durable = true;
+      if (state === 'conflict' || state === 'failed' || (draft && !local)) entry.durable = true;
       if (entry.durable) {
         this.pending.set(entry.id,draft ? {path,...draft} : null);
         entry.durable = !!draft;
@@ -163,12 +170,23 @@ export class Drafts {
         await this.store.enqueueState(() => this.store.updateInternal(draftPath, current => {
           const records = decode(current);
           for (const [id,item] of batch) {
+            if (!isDeepStrictEqual(records.get(id),this.diskDrafts.get(id))) {
+              if (!item) continue; // Resolving this pane must leave a newer recovery record alone.
+              throw Error('Draft changed in another window');
+            }
             if (item) records.set(id,item);
             else records.delete(id);
           }
           return Object.fromEntries(records);
         }));
-        for (const [id,item] of batch) if (this.pending.get(id) === item) this.pending.delete(id);
+        for (const [id,item] of batch) {
+          if (item) this.diskDrafts.set(id,item);
+          else this.diskDrafts.delete(id);
+          if (this.pending.get(id) !== item) continue;
+          this.pending.delete(id);
+          // A smaller, older local copy must not shadow a successful disk fallback.
+          if (item && this.localDrafts.has(id) && !isDeepStrictEqual(item,this.localDrafts.get(id))) this.checkpoint(id);
+        }
       } catch (error) {
         console.error('MI Planner draft persistence failed.',error);
         this.notice('초안을 저장하지 못했어요. 창을 닫기 전에 글을 복사하고 저장 공간을 확인하세요.');

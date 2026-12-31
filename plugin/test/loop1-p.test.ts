@@ -178,18 +178,117 @@ test('screen switches retain task rows, focused controls and icon instances', as
     })()`);
     assert.deepEqual(result, [true,2,true,true]);
   });
-  await t.test('sequential inspector labels compare against the last saved chips', async () => {
+  for (const order of ['before','after','unchanged']) {
+    await t.test('inspector read failure with rename '+order, async () => {
+      const result = await page.evaluate(`(async () => {
+        const host = document.body.appendChild(document.createElement('aside'));
+        const id='T-1000', path='MI/이슈/old.md', next='MI/이슈/new.md';
+        const items = new Map([[id,{...issues.get(id),path,fields:{},labels:[]}]]);
+        api.workspaceYaml.set(items,{parse:JSON.parse,stringify:JSON.stringify});
+        let notify, fail;
+        const reads=[];
+        const model = {...data, issues:items, notes:new Map(), journals:new Map(), listBoardIds:async()=>[],
+          subscribe:callback=>{notify=callback;return ()=>{}},
+          read:async f=>{
+            if (f!==path && f!==next) return null;
+            reads.push(f);
+            if (reads.length===1) return new Promise((_,reject)=>fail=reject);
+            return ['---',JSON.stringify({mi_type:'issue',mi_id:id}),'---',''].join(String.fromCharCode(10));
+          }};
+        const disposeInspector=api.renderInspector(host,{...ctx,data:model,selection:{issue:id},notify:console.warn},'');
+        const rename=()=>{
+          items.set(id,{...items.get(id),path:next,title:'renamed'});
+          notify(next);
+        };
+        const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+        if ('${order}'==='before') rename();
+        fail(new Error('ENOENT'));
+        await frame();
+        const alert=()=>host.querySelector('[role=alert]')?.textContent;
+        const initial=alert();
+        if ('${order}'==='after') rename();
+        if ('${order}'==='unchanged') notify(path);
+        await frame();
+        // The memo editor also reads the issue after the inspector renders.
+        const paths=reads.filter((path,index)=>index===0 || path!==next || reads[index-1]!==next);
+        const result=[initial,alert(),host.querySelector('[data-input=title]')?.value,paths];
+        disposeInspector();
+        host.remove();
+        return result;
+      })()`);
+      const old='MI/이슈/old.md';
+      assert.deepEqual(result,order==='unchanged' ? ['ENOENT','ENOENT',undefined,[old]] :
+        [order==='after' ? 'ENOENT' : undefined,undefined,'renamed',[old,'MI/이슈/new.md']]);
+    });
+  }
+  async function issuePanel(nextLot = '', status = 'todo') {
+    await page.evaluate(`(() => {
+      const host = document.body.appendChild(document.createElement('aside'));
+      host.id = 'issue-test';
+      const items = makeIssues(4), id = 'T-1000', path = id+'.md';
+      for (const item of items.values()) Object.assign(item,{parent:id,order:item.id==='T-1001'?2:1,fields:{},labels:[]});
+      Object.assign(items.get(id),{parent:'',path,step:'S-1',status:'${status}'});
+      api.workspaceYaml.set(items,{parse:JSON.parse,stringify:JSON.stringify});
+      const model = {...data, issues:items, notes:new Map(), journals:new Map([['2026-12-30','journal']]),
+        plans:new Map([['P',{id:'P'}]]), steps:async()=>[{id:'S-1',name:'검사',next_lot:'${nextLot}'}],
+        listBoardIds:async()=>[], read:async f=>f==='journal' ? '- [*] A [[T-1000]]\\n- B [[T-1000]]' :
+          f===path ? ['---',JSON.stringify({mi_type:'issue',mi_id:id}),'---',''].join(String.fromCharCode(10)) : null};
+      const cleanup = api.renderInspector(host,{...ctx,data:model,selection:{issue:id},notify:console.warn},'');
+      window.reindex = () => {
+        const first = items.get('T-1002');
+        items.delete(first.id);
+        items.set(first.id,{...first,due:'2027-01-01'});
+        host.dispatchEvent(new Event('mi-inline-idle'));
+      };
+      window.closeTestPanel = () => { cleanup(); host.remove(); };
+    })()`);
+    const panel = page.locator('#issue-test');
+    await panel.locator('.mi-child-row').first().waitFor({timeout:2000});
+    return panel;
+  }
+  await t.test('inline refresh preserves mi_order and id after reindexing', async () => {
+    const panel = await issuePanel();
+    try {
+      const ids = () => panel.locator('.mi-child-row [data-action=issue]').allTextContents();
+      const expected = ['T-1002','T-1003','T-1001'];
+      assert.deepEqual(await ids(), expected);
+      await page.evaluate('reindex()');
+      assert.deepEqual(await ids(), expected);
+    } finally { await page.evaluate('closeTestPanel()'); }
+  });
+  await t.test('issue lists both mentions from the same journal', async () => {
+    const panel = await issuePanel();
+    try { assert.match(await panel.locator('[data-section=journal]').innerText(), /A[\s\S]*B/); }
+    finally { await page.evaluate('closeTestPanel()'); }
+  });
+  for (const [date, label, tone, status] of [
+    ['2027-01-02','D-3',''], ['2027-01-01','D-2','orange'], ['2026-12-30','오늘','orange'],
+    ['2026-12-29','1일 지남','red'], ['2026-12-29','','','done'],
+  ]) await t.test('next Lot '+date+' '+(status ?? 'todo'), async () => {
+    const panel = await issuePanel(date,status);
+    try {
+      const detail = panel.locator('[data-action=step] small');
+      assert.equal(await detail.textContent(), '검사'+(label ? ' · '+label : ''));
+      assert.deepEqual(await detail.locator('.red,.orange').evaluateAll(nodes => nodes.map(n=>[n.className,n.textContent])),
+        tone ? [[tone,label]] : []);
+    } finally { await page.evaluate('closeTestPanel()'); }
+  });
+  await t.test('inspector keeps sequential labels, guards child shortcuts and queues mark toggles', async () => {
     await page.evaluate(`(() => {
       const host = document.body.appendChild(document.createElement('aside'));
       const id='T-1000', path=id+'.md';
       const items = new Map([[id,{...issues.get(id),path,fields:{},labels:[]}]]);
       api.workspaceYaml.set(items,{parse:JSON.parse,stringify:JSON.stringify});
       const model = {...data, issues:items, notes:new Map(), journals:new Map(), listBoardIds:async()=>[],
-        read:async f=>f===path ? ['---',JSON.stringify({mi_type:'issue',mi_id:id,labels:items.get(id).labels}),'---',''].join(String.fromCharCode(10)) : null};
+        read:async f=>f===path ? ['---',JSON.stringify({mi_type:'issue',mi_id:id,labels:items.get(id).labels,mark:items.get(id).mark}),'---',''].join(String.fromCharCode(10)) : null};
+      window.savedMarks = [];
       api.renderInspector(host,{...ctx,data:model,selection:{issue:id},notify:console.warn,
-        patchIssue:async (key,change)=>items.set(key,{...items.get(key),...change})},'');
+        patchIssue:async (key,change)=>{
+          if ('mark' in change) window.savedMarks.push(change.mark);
+          items.set(key,{...items.get(key),...change});
+        }},'');
     })()`);
-    const inspector = page.locator('aside');
+    const inspector = page.locator('.mi-native-inspector');
     for (const label of ['검토','대기']) {
       await inspector.locator('[data-action=open-label]').click({timeout:2000});
       await page.keyboard.insertText(label);
@@ -200,6 +299,18 @@ test('screen switches retain task rows, focused controls and icon instances', as
     await inspector.getByRole('button',{name:'검토 라벨 제거'}).click();
     assert.equal(await inspector.locator('[data-action=remove-label]').count(),1);
     assert.ok(await inspector.getByRole('button',{name:'대기 라벨 제거'}).isVisible());
+    const more = inspector.locator('[data-panel-open=more]');
+    const child = inspector.locator('[data-inline-add] [data-inline-input=title]');
+    await more.press('Shift+n');
+    await more.dispatchEvent('keydown', { key:'ㅜ', code:'KeyN', isComposing:true });
+    assert.ok(await child.isHidden());
+    await more.dispatchEvent('keydown', { key:'ㅜ', code:'KeyN' });
+    assert.ok(await child.evaluate(input => input === document.activeElement));
+    await child.press('Escape');
+    const star = inspector.locator('[data-field=mark][data-value=star]');
+    await star.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    await page.waitForSelector('.mi-native-inspector[aria-busy=true]', { state:'detached', timeout:2000 });
+    assert.deepEqual(await page.evaluate('window.savedMarks'), ['star', '']);
   });
   await t.test('weekly task refresh preserves identical buttons and removes linked tasks', async () => {
     const result = await page.evaluate(`(() => {

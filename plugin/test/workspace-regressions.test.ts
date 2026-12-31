@@ -88,6 +88,26 @@ test('workspace controls and focus', async t => {
     const root = document.querySelector('main');
   `});
   assert.deepEqual(errors,[]);
+  await t.test('missing issue closes the peek once on automatic selection but allows explicit opening', async () => {
+    assert.deepEqual(await page.evaluate(async () => {
+      const h = Object.create((window as any).api.NativeHost.prototype);
+      const leaf = { getRoot: () => document, getViewState: () => ({}), view: { containerEl: document.body } };
+      h.plugin = { app: { workspace: { activeLeaf: leaf, rootSplit: document } } };
+      h.context = { data: { issues: new Map([['T-0503', {}]]) } };
+      h.mounts = new Set();
+      h.history = [];
+      const events: string[] = [];
+      h.refresh = () => events.push(h.selection.issue ?? 'empty');
+      h.closePeek = () => events.push('close');
+      h.peek = { leaf, current: () => true, panel: document.body, mount: { focus: () => events.push('focus') } };
+      h.selection = { issue: 'T-0509' };
+      await h.showPeek('T-0503');
+      h.selection = { issue: 'T-0509' };
+      h.select({ issue: 'T-0503' });
+      h.select({});
+      return events;
+    }), ['T-0503', 'focus', 'close', 'T-0503', 'empty']);
+  });
   await t.test('a note can open before native metadata arrives', async () => {
     assert.deepEqual(await page.evaluate(`['합성','기타'].map(name=>host.refForPath('note','MI/노트/'+name+'.md'))`),
       ['N-0001','MI/노트/기타.md']);

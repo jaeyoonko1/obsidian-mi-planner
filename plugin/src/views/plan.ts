@@ -1,3 +1,6 @@
+import { replay as replayHistory } from '../ui/undoToast';
+import { fieldDraft } from '../data/plans';
+import { guardFieldHistory, keyboard, restoreFocus } from '../contract';
 import { gridEntry } from './gridEntry';
 import { quickFields } from '../actions';
 import { taskPreview } from '../core/journal/promote';
@@ -33,7 +36,7 @@ const oversize = 'Plan이 4MB를 넘어요. Plan을 나눈 뒤 저장하세요.'
 type Filter = keyof typeof filters;
 type StepChanges = Partial<Step>;
 type Cursor = { id: string; col: number };
-type Editor = { id: string; col: number; value: string; error?: boolean };
+type Editor = Cursor & { value: string; draft: ReturnType<typeof fieldDraft>; conflict?: boolean; error?: boolean };
 type ViewRow = { step: Step; group?: { total: number; ready: number } };
 type ViewState = { filter: Filter; query: string; folded: Set<string>; cursor?: Cursor; scroll: number; left: number };
 const viewStates = new WeakMap<object, Map<string, ViewState>>();
@@ -209,6 +212,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     };
     if (!actions && linked.length === 1) return inspect(linked[0].id);
     const ui = dialog('연결 이슈', 'box', step.code + ' · ' + step.name);
+    guardFieldHistory(ui.overlay);
     const openAfterClose = (id: string) => {
       // Let the dialog restore grid focus before the inspector takes it.
       ui.overlay.addEventListener('close', () => inspect(id), { once: true });
@@ -273,7 +277,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
         };
         input.addEventListener('input', filter);
         input.addEventListener('keydown', event => {
-          if (event.isComposing || event.keyCode === 229 || !['ArrowDown','ArrowUp'].includes(event.key)) return;
+          if (keyboard(event,input)==='nothing' || !['ArrowDown','ArrowUp'].includes(event.key)) return;
           event.preventDefault();
           event.stopPropagation();
           choose(cursor + (event.key === 'ArrowDown' ? 1 : -1));
@@ -282,7 +286,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
           const row = (event.target as HTMLElement).closest<HTMLElement>('[data-link-issue]');
           if (!row) return;
           choose(matches.findIndex(issue => issue.id === row.dataset.linkIssue));
-          input.focus({preventScroll:true});
+          restoreFocus(input);
         });
         filter();
       }
@@ -362,7 +366,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     }
     flush();
     locations = new Map(shown.map(({ step }, index) => [step.id, index]));
-    if (editor && !locations.has(editor.id)) editor = undefined;
+    if (editor && !locations.has(editor.id)) { editor.draft.retire(); editor = undefined; }
     if ((!state.cursor || !locations.has(state.cursor.id)) && shown.length) {
       state.cursor = { id: shown[0].step.id, col: state.cursor?.col ?? 0 };
     }
@@ -495,11 +499,12 @@ export const renderPlan: Render = (host, ctx, requested) => {
   }
 
   const hint = find('[data-edit-hint]');
+  hint.setAttribute('role','alert');
   function drawVisible(): void {
     if (signal.aborted) return;
     const cursor = state.cursor;
     const entry = cursor && shown[locations.get(cursor.id) ?? -1];
-    const text = editor ? 'Enter 저장 · Esc 취소' : entry?.group ? 'Space 펼치기·접기'
+    const text = editor ? '저장 안 됨 · Enter 저장 · Esc 취소' : saving ? '저장 중' : entry?.group ? 'Space 펼치기·접기'
       : entry && cursor?.col === 8 ? 'Enter 연결 이슈 · Shift+Enter 이슈 연결·만들기'
       : !entry || !cursor || !canWrite() || failed || cursor.col === 0 ? ''
       : cursor.col === 5 ? '1~6 셋업 단계 · Enter/F2 고치기' : 'Enter/F2 고치기 · 바로 입력하면 덮어써요';
@@ -528,10 +533,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
     } else grid.removeAttribute('aria-activedescendant');
     if (restore) {
       const input = body.querySelector<HTMLInputElement>('[data-edit]');
-      if (input) {
-        input.focus({ preventScroll: true });
-        input.setSelectionRange(restore.start, restore.end);
-      } else grid.focus({ preventScroll: true });
+      if (input && restoreFocus(input)) input.setSelectionRange(restore.start, restore.end);
+      else restoreFocus(grid);
     }
   }
 
@@ -563,7 +566,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       row.setAttribute('aria-selected', String(selected));
     }
     if (focus) {
-      grid.focus({ preventScroll: true });
+      restoreFocus(grid);
       if (active) {
         const visible = grid.getBoundingClientRect();
         const rect = active.getBoundingClientRect();
@@ -578,7 +581,13 @@ export const renderPlan: Render = (host, ctx, requested) => {
     state.cursor = { id, col: state.cursor?.col ?? 0 };
     remember();
     build();
-    grid.focus({ preventScroll: true });
+    restoreFocus(grid);
+  }
+
+  function scrollToRow(index:number) {
+    const height = rowHeight();
+    const viewport = grid.clientHeight - find('.grh').offsetHeight;
+    if (index * height < grid.scrollTop || (index + 1) * height > grid.scrollTop + viewport) grid.scrollTop = index * height;
   }
 
   function revealSelection(): void {
@@ -597,9 +606,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const index = locations.get(id);
     if (index === undefined) return;
     state.cursor = { id, col: state.cursor?.col ?? 0 };
-    const height = rowHeight();
-    const viewport = grid.clientHeight - find('.grh').offsetHeight;
-    if (index * height < grid.scrollTop || (index + 1) * height > grid.scrollTop + viewport) grid.scrollTop = index * height;
+    scrollToRow(index);
     lastRange = '';
     drawVisible();
   }
@@ -631,10 +638,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     loaded = true;
     build();
     if (selected && locations.has(selected) && state.cursor?.id === selected) {
-      const index = locations.get(selected)!;
-      const height = rowHeight();
-      const viewport = grid.clientHeight - find('.grh').offsetHeight;
-      if (index * height < grid.scrollTop || (index + 1) * height > grid.scrollTop + viewport) grid.scrollTop = index * height;
+      scrollToRow(locations.get(selected)!);
       drawVisible();
     }
   }
@@ -709,10 +713,12 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const pending = ctx.data.writeSteps(ref, sent, submittedRows);
     submittedRows = sent;
     saving = pending;
+    if (!signal.aborted) hint.textContent = '저장 중';
     pending.then(() => {
       if (saving !== pending) return;
       saving = undefined;
       savedRows = sent;
+      drawVisible();
       if (!signal.aborted && ctx.selection.plan === ref && ctx.selection.step) ctx.refresh();
       if (deferredMetadata && !signal.aborted) { deferredMetadata = false; void reload(); }
     }, error => {
@@ -720,7 +726,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       saving = undefined;
       failed = 'Plan 변경을 저장하지 못했어요. ' + message(error);
       clearToast();
-      if (!signal.aborted) drawBanner();
+      if (!signal.aborted) { hint.textContent = '저장 안 됨'; drawBanner(); }
       ctx.notify(failed);
     });
   }
@@ -736,10 +742,11 @@ export const renderPlan: Render = (host, ctx, requested) => {
     clearToast();
     replay = replay.then(async () => {
       if (saving) await saving;
+      if (signal.aborted || !grid.getClientRects().length) return;
       if (failed || editor || !canWrite()) { ctx.notify('편집을 마치고 저장 상태를 확인하세요.'); return; }
       const before = rows.slice();
       if (importUndo) await importUndo();
-      else await ctx.data[redo ? 'redo' : 'undo'](sidecarPath || plan.path);
+      else await replayHistory(ctx,grid,sidecarPath || plan.path,redo);
       if (signal.aborted) {
         if (importUndo) ctx.notify(plan.plan + ' 엑셀 가져오기를 되돌렸어요.');
         return;
@@ -819,23 +826,31 @@ export const renderPlan: Render = (host, ctx, requested) => {
     if (!cursor || index === undefined || rows[index].kind === 'proc') return;
     if (!canWrite()) { readOnly(); return; }
     if (failed) { ctx.notify('저장 상태를 먼저 확인하세요.'); return; }
+    if (editor) return;
     const key = columns[cursor.col][0];
     if (key === 'code' || key === 'iss') return;
     clearToast();
     const row = rows[index];
     const value = key === 'meth' ? row.method : key === 'lot' ? row.next_lot : key === 'tool'
       ? row.tool_group ? row.tool_group + ' · ' + row.tool : row.tool : row[key];
-    editor = { id: row.id, col: cursor.col, value: initialValue ?? value };
+    const draft = fieldDraft(doc,ctx,sidecarPath || plan.path,row.id,key,value);
+    const prior = draft.prior?.text !== value ? draft.prior : undefined;
+    editor = { ...cursor, draft, value: prior?.text ?? initialValue ?? value };
+    if (prior) {
+      editor.conflict = prior.before !== value;
+      ctx.notify('저장하지 못한 초안이에요. 바깥 값은 ‘' + value + '’입니다. 값을 확인하거나 Esc로 취소하세요.');
+    } else if (initialValue !== undefined) draft.update(initialValue);
     lastRange = '';
     drawVisible();
     const input = body.querySelector<HTMLInputElement>('[data-edit]');
-    input?.focus({ preventScroll: true });
-    if (initialValue === undefined) input?.select();
+    restoreFocus(input);
+    if (initialValue === undefined || prior) input?.select();
     else input?.setSelectionRange(initialValue.length, initialValue.length);
   }
 
   function commitEditor(): boolean {
     if (!editor) return true;
+    if (editor.conflict) { ctx.notify('바깥 값이 바뀌었어요. 값을 다시 입력하거나 Esc로 취소하세요.'); return false; }
     const edit = editor;
     const key = columns[edit.col][0];
     const value = key === 'lot' || key === 'stage' ? edit.value.trim() : edit.value;
@@ -859,6 +874,9 @@ export const renderPlan: Render = (host, ctx, requested) => {
     } else patch = { [key === 'meth' ? 'method' : key === 'lot' ? 'next_lot' : key]: value };
     editor = undefined;
     if (!change(edit.id, patch, !failed)) { editor = edit; return false; }
+    if (failed) edit.draft.retire();
+    else if (saving) void saving.then(edit.draft.drop,edit.draft.retire);
+    else edit.draft.drop();
     lastRange = '';
     drawVisible();
     return true;
@@ -910,6 +928,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
             throw new Error('비교하는 동안 값이 다시 바뀌었어요. 비교를 다시 여세요.');
           }
           failed = '';
+          editor?.draft.retire();
           editor = undefined;
           install(current);
           for (const item of changes) {
@@ -940,6 +959,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     if (!loaded || failed) { ctx.notify('Plan을 불러온 뒤 저장 상태를 확인하세요.'); return; }
     const base = submittedRows;
     const ui = dialog('Step 추가', 'plus', plan.plan);
+    guardFieldHistory(ui.overlay);
     ui.content.innerHTML = '<form><label class="mrow">Step 코드<input required name="code" autocomplete="off"></label>'
       + '<label class="mrow">이름<input required name="name" autocomplete="off"></label>'
       + '<label class="mrow">공정 묶음<select name="group"><option value="">미분류</option>'
@@ -954,7 +974,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const button = ui.footer.querySelector<HTMLButtonElement>('[type=submit]')!;
     form.querySelector('input')!.focus();
     form.addEventListener('keydown', event => {
-      if ((event.isComposing || event.keyCode === 229) && event.key === 'Enter') event.preventDefault();
+      if (keyboard(event,form)==='nothing' && event.key === 'Enter') event.preventDefault();
     });
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -1006,21 +1026,21 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const target = event.target as HTMLElement;
     const button = target.closest<HTMLButtonElement>('button');
     const action = button?.dataset.a;
-    if (action === 'hide-replay') { revealed = ''; build(); grid.focus(); return; }
+    if (action === 'hide-replay') { revealed = ''; build(); restoreFocus(grid); return; }
     if (action === 'clear-filter') {
       revealed = '';
       state.filter = 'all';
       search.value = state.query = '';
       grid.scrollTop = 0;
-      remember(); build(); search.focus();
+      remember(); build(); restoreFocus(search);
       return;
     }
     if (action === 'undo-cell') {
-      if (!editor) { undoCell(); grid.focus({ preventScroll: true }); }
+      if (!editor) { undoCell(); restoreFocus(grid); }
       return;
     }
     if (action === 'raw') { if (commitEditor()) ctx.source(plan.path); return; }
-    if (action === 'reload') { editor = undefined; void reload(true); return; }
+    if (action === 'reload') { editor?.draft.drop(); editor = undefined; void reload(true); return; }
     if (action === 'compare') { void compare(); return; }
     if (button?.dataset.plan || action === 'packin' || action === 'packout' || action === 'import' || action === 'add-step') {
       if (!commitEditor()) return;
@@ -1042,7 +1062,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       grid.scrollTop = 0;
       remember();
       build();
-      filterBar.querySelector<HTMLButtonElement>('[data-f="' + state.filter + '"]')?.focus();
+      restoreFocus(filterBar.querySelector<HTMLButtonElement>('[data-f="' + state.filter + '"]'));
       return;
     }
     const gridRow = target.closest<HTMLElement>('[data-row]');
@@ -1075,12 +1095,17 @@ export const renderPlan: Render = (host, ctx, requested) => {
     build();
   }, { signal });
   search.addEventListener('compositionend', () => {
-    revealed = ''; state.query = search.value; grid.scrollTop = 0; build();
+    if (commitEditor()) { revealed = ''; state.query = search.value; grid.scrollTop = 0; build(); }
   }, { signal });
   search.addEventListener('change', remember, { signal });
+  guardFieldHistory(host,signal);
   grid.addEventListener('input', event => {
     const input = event.target as HTMLInputElement;
-    if (editor && input.hasAttribute('data-edit')) { editor.value = input.value; editor.error = false; input.removeAttribute('aria-invalid'); }
+    if (!editor || !input.hasAttribute('data-edit')) return;
+    editor.value = input.value;
+    editor.draft.update(input.value);
+    editor.conflict = editor.error = false;
+    input.removeAttribute('aria-invalid');
   }, { signal });
   grid.addEventListener('focusout', event => {
     if (editor && (event.target as HTMLElement).hasAttribute('data-edit')
@@ -1094,10 +1119,10 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const scope = new Scope(app.scope);
     let pushed = false;
     scope.register(null, null, event => {
-      if (event.target === grid && routePaletteKey(event, ctx)) return false;
+      if (event.target === grid && keyboard(event,grid)==='list' && routePaletteKey(event, ctx)) return false;
     });
     scope.register([], 'F2', event => {
-      if (event.target !== grid || event.isComposing || event.keyCode === 229) return;
+      if (event.target !== grid || keyboard(event,grid)!=='list') return;
       startEdit();
       return false;
     });
@@ -1116,14 +1141,14 @@ export const renderPlan: Render = (host, ctx, requested) => {
   }
 
   grid.addEventListener('keydown', event => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (keyboard(event,grid)==='nothing') return;
     const { key } = event;
     const input = (event.target as HTMLElement).closest('[data-edit]');
     if (input && editor) {
       if (!['Enter', 'Tab', 'Escape'].includes(key)) return;
       event.preventDefault();
       event.stopPropagation();
-      if (key === 'Escape') { editor = undefined; lastRange = ''; drawVisible(); grid.focus({ preventScroll: true }); }
+      if (key === 'Escape') { editor.draft.drop(); editor = undefined; lastRange = ''; drawVisible(); restoreFocus(grid); }
       else {
         const cursor = state.cursor;
         if (!commitEditor()) return;
@@ -1193,7 +1218,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
   });
   drawHeading();
   const enterGrid = gridEntry(host, signal, () => {
-    if (loaded && shown.length && !editor) grid.focus({ preventScroll: true });
+    if (loaded && shown.length && !editor) restoreFocus(grid);
   });
   const scroll = state.scroll, left = state.left;
   void reload().then(() => {
@@ -1208,6 +1233,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     controller.abort();
     // Closing an Obsidian tab with Ctrl+W can remove the input without a focusout.
     if (editor && (failed || !commitEditor())) {
+      editor.draft.retire();
       ctx.notify('닫은 Plan의 셀을 저장하지 못했어요. Plan을 다시 열어 값을 확인하세요.');
     }
     clearToast();

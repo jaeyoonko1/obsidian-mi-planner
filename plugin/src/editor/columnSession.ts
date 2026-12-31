@@ -31,7 +31,6 @@ export class ColumnSession {
   private lastLayout: string;
   private serial = 0;
   private retired = false;
-  private unsaved = false;
   conflict = false;
   layoutFailed = false;
   frame: Frame;
@@ -41,11 +40,9 @@ export class ColumnSession {
     this.key = 'column-layout:' + ([...data.notes.values()].find(note => note.path === path)?.id ?? path);
     this.recovery = recoverEditorDraft(data, path);
     const draft = this.recovery.draft;
-    this.expected = draft?.before ?? text;
-    this.unsaved = !!draft && draft.text !== text;
-    this.conflict = this.unsaved;
+    this.conflict = !!draft && draft.text !== text;
+    this.expected = this.conflict ? draft?.before ?? text : text;
     this.outside = text;
-    if (!this.conflict) this.expected = text;
     this.frame = this.parse(draft?.text ?? text);
     this.lastLayout = JSON.stringify(this.meta());
     this.recover();
@@ -66,8 +63,9 @@ export class ColumnSession {
 
   private meta() { return { ...layoutMeta(this.frame.layout), ids: this.frame.ids }; }
   nextId() { return this.serial++; }
+  get hasEdits() { return this.undoable || this.live.size > 0 || this.future.length > 0 || this.failed; }
   get undoable() { return this.past.length > 0; }
-  get failed() { return this.unsaved || this.drafts.size > 0; }
+  get failed() { return this.conflict || this.drafts.size > 0; }
   get prefix() { return this.header; }
   get savedText() { return this.expected; }
   get text() {
@@ -87,14 +85,14 @@ export class ColumnSession {
   }
 
   private recover(state: SaveStatus = 'pending') {
-    const pending = this.failed || this.conflict || this.live.size > 0;
+    const pending = this.failed || this.live.size > 0;
     this.recovery.update(pending ? {before:this.expected,text:this.text} : undefined,
-      this.conflict ? 'conflict' : this.failed ? 'failed' : pending ? state : 'saved');
+      this.conflict ? 'conflict' : this.failed ? 'failed' : !pending ? 'saved' : state === 'saved' ? 'pending' : state);
   }
 
   async resolve(choice: 'mine' | 'outside' | 'both', copy?: (mine:string,outside:string|null)=>Promise<string|null>) {
     await this.drain();
-    if (!this.conflict && !this.failed) return;
+    if (!this.failed) return;
     const mine = this.text;
     const observed = this.conflict ? this.outside : this.expected;
     const actual = await this.data.read(this.path);
@@ -156,7 +154,6 @@ export class ColumnSession {
           await this.apply({ ...this.frame, columns: { ...columns, parts } }, label, true, writes.slice(1), detail);
         }
         this.drafts.delete(id);
-        this.unsaved = false;
         this.status('');
       } catch (error) {
         if (!joint) this.drafts.set(id, write.text);
@@ -278,7 +275,7 @@ export class ColumnSession {
     // Never adopt bytes from a read that overlapped a local write.
     if (pending !== this.queue || text === null || this.retired) return false;
     if (!force) {
-      if (text === this.expected || this.acceptHeader(text) || this.conflict || this.failed) return false;
+      if (text === this.expected || this.acceptHeader(text) || this.failed || this.live.size) return false;
       for (const [from,to] of [[this.past,this.future],[this.future,this.past]]) {
         const target = from.at(-1);
         if (target?.store && columnText(this.header,target.columns) === text) {
@@ -294,26 +291,13 @@ export class ColumnSession {
     this.past.length = this.future.length = 0;
     this.drafts.clear();
     this.live.clear();
-    this.unsaved = this.conflict = this.layoutFailed = false;
+    this.conflict = this.layoutFailed = false;
     this.recover();
     return true;
   }
 
   async settled(clean: boolean) {
     await this.drain();
-    if (clean && !this.conflict && this.failed) {
-      // A child can return to its saved bytes without issuing another commit.
-      this.drafts.clear();
-      if (this.unsaved) {
-        try {
-          await this.apply(this.frame, '노트 초안 복원', false);
-          this.unsaved = false;
-        } catch (error) {
-          this.status(error instanceof Error ? error.message : '초안을 저장하지 못했어요. 다시 시도하세요.');
-        }
-      }
-      this.recover();
-    }
-    return clean && !this.failed && !this.conflict;
+    return clean && !this.failed && !this.live.size;
   }
 }

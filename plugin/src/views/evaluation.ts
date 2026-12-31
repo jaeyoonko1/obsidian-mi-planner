@@ -1,3 +1,7 @@
+import { keyboard, guardFieldHistory } from '../contract';
+import { replay } from '../ui/undoToast';
+import { fieldDraft } from '../data/plans';
+import { bodyShortcut } from '../editor/keys';
 import { emptyProduct } from '../import/importModal';
 import { placeUndo } from '../ui/noticeLayout';
 import { Menu } from 'obsidian';
@@ -56,7 +60,7 @@ function registerContext(root:HTMLElement,build:(arg:{target:Element})=>Groups|n
   }
   root.addEventListener('contextmenu',open);
   root.addEventListener('keydown',e=>{
-    if (!e.isComposing && e.keyCode!==229 && (e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey)) open(e);
+    if (keyboard(e,root)!=='nothing' && (e.key==='ContextMenu'||e.key==='F10'&&e.shiftKey)) open(e);
   });
 }
 
@@ -73,6 +77,23 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
   host.replaceChildren(page);
   let raw=await data.read(EVAL_PATH);
   let db=parseEvaluations(raw);
+  async function keepCopy(text:string) {
+    parseEvaluations(text);
+    const path=`MI/평가/복구-${crypto.randomUUID()}.json`;
+    await data.commit('평가 편집본 복구',[{path,expected:null,text}]);
+    if (await data.read(path)!==text) throw Error('복구용 편집본을 확인하지 못했어요. 다시 저장하세요.');
+    ctx.notify('MI/평가에 복구용 편집본을 저장했어요.');
+  }
+  const checkpoint=()=>fieldDraft(doc,ctx,EVAL_PATH,'evaluation','board',raw??'');
+  const draft=checkpoint();
+  if (draft.prior && draft.prior.text!==raw) {
+    const recovered=draft.prior.text;
+    const button=doc.createElement('button');
+    button.textContent='평가 초안 따로 저장';
+    button.onclick=()=>run(keepCopy(recovered).then(()=>{ draft.drop(); button.remove(); }));
+    page.prepend(button);
+  } else draft.drop();
+  let pending:ReturnType<typeof fieldDraft>|undefined;
   let revision=0, saved=0, generation=0, refreshId=0;
   let timer:ReturnType<typeof setTimeout>|undefined;
   let writing:Promise<void>|undefined;
@@ -87,28 +108,29 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     if (revision===saved) return;
     const next=JSON.stringify(db),seq=revision;
     const pages=[...newPages].map(([path,text])=>({path,text,expected:null}));
-    writing=data.commit('평가 현황판 편집',[...pages,{path:EVAL_PATH,expected:raw,text:next}]).then(()=>{
+    writing=data.commit('평가 현황판 편집',[...pages,{path:EVAL_PATH,expected:raw,text:next}]).then(async()=>{
+      if (await data.read(EVAL_PATH)!==next) throw Error('평가 저장을 확인하지 못했어요. 편집본을 확인하세요.');
       for (const page of pages) newPages.delete(page.path);
       raw=next;
       saved=seq;
-      if (saved===revision) status.replaceChildren();
+      if (saved===revision) { pending?.drop(); pending=undefined; status.replaceChildren(); }
     }).catch(async e=>{
       status.textContent='다른 변경 또는 저장 오류가 있어요. 원본과 편집본을 비교하세요. ';
       const recover=doc.createElement('button');
       recover.textContent='편집본 따로 저장';
-      async function keepCopy() {
+      async function recoverCurrent() {
         const seq=revision;
-        await data.commit('평가 편집본 복구',[{path:`MI/평가/복구-${crypto.randomUUID()}.json`,expected:null,text:JSON.stringify(db)}]);
-        ctx.notify('MI/평가에 복구용 편집본을 저장했어요.');
+        await keepCopy(JSON.stringify(db));
         saved=seq;
+        if (saved===revision) { pending?.drop(); pending=undefined; }
         if (!closed && saved===revision) {
           newPages.clear();
           status.replaceChildren();
           await refresh();
         }
       }
-      recover.onclick=()=>run(keepCopy());
-      if (closed) await keepCopy();
+      recover.onclick=()=>run(recoverCurrent());
+      if (closed) await recoverCurrent();
       status.append(recover);
       throw e;
     }).finally(()=>{writing=undefined;});
@@ -116,7 +138,9 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
   }
   function changed() {
     revision++;
-    status.textContent='평가 변경 저장 대기 중';
+    pending ??= checkpoint();
+    pending.update(JSON.stringify(db));
+    status.textContent='저장 안 됨 · 평가 변경 저장 대기 중';
     clearTimeout(timer);
     timer=setTimeout(()=>run(flush()),500);
   }
@@ -178,7 +202,11 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
         const button=doc.createElement('button');
         const action=options.action;
         button.textContent=action.label;
-        button.onclick=()=>{toast.remove();run(Promise.resolve().then(()=>action.run()));};
+        button.onclick=()=>{
+          if (closed || !toast.getClientRects().length || version!==generation) return;
+          toast.remove();
+          run(Promise.resolve(action.run()));
+        };
         toast.append(message,button);
         page.append(toast);
         placeUndo(toast);
@@ -218,17 +246,16 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     if (version===generation && !closed) controls=result;
     else result?.close();
   }
+  guardFieldHistory(page);
   page.addEventListener('keydown',event=>{
-    if (event.isComposing||event.keyCode===229||event.defaultPrevented||!(event.ctrlKey||event.metaKey)||
-        event.key.toLowerCase()!=='z'||(event.target as Element).closest('input,textarea,[contenteditable]')) return;
+    const action=bodyShortcut(event);
+    if (keyboard(event,page)!=='list' || (action!=='undo' && action!=='redo')) return;
     event.preventDefault();
     event.stopPropagation();
     run((async()=>{
       await controls?.flush();
       await flush();
-      for (const dialog of page.querySelectorAll('dialog[open]')) (dialog as HTMLDialogElement).close();
-      if (event.shiftKey) await data.redo();
-      else await data.undo();
+      if (!closed) await replay(ctx,page,EVAL_PATH,action==='redo','평가 현황판 편집');
     })());
   },true);
   const unsubscribe=data.subscribe(path=>{
@@ -240,6 +267,7 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     closed=true;
     unsubscribe();
     controls?.close();
-    run((async()=>{await controls?.flush();await flush();})());
+    draft.retire();
+    run((async()=>{await controls?.flush();await flush();})().finally(()=>pending?.retire()));
   };
 };

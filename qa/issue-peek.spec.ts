@@ -24,9 +24,12 @@ test('WP42 issue detail, edit priority, links, focus and dismissal', async ({}, 
     expect(await panel.evaluate(el => el.closest('.workspace-leaf-content') === window.app!.workspace.activeLeaf?.view.containerEl)).toBe(true);
     await expect(sidebar(p)).toHaveCount(0);
     expect(await p.evaluate(() => window.app!.workspace.rightSplit.collapsed)).toBe(true);
+    await panel.locator('[data-panel-open=more]').click();
     await panel.locator('[data-action=source]').click({ trial: true });
     await panel.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
     await expect(panel).not.toHaveClass(/mi-closing/);
+    await expect(panel.locator('[data-panel-pop=more]')).toBeVisible();
+    await p.keyboard.press('Escape');
     await panel.locator('[data-panel-open=due]').click();
     await p.keyboard.press('Escape');
     await expect(panel.locator('[data-panel-pop=due]')).toBeHidden();
@@ -110,7 +113,7 @@ for (const theme of ['light', 'dark']) {
       const left = p.locator('.workspace-leaf-content[data-type=mi-issues]:visible');
       const bounds = (await left.boundingBox())!;
       const panel = (await left.locator('.mi-peek').boundingBox())!;
-      expect(Math.abs(panel.width - Math.min(640, bounds.width - 48))).toBeLessThan(1);
+      expect(Math.abs(panel.width - Math.min(880, bounds.width - 48))).toBeLessThan(1);
       expect(Math.abs(panel.x - bounds.x - (bounds.width - panel.width) / 2)).toBeLessThan(1);
       expect(Math.abs(panel.y - bounds.y - bounds.height * .08)).toBeLessThan(1);
       expect(panel.height).toBeLessThanOrEqual(bounds.height * .84 + 1);

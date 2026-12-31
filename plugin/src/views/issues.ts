@@ -1,5 +1,7 @@
 import { Menu } from 'obsidian';
-import { changeIssues, type Change, type Target } from '../actions';
+import { keyboard, restoreFocus, guardFieldHistory } from '../contract';
+import { listHistory } from '../ui/undoToast';
+import { listContext, changeIssues, type Change, type Target } from '../actions';
 import type { Render } from '../contract';
 import { offerUndo } from './structure/dialogs';
 import { branchIds, buildTree } from '../core/structure/tree';
@@ -120,12 +122,15 @@ function readBulk(form: HTMLFormElement): BulkDraft {
   return { change, lines };
 }
 
-export const renderIssues: Render = (host, ctx, ref) => {
+export const renderIssues: Render = (host, owner, ref) => {
+  const ctx = listContext(owner);
   const view = viewRoot(host);
   const doc = view.ownerDocument;
   const win = doc.defaultView!;
   const controller = new AbortController();
   const { signal } = controller;
+  const pane = view.closest<HTMLElement>('.mi-root') ?? view;
+  const history = listHistory(pane,ctx,signal);
   const initial = readQueryRef(ref);
   let query: Query = initial.ok ? initial.value : { where: null, order: [] };
   let refError = initial.ok ? '' : initial.error.message;
@@ -229,6 +234,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     defaults: () => ({ level: 'issue', status: 'todo' }),
     create: values => ctx.createIssue(values),
     saved(id, created) {
+      history();
       if (created) createdId = id;
       pendingSaved.add(id);
       queueLoad();
@@ -316,7 +322,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     const key = `${first}:${end}:${drawVersion}`;
     if (rendered === key && reveal < 0) return;
     rendered = key;
-    const oldCell = doc.activeElement?.closest<HTMLTableCellElement>('tbody td');
+    const oldCell = body.contains(doc.activeElement) && doc.activeElement?.closest<HTMLTableCellElement>('tbody td') || null;
     const focused = oldCell?.closest<HTMLTableRowElement>('tr[data-issue]')?.dataset.issue;
     const cellIndex = oldCell?.cellIndex ?? 1;
     const spacer = (length: number) => length <= 0 ? ''
@@ -332,7 +338,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     if (focused) {
       const same = [...body.rows].find(row => row.dataset.issue === focused);
       const control = same?.cells[cellIndex]?.querySelector<HTMLElement>('button, input:not(:disabled)');
-      (control ?? scroll).focus({ preventScroll: true });
+      restoreFocus(control ?? scroll);
     }
   }
 
@@ -576,6 +582,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
       if (signal.aborted) return;
       if (!trash && changed) for (const id of session.ids) pendingSaved.add(id);
       closeBulk(true);
+      if (changed) history(targets[0].path,'이슈 '+count+'건 '+(trash?'삭제':'변경'));
       if (changed) offerUndo(pane, ctx, count + (trash ? '건을 휴지통으로 옮겼어요.' : '건에 적용했어요.'));
       else ctx.notify('이미 같은 값이에요. 변경한 이슈가 없어요.');
       queueLoad();
@@ -708,12 +715,11 @@ export const renderIssues: Render = (host, ctx, ref) => {
     if (id) focusRow(id);
   }, { signal });
   scroll.addEventListener('focusout', queueRender, { signal });
-  const pane = view.closest<HTMLElement>('.mi-root') ?? view;
   pane.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey ||
+    if (keyboard(event,pane)!=='list' || event.ctrlKey || event.altKey ||
         event.metaKey || event.shiftKey || !results.length || bulk || inline.busy()) return;
     if (event.target !== pane && event.target !== scroll &&
-        (!eventTarget(event, 'tr[data-issue]') || eventTarget(event, '[data-inline-editor], input:not([type=checkbox]), select, textarea, [contenteditable]'))) return;
+        (!eventTarget(event, 'tr[data-issue]') || eventTarget(event, '[data-inline-editor]'))) return;
     const key = event.key.toLowerCase();
     if (tomorrowKey(event,ctx,view,eventTarget(event,'tr[data-issue]')?.dataset.issue ?? focusId)) return;
     if (!['j', 'k', 'arrowdown', 'arrowup'].includes(key)) return;
@@ -731,7 +737,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     body.querySelector('tr[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, { signal });
   scroll.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.target !== scroll || event.key !== 'Enter') return;
+    if (keyboard(event,scroll)!=='list' || event.target !== scroll || event.key !== 'Enter') return;
     const id = results.some(row => row.issue.id === focusId) ? focusId : results[0]?.issue.id;
     const issue = id && ctx.data.issues.get(id);
     if (issue) { event.preventDefault(); inspect(ctx, issue); }
@@ -761,8 +767,9 @@ export const renderIssues: Render = (host, ctx, ref) => {
   }, { signal });
   dialog.addEventListener('compositionstart', () => { bulkComposing = true; }, { signal });
   dialog.addEventListener('compositionend', () => { bulkComposing = false; }, { signal });
+  guardFieldHistory(dialog,signal);
   dialog.addEventListener('keydown', event => {
-    if (!bulkComposing && !event.isComposing && event.keyCode !== 229) return;
+    if (!bulkComposing && keyboard(event,dialog)==='dialog') return;
     event.stopPropagation();
     if (event.key === 'Enter' && (event.target as HTMLElement).tagName !== 'TEXTAREA') event.preventDefault();
   }, { signal });

@@ -8,7 +8,7 @@ function rowIndex(element: Element, rows: readonly Row[]): number {
 function readPoint(root: HTMLElement, rows: readonly Row[], node: Node | null, offset: number): Point | null {
   if (!node || !root.contains(node)) return null;
   const element = node.nodeType === 1 ? node as Element : node.parentElement;
-  if (!element) return null;
+  if (!element || element.closest('[hidden],[inert],[data-excel-slot]')) return null;
   let text = element.closest<HTMLElement>('.le-t');
   if (!text && node === root) {
     const child = root.children[offset] || root.lastElementChild;
@@ -25,8 +25,7 @@ function readPoint(root: HTMLElement, rows: readonly Row[], node: Node | null, o
     const order = text.compareDocumentPosition(element);
     return { index: rowIndex(row, rows), offset: order & 4 ? text.textContent?.length || 0 : 0 };
   }
-  const range = root.ownerDocument.createRange();
-  range.selectNodeContents(text);
+  const range = contentRange(text);
   range.setEnd(node, offset);
   if (text.querySelector('.mi-math-preview')) {
     // Count the hidden original TeX once, excluding MathJax and assistive MathML.
@@ -39,7 +38,7 @@ function readPoint(root: HTMLElement, rows: readonly Row[], node: Node | null, o
 
 export function readSelection(root: HTMLElement, rows: readonly Row[]): EditorSelection | null {
   const selection = root.ownerDocument.getSelection();
-  if (!selection?.rangeCount) return null;
+  if (!selection?.rangeCount || !root.isConnected || root.closest('[hidden],[inert],.mi-ghost')) return null;
   const range = selection.getRangeAt(0);
   // Replacing the focused row collapses Chromium's selection onto the root at offset zero.
   // Only explicit ranges (e.g. Select All) have meaningful root boundaries.
@@ -100,7 +99,7 @@ function domPoint(root: HTMLElement, rows: readonly Row[], point: Point): [Node,
 }
 
 export function placeSelection(root: HTMLElement, rows: readonly Row[], range: EditorSelection): void {
-  if (range.whole) { root.ownerDocument.getSelection()?.selectAllChildren(root); return; }
+  if (range.whole) return selectAll(root);
   const start = domPoint(root, rows, range.start);
   const end = domPoint(root, rows, range.end);
   if (!start || !end) return;
@@ -111,9 +110,8 @@ export function placeSelection(root: HTMLElement, rows: readonly Row[], range: E
 
 export function atVisualEdge(root: HTMLElement, rows: readonly Row[], point: Point, direction: number): boolean {
   const text = rowText(root, rows, point.index);
-  const selected = root.ownerDocument.getSelection();
-  if (!text || !selected?.rangeCount) return false;
-  const range = selected.getRangeAt(0).cloneRange();
+  const range = caretRange(root);
+  if (!text || !range) return false;
   range.collapse(direction < 0);
   const box = range.getBoundingClientRect();
   const row = text.getBoundingClientRect();
@@ -144,4 +142,93 @@ export function textRange(text: Element | null, start: number, end: number): Ran
     pos = next;
   }
   return null;
+}
+
+// A double-click beyond the last word can select just a newline across a non-editable block.
+export function pointerSelection(root: HTMLElement, rows: readonly Row[], clicks: number) {
+  const range = readSelection(root,rows);
+  if (clicks !== 2 || !range || range.end.index <= range.start.index+1 || root.ownerDocument.getSelection()?.toString() !== '\n') return range;
+  const at = caret(range.start.index,range.start.offset);
+  placeSelection(root,rows,at);
+  return at;
+}
+
+export function caretRange(root: Element, focusOnly = false) {
+  const sel = root.ownerDocument.getSelection();
+  if (!sel?.rangeCount || !root.contains(sel.anchorNode) || !root.contains(sel.focusNode)) return null;
+  const range = sel.getRangeAt(0).cloneRange();
+  if (focusOnly) range.collapse(sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset);
+  return range;
+}
+
+export function hasCaret(node: Element) {
+  return node.contains(node.ownerDocument.getSelection()?.focusNode ?? null);
+}
+
+export function clearCaret(root: Element) {
+  if (hasCaret(root)) root.ownerDocument.getSelection()?.removeAllRanges();
+}
+
+export function collapseAt(node: Element, end = false) {
+  node.ownerDocument.getSelection()?.collapse(node,end ? node.childNodes.length : 0);
+}
+
+export function selectAll(root: Element, textOnly = false) {
+  const sel = root.ownerDocument.getSelection();
+  if (!textOnly) return sel?.selectAllChildren(root);
+  const lines = root.querySelectorAll(':scope > .le-l > .le-t'), last = lines[lines.length-1];
+  if (last) sel?.setBaseAndExtent(lines[0],0,last,last.childNodes.length);
+}
+
+export function focusedRow(root: Element) {
+  const node = root.ownerDocument.getSelection()?.focusNode;
+  if (node && root.contains(node)) return (node.nodeType === 1 ? node as Element : node.parentElement)?.closest('.le-l');
+}
+
+export function contentRange(text: Element, before?: Element) {
+  const range = text.ownerDocument.createRange();
+  range.selectNodeContents(text);
+  if (before) range.setEndBefore(before);
+  return range;
+}
+
+export function dropCaret(text: Element, event: MouseEvent) {
+  const doc = text.ownerDocument, range = doc.caretRangeFromPoint(event.clientX,event.clientY);
+  if (!range || !text.contains(range.startContainer)) return false;
+  doc.getSelection()?.collapse(range.startContainer,range.startOffset);
+  return true;
+}
+
+export function moveSelection(root: HTMLElement, event: KeyboardEvent) {
+  const backward = ['ArrowLeft','ArrowUp','Home'].includes(event.key);
+  const granularity = event.key==='Home' || event.key==='End' ? 'lineboundary' :
+    event.key==='ArrowLeft' || event.key==='ArrowRight' ? event.ctrlKey ? 'word' : 'character' : 'line';
+  root.ownerDocument.getSelection()?.modify(event.shiftKey?'extend':'move',backward?'backward':'forward',granularity);
+}
+
+// A caret on a node boundary measures as an empty box at 0,0. Use the character before it, then its row.
+export function caretRect(range: Range): DOMRect {
+  const doc = range.startContainer.ownerDocument!;
+  const box = range.getBoundingClientRect();
+  if (box.height) return box;
+  const { startContainer: node, startOffset: offset } = range;
+  if (node.nodeType === 3 && offset) {
+    const before = doc.createRange();
+    before.setStart(node,offset - 1);
+    before.setEnd(node,offset);
+    const last = [...before.getClientRects()].pop();
+    if (last) return new DOMRect(last.right,last.y,0,last.height);
+  }
+  const near = node.childNodes[offset - 1] ?? node;
+  const el = near.nodeType === 1 ? near as HTMLElement : near.parentElement;
+  const row = (el ?? doc.body).getBoundingClientRect();
+  return new DOMRect(near === node ? row.x : row.right,row.y,0,row.height);
+}
+
+export const fieldBounds = (field: HTMLTextAreaElement) => [field.selectionStart,field.selectionEnd,field.selectionDirection] as const;
+export function selectField(field: HTMLTextAreaElement | HTMLInputElement, start = 0, end = field.value.length, direction?: 'forward'|'backward'|'none') {
+  field.setSelectionRange(start,end,direction);
+}
+export function replaceField(field: HTMLTextAreaElement | HTMLInputElement, text: string) {
+  field.setRangeText(text,field.selectionStart ?? 0,field.selectionEnd ?? 0,'end');
 }

@@ -1,9 +1,7 @@
-import { pushScope } from '../util/keyScope';
 import { drawIcons } from '../util/dom';
 import { hideWithMotion, openWithMotion } from '../ui/motion';
 import { findShortcut } from './findBar';
 import { editorsFor, lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
-import { textRange } from './selection';
 import { Menu, Scope, type App } from 'obsidian';
 import { command, showMenu } from '../ui/menu';
 import { IssueEdit, afterActions, commitJournal, type NoteDay } from '../actions';
@@ -35,14 +33,15 @@ import { addColumns, childPage, linkStep } from './ribbonInsert';
 import { undoToast } from '../ui/undoToast';
 import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeImageRow,
   writeImageClipboard } from './images';
-import { caret, editable, insertMathBlock, keyAction, removeSelection, renumber, routePaletteKey, runStructural, samePoint, visibleLength,
+import { caret, editable, insertMathBlock, keyAction, removeSelection, renumber, bindEditorScope, routePaletteKey, runStructural, samePoint, visibleLength,
   type EditorSelection } from './keys';
 import { completeLink, completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
 import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles } from './paste';
 import { offerPpt, registerPptTarget } from './pptDrop';
 import { conflictFeedback, editorFailure } from './conflictNotice';
 import { closedSave, closingSave, EditorSave, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
-import { atVisualEdge, followRows, placeSelection, readSelection, rowText, withFocus } from './selection';
+import { atVisualEdge, caretRange, caretRect, clearCaret, collapseAt, fieldBounds, followRows, hasCaret, moveSelection,
+  placeSelection, pointerSelection, readSelection, rowText, selectAll, selectField, textRange, withFocus } from './selection';
 import { button, completionMarkup, editorMarkup } from './lineEditor/markup';
 import { changeJournalRows, journalFileMessage, noteTask, promoteButton, promoteRows, promotionTargets, renderEditorRows, richText,
   taskMarker, withIssueLinks, type JournalRowAction } from './lineEditor/rows';
@@ -118,7 +117,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   const date = journalDate.exec(path)?.[1];
   const initialText = date ? newJournal(date) : '';
   const editorData: EditorData = ctx.data;
-  const recovery = recoverEditorDraft(ctx.data, path);
+  const recovery = recoverEditorDraft(editorData, path);
   let model = readDocument(recovery.draft?.text ?? initial ?? initialText);
   const unlinkNotices = new Map<string,()=>void>();
   function dismissUnlink(id:string) {
@@ -196,21 +195,16 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function updateStatus(state: SaveStatus): void {
-    if (state === 'pending' && lastStatus === state) return;
-    if (state === 'saving' && slowSaveTimer !== undefined) return;
+    if (lastStatus === state && (state === 'pending' || state === 'saving')) return;
     lastStatus = state;
     clearTimeout(slowSaveTimer);
-    slowSaveTimer = undefined;
     status.hidden = state !== 'failed';
-    status.textContent = '';
-    if (state === 'saving') {
-      slowSaveTimer = setTimeout(() => {
-        status.textContent = '저장 중…';
-        status.hidden = false;
-      }, 1000);
-    } else if (state === 'failed') {
-      status.innerHTML = '저장 못 함 · ' + button('retry', '다시 시도', ' class="btn ghost"');
-    }
+    status.innerHTML = state === 'failed' ? '저장 못 함 · ' + button('retry', '다시 시도', ' class="btn ghost"') : '';
+    if (state === 'saving') slowSaveTimer = setTimeout(() => {
+      save.protectDraft();
+      status.textContent = '저장 중…';
+      status.hidden = false;
+    }, 1000);
     conflict.hidden = state !== 'conflict';
     if (conflict.hidden) compare.hidden = true;
     else conflict.innerHTML = '<span>다른 곳에서 바뀌었어요.</span>' +
@@ -245,6 +239,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       // A background replay must not reclaim focus from a dialog or another pane.
       draw(document.activeElement === root ? selection ?? undefined : undefined);
       if (restored) lastSelection = restored;
+      if (!selection) recoverCaret();
     }
   }
 
@@ -259,12 +254,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         catch (error) { notify(error,'연결 정보를 저장하지 못했어요. 이슈 번호를 확인하세요.'); }
       }
     },
-    apply: applyFile, status: updateStatus, recover: (draft,state) => editorData.columnInput ? editorData.columnInput(draft,state ?? 'saved') : recovery.update(draft,state),
+    apply: applyFile, status: updateStatus, recover: recovery.update,
   });
-  const flush = async () => {
-    await imageSequence;
-    return save.flush();
-  };
+  const flush = () => imageSequence.then(() => save.flush());
   mountedFlushes.set(host, flush);
   function refreshTasks() {
     if (closed) return;
@@ -295,6 +287,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   const excel = excelEditor(shell, root, {
     model: () => model, enabled, history, notify: message => ctx.notify(message),
+    preview: (row,src) => save.compose(src && writeDocument({...model,
+      rows:model.rows.map(item => item === row ? {...row,src} : item)})),
     changed: replay => {
       activeRowBytes = undefined;
       save.edit(writeDocument(model), replay);
@@ -312,7 +306,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   excel.add.addEventListener('mousedown', event => event.preventDefault(), bind);
   excel.add.addEventListener('click', event => {
     const cmd = dndFix(event)?.closest<HTMLElement>('[data-xl]')?.dataset.xl;
-    if (cmd && enabled() && !composing) excel.create(getSelection()?.end.index ?? model.rows.length - 1, cmd === 'plain');
+    const selection = currentSelection();
+    if (cmd && enabled() && !composing && selection) excel.create(selection.end.index, cmd === 'plain');
   }, bind);
 
   const note = path.startsWith('MI/노트/');
@@ -416,7 +411,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function changed(selection?: EditorSelection, rowOnly = false, editedBytes?: string,
-    before = getSelection() ?? lastSelection ?? selection ?? caret(Math.max(0,model.rows.length-1)), typed?: string, cycle = false): void {
+    before = currentSelection() ?? lastSelection ?? selection ?? caret(Math.max(0,model.rows.length-1)), typed?: string, cycle = false): void {
     if (rowOnly && selection) {
       const row = model.rows[selection.start.index];
       if (row?.type === 'line' && adoptTaskLink(row)) {
@@ -454,7 +449,16 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (folds.size && !rowOnly) void saveFolds(ctx, path, model.rows, folds).catch(error => notify(error, '접힘을 저장하지 못했어요.'));
   }
 
-  function getSelection(): EditorSelection | null {
+  function recoverCaret(point = lastSelection?.start) {
+    if (document.activeElement !== root || selectedImage || edge || composing || quiet) return;
+    const valid = point && model.rows[point.index] && !shown[point.index].hidden;
+    const index = valid ? point.index : model.rows.findIndex((row,i)=>!shown[i].hidden && (editable(row) || codeBody(row)));
+    if (index < 0 || !rowText(root,model.rows,index)) showEdge(valid ? index+1 : model.rows.length,true);
+    else placeSelection(root,model.rows,caret(index,valid ? point.offset : 0));
+    revealCaret();
+  }
+
+  function currentSelection(): EditorSelection | null {
     return selectedImage ? null : quiet ? lastSelection : readSelection(root, model.rows);
   }
 
@@ -464,8 +468,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let replays = 0;
   function afterHistory(edit:()=>void) {
     const apply = ()=>{
-      if (document.activeElement===root) return edit();
-      if (!lastSelection) throw Error('본문의 입력 위치를 확인하세요.');
+      if (document.activeElement===root) return (currentSelection() || edge) ? edit() : recoverCaret();
+      if (!lastSelection || !model.rows[lastSelection.end.index]) return;
       quiet=true;
       try { edit(); } finally { quiet=false; }
     };
@@ -477,6 +481,18 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }).catch(error=>notify(error,'되돌린 뒤 입력하지 못했어요. 본문을 확인하세요.'));
     return true;
   }
+
+  // Pointer selection is immediate in Chromium. Replay it between the keystrokes that surround it.
+  root.addEventListener('mouseup', event => {
+    const range = document.activeElement === root && !selectedImage && pointerSelection(root,model.rows,event.detail);
+    if (!range) return;
+    let before: string[];
+    if (afterHistory(() => {
+      const at = followRows(range,before,model.rows.map(rowSource));
+      if (quiet) lastSelection = at;
+      else placeSelection(root,model.rows,at);
+    })) before = model.rows.map(rowSource);
+  },bind);
 
   // A caret beside an atomic block needs an editable DOM position, but it is
   // not a paragraph in the document until actual input arrives.
@@ -494,11 +510,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const next = model.rows.find((_,i)=>i>=index && !shown[i].hidden);
     const line = next && root.querySelector('[data-row="'+next.id+'"]');
     root.insertBefore(node,line?.closest('.le > *') ?? null);
-    document.getSelection()?.collapse(node.lastElementChild!,0);
+    collapseAt(node.lastElementChild!);
     revealCaret();
   }
   function beginEdge() {
-    if (!edge?.node.contains(document.getSelection()?.focusNode ?? null)) return;
+    if (!edge || !hasCaret(edge.node)) return;
     const index = edge.index;
     clearEdge();
     model.rows.splice(index,0,makeRow());
@@ -506,17 +522,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     return index;
   }
   function moveCaret(event:KeyboardEvent) {
-    const backward = ['ArrowLeft','ArrowUp','Home'].includes(event.key);
-    const granularity = event.key==='Home' || event.key==='End' ? 'lineboundary' :
-      event.key==='ArrowLeft' || event.key==='ArrowRight' ? event.ctrlKey ? 'word' : 'character' : 'line';
-    document.getSelection()?.modify(event.shiftKey?'extend':'move',backward?'backward':'forward',granularity);
+    moveSelection(root,event);
     revealCaret();
   }
   if (note) {
     const saved = noteCarets.get(document) ?? new Map();
     noteCarets.set(document,saved);
     root.addEventListener('blur',()=>{
-      const selection = getSelection() ?? lastSelection;
+      const selection = currentSelection() ?? lastSelection;
       const columns = root.closest('.mi-note')?.querySelectorAll('.le');
       if (selection && columns) saved.set(path,{column:Array.from(columns).indexOf(root),
         ...(selection.backward ? selection.start : selection.end)});
@@ -526,32 +539,22 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (document.activeElement!==root) {
         root.focus({preventScroll:true});
         if (document.activeElement!==root) return;
-        const point = saved.get(path);
-        const index = point && model.rows[point.index] && !shown[point.index].hidden ? point.index : 0;
-        const row = model.rows[index];
-        if (editable(row) || codeBody(row)) placeSelection(root,model.rows,caret(index,point?.index===index ? point.offset : 0));
-        else showEdge(point?.index===index ? index+1 : index,point?.index===index);
+        recoverCaret(saved.get(path));
       }
-      if (event.key==='Enter') {
+      if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') moveCaret(event);
+      else {
         beginEdge();
-        const selection = getSelection();
-        if (selection) breakLine(selection);
-        event.preventDefault();
-      } else if (event.key.startsWith('Arrow')) {
-        moveCaret(event);
-        event.preventDefault();
-      } else if (event.key.length===1 && !event.ctrlKey && !event.metaKey) {
-        beginEdge();
-        const selection = getSelection();
-        if (selection && !typedList(selection,event.key)) insertText(selection,event.key,true);
-        event.preventDefault();
+        const selection = currentSelection();
+        if (selection && event.key === 'Enter') breakLine(selection);
+        else if (selection && !typedList(selection,event.key)) insertText(selection,event.key,true);
       }
+      event.preventDefault();
       revealCaret();
     });
   }
 
   bookmarks.set(root, () => {
-    const selection = getSelection();
+    const selection = currentSelection();
     if (!selection) return;
     const original = model;
     const start = model.rows[selection.start.index].id;
@@ -561,10 +564,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const first = model.rows.findIndex(row => row.id === start);
       const last = model.rows.findIndex(row => row.id === end);
       if (first < 0 || last < 0) return;
-      placeSelection(root, model.rows, {
-        start: { index: first, offset: selection.start.offset },
-        end: { index: last, offset: selection.end.offset }, backward: selection.backward,
-      });
+      placeSelection(root, model.rows, { ...selection,
+        start: {...selection.start,index:first}, end: {...selection.end,index:last} });
     };
   });
 
@@ -624,24 +625,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (choices.matches(':popover-open')) choices.hidePopover();
     choices.hidden = true;
   }
-  // A caret on a node boundary measures as an empty box at 0,0. Use the character before it, then its row.
-  function caretRect(range: Range): DOMRect {
-    const box = range.getBoundingClientRect();
-    if (box.height) return box;
-    const { startContainer: node, startOffset: offset } = range;
-    if (node.nodeType === 3 && offset) {
-      const before = document.createRange();
-      before.setStart(node,offset - 1);
-      before.setEnd(node,offset);
-      const last = [...before.getClientRects()].pop();
-      if (last) return new DOMRect(last.right,last.y,0,last.height);
-    }
-    const near = node.childNodes[offset - 1] ?? node;
-    const el = near.nodeType === 1 ? near as HTMLElement : near.parentElement;
-    const row = (el ?? root).getBoundingClientRect();
-    return new DOMRect(near === node ? row.x : row.right,row.y,0,row.height);
-  }
-  const revealCaret = followCaret(root,caretRect,abort.signal);
+  const revealCaret = followCaret(root,abort.signal);
   bindBulletDrag(root,abort.signal,()=>model.rows,()=>enabled() && !composing && !composingRelease,(from,to)=>{
     root.focus({preventScroll:true});
     renumber(model.rows,to);
@@ -649,9 +633,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   });
   function repositionCompletion(event: Event) {
     if (!completion || event.target === choices || !choices.isConnected) return;
-    const selection = document.getSelection();
-    if (!selection?.rangeCount || !root.contains(selection.anchorNode)) return hideCompletion();
-    const rect = caretRect(selection.getRangeAt(0));
+    const range = caretRange(root);
+    if (!range) return hideCompletion();
+    const rect = caretRect(range);
     if (rect.bottom < 0 || rect.top > view.innerHeight) return hideCompletion();
     position(choices,rect);
   }
@@ -702,8 +686,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (!link && query && dismissed.row === row.id && dismissed.start === query.start) return hideCompletion();
       dismissed = undefined;
     }
-    const selectionDom = document.getSelection();
-    if (!query || !selectionDom?.rangeCount) { hideCompletion(); return; }
+    const selectionDom = caretRange(root);
+    if (!query || !selectionDom) { hideCompletion(); return; }
     const ppt = !link && /^ppt /i.test(query.query);
     const issue = !link && /^이슈(?: |$)/.test(query.query);
     if (issue) {
@@ -740,7 +724,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     choices.setAttribute('aria-label',issue ? '이슈 넣기' : ppt ? 'PPT 선택' : link ? '링크 후보' : '넣기');
     root.setAttribute('aria-controls',choices.id);
     selectOption(completion.active,false);
-    position(choices,caretRect(selectionDom.getRangeAt(0)));
+    position(choices,caretRect(selectionDom));
     choices.scrollTop = 0;
   }
 
@@ -1064,7 +1048,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         },()=>{
           if (composing) settle();
           if (!valid()) return writeDocument(model);
-          const selection = getSelection();
+          const selection = currentSelection();
           const index = model.rows.indexOf(row);
           model = linked();
           if (slash && selection) {
@@ -1089,7 +1073,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   async function promoteRow(selection: EditorSelection, clicked = false): Promise<void> {
     if (!enabled() || composing || composingRelease || save.state === 'conflict') return;
-    const restore = clicked ? getSelection() : selection;
+    const restore = clicked ? currentSelection() : selection;
     const targets = promotionTargets(model.rows,shown,selection);
     const row = targets[0] ?? model.rows[selection.start.index];
     if (!editable(row) || (clicked && (!targets.length || !(row.kind === 'b' || row.mark)))) return;
@@ -1234,7 +1218,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function onKey(event: KeyboardEvent, replayed = false): void {
-    if (!replayed && document.querySelector('.menu.mi-overlay')) return;
+    if (!replayed && (document.querySelector('.menu.mi-overlay') || event.target !== document.activeElement)) return;
     if (excel.key(event) || dndFix(event)?.closest('.mi-editor') !== shell) return;
     if (event.isComposing || event.keyCode === 229) return;
     if (composing) settle();
@@ -1252,15 +1236,15 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       changed(caret(next >= 0 ? next : model.rows.findIndex(editable)));
       return;
     }
-    if (target === root && selectedImage && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+    if (target !== root) return;
+    if (selectedImage && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
         (event.code === 'KeyX' || event.code === 'KeyC')) {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat) selectedImage.copy(event.code === 'KeyX');
       return;
     }
-    if (target?.closest('button') && event.key === 'Enter') return;
-    if (target === root && (event.key === 'Backspace' || event.key === 'Delete') &&
+    if ((event.key === 'Backspace' || event.key === 'Delete') &&
         (selectedImage || deletingImage || (event.repeat && imageKey === event.key))) {
       event.preventDefault();
       event.stopPropagation();
@@ -1275,27 +1259,27 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       selectedImage.clear();
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); return; }
     }
+    const action = keyAction(event, shortcuts);
     const navigation = event.key.startsWith('Arrow') || event.key==='Home' || event.key==='End';
     if (quiet && replayed && (navigation || event.ctrlKey && event.code==='KeyA')) {
       // Never call Selection.modify on the pane the user just switched to.
       lastSelection=null;
       return;
     }
-    if (!replayed && target===root && !event.altKey && (navigation || event.code==='KeyA' && event.ctrlKey ||
-        ['Enter','Backspace','Delete'].includes(event.key)) && afterHistory(()=>onKey(event,true))) {
+    if (!replayed && !event.altKey && (navigation || event.code==='KeyA' && event.ctrlKey ||
+        event.key === 'Enter' || action && !['undo','redo','esc'].includes(action)) && afterHistory(()=>onKey(event,true))) {
       event.preventDefault();
       event.stopPropagation();
       return;
     }
-    if (target === root && (event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyA') {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyA') {
       event.preventDefault();
-      document.getSelection()?.selectAllChildren(root);
+      selectAll(root);
       return;
     }
-    const action = keyAction(event, shortcuts);
     const completionKey = completion && ['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(event.key);
     const shiftEnter = event.key === 'Enter' && event.shiftKey && !event.altKey && !event.ctrlKey;
-    const documentEdge = target === root && event.ctrlKey && !event.metaKey && !event.altKey &&
+    const documentEdge = event.ctrlKey && !event.metaKey && !event.altKey &&
       (event.key === 'Home' || event.key === 'End');
     if (!action && !completionKey && !shiftEnter && !documentEdge) {
       if (replayed && navigation) moveCaret(event);
@@ -1311,16 +1295,16 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         return;
       }
     }
-    const selection = getSelection() ?? (documentEdge ? caret(0) : null);
-    if (!selection && (action === 'undo' || action === 'redo') && target === root) {
+    if (action === 'undo' || action === 'redo') {
       event.preventDefault();
       event.stopPropagation();
-      history(action === 'undo');
-      return;
+      return history(action === 'undo');
     }
+    const selection = currentSelection() ?? (documentEdge ? caret(0) : null);
     if (!selection) {
-      if (target===root && (action==='delete' || action==='backspace' || action==='enter' || shiftEnter)) event.preventDefault();
-      return;
+      if (!shiftEnter && action !== 'delete' && action !== 'backspace' && action !== 'enter') return;
+      event.preventDefault();
+      return recoverCaret();
     }
     if (action === 'indent' && editCode(selection,'  ')) {
       event.preventDefault();
@@ -1404,11 +1388,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       }
       if (root.closest('.mi-month-edit')) root.dispatchEvent(new CustomEvent('mi-close-month-editor', { bubbles: true }));
       else if (!samePoint(selection.start, selection.end)) placeSelection(root, model.rows, caret(selection.end.index, selection.end.offset));
-      else root.blur();
+      else { root.blur(); clearCaret(root); }
     } else if (action === 'backspace' || action === 'delete') deletion(action, selection);
     else if (action === 'enter') breakLine(selection);
     else if (action === 'promote') void promoteRow(selection);
-    else if (action === 'undo' || action === 'redo') history(action === 'undo');
     else if (action === 'date' || action === 'time') insertText(selection, action === 'date' ? ctx.today : time.format(new Date()));
     else if (tools.some(([op]) => op === action)) applyFormat(action, selection, true);
     else structuralEdit(action,selection);
@@ -1418,12 +1401,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   root.addEventListener('focus', () => {
     shortcuts = ctx.data.state('shortcuts', true);
     formatEnabled = ctx.data.state('editor-paste-format', true);
-    queueMicrotask(() => { if (document.activeElement === root && !composing) math.sync(getSelection()); });
+    queueMicrotask(() => { if (document.activeElement === root && !composing) math.sync(currentSelection()); });
   }, bind);
   const app = (view as Window & { app?: App }).app;
   if (app) {
     const scope = new Scope(app.scope);
-    let pushed = false;
     scope.register(['Mod'],'F',event=>{ if (findShortcut(document,event)) return false; });
     scope.register([], 'Escape', event => {
       if (selectedImage) { onKey(event); return false; }
@@ -1444,19 +1426,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       onKey(event);
       if (event.defaultPrevented) return false;
     });
-    const leave = () => {
-      if (pushed) app.keymap.popScope(scope);
-      pushed = false;
-    };
-    // Wait until the containing view has pushed its own scope on focusin.
-    root.addEventListener('focusin', () => queueMicrotask(() => {
-      if (!closed && !pushed && root.contains(document.activeElement)) {
-        pushScope(app, scope, root);
-        pushed = true;
-      }
-    }), bind);
-    root.addEventListener('focusout', leave, bind);
-    abort.signal.addEventListener('abort', leave, { once: true });
+    bindEditorScope(app,scope,root,abort.signal);
   }
   root.addEventListener('keydown', onKey, { ...bind, capture: true });
   root.addEventListener('keyup', event => { if (event.key === imageKey) imageKey = ''; }, bind);
@@ -1476,21 +1446,21 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       event.preventDefault();
       if (composing) settle();
       queueMicrotask(() => {
-        const selection = enabled() && !composing ? getSelection() : null;
+        const selection = enabled() && !composing ? currentSelection() : null;
         if (selection) breakLine(selection);
       });
       return;
     }
     event.preventDefault();
-    if (!enabled()) return;
+    if (!enabled() || (!replayed && document.activeElement !== root)) return;
     if (!replayed && afterHistory(()=>acceptInput(event,true))) return;
     if (event.inputType.startsWith('insert')) beginEdge();
     if ((selectedImage || deletingImage) && (event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward')) {
       if (document.activeElement === root) selectedImage?.remove();
       return;
     }
-    const selection = getSelection();
-    if (!selection) return;
+    const selection = currentSelection();
+    if (!selection) return recoverCaret();
     if (!selection.whole && event.inputType === 'insertText' && event.data && typedList(selection, event.data)) return;
     if (event.inputType !== 'insertText') prefix = undefined;
     if (event.inputType === 'insertText' || event.inputType === 'insertReplacementText') {
@@ -1507,10 +1477,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const target = event.target as HTMLElement;
     // A focused menu is not editable, so the browser would write at the caret behind it.
     if (target.closest('.menu.mi-overlay') && !target.isContentEditable && !target.matches('input, textarea')) { event.preventDefault(); return; }
-    if (event.inputType !== 'insertText' || !event.data || root.contains(target) || target.isContentEditable ||
-        target.matches('input, textarea') || !root.getClientRects().length || document.querySelector('.menu.mi-overlay') ||
-        (note && target !== root.closest('.mi-root'))) return;
-    const selection = !composing && enabled() ? getSelection() : null;
+    if (event.inputType !== 'insertText' || !event.data || target !== document.activeElement ||
+        target !== root.closest('.mi-root') || !root.getClientRects().length || document.querySelector('.menu.mi-overlay')) return;
+    const selection = !composing && enabled() ? currentSelection() : null;
     if (!selection) return;
     event.preventDefault();
     root.focus({ preventScroll: true });
@@ -1524,7 +1493,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
     beginEdge();
     prefix = undefined;
-    composition = enabled() ? getSelection() : null;
+    composition = enabled() ? currentSelection() : null;
     if (composition) save.compose(save.draft ?? initialText);
     composing = true;
     composed = '';
@@ -1563,11 +1532,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       root.classList.remove('le-composing');
       if (selection) save.compose();
       if (!enabled()) return;
-      if (!selection) { draw(); return; }
+      if (!selection) { draw(); recoverCaret(); return; }
       if (event.data) insertText(selection, event.data, true);
       else draw(selection);
       void save.changedOutside();
-      const current = getSelection();
+      const current = currentSelection();
       if (current) refreshCompletion(current);
     });
   }, bind);
@@ -1607,21 +1576,17 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   root.addEventListener('paste', event => {
     if (document.querySelector('.menu.mi-overlay')) { event.preventDefault(); return; }
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!enabled() || document.activeElement !== root || !event.clipboardData || composing || composingRelease) return;
     beginEdge();
-    const selection = getSelection();
-    if (!enabled() || !event.clipboardData) return;
+    const selection = currentSelection();
+    if (!selection && model.rows.length) return recoverCaret();
     const embed = event.clipboardData.getData('text/plain');
-    if (selection && embed && editCode(selection,embed)) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
+    if (selection && embed && editCode(selection,embed)) return;
     const files = noteFiles(event.clipboardData,true,note);
     if (files.some(file => isPresentation(file.name))) {
-      if (ctx.officeEnabled === false) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (composing || composingRelease || selectedImage || (!selection && model.rows.length)) return;
+      if (ctx.officeEnabled === false || selectedImage) return;
       // Folder conversion flushes every open column, including this one. Never enqueue it on imageSequence.
       void offerPpt(root,owner,selection,files).catch(error => notify(error,'파일을 읽지 못했어요. 파일 위치를 확인하세요.'));
       return;
@@ -1629,14 +1594,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!selectedImage && !event.clipboardData.getData('application/x-mi-lines') &&
         (selection ? samePoint(selection.start, selection.end) : !model.rows.length) &&
         embed.startsWith('![[') && parseImage(embed) && !/[\r\n]/.test(embed)) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!composing && !composingRelease) void pasteEmbed(selection, embed);
-      return;
+      return void pasteEmbed(selection, embed);
     }
-    if (!selection) { event.preventDefault(); return; }
-    event.preventDefault();
-    event.stopPropagation();
+    if (!selection) return recoverCaret();
     if (embed && math.inBlock(selection.start.index)) {
       const mathCaret = math.replace(selection, embed);
       if (mathCaret) { changed(mathCaret); return; }
@@ -1647,17 +1607,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (image && editable(anchor)) {
       imageSequence = imageSequence.then(async () => {
         const md = await attachClipboardImage(ctx.data, image);
-        const index = model.rows.indexOf(anchor);
-        if (index < 0) {
-          model.rows.push(makeRow({ text: md }, model.eol));
-          changed();
-        } else {
-          const sameSelection = getSelection();
-          const atAnchor = sameSelection && sameSelection.start.index === index ?
-            sameSelection : caret(index, visibleLength(anchor));
-          insertMarkdown(atAnchor, md, true);
-        }
-        if (closed) await save.flush();
+        const current = currentSelection();
+        if (!current || document.activeElement !== root || model.rows[selection.start.index] !== anchor ||
+            !samePoint(selection.start,current.start) || !samePoint(selection.end,current.end))
+          return ctx.notify('붙여넣을 위치가 바뀌었어요. 첨부한 이미지를 다시 선택하세요.');
+        insertMarkdown(current,md,true);
       }).catch(error => notify(error, '이미지를 붙여넣지 못했어요. 다시 시도하세요.'));
     } else {
       insertMarkdown(selection, clipboardMarkdown(document, event.clipboardData, formatEnabled));
@@ -1668,7 +1622,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!await flush() || !enabled() || composing || composingRelease || selectedImage || save.dirty ||
         document.activeElement !== root) return;
     if (selection) {
-      const current = getSelection();
+      const current = currentSelection();
       if (!current || model.rows[selection.start.index] !== anchor ||
           !samePoint(selection.start, current.start) || !samePoint(selection.end, current.end)) return;
       // Keep the original line intact at its start, including task markers and issue ownership.
@@ -1690,7 +1644,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       selectedImage.copy(event.type === 'cut');
       return;
     }
-    const range = getSelection();
+    const range = currentSelection();
     if (!range || !range.whole && samePoint(range.start, range.end) || !event.clipboardData) return;
     const code = !range.whole && range.start.index === range.end.index && codeBody(model.rows[range.start.index]);
     const lines = code ? [code.text.slice(range.start.offset,range.end.offset)] : model.rows.slice(range.start.index, range.end.index + 1).map((row, index, rows) => {
@@ -1750,7 +1704,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     hideCompletion();
     hideWithMotion(toolbar);
     root.focus({ preventScroll: true });
-    document.getSelection()?.removeAllRanges();
+    clearCaret(root);
     control.setAttribute('aria-pressed', 'true');
     return selection;
   }
@@ -1803,18 +1757,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   function firstLine(): void {
     if (!enabled()) return;
     model.rows.push(makeRow());
-    draw();
-    root.focus();
-    placeSelection(root, model.rows, caret(model.rows.length - 1));
-  }
-
-  function focusJournalEnd(): void {
-    if (!enabled()) return;
-    const index = model.rows.length - 1;
-    const row = model.rows[index];
-    if (!editable(row) || shown[index]?.hidden || row.text || row.link || row.mark || row.kind !== 'p') return firstLine();
-    root.focus({ preventScroll: true });
-    placeSelection(root, model.rows, caret(index));
+    root.focus({preventScroll:true});
+    draw(caret(model.rows.length-1));
   }
 
   mode?.addEventListener('click', event => {
@@ -1846,7 +1790,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const last = root.querySelectorAll<HTMLElement>('.le-l:not([hidden])');
     if (index < 0 || event.clientY < (last[last.length - 1]?.getBoundingClientRect().bottom ?? 0)) return;
     event.preventDefault();
-    focusJournalEnd();
+    startInput('',false);
   }, bind);
   shell.addEventListener('click', event => {
     const target = dndFix(event);
@@ -2057,7 +2001,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     const keyboard = target === root && event.button !== 2;
     if (columnMenu && !keyboard && !target.closest('.le-t')) return;
-    let selection = getSelection();
+    let selection = currentSelection();
     const clicked = date && !keyboard ? currentRowAction(target) : -1;
     if (clicked >= 0 && editable(model.rows[clicked]) && (!selection || clicked < selection.start.index ||
         clicked > selection.end.index || clicked === selection.end.index && !selection.end.offset && clicked > selection.start.index)) {
@@ -2123,14 +2067,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   document.addEventListener('pointerdown', leaveImage, bind);
   function ribbonSelection(): EditorSelection {
     if (root.querySelector('[data-excel-slot]:focus-within')) throw Error('본문에 적용할 줄을 선택하세요. 셀 편집에는 표 탭을 사용하세요.');
-    let selection = getSelection() ?? lastSelection;
-    if (!selection || !editable(model.rows[selection.start.index]) || shown[selection.start.index]?.hidden) {
-      const first = model.rows.findIndex((row,i) => editable(row) && !shown[i]?.hidden);
-      if (first < 0) {
-        firstLine();
-        selection = caret(model.rows.length-1);
-      } else selection = caret(first);
-    }
+    const selection = currentSelection() ?? (document.activeElement !== root ? lastSelection : null);
+    if (!selection || !editable(model.rows[selection.start.index]) || shown[selection.start.index]?.hidden)
+      throw Error('본문에 적용할 줄을 먼저 선택하세요.');
     root.focus({preventScroll:true});
     placeSelection(root,model.rows,selection);
     return selection;
@@ -2162,7 +2101,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       console.warn('MI ribbon clipboard read failed.',error instanceof Error ? error.name : 'unknown');
       throw Error('클립보드를 읽지 못했어요. Ctrl+V로 붙여넣으세요.');
     }
-    const current = getSelection();
+    const current = currentSelection();
     if (!enabled() || composing || writeDocument(model) !== before || (cell ?? root) !== document.activeElement ||
         selection && (!current || !samePoint(selection.start,current.start) || !samePoint(selection.end,current.end))) {
       throw Error('붙여넣을 위치가 바뀌었어요. 다시 선택하세요.');
@@ -2191,7 +2130,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const expand = shown.some(item => item.closed);
     folds.clear();
     if (!expand) shown.forEach((item,index) => { if (item.count) folds.add(model.rows[index].id); });
-    const position = getSelection() ?? lastSelection;
+    const position = currentSelection() ?? lastSelection;
     draw();
     if (position) {
       let index = position.start.index;
@@ -2252,7 +2191,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const {index,offset} = range.start;
     if (!enabled() || composing || composingRelease || document.activeElement !== root) return;
     if (save.state === 'conflict') throw Error('다른 곳에서 바뀌었어요. 충돌을 해결한 뒤 다시 넣으세요.');
-    const selection = getSelection();
+    const selection = currentSelection();
     if (!selection || !samePoint(selection.start,range.end) || !samePoint(selection.end,range.end)) return;
     if (row.link && ['h1','h2','h3','bullet','number','fold'].includes(id)) {
       ctx.notify('이슈에 연결된 줄이에요. 다른 줄에서 명령을 넣으세요.');
@@ -2323,9 +2262,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function updateSelection() {
-    if (edge && !edge.node.contains(document.getSelection()?.focusNode ?? null)) clearEdge();
+    if (edge && !hasCaret(edge.node)) clearEdge();
     if (!enabled()) { hideWithMotion(toolbar); return; }
-    const selection = getSelection();
+    const selection = currentSelection();
     if (dismissed && !composing && (!selection || model.rows[selection.start.index]?.id !== dismissed.row ||
         selection.start.offset <= dismissed.start)) dismissed = undefined;
     if (date) {
@@ -2354,8 +2293,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (plain < 0 || plain !== plainRow) ribbon.refresh();
       plainRow = plain;
     }
-    const domSelection = document.getSelection();
-    if (!selection || !domSelection?.rangeCount || samePoint(selection.start, selection.end)) {
+    const domSelection = caretRange(root);
+    if (!selection || !domSelection || samePoint(selection.start, selection.end)) {
       hideWithMotion(toolbar);
       // The IME moves the DOM caret ahead of the committed offset.
       if (!composing && completion && (!selection || selection.start.index !== completion.index ||
@@ -2363,7 +2302,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     if (!ribbon.collapsed()) { hideWithMotion(toolbar); return; }
-    const rect = domSelection.getRangeAt(0).getBoundingClientRect();
+    const rect = domSelection.getBoundingClientRect();
     if (rect.width) position(toolbar, rect, true); else hideWithMotion(toolbar);
   }
   document.addEventListener('selectionchange',updateSelection,bind);
@@ -2397,10 +2336,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       } finally { busy = false; }
     },
     bookmark() {
-      const selection = getSelection() ?? lastSelection;
+      const selection = currentSelection() ?? lastSelection;
       const target = document.activeElement as HTMLElement | null;
       const field = target?.matches('textarea,input') ? target as HTMLTextAreaElement : null;
-      const bounds = field && [field.selectionStart,field.selectionEnd,field.selectionDirection] as const;
+      const bounds = field && fieldBounds(field);
       return (changes,replacement = '') => {
         if (changes) {
           if (selection) for (const point of [selection.start,selection.end]) {
@@ -2414,7 +2353,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         if (!root.isConnected) return;
         if (target && root.contains(target) && target !== root) {
           target.focus({preventScroll:true});
-          if (field && bounds) field.setSelectionRange(...bounds);
+          if (field && bounds) selectField(field,...bounds);
         } else {
           root.focus({preventScroll:true});
           if (selection) placeSelection(root,model.rows,selection);
@@ -2430,7 +2369,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       }
       const el = root.querySelector<HTMLElement>('[data-row="'+model.rows[hit.row]?.id+'"]');
       const field = hit.cell && el?.querySelector<HTMLTextAreaElement>('textarea[data-row="'+hit.cell[0]+'"][data-column="'+hit.cell[1]+'"]');
-      if (field) field.setSelectionRange(hit.start,hit.end);
+      if (field) selectField(field,hit.start,hit.end);
       (field || el)?.scrollIntoView({block:'center',inline:'nearest'});
     },
     range(hit,active) {
@@ -2458,20 +2397,19 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   draw();
   function typeAtCaret(text:string) {
     for (const [i,value] of text.split(/\r\n?|\n/).entries()) {
-      if (i) breakLine(getSelection()!);
-      if (value) {
-        const selection = getSelection()!;
-        if (!typedList(selection,value)) insertText(selection,value,true);
-      }
+      let selection = currentSelection();
+      if (!selection) return recoverCaret();
+      if (i) { breakLine(selection); selection = currentSelection(); }
+      if (value && selection && !typedList(selection,value)) insertText(selection,value,true);
     }
   }
-  registerStart(host,root,path,text=>{
+  function startInput(text: string, reveal = true) {
     if (!enabled() || composing || composingRelease || !root.isConnected) return false;
     root.focus({preventScroll:true});
     if (document.activeElement !== root) return false;
     let index = date ? model.rows.length-1 : model.rows.findIndex((r,i)=>editable(r) && !shown[i].hidden && !r.text && !r.mark && !r.link);
     const last = model.rows[index];
-    if (date && (!editable(last) || shown[index].hidden || last.text || last.mark || last.link)) index = -1;
+    if (date && (!editable(last) || shown[index].hidden || last.text || last.mark || last.link || last.kind !== 'p')) index = -1;
     if (index < 0) {
       index = model.rows.length;
       model.rows.push(makeRow());
@@ -2479,11 +2417,12 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     placeSelection(root,model.rows,caret(index));
     if (text) typeAtCaret(text);
-    revealCaret();
+    if (reveal) revealCaret();
     return true;
-  },abort.signal);
+  }
+  registerStart(host,root,path,startInput,abort.signal);
   if (date && root.querySelector('.tchip')) refreshTones();
-  if (date && host.closest('.mi-month-edit')) focusJournalEnd();
+  if (date && host.closest('.mi-month-edit')) startInput('',false);
   void save.changedOutside();
   return () => {
     lineEditors.delete(host);

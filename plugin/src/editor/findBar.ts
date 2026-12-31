@@ -1,3 +1,4 @@
+import { selectField } from './selection';
 import { pushScope } from '../util/keyScope';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { clearFlash, flash } from '../ui/flash';
@@ -538,7 +539,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     expand(replace || all || !options.hidden || !!history.latest);
     query.placeholder = all ? '전체 노트와 일지에서 찾기' : '이 화면에서 찾기';
     limits.clear(); groupLimit=20; notice='';
-    refresh(); query.focus(); query.select();
+    refresh(); query.focus(); selectField(query);
   }
   function escape() {
     if (busy) return;

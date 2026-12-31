@@ -127,6 +127,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const listeners = new Set<(path: string) => void>();
   const seenContent = new Map<string, string>();
   const pendingMetadata = new Set<string>();
+  const verifying = new WeakMap<TFile,symbol>();
   let startupReads: Set<string> | undefined = new Set();
   let cacheTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -140,6 +141,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     else if (indexable(path)) seenContent.set(path, sha256(text));
     const file = app.vault.getFileByPath(path);
     if (file && indexable(path) && text !== null) {
+      verifying.delete(file);
+      pendingMetadata.delete(path);
       indexText(file,text);
     } else if (text === null) forget(path);
     if (indexable(path) && !disposed) scheduleSnapshot();
@@ -148,20 +151,28 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const drafts = new Drafts(store,message=>historyNotice?.(message),app);
   const html = new HtmlStorage(store,historyNotice,(from,to)=>store.enqueueState(async()=>{
     const prefixes=['html.draft.','html.state.'];
-    if (!prefixes.some(prefix=>prefix+from in state || prefix+to in state)) return;
-    const move=(record:RecordFields)=>{
-      for (const prefix of prefixes) {
-        if (prefix+from in record) record[prefix+to]=record[prefix+from];
-        else delete record[prefix+to];
-        delete record[prefix+from];
-      }
-      return record;
-    };
+    if (!prefixes.some(prefix=>prefix+from in state || prefix+to in state)) {
+      const latest = await store.loadInternal<RecordFields>(STATE,{});
+      if (object(latest) && !prefixes.some(prefix=>prefix+from in latest || prefix+to in latest)) return;
+    }
+    let moved:RecordFields;
     await store.updateInternal(STATE,latest=>{
       if (!object(latest)) throw Error('저장된 설정의 형식을 확인하세요.');
-      return move(latest);
+      for (const prefix of prefixes) {
+        const source=prefix+from, target=prefix+to;
+        if (prefix==='html.draft.' && latest[target]!=null) {
+          if (latest[source]!=null) throw Error('같은 이름의 초안이 있어요. 두 초안을 확인하세요.');
+        } else if (source in latest) latest[target]=latest[source];
+        else delete latest[target];
+        delete latest[source];
+      }
+      return moved=latest;
     });
-    move(state);
+    for (const prefix of prefixes) {
+      delete state[prefix+from];
+      if (prefix+to in moved!) state[prefix+to]=moved![prefix+to];
+      else delete state[prefix+to];
+    }
   }));
   if (app.workspace) plugin.registerEvent(app.workspace.on('quit',tasks=>{ tasks.add(()=>html.flush()); tasks.add(()=>drafts.flush()); }));
   const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
@@ -378,9 +389,11 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     try {
       const load = () => store.loadInternal(path, {});
       const saved: unknown = await startupRead(load, load, main);
-      return object(saved) ? saved : {};
+      if (!object(saved)) throw Error('저장 형식 오류');
+      return saved;
     } catch (error) {
       console.warn('MI Planner could not read local state.', { path, error });
+      if (path===STATE) historyNotice?.('설정을 읽지 못했어요. state.json과 권한을 확인하세요.');
       return {};
     }
   }
@@ -496,7 +509,33 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }));
   plugin.registerEvent(app.metadataCache.on('changed', (file, content, cache) => {
     if (!indexable(file.path)) return;
-    const existing = pendingMetadata.delete(file.path);
+    const {path} = file;
+    const current = app.vault.getFileByPath(path);
+    if (file.stat?.size !== undefined && current !== file) return;
+    verifying.delete(file);
+    const existing = pendingMetadata.delete(path);
+    // A delayed event can name an older revision of this very same TFile.
+    // Resolve competing headers from disk, without blocking unrelated metadata events.
+    if (file.stat?.size !== undefined && (!cache.frontmatter || /^\uFEFF?---[ \t]*\r?\n/.test(content))) {
+      const live = app.metadataCache.getFileCache(file);
+      if (live && !isDeepStrictEqual(live.frontmatter,cache.frontmatter)) {
+        const token = Symbol();
+        verifying.set(file,token);
+        const valid = () => !disposed && verifying.get(file)===token && file.path===path && app.vault.getFileByPath(path)===file;
+        void store.read(path).then(text=>{
+          if (!valid() || text===null) return;
+          seenContent.delete(path);
+          indexText(file,text);
+          scheduleSnapshot();
+          notify(path);
+        },()=>{
+          if (!valid()) return;
+          problems.set(path,'파일을 읽지 못했어요. 원문과 권한을 확인하세요.');
+          notify(path);
+        });
+        return;
+      }
+    }
     const stat = indexed.get(file.path)?.stat;
     if (existing && stat?.mtime === file.stat?.mtime && stat?.size === file.stat?.size &&
         isDeepStrictEqual(metadata.get(file.path), cache.frontmatter)) return;
@@ -645,7 +684,14 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     let text: string | null;
     try {
       const read = () => store.read(path);
-      text = await startupRead(read, read, main);
+      for (let attempt=0;;attempt++) {
+        const mtime=file.stat?.mtime, size=file.stat?.size;
+        text = await startupRead(read, read, main);
+        if (disposed || !pendingMetadata.has(path) || file.path !== path) return;
+        if (size !== undefined && app.vault.getFileByPath(path) !== file) return;
+        if (mtime===file.stat?.mtime && size===file.stat?.size) break;
+        if (attempt) throw Error('File changed during startup');
+      }
     } catch (error) {
       if (disposed || !pendingMetadata.has(path) || file.path !== path) return;
       const entry = savedFiles?.[path];
@@ -676,8 +722,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     if (!disposed) migrateBackups(app.vault,()=>disposed);
   });
 
-  // NativeHost wraps Data with a spread but retains the original issue map.
+  // Staged promotions clone the issue map but share the workspace journal map.
   workspaceYaml.set(issues, yaml);
+  workspaceYaml.set(journals, yaml);
   await store.recoverInterrupted().catch(error => console.error('MI Planner could not check the last save.', error));
   const pendingCopies = new Set<string>();
   return {
@@ -842,6 +889,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         });
       } else await store.updateInternal(STATE, latest => {
         if (!object(latest)) throw new Error('저장된 설정의 형식을 확인하세요.');
+        if (key.startsWith('html.draft.') && !isDeepStrictEqual(latest[key] ?? null,state[key] ?? null)) {
+          throw new Conflict(STATE,null,null);
+        }
         if (key === 'structureBoards' && !isDeepStrictEqual(latest.structureBoards, savedBoardState)) {
           throw new Error('다른 창에서 보드 보기 설정을 바꿨어요. 현재 보기는 유지됩니다. 재실행 후 저장된 설정을 확인하세요.');
         }
@@ -921,20 +971,20 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
 export { readIssueHeader, workspaceParser } from './document';
 
 export function searchIndex(data: Data, query: string, limit = 50): Array<Issue | Note | Plan> {
-  const text = query.trim().toLowerCase();
+  const text = query.trim().toLowerCase().normalize('NFC');
   if (!text || limit <= 0) return [];
   const results: Array<Issue | Note | Plan> = [];
   for (const records of [data.issues.values(), data.notes.values(), data.plans.values()]) {
     for (const record of records) {
       const title = 'title' in record ? record.title : `${record.productName} ${record.plan}`;
-      if (!`${record.id} ${title}`.toLowerCase().includes(text)) continue;
+      if (!`${record.id} ${title}`.toLowerCase().normalize('NFC').includes(text)) continue;
       results.push(record);
       if (results.length >= limit) return results;
     }
   }
   for (const [path,id] of data.tree?.duplicates ?? []) {
     const title = data.duplicateTitle?.(path) || titleOf(path);
-    if (!`${id} ${title} ${path}`.toLowerCase().includes(text)) continue;
+    if (!`${id} ${title} ${path}`.toLowerCase().normalize('NFC').includes(text)) continue;
     results.push({id:path,path,title,order:0,step:'',issue:''});
     if (results.length >= limit) break;
   }

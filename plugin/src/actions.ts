@@ -4,6 +4,7 @@ import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueFro
   isStringArray, normalizeLabels } from './core/model';
 import { splitDocument as parseDocument, type Yaml } from './data/document';
 import { readIssueHeader, workspaceParser } from './data/document';
+import { taskTitle } from './core/markdown/lines';
 import { isDateKey } from './core/dates';
 import { Conflict } from './data/conflict';
 import { sha256 } from './core/hash';
@@ -172,11 +173,17 @@ async function journals(data: Data, ...dates: string[]): Promise<Map<string, Jou
   return new Map(entries.map(entry => [entry.path, entry]));
 }
 
-function journalWrites(entries: Iterable<JournalEdit>): Write[] {
+function journalWrites(data:Data, entries: Iterable<JournalEdit>): Write[] {
   const writes: Write[] = [];
   for (const { path, date, before, doc } of entries) {
     const after = joinDocument(doc);
-    if (after !== (before ?? newJournal(date))) writes.push(textWrite(path, before, after));
+    if (after === (before ?? newJournal(date))) continue;
+    if (before && /^\uFEFF?---[ \t]*\r?\n/.test(before)) {
+      const {prefix,fields} = parseDocument(before,workspaceParser(data));
+      if (!prefix || (fields.mi_type != null && fields.mi_type !== 'journal') ||
+          (fields.mi_id != null && fields.mi_id !== 'jr/'+date)) throw new Conflict(path,null,before);
+    }
+    writes.push(textWrite(path, before, after));
   }
   return writes;
 }
@@ -190,11 +197,42 @@ function checkMetadata(fields: RecordFields, change: Partial<Issue>): void {
   }
 }
 
+function titleAliases(title:string, previous:unknown, aliases:unknown) {
+  const rest = Array.isArray(aliases) ? aliases : [];
+  return [title,...(rest[0] === previous || rest[0] === title ? rest.slice(1) : rest)];
+}
+
+// An index entry names a document, not whatever now occupies its old path.
+function checkedIssue(data:Data, issue:Issue, bytes:string|null, change?:Partial<Issue>) {
+  const fields = bytes === null ? {} : readIssueHeader(data,bytes);
+  const conflict = () => new Conflict(issue.path,null,bytes);
+  if (fields.mi_type !== 'issue' || fields.mi_id !== issue.id || data.issues.get(issue.id)?.path !== issue.path) throw conflict();
+  if (!change) return fields;
+  const keys = new Set(Object.keys(change));
+  if (keys.has('planned')) keys.add('title');
+  if (keys.has('title') || keys.has('status') || keys.has('mark')) {
+    keys.add('status');
+    keys.add('mark');
+  }
+  const current:RecordFields = {...fields,...issueMetadata(fields),priority:fields.priority ?? 'normal',
+    title:typeof fields.title === 'string' ? taskTitle(fields.title) : undefined,
+    order:fields.mi_order ?? 0, parent:parentId(String(fields.parent ?? ''))};
+  for (const key of keys) {
+    if (key === 'fields') {
+      for (const name of Object.keys(customFields(change.fields))) {
+        if (!isDeepStrictEqual(fields[name],issue.fields[name])) throw conflict();
+      }
+    } else if (!isDeepStrictEqual(current[key] ?? '',issue[key as keyof Issue] ?? '')) throw conflict();
+  }
+  return fields;
+}
+
 type IssueSource = {path:string; text:string; restoreAliases?:unknown};
 type ChooseValue = (mine: unknown, outside: unknown) => Promise<boolean>;
 
 // Keep the displayed baseline even if the index advances while the input has focus.
 export class IssueEdit {
+  private readonly savedValues = new Map<string, unknown>();
   private lastTitle?: string;
   private aliases?: unknown;
   private writtenAliases?: unknown;
@@ -216,14 +254,15 @@ export class IssueEdit {
     const {path,text,fields} = await this.read();
     const values = change.fields ?? change;
     for (const [key,mine] of Object.entries(values)) {
-      const before = change.fields ? this.start.fields[key] : key === 'title' ? this.lastTitle ?? this.start.title :
+      const before = this.savedValues.has(key) ? this.savedValues.get(key) : change.fields ? this.start.fields[key] :
         this.start[key as keyof Issue];
       const outside = key === 'labels' ? issueMetadata(fields).labels : fields[key] ??
         (key === 'priority' ? 'normal' : change.fields ? undefined : '');
-      if (!isDeepStrictEqual(before,outside) && !await choose(mine,outside)) return false;
+      if (!isDeepStrictEqual(before,outside) && !isDeepStrictEqual(mine,outside) && !await choose(mine,outside)) return false;
     }
     if (this.cancelled) return false;
     await this.ctx.patchIssue(this.start.id,change,{path,text});
+    for (const [key,value] of Object.entries(values)) this.savedValues.set(key,change.fields ? value ?? undefined : value);
     if (change.title !== undefined) {
       if (this.lastTitle === undefined) this.aliases = fields.aliases;
       if (change.title !== fields.title) {
@@ -232,7 +271,7 @@ export class IssueEdit {
         else this.titleSaves = undefined;
       }
       this.lastTitle = change.title;
-      this.writtenAliases = [change.title,...(Array.isArray(fields.aliases) ? fields.aliases.slice(1) : [])];
+      this.writtenAliases = titleAliases(change.title,fields.title,fields.aliases);
     }
     return true;
   }
@@ -258,11 +297,11 @@ async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<
   // Bind the write to the exact Markdown whose ID and title the editor checked.
   const bytes = source?.text ?? await data.read(prev.path);
   if (bytes === null) throw new Error('이슈 파일이 없어요. 목록을 다시 여세요.');
+  const header = checkedIssue(data,prev,bytes,source ? undefined : change);
   const fields = issueFields(prev, next, change);
   if ('title' in fields) {
-    const aliases = source ? readIssueHeader(data,bytes).aliases : prev.fields.aliases ?? readIssueHeader(data, bytes).aliases;
     fields.aliases = source && 'restoreAliases' in source ? source.restoreAliases :
-      [next.title, ...(Array.isArray(aliases) ? aliases.slice(1) : [])];
+      titleAliases(next.title,header.title,header.aliases);
   }
   return { path: prev.path, fields, expected: sha256(bytes) };
 }
@@ -304,10 +343,9 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
   if (change.assignee !== undefined || change.labels !== undefined) {
     const text = source?.text ?? await data.read(prev.path);
     if (text === null) throw new Error('이슈 파일이 없어요. 목록을 다시 여세요.');
+    checkMetadata(readIssueHeader(data,text),change);
+    if (!source) checkedIssue(data,prev,text,change);
     source ??= { path: prev.path, text };
-    const fields = readIssueHeader(data, text);
-    if (fields.mi_id !== id || fields.mi_type !== 'issue') throw new Conflict(prev.path, text, null);
-    checkMetadata(fields, change);
   }
   const next = patch(prev, change);
   if (Object.keys(issueFields(prev, next, change)).length === 1) return;
@@ -317,7 +355,7 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
     const entries = await journals(data, prev.planned, next.planned);
     for (const entry of entries.values()) rewriteLinks(entry.doc, next, prev.title);
     if (planChanged) await movePlanned(data, entries, prev, next, writes);
-    writes.push(...journalWrites(entries.values()));
+    writes.push(...journalWrites(data,entries.values()));
   }
   const listAction = origin !== 'list' ? undefined : change.status === 'done' ? '할 일 완료' :
     change.status !== undefined ? (prev.status === 'done' ? '할 일 완료 해제' : '할 일 상태 변경') :
@@ -419,7 +457,7 @@ export async function changeIssues(ctx: Context, targets: readonly Target[], cha
           if (issue) rewriteLinks(doc, issue);
         }
       }
-      writes.push(...journalWrites(entries.values()));
+      writes.push(...journalWrites(data,entries.values()));
     }
     if (rank && 'text' in rank && rank.text !== rank.expected) {
       writes.push({ path: rank.path, text: rank.text, expected: rank.expected });
@@ -478,7 +516,7 @@ export async function promote(ctx: Context, path: string, index: number): Promis
       mark: fields.mark || (row.mark === '[*]' ? 'star' : ''),
     });
     entry.doc.lines[index].text = linkedText(row, issue);
-    await ctx.data.commit(`${issue.id} 할 일로 만들기`, [...writes, ...journalWrites([entry])]);
+    await ctx.data.commit(`${issue.id} 할 일로 만들기`, [...writes, ...journalWrites(ctx.data,[entry])]);
   });
 }
 
@@ -545,7 +583,7 @@ export async function commitJournal(ctx: Context, path: string, before: string |
           if (fields.title || fields.status !== undefined || fields.mark !== undefined) otherTitles += rewriteLinks(entry.doc, next, prev.title);
         }
       }
-      writes.push(...journalWrites(entries.values()));
+      writes.push(...journalWrites(data,entries.values()));
     }
     await data.commit('일지 편집', writes, otherTitles ? {otherTitles} : typingGroup ? {typingGroup} : undefined);
   });
@@ -558,7 +596,7 @@ export async function issueWithJournal(ctx: Context, fields: Partial<Issue>) {
     const path = journalPath(issue.planned);
     const entry = journalEdit(path, await ctx.data.read(path));
     appendLines(entry.doc, [issueLine(issue, entry.doc.end)]);
-    writes.push(...journalWrites([entry]));
+    writes.push(...journalWrites(ctx.data,[entry]));
   }
   return prepared;
 }
@@ -643,12 +681,13 @@ function issueActions(ctx: Context, origin?: ActionOrigin): Pick<Context, 'creat
     patchIssue: (id, fields, source) => serial(ctx.data, () => writePatch(ctx, id, fields, source, origin)),
     trashIssue: id => serial(ctx.data, async () => {
       const issue = ctx.data.issues.get(id);
-      if (!issue) return;
+      if (!issue) throw Error('이슈를 찾을 수 없어요. 목록을 다시 여세요.');
       const bytes = await ctx.data.read(issue.path);
-      if (bytes === null) return;
+      if (bytes === null) throw new Conflict(issue.path,null,null);
+      checkedIssue(ctx.data,issue,bytes);
       const entries = await journals(ctx.data, issue.planned);
       for (const entry of entries.values()) rewriteLinks(entry.doc, issue, issue.title, true);
-      await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(entries.values())], origin === 'list' ? {listAction:'할 일 삭제'} : origin);
+      await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(ctx.data,entries.values())], origin === 'list' ? {listAction:'할 일 삭제'} : origin);
     }),
   };
 }

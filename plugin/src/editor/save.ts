@@ -43,25 +43,27 @@ export class EditorSave {
   outside: FileText = null;
 
   constructor(private readonly options: SaveOptions) {
-    this.before = options.draft ? options.draft.before : options.initial;
-    this.text = options.draft ? options.draft.text : options.initial;
-    if (options.draft) {
-      if (options.initial === this.text) {
-        this.before = options.initial;
-        this.setState('saved');
-      }
-      else this.conflict(options.initial);
-    }
+    const {draft,initial} = options;
+    this.text = draft?.text ?? initial;
+    this.before = draft && draft.text !== initial ? draft.before : initial;
+    if (draft && draft.text !== initial) this.conflict(initial);
+    else if (draft) this.setState('saved');
   }
 
   get dirty(): boolean { return this.text !== this.before; }
-  get draft(): FileText { return this.text; }
+  get draft(): FileText { return this.composing ?? this.text; }
 
   private setState(state: SaveStatus): void {
     this.state = state;
-    const text = this.composing ?? this.text;
-    this.options.recover(text !== this.before || state === 'conflict' ? { before: this.before, text: text! } : undefined,state);
+    this.protectDraft(this.composing !== undefined);
     if (!this.closed) this.options.status(state);
+  }
+
+  // Slow writes and unconfirmed edits need durable recovery until read-back or cancellation.
+  protectDraft(durable = true) {
+    const state = this.state, text = this.draft;
+    const draft = text !== this.before || state === 'conflict' ? { before: this.before, text: text! } : undefined;
+    this.options.recover(draft, draft && durable && state !== 'conflict' ? 'failed' : state);
   }
 
   private adopt(text: FileText): void {
@@ -199,12 +201,10 @@ export class EditorSave {
       const replay = checkpoint ? undefined : this.replay;
       const version = checkpoint?.version ?? this.version;
       this.setState('saving');
-      let committed = false;
       try {
         await this.options.commit(before, after, replay, checkpoint ? checkpoint.group : this.group);
-        committed = true;
-        this.before = after;
         const actual = await this.options.read();
+        this.before = after;
         if (actual !== after) {
           if (this.composing !== undefined || this.version !== version && this.text !== actual) {
             this.conflict(actual);
@@ -221,19 +221,11 @@ export class EditorSave {
         }
       } catch {
         // A rejected acknowledgement can arrive after the write. Reconcile bytes before retrying.
-        if (!committed) {
-          try {
-            const actual = await this.options.read();
-            if (actual === after) {
-              this.before = after;
-              continue;
-            }
-            if (actual !== before) {
-              this.conflict(actual);
-              return false;
-            }
-          } catch { /* Keep the original expectation and the recoverable draft. */ }
-        }
+        try {
+          const actual = await this.options.read();
+          if (actual === after) { this.before = after; continue; }
+          if (actual !== before) { this.conflict(actual); return false; }
+        } catch { /* Keep the original expectation and the recoverable draft. */ }
         this.setState('failed');
         return false;
       }
@@ -281,39 +273,25 @@ interface RecoveryEntry { draft?: Draft; claimed: boolean }
 const recovered = new WeakMap<object, Map<string, RecoveryEntry[]>>();
 
 export function recoverEditorDraft(scope: object, path: string) {
-  const registry = (scope as Partial<Data>).drafts;
+  const {drafts:registry,columnInput} = scope as Partial<EditorData>;
+  if (columnInput) return {draft:undefined,update:(draft?:Draft,state:SaveStatus='saved')=>columnInput(draft,state),retire() {}};
   if (registry) return registry.open(path);
-  let paths = recovered.get(scope);
-  if (!paths) {
-    paths = new Map();
-    recovered.set(scope, paths);
-  }
+  const paths = recovered.get(scope) ?? new Map<string,RecoveryEntry[]>();
+  recovered.set(scope, paths);
   const queue = paths.get(path) ?? [];
+  paths.set(path,queue);
   const prior = queue.pop();
   if (prior) prior.claimed = true;
-  const entry: RecoveryEntry = { draft: prior?.draft, claimed: false };
+  const entry = {draft:prior?.draft,claimed:false};
   let retired = false;
-  const updateQueue = () => {
-    const index = queue.indexOf(entry);
-    if (entry.draft && index < 0) {
-      queue.push(entry);
-      paths.set(path, queue);
-    } else if (!entry.draft && index >= 0) {
-      queue.splice(index, 1);
-    }
-  };
-  paths.set(path, queue);
-  return {
-    draft: prior?.draft,
-    update(draft?: Draft, _state?: SaveStatus): void {
-      entry.draft = draft;
-      if (retired && !entry.claimed) updateQueue();
-    },
-    retire(): void {
-      retired = true;
-      updateQueue();
-    },
-  };
+  function update(draft?: Draft, _state?: SaveStatus) {
+    entry.draft = draft;
+    if (!retired || entry.claimed) return;
+    const i = queue.indexOf(entry);
+    if (draft && i < 0) queue.push(entry);
+    if (!draft && i >= 0) queue.splice(i,1);
+  }
+  return {draft:entry.draft,update,retire() { retired = true; update(entry.draft); }};
 }
 
 export async function keepBoth(ctx: Context,path: string,mine: string,outside: FileText,

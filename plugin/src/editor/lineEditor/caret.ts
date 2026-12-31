@@ -1,3 +1,4 @@
+import { caretRange, caretRect, fieldBounds } from '../selection';
 import { followEditorNotice } from '../../ui/noticeLayout';
 
 // Native textarea selections have no DOM Range. Only multi-line cells need
@@ -10,7 +11,8 @@ function cellCaret(field: HTMLTextAreaElement, box: DOMRect, height: number): DO
     width:field.clientWidth+'px',boxSizing:'border-box',padding:style.padding,font:style.font,
     letterSpacing:style.letterSpacing,lineHeight:style.lineHeight,whiteSpace:style.whiteSpace,
     wordBreak:style.wordBreak,overflowWrap:style.overflowWrap});
-  const offset = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd;
+  const [start,end,direction] = fieldBounds(field);
+  const offset = direction === 'backward' ? start : end;
   const marker = doc.createElement('span');
   marker.textContent = '\u200b';
   copy.append(field.value.slice(0,offset),marker,field.value.slice(offset));
@@ -22,7 +24,7 @@ function cellCaret(field: HTMLTextAreaElement, box: DOMRect, height: number): DO
 
 // Measure after the browser has moved a native caret or the editor has replaced a row.
 // One pending frame per editor keeps key repeat independent of scroll animation.
-export function followCaret(root: HTMLElement, rect: (range: Range) => DOMRect, signal: AbortSignal) {
+export function followCaret(root: HTMLElement, signal: AbortSignal) {
   const doc = root.ownerDocument, win = doc.defaultView!;
   let frame = 0;
   function reveal() {
@@ -32,13 +34,10 @@ export function followCaret(root: HTMLElement, rect: (range: Range) => DOMRect, 
     let box: DOMRect;
     let line: Element;
     if (active === root) {
-      const selection = doc.getSelection();
-      if (!selection?.focusNode || !root.contains(selection.focusNode)) return;
-      const range = doc.createRange();
-      range.setStart(selection.focusNode,selection.focusOffset);
-      range.collapse(true);
-      box = rect(range);
-      const node = selection.focusNode;
+      const range = caretRange(root,true);
+      if (!range) return;
+      box = caretRect(range);
+      const node = range.startContainer;
       line = (node.nodeType === 1 ? node as Element : node.parentElement)?.closest('.le-t') ?? root;
       if (!box.height) box = line.getBoundingClientRect();
     } else {

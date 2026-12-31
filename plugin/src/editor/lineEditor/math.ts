@@ -2,7 +2,7 @@ import { finishRenderMath, loadMathJax, renderMath } from 'obsidian';
 import { mathBlocks, type MathRange } from '../../core/markdown/math';
 import { makeRow, rowSource, type DocumentModel } from '../../core/markdown/serialize';
 import { caret, editable, type EditorSelection } from '../keys';
-import { placeSelection, rowText } from '../selection';
+import { contentRange, placeSelection, rowText } from '../selection';
 import { richText } from './rows';
 import type { Context } from '../../contract';
 
@@ -154,13 +154,7 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
     if (!enabled()) return;
     const { start, end } = item.range;
     sync(caret(start));
-    let offset = 2;
-    if (!item.display) {
-      const prefix = doc.createRange();
-      prefix.selectNodeContents(item.source.closest('.le-t')!);
-      prefix.setEndBefore(item.source);
-      offset = prefix.toString().length + 1;
-    }
+    const offset = item.display ? 2 : contentRange(item.source.closest('.le-t')!,item.source).toString().length + 1;
     const selection = end > start ? caret(start + 1) : caret(start, offset);
     root.focus({ preventScroll: true });
     placeSelection(root, model().rows, selection);

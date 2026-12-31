@@ -1,3 +1,4 @@
+import { caretRange, collapseAt } from '../editor/selection';
 import { createIssuePage, listContext } from '../actions';
 import type { Context } from '../contract';
 import { addDays, isoWeek, isDateKey, todayInSeoul } from '../core/dates';
@@ -10,12 +11,15 @@ import { escapeValue } from '../core/markdown/sanitize';
 
 const DRAG_TYPE = 'application/x-mi-issue';
 
+export const journalReporter = (ctx: Context, signal: AbortSignal) =>
+  (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
+
 export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortSignal, redraw: () => void, flush?: () => Promise<void>): void {
   let drag = '';
   let fromList = false;
   let highlighted: HTMLElement | null = null;
   let busy = false;
-  const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
+  const report = journalReporter(ctx,signal);
   const highlight = (day: HTMLElement | null) => {
     highlighted?.classList.remove('drop-in');
     highlighted = day;
@@ -83,8 +87,8 @@ export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me
     const editor = doc.activeElement;
     if (!editor?.matches('.mi-note[data-note-id="'+CSS.escape(id)+'"] .le')) return;
     const line = editor.querySelectorAll('.le-t')[1];
-    const selection = doc.getSelection();
-    if (line && selection?.isCollapsed && !selection.focusNode?.textContent) selection.collapse(line,0);
+    const range = caretRange(editor);
+    if (line && range?.collapsed && !range.startContainer.textContent) collapseAt(line);
   }
   async function create(n:number) {
     const { monday } = isoWeek(date);

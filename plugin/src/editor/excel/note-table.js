@@ -1,4 +1,5 @@
 // MI_Planner f04aa8c web/js/note-table.js L1-931. Block lifecycle moves to excelEditor.ts.
+import { replaceField, selectField } from "../selection";
 import {
   TABLE_CONFIRM_CELLS, cellText, deleteTableColumns, deleteTableRows, insertTableColumns,
   insertTableRows, parseClipboardTable, parseNoteTable, setTableCell, setTableCellSource, sortTableRows,
@@ -168,7 +169,7 @@ export function mountTable(block, table, host) {
     if (!field) return;
     internal = true;
     field.focus({ preventScroll: true });
-    field.select();
+    selectField(field);
     internal = false;
   }
 
@@ -393,7 +394,7 @@ export function mountTable(block, table, host) {
     // Input and compositionend may arrive without keydown, after the DOM has changed.
     editBase = { source: writeNoteTable(table), saved: selection() };
     field.closest(".note-table-cellbox").dataset.editing = "1";
-    if (atEnd) field.setSelectionRange(field.value.length, field.value.length);
+    if (atEnd) selectField(field,field.value.length);
     announce("편집 중 · Enter 확정 · Esc 취소");
   }
 
@@ -423,7 +424,7 @@ export function mountTable(block, table, host) {
     if (row === 0) paintTools();
     save();
     endEdit();
-    field.select();
+    selectField(field);
     announce("편집을 취소했어요");
   }
 
@@ -674,7 +675,7 @@ export function mountTable(block, table, host) {
     const pos = position(field);
     if (!block.contains(event.relatedTarget)) announce("F2 또는 더블클릭으로 편집 · 방향키로 이동");
     if (pos[0] !== end[0] || pos[1] !== end[1] || start === end) setSelection(pos);
-    field.select();
+    selectField(field);
   });
   block.addEventListener("focusout", event => {
     if (!block.contains(event.relatedTarget) && !inMenu(event.relatedTarget)) { commitEdit(); dragging = false; }
@@ -775,7 +776,7 @@ export function mountTable(block, table, host) {
       cancelEdit();
     } else if (event.key === "Enter" && event.altKey) {
       event.preventDefault();
-      editField.setRangeText("\n", editField.selectionStart, editField.selectionEnd, "end");
+      replaceField(editField,"\n");
       editField.dispatchEvent(new Event("input", { bubbles: true }));
     } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();

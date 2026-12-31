@@ -1,4 +1,5 @@
 // MI_Planner f04aa8c web/js/note-excel.js L1-639. Local host, incremental rendering, navigation.
+import { replaceField, selectField } from "../selection";
 import {
   clearExcelRange, copyExcelRange, editDisplayedCell, encodeTable, EXCEL_RANGE_TYPE, fillExcelRange,
   pasteCopiedExcelRange, pasteExcelRange, pasteExcelTextRange, readExcelTable, replaceExcelTable, resizeExcelAxis, sortExcelRows,
@@ -347,17 +348,6 @@ export function mountNoteExcel(block, host) {
     if (started) block.append(guide);
   }
 
-  function saveCell(table, position, displayText, focus = true) {
-    const before = block._source;
-    const updated = editDisplayedCell(table, ...position, displayText);
-    const after = updated && encodeTable(updated, before.match(/\r\n?|\n/)[0]);
-    if (!after) {
-      toast("셀 값을 저장할 수 없어요. 표의 크기 한도를 확인해 주세요.", { error: true });
-      return;
-    }
-    if (before !== after) remember({ before, after, position, edited: updated }, focus);
-  }
-
   function edit(cell, replacement) {
     if (field || !block.hasAttribute("data-excel-visible")) return;
     const table = current();
@@ -374,6 +364,17 @@ export function mountNoteExcel(block, host) {
     input.title = "Enter 확정 · Esc 취소 · Alt+Enter 줄바꿈";
     input.value = sourceCell?.displayText ?? "";
     const initial = input.value;
+    let pending;
+    function preview() {
+      const edited = editDisplayedCell(table, ...position, input.value);
+      const after = edited && encodeTable(edited, previous.match(/\r\n?|\n/)[0]);
+      if (!after) {
+        input.value = pending?.value ?? initial;
+        return toast("표의 크기 한도를 넘었어요. 내용을 줄여 다시 입력하세요.", { error: true });
+      }
+      pending = input.value === initial ? undefined : { before: previous, after, position, edited, value: input.value };
+      host.preview?.(pending?.after);
+    }
 
     function finish(commit, focus, nextKey, reverse) {
       if (field !== input) return;
@@ -387,17 +388,13 @@ export function mountNoteExcel(block, host) {
         else select(cell);
       }
       input.remove();
-      if (!commit || initial === input.value) return;
-      const latest = current();
-      if (block._source !== previous || !latest) {
-        toast("표가 바뀌었거나 같은 ID의 표가 있어 셀을 저장하지 못했어요.", { error: true });
-        return;
-      }
-      // The input edits the display string. A replacement has no confirmed Excel raw value.
-      saveCell(latest, position, input.value, false);
+      if (!pending) return;
+      if (commit && block._source === previous && current()) remember(pending, false);
+      else if (commit) return toast("표가 바뀌어 저장하지 못했어요. 초안을 확인하세요.", { error: true });
+      host.preview?.();
     }
 
-    input.addEventListener("input", event => event.stopPropagation());
+    input.addEventListener("input", event => { event.stopPropagation(); preview(); });
     input.addEventListener("paste", event => event.stopPropagation());
     input.addEventListener("blur", () => finish(true, false));
     input.addEventListener("keydown", event => {
@@ -408,7 +405,7 @@ export function mountNoteExcel(block, host) {
         finish(false, true);
       } else if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
-        if (event.altKey) input.setRangeText("\n", input.selectionStart, input.selectionEnd, "end");
+        if (event.altKey) { replaceField(input,"\n"); preview(); }
         else {
           finish(true, true, event.key, event.shiftKey);
           if (event.key === "Tab") move(event.key, event.shiftKey);
@@ -418,8 +415,8 @@ export function mountNoteExcel(block, host) {
     field = input;
     cell.append(input);
     input.focus({ preventScroll: true });
-    input.select();
-    if (replacement !== undefined) input.setRangeText(replacement, 0, input.value.length, "end");
+    selectField(input);
+    if (replacement !== undefined) { replaceField(input,replacement); preview(); }
   }
 
   function move(key, reverse) {

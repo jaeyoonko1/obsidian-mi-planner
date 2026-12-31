@@ -1,3 +1,4 @@
+import { keyboard, restoreFocus as focusVisible, guardFieldHistory } from '../contract';
 import { bindFilterEscape } from './filterEscape';
 import type { Context } from '../contract';
 import { bindDateInputs } from './panelPopover';
@@ -306,7 +307,7 @@ export function mountFilters(
       return `<label><input type="checkbox" data-if-value value="${esc(value)}" aria-label="${esc(accessible)}"${selected.includes(value) ? ' checked' : ''}><span>${esc(label)}${hint}</span></label>`;
     }).join('') : '<p>일치하는 값이 없어요.</p>';
     if (focused !== undefined) {
-      ([...values.querySelectorAll<HTMLInputElement>('input')].find(input => input.value === focused) ?? valueSearch).focus({ preventScroll: true });
+      focusVisible([...values.querySelectorAll<HTMLInputElement>('input')].find(input => input.value === focused) ?? valueSearch);
     }
   }
 
@@ -483,7 +484,7 @@ export function mountFilters(
   function closeLibrary(onCloseFocus = dialogTrigger) {
     if (!saving) {
       dialog.close();
-      onCloseFocus?.focus({ preventScroll: true });
+      focusVisible(onCloseFocus);
     }
   }
 
@@ -610,8 +611,9 @@ export function mountFilters(
     basic[field] = checkbox.checked ? [...selected, checkbox.value] : selected.filter(value => value !== checkbox.value);
     applyBasic();
   }, { signal });
+  guardFieldHistory(el,signal);
   el.addEventListener('keydown', event => {
-    if (event.isComposing || event.keyCode === 229 || composing) {
+    if (keyboard(event,el)==='nothing' || composing) {
       if (event.key === 'Enter' && event.target === name) event.preventDefault();
       event.stopPropagation();
       return;

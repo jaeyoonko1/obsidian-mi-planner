@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import { basename, isAbsolute, relative, sep } from 'node:path';
 import type { App, FileSystemAdapter } from 'obsidian';
 import type { TreeDrop } from '../contract';
-import { inNoteTree, notesRoot } from '../core/noteTree';
+import { inNoteTree, notesRoot, treePath } from '../core/noteTree';
 import { moveEntry } from './folderNotes';
 import type { Store } from './store';
 
@@ -52,6 +52,8 @@ export function fileDrop(app:App, store:Store, disk:Disk=fs):TreeDrop {
     }
     let expected = '';
     let undoOrder: (()=>Promise<void>) | undefined;
+    let savedOrder: string | undefined;
+    let created: {path:string; check:()=>void} | undefined;
     function version(path:string) {
       const file = vault.getFileByPath(path);
       if (!file) throw Error(changed);
@@ -67,12 +69,50 @@ export function fileDrop(app:App, store:Store, disk:Disk=fs):TreeDrop {
       check();
       return bytes;
     }
+    async function checkOrder() {
+      if (savedOrder !== undefined && await store.read(treePath) !== savedOrder)
+        throw Error('트리 순서가 바뀌었어요. 최근 변경부터 되돌리세요.');
+    }
+    async function removeCopy(path:string) {
+      await store.enqueue(async()=>{
+        const file = vault.getFileByPath(path);
+        if (!file || !created) throw Error(changed);
+        await verified(path);
+        await checkOrder();
+        created.check();
+        try {
+          await vault.trash(file,false);
+          if (vault.getFileByPath(path)) throw Error(changed);
+        } catch (cause) {
+          throw Object.assign(Error('볼트 파일을 휴지통으로 보내지 못했어요. 파일과 권한을 확인하세요.'),{cause});
+        }
+      });
+    }
     const path = await moveEntry(ctx,from,target,zone,{
       exists:p=>vault.adapter.exists(p),
-      apply:(moves,writes)=>{
+      apply:async (moves,writes)=>{
         const attachment = rename && from.startsWith('MI/첨부/') && moves.find(move=>move.from===from);
         if (attachment) attachment.importAttachment = true;
-        return store.treeCommit(moves,writes,undo=>{undoOrder=undo});
+        try {
+          await store.treeCommit(moves,async()=>{
+            const changes = await writes();
+            const order = changes.find(write=>write.path===treePath);
+            if (order && 'text' in order) savedOrder = order.text;
+            return changes;
+          },undo=>{undoOrder=undo});
+        } catch (cause) {
+          // Binary creation runs outside the store's Markdown rollback.
+          if (created) {
+            savedOrder = undefined;
+            try {
+              await removeCopy(created.path);
+              for (const move of moves) if (move.create) await ctx.data.tree!.prune(move.create);
+            } catch (cleanup) {
+              throw Object.assign(Error('복사를 되돌리지 못했어요. 원본과 볼트 파일을 확인하세요.'),{cause,cleanup});
+            }
+          }
+          throw cause;
+        }
       },
       create:rename ? undefined : async dest=>{
         const bytes = await disk.readFile(original);
@@ -81,7 +121,10 @@ export function fileDrop(app:App, store:Store, disk:Disk=fs):TreeDrop {
         if (await vault.adapter.exists(dest)) throw Error('같은 이름이 생겼어요. 다시 넣으세요.');
         const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
           ? bytes.buffer as ArrayBuffer : Uint8Array.from(bytes).buffer;
-        await vault.createBinary(dest,buffer);
+        const file = await vault.createBinary(dest,buffer);
+        const versionAtCreation = version(dest);
+        if (versionAtCreation.file !== file) throw Error(changed);
+        created = {path:dest,check:versionAtCreation.check};
         await verified(dest);
       },
     });
@@ -94,6 +137,7 @@ export function fileDrop(app:App, store:Store, disk:Disk=fs):TreeDrop {
       try {
         const before = await disk.lstat(original);
         if (!ctx.trashItem || !before.isFile() || !(before.mode & 0o222) || real.startsWith('\\\\') ||
+            stat.ino !== before.ino || stat.mtimeMs !== before.mtimeMs || stat.size !== before.size ||
             await disk.realpath(original) !== real ||
             await fingerprint(await disk.readFile(original)) !== expected) throw Error(changed);
         await verified(path);
@@ -111,6 +155,7 @@ export function fileDrop(app:App, store:Store, disk:Disk=fs):TreeDrop {
     return {path,warning:!copy && !moved ? retained : undefined,undo:async()=>{
       await ctx.office?.flush(path);
       check?.();
+      await checkOrder();
       if (moved) {
         const bytes = await verified(path);
         try {
@@ -120,18 +165,7 @@ export function fileDrop(app:App, store:Store, disk:Disk=fs):TreeDrop {
           throw Error('원본을 복원하지 못했어요. 같은 이름의 파일과 쓰기 권한을 확인하세요. 볼트 파일은 그대로 있어요.');
         }
       }
-      await store.enqueue(async()=>{
-        const file = vault.getFileByPath(path);
-        if (!file) throw Error(changed);
-        await verified(path);
-        check?.();
-        try {
-          await vault.trash(file,false);
-          if (vault.getFileByPath(path)) throw Error(changed);
-        } catch (cause) {
-          throw Object.assign(Error('볼트 파일을 휴지통으로 보내지 못했어요. 파일과 권한을 확인하세요.'),{cause});
-        }
-      });
+      await removeCopy(path);
       await undoOrder?.();
     }};
   };

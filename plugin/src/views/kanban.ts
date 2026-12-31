@@ -1,7 +1,8 @@
 import { issueDueDays } from '../core/today';
 import { emptyAction } from '../ui/empty';
-import type { Context, Issue, Render } from '../contract';
-import { changeIssues } from '../actions';
+import { listHistory } from '../ui/undoToast';
+import { keyboard, restoreFocus, type Context, type Issue, type Render } from '../contract';
+import { changeIssues, listContext } from '../actions';
 import { cardDragStarted, moveRank, parseKanban, rankedIds, serializeKanban, targetStatus, type BoardFile, type Column, type Lane } from '../core/kanban';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { parseQuery, runQuery, type Expr, type Query, type Row, type Snapshot, type Status } from '../core/query';
@@ -11,7 +12,7 @@ import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilter
 import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { showDialog } from './structure/dialogs';
 import { bindIssueMenu, tomorrowKey } from './issueMenu';
-import { escapeHTML as esc, eventTarget, icon, icons, markHTML, typing, viewRoot } from './today';
+import { escapeHTML as esc, eventTarget, icon, icons, markHTML, viewRoot } from './today';
 
 import { gridEntry } from './gridEntry';
 
@@ -168,12 +169,14 @@ type Move = {
   anchor: Issue | null; side: 'before' | 'after'; keyboard: boolean; rank: string[];
 };
 
-export const renderKanban: Render = (host, ctx, ref) => {
+export const renderKanban: Render = (host, owner, ref) => {
+  const ctx = listContext(owner);
   const root = viewRoot(host);
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
   const controller = new AbortController();
   const { signal } = controller;
+  const history = listHistory(root.closest<HTMLElement>('.mi-root') ?? root,ctx,signal);
   const parsed = readQueryRef(ref);
   let query: Query = parsed.ok ? parsed.value : { where: null, order: [] };
   let invalidRef = !parsed.ok;
@@ -246,6 +249,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
   }
   function detail(id: string) { ctx.select({ issue: id }); ctx.open('inspector', id); }
   function afterSave(id: string, created: boolean) {
+    history();
     if (created) createdId = id;
     announcement = '';
     savedId = id;
@@ -269,6 +273,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
       ...(select && { step: select.value }),
     });
     const inline = bindInline(el, ctx, {
+      draftId: () => JSON.stringify([column.id,mode,key]),
       defaults,
       create: async values => {
         if (select && !steps.some(step => step.id === select.value && step.product === key))
@@ -313,7 +318,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     icons(list);
     if (focused) {
       const handle = findCard(cell, focused)?.querySelector<HTMLElement>('[data-kb-grip]');
-      (handle ?? grid).focus({ preventScroll: true });
+      restoreFocus(handle ?? grid);
     }
   }
   const resize = new ResizeObserver(entries => {
@@ -340,7 +345,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     return el;
   }
   function focus(cell: Cell, index: number) {
-    reveal(cell, index)?.querySelector<HTMLElement>('[data-kb-grip]')?.focus({ preventScroll: true });
+    restoreFocus(reveal(cell, index)?.querySelector<HTMLElement>('[data-kb-grip]'));
   }
   grid.addEventListener('focusin', event => {
     const id = eventTarget(event, '[data-kb-card]')?.dataset.kbCard;
@@ -484,7 +489,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
       const id = focusId || focused;
       const cell = [...cells.values()].find(c => c.rows.some(r => r.issue.id === id));
       if (cell) focus(cell, cell.rows.findIndex(r => r.issue.id === id));
-      else if (focusId) (live.querySelector('button') ?? settings).focus();
+      else if (focusId) restoreFocus(live.querySelector('button') ?? settings);
       focusId = '';
     }
     enterBoard();
@@ -522,6 +527,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     settings.disabled = lane.disabled = true;
     try {
       await ctx.data.commit('칸반 설정', [write]);
+      history(path,'칸반 설정');
       announcement = '';
     } finally {
       saving = false;
@@ -628,6 +634,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
       const extra = sorted ? [] : [writeBoard(m.base, { ...m.base.value, rank: nextRank })];
       if (status === m.issue.status) await ctx.data.commit('칸반 순서', extra);
       else await changeIssues(ctx, [{ id: m.issue.id, path: m.issue.path, text: original }], { status }, extra);
+      history(sorted ? m.issue.path : path, m.issue.id + ' 카드 이동');
       announcement = `${label} 이동했어요.`;
       savedId = m.issue.id;
       const visible = runQuery([{ ...m.source.rows[index], issue: { ...m.issue, status } }], withQuick(query, active),
@@ -738,7 +745,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     }
   }, { signal, capture: true });
   win.addEventListener('keydown', event => {
-    if (!press || event.key !== 'Escape' || composing || event.isComposing || event.keyCode === 229) return;
+    if (!press || event.key !== 'Escape' || composing || keyboard(event,root)!=='list') return;
     event.preventDefault();
     event.stopPropagation();
     stopPointer();
@@ -756,7 +763,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     if (pending) queueMicrotask(draw);
   }, { signal });
   root.addEventListener('keydown', event => {
-    if (composing || typing(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (composing || keyboard(event,root)!=='list' || event.ctrlKey || event.metaKey || event.altKey) return;
     const key = event.key;
     if (!move && tomorrowKey(event,ctx,root,eventTarget(event,'[data-kb-card]')?.dataset.kbCard)) return;
     const arrow = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(key);

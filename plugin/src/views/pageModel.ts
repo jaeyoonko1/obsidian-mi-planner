@@ -14,11 +14,13 @@ export function pageFamily(nodes: Map<string, TreeNode>, path: string) {
   const descendants: TreeNode[] = [...node.children];
   for (const child of descendants) descendants.push(...child.children);
   const linked = [node, ...descendants].some(item => item.note?.issue);
+  const notes = new Map<string,string>();
+  for (const item of [node, ...descendants]) if (item.note) notes.set(item.note.path,item.note.id);
   const blocked = systemRoot(path) ? '시스템 트리는 지울 수 없어요.' :
     root && node.file !== path && parent.children.every(child => child === node || child.file === child.path) ? '최상위 트리를 하나 이상 남기세요.' : '';
   return { node, parent, root, prev: parent.children[at - 1], next: parent.children[at + 1],
     outdent: !root && (node.file === path || dirname(parent.path) !== notesRoot), count: descendants.length,
-    files: [node,...descendants].flatMap(child => child.file ? [child.file] : []), blocked, linked };
+    files: [node,...descendants].flatMap(child => child.file ? [child.file] : []), notes, blocked, linked };
 }
 
 export function pageName(value: string) {

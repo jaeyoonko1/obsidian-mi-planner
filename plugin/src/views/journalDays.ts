@@ -1,3 +1,4 @@
+import { collapseAt, focusedRow } from '../editor/selection';
 import type { Context, Issue } from '../contract';
 import { addDays, isDateKey, isoWeek } from '../core/dates';
 import { journalPath } from '../core/journal/link';
@@ -319,7 +320,7 @@ export function mountJournalDays(options: {
     const first = preferBlank && last && !last.textContent && !last.parentElement?.querySelector('.tchip') ? last : lines[0];
     if (!first) return root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
     root.focus({ preventScroll: true });
-    doc.getSelection()?.collapse(first, 0);
+    collapseAt(first);
   }
 
   async function focusBlank(date: string, last: boolean) {
@@ -349,10 +350,9 @@ export function mountJournalDays(options: {
       .find(line => !line.textContent);
     if (blank) {
       blank.closest<HTMLElement>('.le')!.focus({ preventScroll: true });
-      doc.getSelection()?.collapse(blank, 0);
+      collapseAt(blank);
     } else focusEnd(day.section);
-    const anchor = doc.getSelection()?.anchorNode;
-    if (anchor && day.editor.contains(anchor)) (anchor instanceof Element ? anchor : anchor.parentElement)?.closest('.le-l')?.scrollIntoView({ block: 'nearest' });
+    focusedRow(day.editor)?.scrollIntoView({block:'nearest'});
   }
 
   return { show, flush, refresh, focusFirst, focusBlank };

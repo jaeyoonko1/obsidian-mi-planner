@@ -14,8 +14,8 @@ import type { JournalList, JournalMonth, JournalMonthOptions } from './journalCo
 import { journalPlace, journalTitle, mountJournalDays, shiftJournal } from './journalDays';
 import { mountJournalList } from './journalList';
 import { mountMonth } from './month';
-import { eventTarget, icon, icons, notifyError, typing, viewRoot } from './today';
-import { bindCalendarDrop, collectWeek } from './week';
+import { eventTarget, icon, icons, typing, viewRoot } from './today';
+import { bindCalendarDrop, collectWeek, journalReporter } from './week';
 
 export const renderJournal: Render = (host, ctx, ref) => {
   const view = viewRoot(host);
@@ -24,7 +24,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
   const win = doc.defaultView!;
   const controller = new AbortController();
   const { signal } = controller;
-  const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
+  const report = journalReporter(ctx,signal);
   let today = ctx.today;
   let place = journalPlace(ref, today);
   view.classList.add('mi-jr');

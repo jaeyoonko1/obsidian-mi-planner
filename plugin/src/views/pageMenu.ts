@@ -206,7 +206,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
         const fresh = pageFamily(await pageNodes(ctx), path);
         if (fresh.blocked) throw Error(fresh.blocked);
         if (fresh.count !== family!.count || fresh.linked !== family!.linked || fresh.node.note?.id !== note?.id) throw Error('페이지가 바뀌었어요. 트리에서 다시 확인하세요.');
-        if (await trashEntry(ctx, path, family!.files)) offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
+        if (await trashEntry(ctx, path, family!.files, family!.notes)) offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
         else ctx.notify('휴지통으로 옮겼어요. 복구하려면 휴지통에서 꺼내세요.');
       }, '휴지통으로 이동') });
     if ('key' in event) {

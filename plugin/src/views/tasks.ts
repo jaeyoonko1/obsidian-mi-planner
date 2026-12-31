@@ -5,12 +5,13 @@ import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
 import { listContext } from '../actions';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
-import type { Issue, Render } from '../contract';
+import { listHistory } from '../ui/undoToast';
+import { keyboard, restoreFocus, type Issue, type Render } from '../contract';
 import { dDay } from '../core/dates';
 import { counts } from './statusbar';
 import { inScope, todaySummary, todayCounts } from '../core/today';
 import { splitDocument } from '../core/journal/link';
-import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
+import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, viewRoot } from './today';
 import { addRow, bindInline, newIssueFill } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { openLinkedNote } from './noteIssue';
@@ -37,6 +38,7 @@ export const renderTasks: Render = (host, owner) => {
   const root = view.closest<HTMLElement>('.mi-root') ?? view;
   const controller = new AbortController();
   const { signal } = controller;
+  listHistory(root,ctx,signal);
   const leaf = root.closest('.workspace-leaf') ?? root;
   const position = positions.get(leaf);
   let filter = position?.filter ?? ctx.data.state<Filter>('tasksFilter', 'open');
@@ -104,11 +106,13 @@ export const renderTasks: Render = (host, owner) => {
     const split = medium && !scrollTop && !query.value ? 60 : end;
     finishRows = undefined;
     box.classList.toggle('mi-long-list', medium);
+    const previous = box.querySelector<HTMLElement>(':focus');
     box.innerHTML = list.length ? spacer(first) + markup(first, split) + spacer(list.length - split) :
       query.value.trim() || filter!=='open'
         ? emptyAction('조건에 맞는 할 일이 없어요.','조건 해제','data-clear-tasks')
         : emptyAction('할 일이 없어요. 첫 할 일을 적어 보세요.','할 일 추가','data-start-task');
     decorate(box);
+    if (previous) restoreFocus(box);
     if (split < end) {
       const tail = box.lastElementChild as HTMLElement;
       const finish = () => {
@@ -151,12 +155,12 @@ export const renderTasks: Render = (host, owner) => {
     const all = [...ctx.data.issues.values()].filter(issue => inScope(issue,ctx.me,scope));
     const buckets = groups(ctx.today, all);
     const term = query.value.trim().toLocaleLowerCase('ko');
-    const focused = (view.ownerDocument.activeElement as HTMLElement | null)?.dataset.f;
+    const focused = seg.querySelector<HTMLElement>(':focus')?.dataset.f;
     const label = (!ctx.me || scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
     const totals = counts(ctx);
     view.querySelector('.vh .sub')!.textContent = all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
-    if (focused && Object.prototype.hasOwnProperty.call(FILTERS, focused)) seg.querySelector<HTMLElement>(`[data-f="${focused}"]`)?.focus();
+    if (focused) restoreFocus(seg.querySelector<HTMLElement>(`[data-f="${CSS.escape(focused)}"]`));
     list = (buckets[filter] ?? buckets.open).filter(issue => !term || [issue.title, issue.id, issue.requester, issue.step, names.get(issue.step) ?? ''].join(' ').toLocaleLowerCase('ko').includes(term)).sort(dueOrder);
     rendered = '';
     renderRows();
@@ -181,10 +185,11 @@ export const renderTasks: Render = (host, owner) => {
     },
   }, signal);
   view.addEventListener('keydown', event => {
+    // The add row on this same element has already handled the key, so keyboard() would say nothing.
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 ||
         !entry.contains(event.target as Node) || inline.busy()) return;
     entry.hidden = true;
-    box.focus({ preventScroll: true });
+    restoreFocus(box);
   }, { signal });
   view.addEventListener('mi-inline-idle', event => {
     if (box.querySelector('[data-inline-editor]')) return;
@@ -227,14 +232,14 @@ export const renderTasks: Render = (host, owner) => {
   view.addEventListener('mi-query-context', draw, { signal });
   query.addEventListener('input', () => { box.scrollTop = 0; draw(); }, { signal });
   query.addEventListener('keydown', event => {
-    if (!event.isComposing && event.keyCode !== 229 && event.key === 'ArrowDown') {
+    if (keyboard(event,query)==='editor' && event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
       box.focus();
     }
   }, { signal });
   root.addEventListener('keydown', event => {
-    if (typing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (keyboard(event,root)!=='list' || event.metaKey || event.ctrlKey || event.altKey) return;
     finishRows?.();
     if (event.code === 'KeyN' || event.key.toLowerCase() === 'n') {
       event.preventDefault();
@@ -249,19 +254,21 @@ export const renderTasks: Render = (host, owner) => {
       query.select();
       return;
     }
-    if (eventTarget(event, '[data-inline-add], [data-inline-field], [data-inline-editor]') ||
+    const edge = event.key === 'Home' || event.key === 'End';
+    if (edge ? !box.contains(event.target as Node) :
+        eventTarget(event, '[data-inline-add], [data-inline-field], [data-inline-editor]') ||
         eventTarget(event, 'button') && event.key === 'Enter') return;
     const index = list.findIndex(issue => issue.id === selected);
     const key = event.key.toLowerCase();
     const current = list[index];
     if (tomorrowKey(event,ctx,view,current?.id)) return;
-    if (['j', 'k', 'arrowdown', 'arrowup'].includes(key) && list.length) {
-      const next = Math.max(0, Math.min(list.length - 1, index + (key === 'j' || key === 'arrowdown' ? 1 : -1)));
+    if (list.length && (edge || ['j', 'k', 'arrowdown', 'arrowup'].includes(key))) {
+      const next = edge ? (key === 'home' ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, index + (key === 'j' || key === 'arrowdown' ? 1 : -1)));
       const height = rowHeight();
       const top = next * height;
       if (top < box.scrollTop) box.scrollTop = top;
       else if (top + height > box.scrollTop + box.clientHeight) box.scrollTop = top + height - box.clientHeight;
-      box.focus({ preventScroll: true });
+      restoreFocus(box);
       scrollTop = box.scrollTop;
       selected = list[next].id;
       const row = box.querySelector(`[data-iss="${CSS.escape(selected)}"]`);

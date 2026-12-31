@@ -52,7 +52,7 @@ async function fixture(t: TestContext, source: string) {
     metadataCache: { on() {}, getFileCache: () => null },
   } as unknown as App;
   const plugin = { registerEvent() {}, register: (cleanup: () => void) => t.after(cleanup) } as unknown as Plugin;
-  const data = await createWorkspaceData(app,plugin,{ stringify: JSON.stringify, parse: text => text.trimStart().startsWith('{') ? JSON.parse(text) :
+  const data = await createWorkspaceData(app,plugin,{ stringify: fields => Object.entries(fields).map(([key,value]) => key+': '+JSON.stringify(value)).join('\n')+'\n', parse: text => text.trimStart().startsWith('{') ? JSON.parse(text) :
     Object.fromEntries(text.trim().split(/\r?\n/).map(line => {
       const i = line.indexOf(': ');
       const value = line.slice(i+2);

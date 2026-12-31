@@ -1,3 +1,4 @@
+import { selectField } from './selection';
 type Start = {path: string; focus: (text: string) => boolean};
 const starts = new WeakMap<HTMLElement,Start>();
 const pendingStarts = new WeakSet<HTMLElement>();
@@ -76,7 +77,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     field.classList.add('mi-first-recovery');
     field.readOnly = true;
     field.focus();
-    field.select();
+    selectField(field);
     notify('본문을 열지 못했어요. 입력한 글을 복사하고 Esc로 닫은 뒤 다시 여세요.');
     field.addEventListener('keydown',event=>{
       if (!event.isComposing && event.keyCode !== 229 && event.key === 'Escape') finish();

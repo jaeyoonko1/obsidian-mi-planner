@@ -109,3 +109,17 @@ test('G5 · range excludes delimiters and body, duplicate points to mi_id', () =
   assert.equal(propertyLocation(input),'2~6행');
   assert.equal(propertyLocation(input,'mi_id'),'3행');
 });
+
+test('safe drafts · simultaneous windows cannot erase another window checkpoint',async()=>{
+  let saved:unknown=null;
+  const local={saveLocalStorage:(_key:string,value:unknown)=>{saved=structuredClone(value);},loadLocalStorage:()=>saved};
+  const store={read:async()=>null} as unknown as Store;
+  const create=()=>new Drafts(store,assert.fail,local);
+  const a=create(), b=create();
+  await Promise.all([a.load(),b.load()]);
+  a.open(path).update({before:'base',text:'first'},'pending');
+  b.open(path).update({before:'base',text:'second'},'pending');
+  const next=create();
+  await next.load();
+  assert.deepEqual(new Set([next.open(path).draft?.text,next.open(path).draft?.text]),new Set(['first','second']));
+});

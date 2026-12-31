@@ -243,3 +243,11 @@ test('issue notes are ordered by order and then ID, including wiki links',()=>{
   for (const [id,order] of [['N-0003',1],['N-0002',0]] as const) data.notes.set(id,{...note,id,order,issue:first.id});
   assert.deepEqual(issueNotes(data,first.id).map(n=>n.id),['N-0002',noteId,'N-0003']);
 });
+
+test('safe records · staged child issues can append to an existing dated journal',async()=>{
+  const {ctx,files}=fixture();
+  const before='---\nmi_type: journal\nmi_id: jr/'+day+'\n---\n기존\n';
+  files.set(journal,before);
+  const staged=await prepareChildIssues(ctx,path,[{title:'새 일',planned:day}]);
+  assert.ok(staged.writes.some(write=>write.path===journal && 'text' in write && write.text.startsWith(before)));
+});

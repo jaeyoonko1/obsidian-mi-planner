@@ -323,12 +323,18 @@ export class Store {
         return current.startsWith('\ufeff') ? '\ufeff' + bare(after) : after;
       });
     }
+    // A column reads its parent frame, so verify the full file here, before advancing history.
+    if (after !== null && inNoteTree(path) && path.endsWith('.md'))
+      assertExact(path,bare(after),bare(await this.read(path)));
   }
 
   async backup(path: string, text: string, _id: string): Promise<void> {
     this.typing.clear(path);
-    const backup = backupPath(path, folder => !!this.app.vault.getAbstractFileByPath?.(folder) || !!this.app.vault.getFileByPath(folder + '/' + path + '.bak'));
-    await this.replace(backup, null, text);
+    await this.replace(this.archivePath(path), null, text);
+  }
+
+  private archivePath(path: string): string {
+    return backupPath(path, folder => !!this.app.vault.getAbstractFileByPath?.(folder) || !!this.app.vault.getFileByPath(folder + '/' + path + '.bak'));
   }
 
   private async recordRecovery(id: string, entry: unknown): Promise<void> {
@@ -355,10 +361,23 @@ export class Store {
   }
 
   /** An old Korean encoding reads as replacement characters. Writing them back would destroy the original text. */
+  private async isUtf8(file: TFile, text: string | null): Promise<boolean> {
+    if (!text?.includes('\uFFFD')) return true;
+    const bytes = await this.app.vault.readBinary(file);
+    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; }
+    catch { return false; }
+  }
+
   private async assertUtf8(file: TFile, text: string | null): Promise<void> {
-    if (!text?.includes('\uFFFD')) return;
-    try { new TextDecoder('utf-8', { fatal: true }).decode(await this.app.vault.readBinary(file)); }
-    catch { throw new Error('UTF-8이 아닌 파일이라 저장하지 않았어요. 메모장에서 UTF-8로 다시 저장한 뒤 여세요. (' + file.path + ')'); }
+    if (!await this.isUtf8(file, text)) throw new Error('UTF-8이 아닌 파일이라 저장하지 않았어요. 메모장에서 UTF-8로 다시 저장한 뒤 여세요. (' + file.path + ')');
+  }
+
+  /** Trash takes files of any encoding. Their archive copy must be the same bytes, not broken letters. */
+  private async archive(file: TFile, text: string, id: string): Promise<void> {
+    if (await this.isUtf8(file, text)) return this.backup(file.path, text, id);
+    const copy = this.archivePath(file.path);
+    await this.ensureParent(copy);
+    await this.app.vault.copy(file, copy);
   }
 
   private async apply(write: Write, before: string | null): Promise<string | null> {
@@ -369,20 +388,23 @@ export class Store {
     }
     const file = this.app.vault.getFileByPath(write.path);
     if (!file || before === null) throw new Conflict(write.path, before, null);
-    const snapshot = splitDocument(before, this.yaml).fields;
-    const fields = { ...snapshot };
-    for (const [key, value] of Object.entries(write.fields)) {
+    await this.assertUtf8(file, before);
+    return bare(await this.app.vault.process(file, current => {
+      assertExact(write.path, bare(before), bare(current));
+      return this.withFields(current, write.fields);
+    }));
+  }
+
+  private withFields(text: string, changes: Record<string, unknown>): string {
+    const fields = { ...splitDocument(text, this.yaml).fields };
+    for (const [key, value] of Object.entries(changes)) {
       if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
         throw new Error('파일 속성 이름을 확인하세요.');
       }
       if (value === undefined) delete fields[key];
       else fields[key] = value;
     }
-    await this.assertUtf8(file, before);
-    return bare(await this.app.vault.process(file, current => {
-      assertExact(write.path, bare(before), bare(current));
-      return replaceFrontmatter(current, fields, this.yaml);
-    }));
+    return replaceFrontmatter(text, fields, this.yaml);
   }
 
   commit(label: string, writes: Write[], detail?: HistoryDetail): Promise<void> {
@@ -425,7 +447,7 @@ export class Store {
           if (!file.endsWith('.md') || (file !== path && !file.startsWith(path + '/'))) continue;
           const text = await this.read(file);
           if (text === null) throw new Conflict(file,null,null);
-          await this.backup(file,text,randomUUID());
+          await this.archive(vault.getFileByPath(file)!,text,randomUUID());
         }
         if ('children' in entry) await check(path);
         else expected.delete(path);
@@ -454,6 +476,8 @@ export class Store {
     const id = randomUUID();
     // Persist the user's intended edits before checking for conflicts or changing files.
     await this.recordRecovery(id, { label, writes });
+    // Undo keeps text. A file in another encoding can only come back from the trash itself.
+    const bytesOnly = new Set<string>();
     const snapshots = await Promise.all(writes.map(async write => {
       const before = await this.read(write.path);
       if (write.expected !== undefined) {
@@ -466,6 +490,7 @@ export class Store {
       const file = this.app.vault.getFileByPath(write.path);
       // Check before the archive copy, which would keep the same broken letters.
       if (file && !('trash' in write)) await this.assertUtf8(file, before);
+      else if (file && !await this.isUtf8(file, before)) bytesOnly.add(write.path);
       return before;
     }));
     const typing = writes.length === 1 && !trash && !moves && (label === '노트 편집' || label === '일지 편집')
@@ -476,13 +501,16 @@ export class Store {
       // An untouched sample file ships with the plugin, so an archive copy would only be clutter.
       if (label === SAMPLE_CLEANUP) continue;
       if (before !== null && (!typing || this.typing.shouldSave(write.path,before))) {
-        await this.backup(write.path,before,id);
+        if (bytesOnly.has(write.path)) await this.archive(this.app.vault.getFileByPath(write.path)!,before,id);
+        else await this.backup(write.path,before,id);
         archived = true;
       }
     }
-    await this.recordRecovery(id, { label, writes, before: snapshots, saving: true,
-      // Moves and trash are not in the record, so a restart cannot finish those.
-      finish: !moves && !trash && writes.every(write => 'text' in write) || undefined });
+    // A restart needs the whole text, not only the changed properties.
+    const planned = writes.map((write, i) => 'fields' in write && snapshots[i] !== null ? { ...write, text: this.withFields(snapshots[i]!, write.fields) } : write);
+    await this.recordRecovery(id, { label, writes: planned, before: snapshots, saving: true,
+      // Moves and whole folders are not in the record, so a restart cannot finish those.
+      finish: !moves && !trash || undefined });
     const changes: Change[] = [];
     try {
       for (const [index, write] of writes.entries()) {
@@ -493,11 +521,16 @@ export class Store {
       }
       await trash?.();
     } catch (error) {
-      await this.rollback(changes,error);
+      await this.rollback(changes.filter(change => !bytesOnly.has(change.path)),error);
       // The files are back to a known state. A restart must not finish this save.
       await this.recordRecovery(id, { label, writes, before: snapshots });
       if (error instanceof Conflict && error.actual !== null) await this.backup(error.path,error.actual,id);
       throw error;
+    }
+    const written = changes.slice();
+    if (bytesOnly.size) {
+      changes.splice(0,changes.length,...changes.filter(change => !bytesOnly.has(change.path)));
+      this.historyNotice?.('UTF-8이 아닌 파일이라 되돌리기로는 꺼낼 수 없어요. 필요하면 휴지통에서 꺼내세요. (' + [...bytesOnly].join(', ') + ')');
     }
     if (typing && changes.length && changes[0].after !== null)
       this.typing.saved(changes[0].path,changes[0].after,archived);
@@ -527,7 +560,7 @@ export class Store {
       if (this.past.length > HISTORY_LIMIT) this.past.splice(0,this.past.length - HISTORY_LIMIT);
       this.future.length = 0;
     }
-    for (const change of changes) this.changed(change.path, change.after, change.iconKeys);
+    for (const change of written) this.changed(change.path, change.after, change.iconKeys);
     await this.clearRecovery(id);
     if (changes.length && detail?.otherTitles) {
       const undo = this.captureUndo()!;
@@ -543,19 +576,47 @@ export class Store {
     try { records = JSON.parse(text); } catch { return; }
     if (!records || typeof records !== 'object' || Array.isArray(records)) return;
     const kept: Record<string, unknown> = {};
-    let restored = 0, unsaved = 0, finished = 0;
+    let restored = 0, unsaved = 0, finished = 0, archived = false;
+    const recorded = (await this.app.vault.adapter.stat?.(RECOVERY_PATH))?.mtime;
+    // A cut file ends anywhere, also inside a Korean letter or in zeroes.
+    const cut = (path: string, current: string, after: string) => {
+      if (blank(current)) return true;
+      if (!bare(after).startsWith(bare(current).replace(/\uFFFD?\0*$/, ''))) return false;
+      // Changed well after the save stopped: a person shortened it, so it is not ours to complete.
+      const changed = this.app.vault.getFileByPath(path)?.stat?.mtime;
+      return /[\0\uFFFD]$/.test(current) || !recorded || !changed || changed < recorded + 10_000;
+    };
+    const complete = async (path: string, current: string, before: unknown, after: string, id: string) => {
+      const file = this.app.vault.getFileByPath(path);
+      if (!file) return this.replace(path, current, after);
+      if (!blank(current) && current !== before) {
+        // Someone may have shortened the note on purpose. Keep that version too.
+        await this.backup(path, current, id);
+        archived = true;
+      }
+      // Not replace(): it refuses a file that is not valid UTF-8, which a cut letter is.
+      await this.app.vault.process(file, latest => {
+        if (bare(latest) !== bare(current)) throw new Conflict(path, current, latest);
+        return latest.startsWith('\ufeff') ? '\ufeff' + bare(after) : after;
+      });
+    };
     for (const [id, entry] of Object.entries(records).reverse()) {
       const steps = (Array.isArray(entry?.changes) ? entry.changes : Array.isArray(entry?.writes) ?
-        entry.writes.map((write, i) => ({ path: write?.path, before: entry.before?.[i], after: write?.text })) : undefined) as
+        entry.writes.map((write, i) => {
+          const before = entry.before?.[i];
+          return { path: write?.path, before, after: write?.trash ? null : write?.text ??
+            (entry.saving && typeof before === 'string' && write?.fields ? this.withFields(before, write.fields) : undefined) };
+        }) : undefined) as
         { path: string; before?: string | null; after?: string | null }[] | undefined;
       if (!steps) { kept[id] = entry; continue; }
       try {
         // Nobody touched these files since. Write the rest, or an issue would stay without its journal line.
         const now = entry.finish ? await Promise.all(steps.map(step => this.read(step.path))) : [];
-        if (entry.finish && steps.every(({ before, after }, i) => typeof after === 'string' &&
-            (now[i] === null ? before === null : now[i] === after || now[i] === before || blank(now[i]) || after.startsWith(now[i]!.replace(/[\0\uFFFD]+$/, ''))))) {
-          for (const [i, { path, after }] of steps.entries()) if (now[i] !== after) {
-            await this.replace(path, now[i], after!);
+        if (entry.finish && steps.every(({ path, before, after }, i) => after !== undefined && (now[i] === after || now[i] === before ||
+            typeof now[i] === 'string' && typeof after === 'string' && cut(path, now[i]!, after)))) {
+          for (const [i, { path, before, after }] of steps.entries()) if (now[i] !== after && !(now[i] === null && await this.movedAway(after!))) {
+            if (now[i] === before) await this.replace(path, now[i], after!);
+            else await complete(path, now[i]!, before, after!, id);
             this.changed(path, after!);
             if (!hidden(path)) finished++;
           }
@@ -568,18 +629,14 @@ export class Store {
           if (blank(full)) continue;
           const current = await this.read(path);
           if (current !== null && bare(current) === full) continue;
-          const file = this.app.vault.getFileByPath(path);
-          const left = bare(current ?? '').replace(/[\0\uFFFD]+$/, '');
-          if (file && current !== null && (blank(current) || entry.saving && full.startsWith(left))) {
-            await this.app.vault.process(file, latest => {
-              if (bare(latest) !== bare(current)) throw new Conflict(path, current, latest);
-              return full;
-            });
+          if (current !== null && this.app.vault.getFileByPath(path) && (blank(current) || entry.saving && cut(path, current, full))) {
+            await complete(path, current, before, full, id);
             this.changed(path, full);
             restored++;
           } else if (typeof after === 'string') {
             await this.backup(path, after, id);
-            if (entry.saving) unsaved++;
+            // An undo of an older version was recorded without `saving`.
+            if (entry.saving || current !== null && current !== before && cut(path, current, full)) unsaved++;
           }
         }
       } catch (error) {
@@ -588,9 +645,21 @@ export class Store {
       }
     }
     await this.saveInternal(RECOVERY_PATH, Object.fromEntries(Object.entries(kept).reverse()));
-    if (finished) this.historyNotice?.('저장 중에 꺼진 글 ' + finished + '개를 마저 저장했어요. 내용을 확인하세요.');
-    if (restored) this.historyNotice?.('저장 중에 꺼져 비었던 글 ' + restored + '개를 되살렸어요. 내용을 확인하세요.');
+    const check = archived ? '고치기 전 글은 이전 글 보기에 있어요.' : '내용을 확인하세요.';
+    if (finished) this.historyNotice?.('저장 중에 꺼진 글 ' + finished + '개를 마저 저장했어요. ' + check);
+    if (restored) this.historyNotice?.('저장 중에 꺼져 비었던 글 ' + restored + '개를 되살렸어요. ' + check);
     if (unsaved) this.historyNotice?.('저장이 끝나기 전에 꺼진 글 ' + unsaved + '개를 보관에 남겼어요. 이전 글 보기에서 확인하세요.');
+  }
+
+  /** A new note that was written before the crash may have been moved since. A second one would share its number. */
+  private async movedAway(text: string): Promise<boolean> {
+    const id = /^mi_id:.*$/m.exec(separateFrontmatter(text).header)?.[0];
+    if (!id) return false;
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (!/^MI\/(?!보관\/|휴지통\/)/.test(file.path)) continue;
+      if (separateFrontmatter(await this.app.vault.cachedRead(file)).header.split(/\r?\n/).includes(id)) return true;
+    }
+    return false;
   }
 
   private async clearRecovery(id: string): Promise<void> {
@@ -616,9 +685,21 @@ export class Store {
     }
   }
 
+  /** Obsidian updates links by writing the linking file again, which would destroy one in an old Korean encoding. */
+  private async assertLinksUtf8(path: string): Promise<void> {
+    const { vault, metadataCache } = this.app;
+    for (const [source, targets] of Object.entries(metadataCache?.resolvedLinks ?? {})) {
+      if (!Object.keys(targets).some(target => target === path || target.startsWith(path + '/'))) continue;
+      const file = vault.getFileByPath(source);
+      if (file && !await this.isUtf8(file, await vault.cachedRead(file)))
+        throw new Error('이 노트를 링크한 파일이 UTF-8이 아니라서 이름이나 위치를 바꾸면 그 파일의 한글이 깨져요. 메모장에서 UTF-8로 다시 저장한 뒤 시도하세요. (' + source + ')');
+    }
+  }
+
   /** Windows refuses to rename a folder while any program holds a file inside it. */
   async renameEntry(entry: TAbstractFile, to: string): Promise<void> {
     const {path} = entry;
+    await this.assertLinksUtf8(path);
     // A virus scan or a sync client lets go within a moment. PowerPoint does not.
     for (const wait of [100, 300, 600, 1000, 2000, 0]) {
       try { return await this.app.fileManager.renameFile(entry, to); }
@@ -727,8 +808,8 @@ export class Store {
     };
   }
 
-  undo(path?: HistoryScope): Promise<void> { return this.replay(this.past, this.future, true, undefined, path); }
-  redo(path?: HistoryScope): Promise<void> { return this.replay(this.future, this.past, false, undefined, path); }
+  undo(path: HistoryScope | undefined): Promise<void> { return this.replay(this.past, this.future, true, undefined, path); }
+  redo(path: HistoryScope | undefined): Promise<void> { return this.replay(this.future, this.past, false, undefined, path); }
 
   private replay(from: HistoryEntry[], to: HistoryEntry[], backwards: boolean, expected?: HistoryEntry, path?: HistoryScope): Promise<void> {
     return this.enqueue(async () => {
@@ -764,7 +845,7 @@ export class Store {
             change.after = JSON.stringify(state);
           } else assertExact(change.path, change.before, current);
         }
-        await this.recordRecovery(id, { label: entry.label, changes: desired });
+        await this.recordRecovery(id, { label: entry.label, changes: desired, saving: true, finish: !entry.moves?.length || undefined });
         try {
           for (const change of desired) {
             if (change.before !== null) await this.backup(change.path, change.before, id);
@@ -774,6 +855,7 @@ export class Store {
           if (backwards && entry.moves?.length) await this.relocate(entry.moves, true, async () => {});
         } catch (error) {
           await this.rollback(applied, error);
+          await this.recordRecovery(id, { label: entry.label, changes: desired });
           throw error;
         }
       };

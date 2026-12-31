@@ -59,18 +59,22 @@ async function journalMentions(data: Data, today: string, issue = "", step = "")
   const bound = step ? addDays(today, -59) : "";
   const entries = [...data.journals].filter(([date]) => !step || date >= bound && date <= today)
     .sort(([a], [b]) => b.localeCompare(a));
-  return readMatches(entries, async ([date, path]) => {
+  const mentions = await readMatches(entries, async ([date, path]) => {
     const text = await data.read(path);
     if (text === null) return null;
     const doc = splitJournal(text);
-    const line = step ? doc.lines.find(line => hasReference(line.text, step))
-      : doc.lines.find(line => issueReference(line.text, issue));
-    if (!line) return null;
-    const row = parseLine(line.text);
-    const mark = { ' ': '○ ', x: '✓ ', '*': '★ ', '!': '! ', '': '' }[row.mark];
-    const label = plainText(row.text).trim() || data.issues.get(row.link)?.title || row.link;
-    return { date, text: mark + label };
+    const matches = [];
+    for (const line of doc.lines) {
+      if (!(step ? hasReference(line.text, step) : issueReference(line.text, issue))) continue;
+      const row = parseLine(line.text);
+      const mark = { ' ': '○ ', x: '✓ ', '*': '★ ', '!': '! ', '': '' }[row.mark];
+      const label = plainText(row.text).trim() || data.issues.get(row.link)?.title || row.link;
+      matches.push({ date, text: mark + label });
+      if (step) break;
+    }
+    return matches;
   });
+  return mentions.flat();
 }
 async function linkedNotes(data: Data, issue: string, step: string): Promise<Note[]> {
   const notes = [...data.notes.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
@@ -85,13 +89,17 @@ async function linkedNotes(data: Data, issue: string, step: string): Promise<Not
 function row(label: string, glyph: MiIcon, content: string): string {
   return '<div class="fr mi-panel-row"><label>' + icon(glyph) + esc(label) + '</label><div class="v">' + content + '</div></div>';
 }
-function chip(label: string, name: string, value = "", selected = false): string {
-  return '<button type="button" class="chip' + (selected ? " on" : "") + '" aria-pressed="' + selected +
-    '" data-field="' + esc(name) + '" data-value="' + esc(value) + '">' + esc(label) + '</button>';
+function prop(label: string, content: string): string {
+  return '<div class="mi-prop mi-panel-row"><span title="' + esc(label) + '">' + esc(label) + '</span><div class="v">' + content + '</div></div>';
 }
-function fieldRow(label: string, glyph: MiIcon, name: string, options: [string, string][], current: string): string {
-  return row(label, glyph, '<div class="seg" role="group" aria-label="' + esc(label) + '">' +
-    options.map(([value, title]) => chip(title, name, value, current === value)).join("") + '</div>');
+function chip(label: string, name: string, value = "", selected = false, prefix = ""): string {
+  return '<button type="button" class="chip' + (selected ? " on" : "") + '" aria-pressed="' + selected +
+    '" data-field="' + esc(name) + '" data-value="' + esc(value) + '">' + prefix + esc(label) + '</button>';
+}
+function fieldRow(label: string, name: string, options: [string, string][], current: string): string {
+  return prop(label, '<div role="group" aria-label="' + esc(label) + '">' +
+    options.map(([value, title]) => chip(title, name, value, current === value,
+      name === "mark" ? '<span aria-hidden="true" class="mk ' + esc(value) + '">' + (value === "star" ? "★" : "!") + '</span>' : "")).join("") + '</div>');
 }
 function action(name: string, title: string, glyph?: MiIcon, value = "", classes = "chip"): string {
   return '<button type="button" class="' + classes + '" data-action="' + name + '" data-value="' + esc(value) +
@@ -100,16 +108,19 @@ function action(name: string, title: string, glyph?: MiIcon, value = "", classes
 function picker(name: "planned" | "due" | "requester" | "assignee", label: string, value: string, display: string, choices: string): string {
   const key = name === "planned" ? "D" : name === "due" ? "U" : name === "requester" ? "R" : "";
   const person = name === "requester" || name === "assignee";
-  return row(label, person ? "user" : name === "planned" ? "cal" : "clock",
-    '<button type="button" class="mi-panel-value" data-panel-open="' + name + '" aria-expanded="false" aria-haspopup="dialog"' +
+  return prop(label,
+    '<button type="button" class="mi-panel-value' + (value ? '' : ' mi-empty') + '" data-panel-open="' + name + '" aria-expanded="false" aria-haspopup="dialog"' +
     (key ? ' aria-keyshortcuts="' + key + '"' : '') + ' aria-label="' + label + ' ' + esc(value || "없음") +
     '" title="' + label + (key ? ' (' + key + ')' : '') + ' · ' + esc(value || "없음") + '">' +
-    '<span>' + display + '</span>' + icon("chevd") + '</button>' +
+    '<span>' + display + '</span>' + (key ? '<kbd>' + key + '</kbd>' : '') + '</button>' +
     '<div popover="manual" role="dialog" aria-label="' + label + '" data-panel-pop="' + name + '">' +
     '<div class="meta">' + label + '</div><div class="mi-panel-choices">' + choices + '</div>' +
     '<label class="meta">직접 입력<input type="' + (person ? "text" : "date") + '" data-input="' + name +
     '" aria-label="' + label + (person ? ' 직접 입력' : '') + '" value="' + esc(value) + '"' +
     (person ? ' placeholder="새 이름 입력"' : '') + '></label></div>');
+}
+function dueTone(days: number | null): string {
+  return days === null ? "" : days < 0 ? "red" : days <= 2 ? "orange" : "";
 }
 function dateRow(name: "planned" | "due", issue: Issue, today: string): string {
   const value = issue[name];
@@ -119,7 +130,7 @@ function dateRow(name: "planned" | "due", issue: Issue, today: string): string {
   const days = name === "due" ? issueDueDays(issue, today) : dDay(value, today);
   const relative = days === null ? "" : days === 0 ? "오늘" : days === 1 ? "내일" :
     name === "planned" ? "" : days < 0 ? -days + "일 지남" : "D-" + days;
-  const tone = name === "due" && days !== null ? days < 0 ? "red" : days <= 2 ? "orange" : "" : "";
+  const tone = name === "due" ? dueTone(days) : "";
   const date = !isDateKey(value) ? value || "없음" : value.slice(5).replace("-", "/");
   const display = (relative ? '<span class="' + tone + '">' + relative + '</span> · ' : "") + esc(date);
   return picker(name, label, value, display, options.map(([date, text]) => chip(text, name, date, value === date)).join(""));
@@ -131,9 +142,10 @@ function heading(label: string, count?: number, suffix = ""): string {
 function noteList(notes: Note[]): string {
   return notes.map(note => action("note", note.title, "file", note.id, "irow mi-inspector-row")).join("") || empty();
 }
-function journalList(journals: { date: string; text: string }[]): string {
+function journalList(journals: { date: string; text: string }[], issueMode = false): string {
   return journals.map(({ date, text }) => '<button type="button" class="irow mi-inspector-row" data-action="journal" data-value="' +
-    esc(date) + '">' + icon("cal") + '<span class="tt">' + esc(date.slice(5).replace("-", "/") + " · " + text) + '</span></button>').join("") || empty();
+    esc(date) + '">' + (issueMode ? '<time>' + esc(date.slice(5).replace("-", "/")) + '</time><span class="tt">' :
+      icon("cal") + '<span class="tt">' + esc(date.slice(5).replace("-", "/")) + ' · ') + esc(text) + '</span></button>').join("") || empty();
 }
 function top(id: string, middle: string, end: string, hasBack: boolean): string {
   return (hasBack ? action("back", "돌아가기", "back", "", "lnk mi-inspector-back") : "") +
@@ -168,10 +180,12 @@ function noteTitle(value: string): string {
 export const renderInspector: Render = (host, ctx) => {
   const data = ctx.data;
   const stateRoot = host.closest<HTMLElement>(".mi-root") ?? host;
+  const undoHost = stateRoot.closest(".workspace-leaf-content")?.querySelector<HTMLElement>(".mi-root:not(.mi-peek)") ?? stateRoot;
   const controller = new AbortController();
   const options = { signal: controller.signal };
   const active = () => !controller.signal.aborted;
   let generation = 0;
+  let failedRead: { id: string; path: string } | undefined;
   let boardRequest = 0;
   let boardLocationMarkup = "";
   let relatedMarkup = "";
@@ -213,6 +227,41 @@ export const renderInspector: Render = (host, ctx) => {
     event.stopPropagation();
     ctx.action('right');
   },options);
+  let tabNavigation = false;
+  const endNavigation = () => { tabNavigation = false; };
+  stateRoot.addEventListener("pointerdown", endNavigation, options);
+  host.addEventListener("beforeinput", endNavigation, options);
+  stateRoot.addEventListener("keydown", event => {
+    if (!host.classList.contains("mi-issue-mode") || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.altKey) {
+      if (event.key !== "Shift") endNavigation();
+      return;
+    }
+    const target = event.target as HTMLElement;
+    if (target.closest("dialog, [data-panel-pop], [data-inline-editor]")) return;
+    if (target.matches("[data-inspector-memo] .le")) {
+      if (!tabNavigation) return;
+      event.stopPropagation();
+    } else tabNavigation = true;
+    const rail = host.querySelector<HTMLElement>(".mi-issue-rail");
+    if (!rail || getComputedStyle(rail).display !== "contents") return;
+    const groups = [".mi-issue-props", ".mi-issue-main", ".mi-issue-links", ".mi-peek-close"];
+    const index = groups.findIndex(selector => target.closest(selector));
+    if (index < 0) return;
+    const edge = (selector: string, last: boolean) => {
+      const group = stateRoot.querySelector<HTMLElement>(selector);
+      if (!group || group.matches("button")) return group;
+      const controls = Array.from(group.querySelectorAll<HTMLElement>("button,input,select,textarea,a[href],.le[contenteditable=true],[tabindex]"));
+      return (last ? controls.reverse() : controls).find(el =>
+        !el.matches(':disabled,[tabindex="-1"]') && el.getClientRects().length);
+    };
+    const next = groups[index + (event.shiftKey ? -1 : 1)];
+    if (!next || target !== edge(groups[index], !event.shiftKey)) return;
+    const to = edge(next, event.shiftKey);
+    if (!to) return;
+    event.preventDefault();
+    to.focus();
+  }, { ...options, capture: true });
   let titleDraft: { input: DetailInput; text: string; edit: IssueEdit } | undefined;
   const choose = (mine:unknown,outside:unknown) => chooseIssueValue(stateRoot,mine,outside);
   host.addEventListener('focusin', event => {
@@ -249,18 +298,10 @@ export const renderInspector: Render = (host, ctx) => {
     selector: ".mi-native-inspector, .mi-inspector-inline-row",
     current: () => host,
     id: row => row === host ? issue?.id ?? "" : row.querySelector<HTMLElement>('[data-action="issue"]')!.dataset.value!,
-    async beforeWrite() {
-      await operations;
-      await finishMemo();
-    },
-    close() {
-      const close = stateRoot.querySelector<HTMLButtonElement>(".mi-peek-close");
-      if (close) close.click();
-      else ctx.action("right");
-      if (issue && !data.issues.has(issue.id)) ctx.select({});
-    },
+    beforeWrite: finishEdits,
+    close: clearMissingIssue,
   });
-  bindInline(host, ctx, {
+  const inline = bindInline(host, ctx, {
     defaults: () => issue ? { parent: issue.id, level: childLevel(levels, issue) } :
       { step: step?.step.id, level: childLevel(levels) },
     create: async values => {
@@ -270,9 +311,19 @@ export const renderInspector: Render = (host, ctx) => {
     },
     saved: id => offerUndo(stateRoot, ctx, id + " 저장"),
   }, controller.signal);
+  stateRoot.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey ||
+        event.altKey || event.shiftKey || (event.code !== "KeyN" && event.key.toLowerCase() !== "n") ||
+        !host.classList.contains("mi-issue-mode") || stateRoot.querySelector("dialog[open], :popover-open:not(.toast)") ||
+        (event.target as HTMLElement).closest("input, textarea, select, [contenteditable], [data-inspector-memo], dialog, [popover]")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    inline.focusAdd();
+  }, options);
   host.addEventListener("mi-inline-idle", refreshInline, options);
   const hasBack = () => (historyDepth.get(stateRoot) ?? 0) > 0;
-  const display = (html: string) => {
+  const display = (html: string, issueMode = false) => {
+    host.classList.toggle("mi-issue-mode", issueMode);
     cleanEditor?.();
     cleanEditor = undefined;
     editor = undefined;
@@ -285,6 +336,12 @@ export const renderInspector: Render = (host, ctx) => {
 
   async function finishMemo(): Promise<void> {
     if (editor && !await flushEditor(editor)) throw new Error("메모 저장 상태를 확인한 뒤 다시 시도하세요.");
+  }
+
+  async function finishEdits(): Promise<void> {
+    saveTitle();
+    await operations;
+    await finishMemo();
   }
 
   function saveTitle(): void {
@@ -324,8 +381,18 @@ export const renderInspector: Render = (host, ctx) => {
     ctx.select(selection);
   }
 
-  async function paint(): Promise<void> {
+  // A rename or undo can replace an index entry before the next frame.
+  function clearMissingIssue(): void {
+    const id = ctx.selection.issue;
+    if (!id || data.issues.has(id)) return;
+    host.ownerDocument.defaultView!.requestAnimationFrame(() => {
+      if (active() && ctx.selection.issue === id && !data.issues.has(id)) ctx.select({});
+    });
+  }
+
+  async function paint(retryRename = true): Promise<void> {
     const current = ++generation;
+    failedRead = undefined;
     const selection = ctx.selection;
     const selectedIssue = selection.issue ? data.issues.get(selection.issue) : undefined;
     issue = selectedIssue;
@@ -343,6 +410,7 @@ export const renderInspector: Render = (host, ctx) => {
       return;
     }
     if (!selectedIssue && !selection.step) {
+      clearMissingIssue();
       historyDepth.delete(stateRoot);
       display('<div class="iempty"><b>선택한 항목이 없어요</b><br>구조·할 일·제품 표에서 행을 고르면 여기에 상세가 열려요.<br><br>' +
         '<kbd>↑</kbd><kbd>↓</kbd> 이동하면 따라옴 · <kbd>Esc</kbd> 닫기<br>일지 줄 끝의 번호 칩을 눌러도 열려요.</div>');
@@ -353,9 +421,19 @@ export const renderInspector: Render = (host, ctx) => {
       selection.step || selectedIssue?.step ? stepRefs(data, selection.plan) : Promise.resolve(new Map<string, StepRef>()),
       journalMentions(data, ctx.today, selectedIssue?.id, selectedIssue ? "" : selection.step),
       linkedNotes(data, selectedIssue?.id ?? "", selectedIssue ? "" : selection.step ?? ""),
-      selectedIssue ? data.read(selectedIssue.path) : Promise.resolve(null),
+      selectedIssue ? data.read(selectedIssue.path).catch(error => ({error})) : Promise.resolve(null),
     ]);
     if (!active() || current !== generation) return;
+    if (selectedIssue && text !== null && typeof text === "object") {
+      const latest = data.issues.get(selectedIssue.id);
+      if (retryRename && latest && latest.path !== selectedIssue.path) return paint(false);
+      failedRead = {id:selectedIssue.id, path:selectedIssue.path};
+      if (!latest) {
+        clearMissingIssue();
+        return;
+      }
+      throw text.error;
+    }
     levels = levelList(definitions.value.levels, ctx.levels());
     fields = fieldList(definitions.value.fields);
     noteRules = definitions.value.locations;
@@ -396,16 +474,17 @@ export const renderInspector: Render = (host, ctx) => {
         if (!board.scope || !board.issueIds?.includes(value.id)) continue;
         const parentId = board.placements[value.id]?.parent;
         const parent = parentId && board.issueIds.includes(parentId) ? data.issues.get(parentId) : undefined;
-        const label = boardScopeLabels[board.scope] + " · " + board.name;
-        rows.push('<button type="button" class="mi-board-location' + (id === selected ? " on" : "") +
-          '" data-action="board-location" data-value="' + esc(id) + '"' + (id === selected ? ' aria-current="true"' : "") +
-          '><span class="meta">' + esc(label) + '</span><span>' + esc(parent ? parent.title + " › 하위" : "최상위") + '</span>' + icon("chev") + '</button>');
+        const detail = boardScopeLabels[board.scope] + " · " + (parent ? parent.title + " 아래" : "최상위") +
+          (id === selected ? " · 지금 보는 보드" : "");
+        rows.push('<button type="button" class="mi-board-location mi-link-card" data-action="board-location" data-value="' +
+          esc(id) + '"' + (id === selected ? ' aria-current="true"' : "") + '>' + icon("tree") +
+          '<span><b>' + esc(board.name) + '</b><small>' + esc(detail) + '</small></span></button>');
       }
-      markup = (rows.join("") || (!error ? empty("연결한 보드 없음") : "")) +
+      markup = heading("보드", rows.length) + (rows.join("") || (!error ? empty("연결한 보드 없음") : "")) +
         (error ? '<div class="meta" role="status">' + esc(error) + '</div>' : "");
     } catch (error) {
       console.warn("MI Planner could not load Structure locations.", error);
-      markup = '<div class="meta" role="status">보드 위치를 읽지 못했어요. 보드 파일을 확인하세요.</div>';
+      markup = heading("보드") + '<div class="meta" role="status">보드 위치를 읽지 못했어요. 보드 파일을 확인하세요.</div>';
     }
     if (!active() || request !== boardRequest || value.id !== issue?.id ||
         !host.contains(region) || markup === boardLocationMarkup) return;
@@ -430,6 +509,27 @@ export const renderInspector: Render = (host, ctx) => {
       '</div></div>').join("") || empty();
   }
 
+  function childCount(rows: Issue[]): string {
+    return rows.length ? rows.filter(item => item.status === "done").length + "/" + rows.length : "0";
+  }
+
+  function childRows(rows: Issue[]): string {
+    return rows.map(item => {
+      const cell = (field: "status" | "title" | "priority" | "assignee" | "due", content?: string) => {
+        let html = editCell(item, field, content === undefined ? undefined : "");
+        if (!item[field] || (field === "priority" && item.priority === "normal")) {
+          html = html.replace('class="mi-inline-cell', 'class="mi-inline-cell mi-quiet');
+        }
+        if (field === "title") html = html.replace('<button ', '<button aria-label="제목 편집" ');
+        return content === undefined ? html : html.replace('</button>', () => content + '</button>');
+      };
+      return '<div class="mi-inspector-inline-row mi-child-row">' + cell("status", statusRing(item.status)) +
+        '<button type="button" data-action="issue" data-value="' + esc(item.id) + '"><span class="tt">' +
+        esc(item.title) + '</span>' + mark(item) + '</button>' + cell("title", icon("pen")) +
+        cell("priority") + cell("assignee") + cell("due", dueLabel(item, ctx.today)) + '</div>';
+    }).join("");
+  }
+
   function issueLabels(value: Issue): string[] {
     return value.labels ?? [];
   }
@@ -439,18 +539,23 @@ export const renderInspector: Render = (host, ctx) => {
       '" aria-label="' + esc(label + ' 라벨 제거') + '">' + esc(label) + ' ×</button>').join("");
   }
 
+  function issueChildren(id: string, tree = buildTree(data.issues.values())): Issue[] {
+    return tree.children.get(id) ?? [];
+  }
+
   function refreshInline(): void {
     if (!active()) return;
     const selected = issue && data.issues.get(issue.id);
     const related = host.querySelector<HTMLElement>("[data-inline-related]");
     if (related && !related.querySelector("[data-inline-editor]")) {
-      const rows = [...data.issues.values()].filter(item => selected ? item.parent === selected.id : step && item.step === step.step.id);
-      const markup = relatedRows(rows);
+      const rows = selected ? issueChildren(selected.id) : [...data.issues.values()].filter(item => step && item.step === step.step.id);
+      const markup = selected ? childRows(rows) : relatedRows(rows);
       if (relatedMarkup !== markup) {
         related.innerHTML = markup;
+        if (selected) bindIcons(related);
         relatedMarkup = markup;
         const count = host.querySelector<HTMLElement>("[data-inline-related-count]");
-        if (count) count.textContent = selected ? "하위 " + rows.length : String(rows.length);
+        if (count) count.textContent = selected ? childCount(rows) : String(rows.length);
       }
     }
     if (!selected) return;
@@ -516,65 +621,81 @@ export const renderInspector: Render = (host, ctx) => {
       chip("없음", name, "", !current) + recent.map(person => chip(person, name, person, current === person)).join(""));
   }
 
+  function levelContent(value: Issue): string {
+    const level = levels.find(item => item.key === value.level);
+    return levelIcon(level) + '<span>' + esc(level?.name ?? value.level) + '</span>';
+  }
+
   function renderIssue(value: Issue, journals: { date: string; text: string }[], notes: Note[]): void {
     const tree = buildTree(data.issues.values());
     const parents = ancestors(tree, value.id);
-    const children = tree.children.get(value.id) ?? [];
-    const level = levels.find(item => item.key === value.level);
+    const children = issueChildren(value.id, tree);
     const linked = links.get(value.step);
     const custom = fields.map(field => {
       const current = value.fields[field.key];
       const choices = Array.isArray(field.options) ? field.options : [];
       if (field.type === "boolean" || field.type === "checkbox") {
-        return fieldRow(field.name, "filter", field.key, [["true", "예"], ["false", "아니요"], ["", "없음"]], String(current ?? ""));
+        return fieldRow(field.name, field.key, [["true", "예"], ["false", "아니요"], ["", "없음"]], String(current ?? ""));
       }
-      if (choices.length) return row(field.name, "filter", choices.map(label => chip(label, field.key, label,
+      if (choices.length) return prop(field.name, choices.map(label => chip(label, field.key, label,
         field.list ? Array.isArray(current) && current.includes(label) : current === label)).join("") +
         (!field.list ? chip("없음", field.key, "", !current) : ""));
       const type = field.type === "number" ? "number" : field.type === "date" ? "date" : "text";
-      return row(field.name, "pen", '<input aria-label="' + esc(field.name) + '" type="' + type + '" data-input="' +
-        esc(field.key) + '" value="' + esc(Array.isArray(current) ? current.join(", ") : current) + '">');
+      return prop(field.name, '<input aria-label="' + esc(field.name) + '" type="' + type + '" data-input="' +
+        esc(field.key) + '"' + (type === "date" ? "" : ' placeholder="없음"') +
+        ' value="' + esc(Array.isArray(current) ? current.join(", ") : current) + '">');
     }).join("");
     const linkedDays = linked && value.status !== "done" ? dDay(linked.step.next_lot, ctx.today) : null;
-    const detail = linked && [linked.step.name, isStage(Number(linked.step.stage)) ? "셋업 " + linked.step.stage + "/6" : "",
-      linkedDays === null ? "" : linkedDays < 0 ? -linkedDays + "일 지남" : linkedDays === 0 ? "오늘" : "D-" + linkedDays].filter(Boolean).join(" · ");
-    const group = (label: string, body: string) => '<div class="mi-group-title">' + label +
-      '</div><section class="mi-inset" aria-label="' + label + '">' + body + '</section>';
-    const levelPicker = '<button type="button" class="mi-panel-level" data-panel-open="level" aria-expanded="false" ' +
-      'aria-haspopup="dialog" aria-keyshortcuts="L" title="수준 변경 (L)">' + levelIcon(level) + esc(level?.name ?? value.level) + '</button>' +
+    const lot = linkedDays === null ? "" : linkedDays < 0 ? -linkedDays + "일 지남" : linkedDays === 0 ? "오늘" : "D-" + linkedDays;
+    const detail = linked && [esc(linked.step.name), isStage(Number(linked.step.stage)) ? "셋업 " + esc(linked.step.stage) + "/6" : "",
+      lot && '<span class="' + dueTone(linkedDays) + '">' + lot + '</span>'].filter(Boolean).join(" · ");
+    const path = '<div class="mi-issue-path" aria-label="상위 경로">' +
+      (hasBack() ? action("back", "돌아가기", "back", "", "lnk") : "") +
+      (parents.map(parent => action("issue", parent.title, undefined, parent.id, "lnk")).join('<span>›</span>') || empty("최상위")) +
+      '<span class="sp"></span><button type="button" class="ib" data-panel-open="more" aria-label="더 보기" aria-expanded="false" aria-haspopup="dialog">' +
+      icon("more") + '</button><div popover="manual" role="dialog" aria-label="더 보기" data-panel-pop="more">' +
+      tool("source", "파일 원문", "code") + '<button type="button" class="btn" data-action="undo">' + icon("undo") +
+      '되돌리기<kbd>Ctrl+Z</kbd></button>' + tool("trash", "원본 휴지통으로", "trash", "danger") + '</div></div>';
+    const levelPicker = '<button type="button" class="mi-panel-level" data-panel-open="level" data-panel-align="start" aria-expanded="false" ' +
+      'aria-haspopup="dialog" aria-keyshortcuts="L" title="수준 변경 (L)">' + levelContent(value) + '</button>' +
       '<div popover="manual" role="dialog" aria-label="수준" data-panel-pop="level"><div class="meta">수준</div>' +
-      '<div class="mi-panel-choices">' + levels.map(item => '<button type="button" class="chip' + (item.key === value.level ? " on" : "") +
-        '" data-field="level" data-value="' + esc(item.key) + '" aria-pressed="' + (item.key === value.level) +
-        '">' + levelIcon(item) + esc(item.name) + '</button>').join("") + '</div></div>';
-    display('<header class="mi-detail-head">' + top(value.id, levelPicker,
-      '<button type="button" class="ib" data-action="source" aria-label="파일 원문" title="파일 원문">' + icon("code") + '</button>', hasBack()) +
-      '<textarea class="ititle" data-input="title" rows="1" aria-label="제목">' + esc(value.title) + '</textarea></header>' +
-      '<div class="mi-panel-path" aria-label="상위 경로">' +
-      (parents.map(parent => action("issue", parent.title, undefined, parent.id, "lnk")).join('<span class="arr">›</span>') || empty("최상위")) + '</div>' +
-      group("보드별 위치", '<div class="mi-board-locations" data-board-locations tabindex="-1"><div class="meta" role="status">보드 위치를 불러오는 중이에요.</div></div>') +
-      group("진행", fieldRow("상태", "flag", "status", Object.entries(ISSUE_STATUS_LABELS), value.status) +
-        fieldRow("우선순위", "filter", "priority", Object.entries(ISSUE_PRIORITY_LABELS), value.priority) +
-        fieldRow("표시", "star", "mark", [["", "없음"], ["star", "★ 중요"], ["urgent", "! 긴급"]], value.mark)) +
-      group("일정 · 사람", dateRow("planned", value, ctx.today) + dateRow("due", value, ctx.today) +
-        personRow("requester", value) + personRow("assignee", value) +
-        row("라벨", "flag", '<div class="mi-inspector-labels"><div data-inline-labels>' + labelsHtml(value) + '</div>' +
-          '<button type="button" class="chip meta" data-action="open-label">+ 라벨</button>' +
-          '<input type="text" aria-label="새 라벨" data-label-input hidden></div>')) +
-      group("연결", '<div class="mi-panel-link">' + icon("box") + (linked ?
-        '<button type="button" data-action="step" data-value="' + esc(linked.step.id) + '"><b>' +
-        esc(linked.plan.productName + " " + linked.plan.plan + " · " + linked.step.code) + '</b><span class="meta">' + esc(detail) + '</span></button>' :
-        empty(value.step ? value.step + " · 연결을 확인하세요." : "제품·Step 연결 없음")) +
-        (value.step ? '<button type="button" class="ib" data-action="link-step" aria-label="바꾸기" title="바꾸기">' + icon("chevd") +
-          '</button><button type="button" class="ib" data-action="clear-step" aria-label="연결 해제" title="연결 해제">' + icon("x") + '</button>' :
-          action("link-step", "연결…")) + '</div>' +
-        '<div class="mi-inspector-inline-heading"><span class="meta" data-inline-related-count>하위 ' + children.length + '</span>' +
-          action("child", "하위 추가", "plus", "", "lnk") + '</div><div data-inline-related>' + relatedRows(children) + '</div>' +
-          addRow("하위 이슈 만들기", {}) + custom) +
-      group("메모", '<div class="mi-inspector-memo" data-inspector-memo role="group" aria-label="이슈 메모" title="이슈 파일 본문"></div>') +
-      heading("일지", journals.length) + journalList(journals) + heading("노트", notes.length, action("issue-page", "페이지로 확장", "file")) + noteList(notes) +
-      '<div class="ifoot">' + tool("create-note", "노트 만들기", "file") + tool("trash", "원본 휴지통으로", "trash", "ghost danger") +
-      tool("undo", "되돌리기", "undo", "ghost") + '</div>' +
-      '<div class="meta mi-panel-help"><kbd>D</kbd> 할 날 <kbd>U</kbd> 납기 <kbd>R</kbd> 요청자 <kbd>L</kbd> 수준</div>');
+      '<div class="mi-panel-choices">' + levels.map(item => chip(item.name, "level", item.key, item.key === value.level, levelIcon(item))).join("") + '</div></div>';
+    const status = '<div class="seg mi-status-segment" role="group" aria-label="상태">' +
+      (Object.keys(ISSUE_STATUS_LABELS) as Issue["status"][]).map(key =>
+        chip(ISSUE_STATUS_LABELS[key], "status", key, key === value.status, statusRing(key))).join("") + '</div>';
+    const props = status + dateRow("planned", value, ctx.today) + dateRow("due", value, ctx.today) +
+      personRow("assignee", value) + personRow("requester", value) +
+      fieldRow("우선순위", "priority", Object.entries(ISSUE_PRIORITY_LABELS), value.priority) +
+      fieldRow("표시", "mark", [["star", "중요"], ["urgent", "긴급"]], value.mark) +
+      prop("라벨", '<div class="mi-inspector-labels"><div data-inline-labels>' + labelsHtml(value) + '</div>' +
+        '<button type="button" class="chip meta" data-action="open-label">+ 라벨</button>' +
+        '<input type="text" aria-label="새 라벨" data-label-input hidden></div>') +
+      (custom ? '<div class="mi-custom-fields">' + custom + '</div>' : "");
+    const spacer = '<span class="sp"></span>';
+    const stepCard = heading("제품 · Step", undefined, spacer +
+      (value.step ? action("link-step", "바꾸기") + action("clear-step", "해제") : action("link-step", "연결…"))) +
+      (linked ? '<button type="button" class="mi-link-card" data-action="step" data-value="' + esc(linked.step.id) + '">' +
+        icon("box") + '<span><b>' + esc(linked.plan.productName + " " + linked.plan.plan + " · " + linked.step.code) +
+        '</b><small>' + detail + '</small></span></button>' :
+        empty(value.step ? value.step + " · 연결을 확인하세요." : "제품·Step 연결 없음"));
+    const main = '<section data-section="memo">' + heading("메모") +
+      '<div class="mi-inspector-memo" data-inspector-memo role="group" aria-label="이슈 메모" title="이슈 파일 본문"></div></section>' +
+      '<section data-section="children">' + heading("하위 이슈", undefined,
+        '<span class="n" data-inline-related-count>' + childCount(children) + '</span>' + spacer +
+        '<button type="button" class="chip" data-action="child" title="새 하위 이슈를 만들고 그 이슈로 가기">' + icon("plus") + '하위 추가</button>') +
+      '<div data-inline-related>' + childRows(children) + '</div>' +
+      addRow("하위 이슈 만들기", { hint: "제목을 이어서 입력해 하위 이슈 만들기" }) + '</section>' +
+      '<section data-section="journal">' + heading("일지", journals.length) + journalList(journals, true) + '</section>' +
+      '<section data-section="notes">' + heading("노트", notes.length, spacer + action("issue-page", "페이지로 확장") +
+        '<button type="button" class="chip" data-action="create-note" aria-label="노트 만들기">+ 노트</button>') + noteList(notes) + '</section>';
+    display('<header class="mi-detail-head">' + path +
+      '<textarea class="ititle" data-input="title" rows="1" aria-label="제목">' + esc(value.title) + '</textarea>' +
+      '<div class="itop">' + levelPicker + '<span>·</span><span class="mono">' + esc(value.id) + '</span></div></header>' +
+      '<div class="mi-issue-body"><div class="mi-issue-main">' + main + '</div>' +
+      '<aside class="mi-issue-rail" aria-label="속성"><div class="mi-issue-props">' + props + '</div>' +
+      '<div class="mi-issue-links">' + stepCard + '<div class="mi-board-locations" data-board-locations tabindex="-1">' +
+      heading("보드") + '<div class="meta" role="status">보드 위치를 불러오는 중이에요.</div></div></div></aside></div>', true);
+    host.querySelector("[data-inline-open]")!.insertAdjacentHTML("beforeend", '<kbd aria-hidden="true">N</kbd>');
     void updateBoardLocations();
   }
 
@@ -632,9 +753,10 @@ export const renderInspector: Render = (host, ctx) => {
     const field = fields.find(field => field.key === name);
     const level = levels.find(item => item.key === value);
     const queued = pending > 0;
+    const toggleMark = name === "mark" && fromChip;
     run(async () => {
       // Resolve at the head of the queue, including a click back to the original value.
-      const current = edit?.start ?? (queued ? data.issues.get(target.id) : target);
+      const current = edit?.start ?? (queued || toggleMark ? data.issues.get(target.id) : target);
       if (!current || current.path !== target.path) throw new Error("이슈가 바뀌었어요. 상세를 다시 여세요.");
       let change: Partial<Issue>;
       if (field) {
@@ -652,6 +774,7 @@ export const renderInspector: Render = (host, ctx) => {
         if (name === "status" && !Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS, value)) return;
         if (name === "priority" && !Object.prototype.hasOwnProperty.call(ISSUE_PRIORITY_LABELS, value)) return;
         if (name === "mark" && !["", "star", "urgent"].includes(value)) return;
+        if (toggleMark && current.mark === value) value = "";
         if ((current[name as keyof Issue] ?? "") === value) return;
         change = { [name]: value };
       }
@@ -719,6 +842,7 @@ export const renderInspector: Render = (host, ctx) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (!button || button.closest("dialog")) return;
     const value = button.dataset.value ?? "";
+    if (button.closest('[data-panel-pop="more"]')) host.querySelector<HTMLButtonElement>('[data-panel-open="more"]')!.click();
     if (button.dataset.field) { patch(button.dataset.field, value, true); return; }
     switch (button.dataset.action) {
       case "source": if (issue) ctx.source(issue.path); break;
@@ -793,14 +917,13 @@ export const renderInspector: Render = (host, ctx) => {
         showDialog(host, "이슈 휴지통", '<p>하위 이슈를 포함해 ' + count +
           '개를 휴지통으로 옮겨요. 해당 이슈는 모든 보드와 오늘 할 일에서 사라져요. 일지 글은 남아요.</p>',
           async () => {
-            await finishMemo();
+            await finishEdits();
             cleanEditor?.();
             cleanEditor = undefined;
             editor = undefined;
             await trashBranch(data, [selected], affected);
-            ctx.select({});
             ctx.refresh();
-            offerUndo(stateRoot, ctx, "휴지통으로 옮겼어요.");
+            offerUndo(undoHost, ctx, "휴지통으로 옮겼어요.");
           }, "휴지통");
         break;
       }
@@ -868,6 +991,14 @@ export const renderInspector: Render = (host, ctx) => {
   host.ownerDocument.addEventListener(boardsChanged, () => { void updateBoardLocations(); }, options);
   // Keep the active memo editor mounted while another view updates the linked issue.
   const unsubscribe = data.subscribe(path => {
+    clearMissingIssue();
+    if (failedRead && active() && ctx.selection.issue === failedRead.id) {
+      const latest = data.issues.get(failedRead.id);
+      if (latest && latest.path !== failedRead.path) {
+        void paint().catch(error => notifyError(ctx, error));
+        return;
+      }
+    }
     if (!path || path.startsWith("MI/이슈/")) refreshInline();
     const missingStep = issue?.step && !links.has(issue.step) && path.startsWith("MI/제품/");
     if ((!path || missingStep) && !pending && !titleDraft && !host.hasAttribute("data-inline-held") &&
@@ -894,7 +1025,7 @@ export const renderInspector: Render = (host, ctx) => {
     if (latest.level !== issue.level) {
       const level = levels.find(item => item.key === latest.level);
       const button = host.querySelector<HTMLElement>("[data-panel-open=level]");
-      if (button) { button.innerHTML = levelIcon(level) + esc(level?.name ?? latest.level); bindIcons(button); }
+      if (button) { button.innerHTML = levelContent(latest); bindIcons(button); }
     }
     for (const chip of host.querySelectorAll<HTMLElement>("button[data-field]")) {
       const name = chip.dataset.field!;
@@ -916,7 +1047,7 @@ export const renderInspector: Render = (host, ctx) => {
     controller.abort();
     saveTitle();
     cleanEditor?.();
-    host.classList.remove("mi-native-inspector");
+    host.classList.remove("mi-native-inspector", "mi-issue-mode");
     host.removeAttribute("aria-busy");
     for (const dialog of Array.from(host.querySelectorAll<HTMLDialogElement>("dialog.mi-structure-dialog"))) dialog.close();
   };

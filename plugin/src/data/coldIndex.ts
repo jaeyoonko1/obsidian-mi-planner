@@ -58,6 +58,7 @@ export async function coldIndex(app:App, paths:string[], receive:(path:string,he
     assertVaultPath(path);
     const file = app.vault.getFileByPath(path);
     if (!file || file.path !== path || file.stat.size > maxBytes || !path.endsWith('.md')) return;
+    const {mtime,size} = file.stat;
     const target = resolve(base,path);
     if (!target.startsWith(base + sep)) throw Error('색인 경로가 볼트 밖에 있습니다.');
     const source = await canonicalPath(target).catch(()=>null);
@@ -67,6 +68,7 @@ export async function coldIndex(app:App, paths:string[], receive:(path:string,he
     if (disposed() || (pending && !pending.has(path)) || app.vault.getFileByPath(path) !== file) return;
     const bytes = await startupRead(() => read(source), () => fs.readFile(source), main).catch(() => null);
     if (!bytes || bytes.length > maxBytes || disposed() || app.vault.getFileByPath(path) !== file) return;
+    if (file.stat.mtime !== mtime || file.stat.size !== size) return; // Fall back to the vault's current version.
     const text = bytes.toString('utf8');
     const header = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(text);
     receive(path,header?.index===0 ? header[0] : /^\uFEFF?---/.test(text) ? text : '');

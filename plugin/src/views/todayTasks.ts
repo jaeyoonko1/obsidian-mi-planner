@@ -1,5 +1,9 @@
+import { guardFieldHistory, keyboard, restoreFocus } from '../contract';
 import { Menu } from 'obsidian';
 import { quickAdd } from '../actions';
+import { listHistory } from '../ui/undoToast';
+import { fieldDraft } from '../data/plans';
+import { journalPath } from '../core/journal/link';
 import type { Context, Issue } from '../contract';
 import { addDays, dDay } from '../core/dates';
 import { taskPreview } from '../core/journal/promote';
@@ -11,7 +15,7 @@ import { issueTone } from '../ui/tones';
 import { M, motionOff, play } from '../ui/spring';
 import { addRow, bindInline, editCell, taskTitle, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
-import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, shortDate } from './today';
+import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, shortDate } from './today';
 import { command, showMenu } from '../ui/menu';
 import { bindIssueMenu, issueMenu } from './issueMenu';
 
@@ -63,6 +67,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   report: (error: unknown) => void) {
   const doc = view.ownerDocument;
   const list = view.querySelector<HTMLElement>('[data-tasks]')!;
+  listHistory(list,ctx,signal);
   const scopeButton = view.querySelector<HTMLButtonElement>('[data-a=scope]')!;
   const readScope = () => {
     const saved = ctx.data.state('todayScope', {all:false, marked:false});
@@ -118,7 +123,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     selected = row.dataset.iss!;
     row.ariaSelected = 'true';
     row.tabIndex = 0;
-    row.focus({preventScroll:true});
+    if (!restoreFocus(row)) return;
     row.scrollIntoView({block:'nearest'});
     if (inspect && ctx.selection.issue !== selected) ctx.select({issue:selected});
   }
@@ -231,7 +236,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
         before.slice(0,index).reverse().find(r=>r.isConnected) ?? first;
       // Focus moves on by itself here. An open detail pane must stay on its issue.
       if (next) select(next, next === focused);
-      else scopeButton.focus({preventScroll:true});
+      else restoreFocus(scopeButton);
     }
     const after = animate ? rows() : [];
     if (after.length && after.length <= 30 && list.getClientRects().length) {
@@ -397,7 +402,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   },{signal});
   const root = view.closest<HTMLElement>('.mi-root') ?? view;
   root.addEventListener('keydown',event=>{
-    if (typing(event) || event.ctrlKey || event.metaKey || event.altKey || view.dataset.todo === 'closed' || !list.getClientRects().length) return;
+    if (keyboard(event,root)!=='list' || event.ctrlKey || event.metaKey || event.altKey || view.dataset.todo === 'closed' || !list.getClientRects().length) return;
     if (event.target === root && view.dataset.view === 'month') return;
     const row = eventTarget(event,'[data-iss]');
     if (event.target !== root && (!row || event.target !== row || !list.contains(row))) return;
@@ -428,21 +433,26 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
 
   function updateHint() {
     const text = taskPreview(input.value,ctx.today);
-    hint.innerHTML = text ? '<b>'+esc(text)+'</b>' : guide;
+    hint.innerHTML = (input.value ? '저장 안 됨 · ' : '') + (text ? '<b>'+esc(text)+'</b>' : guide);
     hint.title = hint.textContent ?? '';
   }
   let composing = false;
   input.addEventListener('compositionstart',()=>{ composing = true; },{signal});
   input.addEventListener('compositionend',()=>{ composing = false; },{signal});
-  input.addEventListener('input',updateHint,{signal});
+  const draft = fieldDraft(doc,ctx,journalPath(ctx.today),ctx.today,'quick-add','');
+  if (draft.prior) { input.value = draft.prior.text; updateHint(); }
+  signal.addEventListener('abort',draft.retire,{once:true});
+  input.addEventListener('input',()=>{ draft.update(input.value); updateHint(); },{signal});
+  guardFieldHistory(input,signal);
   input.addEventListener('keydown',event=>{
-    if (composing || event.isComposing || event.keyCode === 229 || input.readOnly) return;
+    if (composing || keyboard(event,input)==='nothing' || input.readOnly) return;
     if (event.key === 'Escape') {
       const overlay = view.classList.contains('jr-overlay');
       if (overlay && !input.value) return;
       event.preventDefault();
       event.stopPropagation();
       input.value = '';
+      draft.update();
       updateHint();
       if (overlay) return;
       (nodes.get(selected) ?? list.querySelector<HTMLElement>('[data-iss]') ?? scopeButton).focus();
@@ -463,6 +473,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     void flush().then(()=>quickAdd(ctx,text,defaultMark)).then(issue=>{
       if (signal.aborted) return;
       input.value = '';
+      draft.update();
       updateHint();
       reveal(issue);
       offerUndo(view,ctx,`${issue.id} 추가 · 오늘 일지에 기록했어요`);

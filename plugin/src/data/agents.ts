@@ -52,7 +52,7 @@ export function agentPreview(name:Name, before:string|null):AgentPreview {
   const suffix = right.startsWith(eol) ? right.slice(eol.length) : right;
   const rest = prefix+suffix;
   const remove = text.slice(prefix.length,text.length-suffix.length);
-  const disconnect = origin==='created' && !rest.trim() ? null : rest;
+  const disconnect = origin==='created' && !rest ? null : rest;
   if (block===match[1]) return {...same,remove,disconnect};
   return {...same,state:'업데이트 있음',add:tagged,remove,connect:left+tagged+right,disconnect};
 }

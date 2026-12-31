@@ -1,3 +1,4 @@
+import { guardFieldHistory, restoreFocus } from '../../contract';
 import { placeUndo } from '../../ui/noticeLayout';
 import { bindTopLayerMotion } from '../../ui/motion';
 import type { Context, Data, Issue, Level } from "../../contract";
@@ -9,10 +10,12 @@ const undoNotices = new WeakMap<Data, () => void>();
 export function offerUndo(root: HTMLElement, ctx: Context, message: string): void {
   const { data } = ctx;
   undoNotices.get(data)?.();
+  const entry = data.captureUndo?.();
+  if (!root.getClientRects().length) return ctx.notify(message);
   const toast = root.ownerDocument.createElement("div");
   toast.className = "toast show";
   toast.setAttribute("role", "status");
-  toast.innerHTML = '<span>' + esc(message) + '</span>' + tool("undo", "되돌리기", "undo");
+  toast.innerHTML = '<span>' + esc(message) + '</span>' + (entry ? tool("undo", "되돌리기", "undo") : "");
   bindIcons(toast);
   // A transformed pane would otherwise become the containing block for position:fixed.
   toast.popover = "manual";
@@ -26,14 +29,14 @@ export function offerUndo(root: HTMLElement, ctx: Context, message: string): voi
     undoNotices.delete(data);
   };
   // The store undoes the latest transaction. Retire stale actions on the next write.
-  const entry = data.captureUndo?.();
   const unsubscribe = data.subscribe(close);
   const timer = setTimeout(close, 5000);
   undoNotices.set(data, close);
-  toast.querySelector("button")!.addEventListener("click", () => {
+  if (entry) toast.querySelector("button")!.addEventListener("click", () => {
     close();
-    root.querySelector<HTMLElement>(".mi-structure .st")?.focus({ preventScroll: true });
-    void (entry ? entry.run() : data.undo()).then(() => ctx.refresh(), error => notifyError(ctx, error));
+    if (!root.getClientRects().length) return ctx.notify('작업한 화면을 열고 다시 시도하세요.');
+    restoreFocus(root.querySelector<HTMLElement>(".mi-structure .st"));
+    void entry.run().then(() => ctx.refresh(), error => notifyError(ctx, error));
   });
 }
 export function notifyError(ctx: Context, error: unknown): void {
@@ -79,6 +82,7 @@ export function showDialog(host: HTMLElement, title: string, body: string,
   });
   host.append(dialog);
   bindIcons(dialog);
+  guardFieldHistory(dialog);
   dialog.showModal();
   return dialog;
 }

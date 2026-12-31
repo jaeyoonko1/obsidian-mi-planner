@@ -9,8 +9,6 @@ export interface JournalBar {
   activate(ribbon: HTMLElement): void;
 }
 
-export interface JournalPeriod { view: 'day' | 'week' | 'month'; date: string }
-
 export interface JournalListOptions {
   /** .jr-list-head and the scrolling .jr-list, both inside .jr-pane. */
   head: HTMLElement;

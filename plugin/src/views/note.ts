@@ -1,3 +1,4 @@
+import { replaceField } from '../editor/selection';
 import { IssueEdit } from '../actions';
 import { chooseIssueValue } from './issueConflict';
 import { bindTopLayerMotion } from '../ui/motion';
@@ -64,7 +65,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
     if (!note || event.target!==pane || !shell.isConnected || !shell.getClientRects().length || editor.inert ||
         event.isComposing || event.keyCode===229 || (event.defaultPrevented && !isFindKey(event)) || event.altKey ||
         !(isFindKey(event) || (!event.metaKey && !event.ctrlKey &&
-          (event.key.length===1 || event.key==='Enter' || event.key.startsWith('Arrow')))) ||
+          (event.key.length===1 || ['Enter','Home','End'].includes(event.key) || event.key.startsWith('Arrow')))) ||
         shell.querySelector('[data-editor=raw][aria-pressed=true]') ||
         shell.ownerDocument.querySelector('dialog:modal,.menu,.modal-container,.mi-palette,.mi-peek,:popover-open:not(.toast)')) return;
     if (!ready) {
@@ -160,7 +161,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
     const doc = shell.ownerDocument;
     const field = doc.activeElement as HTMLInputElement | null;
     if (finding && field?.matches('.mi-find input') && event.key.length===1 && !event.ctrlKey && !event.metaKey) {
-      field.setRangeText(event.key,field.selectionStart ?? 0,field.selectionEnd ?? 0,'end');
+      replaceField(field,event.key);
       field.dispatchEvent(new InputEvent('input',{bubbles:true}));
       continue;
     }

@@ -24,7 +24,7 @@ function controls(p: Page, root: string) {
     const paths = (await readdir(join(root, 'MI'), { recursive: true, withFileTypes: true }))
       .filter(entry => entry.isFile())
       .map(entry => join(entry.parentPath, entry.name).slice(join(root, 'MI').length + 1).split(sep).join('/'))
-      .filter(path => !/^(보관\/|\.mi\/(cache\/|state\.json$|recovery\.json$))/.test(path));
+      .filter(path => !/^(보관\/|\.mi\/(cache\/|state\.json(\.tmp)?$|recovery\.json(\.tmp)?$))/.test(path));
     return Object.fromEntries(await Promise.all(paths.map(async path => [path, await readFile(join(root, 'MI', path), 'base64')])));
   };
   return { p, root, tree, inspector, nav, row, ids, pick, tool, mode, read, snapshot,
@@ -337,7 +337,7 @@ test('S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 �
     await expect(link('issue')).toHaveCount(3);
     await link('issue', 'T-0503').click();
     await expect(id).toHaveText('T-0503');
-    await expect(inspector).toContainText('하위 3');
+    await expect(inspector.locator('[data-inline-related-count]')).toHaveText('0/3');
     await link('issue', 'T-0509').click();
     await link('step').click();
     await expect(id).toHaveText('S-28JT97');

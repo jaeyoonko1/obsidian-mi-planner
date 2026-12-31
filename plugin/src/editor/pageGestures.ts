@@ -1,6 +1,6 @@
 import type { Row } from '../core/markdown/serialize';
 import { caret, editable, visibleLength, type EditorSelection } from './keys';
-import { placeSelection, readSelection } from './selection';
+import { contentRange, dropCaret, placeSelection, readSelection } from './selection';
 import { isPresentation } from '../core/noteTree';
 import { noteFiles } from './paste';
 
@@ -66,8 +66,7 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
     // On the words themselves a double click selects the word, as in any text editor.
     const text = line?.querySelector('.le-t');
     if (text) {
-      const range = doc.createRange();
-      range.selectNodeContents(text);
+      const range = contentRange(text);
       if ([...range.getClientRects()].some(r => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)) return;
     }
     return line?.querySelector<HTMLButtonElement>('.le-f');
@@ -111,12 +110,7 @@ export function bindFileDrop(root:HTMLElement, signal:AbortSignal, rowsOf:()=>Ro
     const text = block?.querySelector('.le-t');
     if (index >= 0 && (!text || block?.classList.contains('le-code'))) return attach(files,caret(index));
     if (index >= 0 && text) {
-      const range = batch && doc.caretRangeFromPoint(event.clientX,event.clientY);
-      if (range && text.contains(range.startContainer)) doc.getSelection()?.collapse(range.startContainer,range.startOffset);
-      else {
-        const point = { index,offset:text.textContent?.length ?? 0 };
-        placeSelection(root,rows,{start:point,end:point});
-      }
+      if (!batch || !dropCaret(text,event)) placeSelection(root,rows,caret(index,text.textContent?.length ?? 0));
     } else if (!batch && !readSelection(root,rows)) root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
     const last = rows.at(-1);
     attach(files,index >= 0 ? readSelection(root,rows) : last ? caret(rows.length-1,editable(last) ? visibleLength(last) : 0) : null);

@@ -14,7 +14,6 @@ interface RowMenu {
   sorted: boolean;
   folded: boolean;
   focused: boolean;
-  undo?: { label: string; run(): Promise<void> };
   valid(target?: string): boolean;
   detail(): void;
   fold(): void;
@@ -24,14 +23,14 @@ interface RowMenu {
   copy(): void;
   move(target: string, zone: DropZone): void;
   requestMove(): void;
-  history(run: () => Promise<void>): void;
+  history(): void;
   exclude(): void;
   remove(): void;
 }
 
 export function rowMenu(anchor: HTMLElement, event: MouseEvent, actions: RowMenu): void {
   const menu = new Menu();
-  const { tree, ids, mode, board, sorted, undo } = actions;
+  const { tree, ids, mode, board, sorted } = actions;
   const id = ids[0];
   const many = ids.length > 1;
   const prefix = many ? ids.length + "건 " : "";
@@ -70,7 +69,7 @@ export function rowMenu(anchor: HTMLElement, event: MouseEvent, actions: RowMenu
     command(sub, "다른 위치로…", () => { if (actions.valid()) actions.requestMove(); }, { disabled: noDestination });
   });
   menu.addSeparator();
-  if (undo) item("‘" + undo.label + "’ 되돌리기", () => actions.history(undo.run));
+  item("목록 변경 되돌리기", actions.history);
   if (board) item(prefix + "이 보드에서 제외", actions.exclude);
   item(prefix + "휴지통으로 옮기기…", actions.remove);
   showMenu(menu, anchor, event);

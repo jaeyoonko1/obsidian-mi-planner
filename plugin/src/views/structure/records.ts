@@ -97,6 +97,6 @@ export async function trashBranch(data: Data, selected: string[], confirmed: rea
     if (text !== updated) writes.push({ path, text: updated, expected: text });
   }
   confirmedBranch(buildTree(data.issues.values()), selected, confirmed);
-  await data.commit("이슈와 하위 이슈 휴지통", writes);
+  await data.commit("이슈와 하위 이슈 휴지통", writes, {listAction:"이슈와 하위 이슈 삭제"});
   return ids.size;
 }

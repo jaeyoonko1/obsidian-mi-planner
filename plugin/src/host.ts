@@ -594,7 +594,7 @@ export class NativeHost {
   private selection: Selection = {};
   private history: Selection[] = [];
   private priorToNote: Selection = {};
-  private peek?: { leaf: WorkspaceLeaf; current: () => boolean; panel: HTMLElement; mount: Mount; opener: HTMLElement | null };
+  private peek?: { leaf: WorkspaceLeaf; current: () => boolean; panel: HTMLElement; mount: Mount; opener: HTMLElement | null; escape: (event: KeyboardEvent) => void };
   private readonly sourceLeaves = new WeakMap<WorkspaceLeaf, string>();
   private unsubscribe?: () => void;
   private queueFrame?: number;
@@ -1382,9 +1382,11 @@ export class NativeHost {
     this.select(linked ? {note,step,plan} : {note});
   }
 
-  private select(value: Selection): void {
+  private select(value: Selection, openingPeek = false): void {
     if (value.note === this.selection.note && value.issue === this.selection.issue && value.step === this.selection.step && value.plan === this.selection.plan) return;
-    if (this.selection.note || this.selection.issue || this.selection.step) this.history = [...this.history.slice(-29), this.selection];
+    if (this.selection.issue && !this.context.data.issues.has(this.selection.issue)) {
+      if (!openingPeek && this.peek && !this.peek.panel.inert) this.closePeek(this.peek.leaf === this.app.workspace.activeLeaf);
+    } else if (this.selection.note || this.selection.issue || this.selection.step) this.history = [...this.history.slice(-29), this.selection];
     if (value.note && !this.selection.note) this.priorToNote = this.selection;
     this.selection = value;
     if(this.ready) this.run(this.context.data.remember('lastSelection',value));
@@ -1405,12 +1407,12 @@ export class NativeHost {
       const next = leaf.getViewState().state ?? {};
       return next.file === state.file && readRef(next) === readRef(state);
     };
-    if (ref && this.context.data.issues.has(ref)) this.select({ issue: ref });
+    if (ref && this.context.data.issues.has(ref)) this.select({ issue: ref }, true);
     else if (ref && (this.selection.step !== ref || !this.selection.plan)) {
       const previous = this.selection;
       const step = (await getStepIndex(this.context.data)).find(item => item.step === ref);
       if (!this.ready || previous !== this.selection || !current()) return;
-      if (step) this.select({ step: ref, plan: step.plan });
+      if (step) this.select({ step: ref, plan: step.plan }, true);
     }
     if (this.peek?.leaf === leaf && this.peek.current() && this.peek.panel.isConnected) {
       if (this.peek.panel.inert) {
@@ -1445,18 +1447,24 @@ export class NativeHost {
     const close = panel.createEl('button', { cls: 'mi-peek-close', attr: { type: 'button', 'aria-label': '닫기' } });
     close.createEl('kbd', { text: 'Esc' });
     close.createSpan({ text: '×' });
-    this.peek = { leaf, current, panel, mount, opener };
     scrim.addEventListener('click', event => {
       if (event.target === scrim || close.contains(event.target as Node)) this.closePeek();
     });
     // Let editors, popovers and dialogs handle Escape before the surrounding surface.
-    scrim.addEventListener('keydown', event => {
+    const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
-          panel.querySelector('dialog[open], :popover-open:not(.toast), [data-inline-editor]')) return;
+          panel.inert || ws.activeLeaf !== leaf || !current()) return;
+      const doc = panel.ownerDocument;
+      if (!scrim.contains(event.target as Node) && (isEditing(event.target) ||
+          event.target !== doc.body && !container.contains(event.target as Node))) return;
+      if (doc.querySelector('.menu, .modal-container, .prompt, .popover, dialog[open], :popover-open:not(.toast), ' +
+          '[role=dialog]:not(.mi-peek,dialog,[popover],[hidden]), [role=menu]:not([hidden],[popover]), [data-inline-editor], [data-inline-composing]')) return;
       event.preventDefault();
       event.stopPropagation();
       this.closePeek();
-    });
+    };
+    this.peek = { leaf, current, panel, mount, opener, escape };
+    container.ownerDocument.addEventListener('keydown', escape);
     mount.show('');
     openWithMotion(panel);
     if (container.ownerDocument.activeElement === opener) mount.focus();
@@ -1474,6 +1482,7 @@ export class NativeHost {
     const remove = () => {
       if (this.peek !== peek) return;
       this.peek = undefined;
+      peek.panel.ownerDocument.removeEventListener('keydown', peek.escape);
       peek.mount.close();
       scrim?.remove();
     };
@@ -1481,11 +1490,13 @@ export class NativeHost {
     scrim?.addClass('mi-closing');
     closeWithMotion(peek.panel, remove);
     let target = peek.opener;
-    if (target && !target.isConnected) {
-      // A save may have replaced the virtualized row or card.
-      const id = target.dataset.issueDetail ?? target.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard;
+    // The row may still be mounted while the list reloads after deletion.
+    const id = target?.dataset.issueDetail ?? target?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard;
+    const removed = id && !this.context.data.issues.has(id);
+    if (removed || !target?.isConnected || target === peek.panel.ownerDocument.body) {
       const view = peek.leaf.view.containerEl;
-      target = id ? view.querySelector(`[data-issue-detail="${CSS.escape(id)}"], [data-kb-card="${CSS.escape(id)}"] [data-kb-field=key]`) : null;
+      target = id && !removed ? view.querySelector(`[data-issue-detail="${CSS.escape(id)}"], [data-kb-card="${CSS.escape(id)}"] [data-kb-field=key]`) : null;
+      target ??= view.querySelector('.mi-issues-scroll, .mi-structure .st, #tl2');
       target ??= view.querySelector('.view-content > .mi-root');
     }
     target?.focus({ preventScroll: true });

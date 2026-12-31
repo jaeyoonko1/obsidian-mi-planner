@@ -3,7 +3,10 @@ import { tomorrowKey } from './issueMenu';
 import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
 import { stringifyYaml } from "obsidian";
-import type { Data, Issue, Plan, Render, Step, Write } from "../contract";
+import { listContext } from '../actions';
+import { bodyShortcut } from '../editor/keys';
+import { replay } from '../ui/undoToast';
+import { keyboard, restoreFocus, type Data, type Issue, type Plan, type Render, type Step, type Write } from "../contract";
 import { nextSequentialId } from "../core/ids";
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueToFrontmatter } from "../core/model";
 import {
@@ -35,7 +38,8 @@ const states = new WeakMap<HTMLElement, ViewState>();
 
 export const newChildEdit = new WeakMap<Data, Issue>();
 
-export const renderStructure: Render = (host, ctx, ref) => {
+export const renderStructure: Render = (host, owner, ref) => {
+  const ctx = listContext(owner);
   const data = ctx.data;
   const listeners = new AbortController();
   const stateRoot = host.closest<HTMLElement>(".mi-root") ?? host;
@@ -74,6 +78,8 @@ export const renderStructure: Render = (host, ctx, ref) => {
   let grouping = "status";
   let contiguous: string[] = [];
   let folds = new Set<string>();
+  // A search starts unfolded and folds on its own, so clearing it brings the saved folds back.
+  let searchFolds = new Set<string>();
   let entries: Array<Row | { group: string; label: string; count: number; footer?: true }> = [];
   const stats = new Map<string, { done: number; total: number }>();
   let windowStart = 0;
@@ -105,7 +111,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     if (view.cursor === id && view.selected.size === 1 && view.selected.has(id)) return;
     event.stopPropagation();
     choose(id);
-    scroller.focus({ preventScroll: true });
+    restoreFocus(scroller);
   }, options);
   const fill = newIssueFill(body, listeners.signal);
   function showCreated(id: string) {
@@ -120,6 +126,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     if (created) queueMicrotask(() => showCreated(id));
   }
   const inline = bindInline(host, ctx, {
+    draftId: () => JSON.stringify([boardId,inlineParent]),
     titleFocus: scroller,
     defaults: () => ({}),
     create: values => createInline(values, inlineParent),
@@ -226,7 +233,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       bindIcons(batch);
       for (let i = lo; i < hi; i++) {
         const row = slots[i % size];
-        if (row.contains(body.ownerDocument.activeElement)) scroller.focus({ preventScroll: true });
+        if (row.contains(body.ownerDocument.activeElement)) restoreFocus(scroller);
         if (row === highlight) clearDrag();
         const next = batch.children[i - lo] as HTMLElement;
         next.style.order = String(i + 1);
@@ -252,6 +259,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       const key = grouping;
       for (const group of body.querySelectorAll<HTMLElement>("[data-inline-group]")) {
         bindInline(group, ctx, {
+          draftId: () => JSON.stringify([boardId,view.focus,key,group.dataset.inlineGroup]),
           defaults: () => ({}),
           create: values => createInline(values, view.focus, { key, value: group.dataset.inlineGroup! }),
           saved: inlineSaved,
@@ -349,7 +357,8 @@ export const renderStructure: Render = (host, ctx, ref) => {
     fields = fieldList(definitions.value.fields);
     byLevel = new Map(levels.map(level => [level.key, level]));
     grouping = Array.isArray(definitions.value.groupBy) && fieldNames().has(definitions.value.groupBy[0]) ? definitions.value.groupBy[0] : "status";
-    folds = view.focus ? new Set(view.branchFolds) : new Set(view.folded[view.mode]);
+    const savedFolds = () => new Set(view.focus ? view.branchFolds : view.folded[view.mode]);
+    folds = query ? new Set(searchFolds) : savedFolds();
     if (direct && !revealed && boardReady) {
       revealed = true;
       const issue = tree.nodes.get(direct);
@@ -358,13 +367,14 @@ export const renderStructure: Render = (host, ctx, ref) => {
         view.selected = new Set([direct]);
         if (view.focus && !ancestors(tree, direct).some(item => item.id === view.focus)) {
           view.focus = "";
-          folds = new Set(view.folded[view.mode]);
           boardMessage = "이슈 위치를 보려고 하위 필터를 해제했어요.";
         }
-        if (view.mode === "class") folds.delete(bucket(issue, grouping, links));
-        else for (const item of ancestors(tree, direct)) folds.delete(item.id);
-        if (view.focus) view.branchFolds = folds;
-        else view.folded[view.mode] = [...folds];
+        const saved = savedFolds();
+        if (view.mode === "class") saved.delete(bucket(issue, grouping, links));
+        else for (const item of ancestors(tree, direct)) saved.delete(item.id);
+        if (view.focus) view.branchFolds = saved;
+        else view.folded[view.mode] = [...saved];
+        if (!query) folds = saved;
         if (!matches(issue)) boardMessage = "검색 또는 미완료 필터에 가려진 이슈예요. 필터를 해제하세요.";
       } else boardMessage = "이 보드에서 이슈를 찾을 수 없어요. 전체 이슈를 확인하세요.";
     }
@@ -510,7 +520,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     input.insertAdjacentHTML('afterend','<span class="mi-inline-feedback" role="status" data-quick-preview hidden></span>');
     if (!undo) return;
     input.addEventListener("keydown", event => {
-      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || input.hasAttribute("data-inline-composing") ||
+      if (event.key !== "Escape" || keyboard(event,input)!=="editor" || input.hasAttribute("data-inline-composing") ||
           input.value !== created.title || input.readOnly || !active()) return;
       if ([...data.issues.values()].some(item => item.parent === id) || tree.children.get(id)?.length) return;
       clearTimeout(detail);
@@ -519,7 +529,8 @@ export const renderStructure: Render = (host, ctx, ref) => {
   }
 
   function setFolded(keys: Set<string>): void {
-    if (view.focus) view.branchFolds = keys;
+    if (view.query.trim()) searchFolds = keys;
+    else if (view.focus) view.branchFolds = keys;
     else view.folded[view.mode] = [...keys];
     persist(true);
     redraw();
@@ -601,7 +612,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
         return { path: issue.path, fields: { parent: placement.parent ? "[[" + placement.parent + "]]" : "", mi_order: placement.order },
           expected: before.text };
       }));
-      await data.commit("이슈 계층 이동", writes);
+      await data.commit("이슈 계층 이동", writes, {listAction:"이슈 계층 이동"});
     }
     if (zone === "inside") setFolded(new Set([...folds].filter(id => id !== target)));
     offerUndo(stateRoot, ctx, "이슈를 옮겼어요.");
@@ -635,7 +646,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     parseBoard(text, boardId);
     const path = boardPath(boardId);
     try {
-      await data.commit(edit.label, [{ path, expected: boardText, text }, ...edit.writes]);
+      await data.commit(edit.label, [{ path, expected: boardText, text }, ...edit.writes], {listAction:board.name+" "+edit.label});
     } catch (error) {
       if (!(error instanceof Error) || error.name !== "Conflict") throw error;
       if (!retainConflict) {
@@ -690,7 +701,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       } else {
         const id = newBoardId();
         const value: Board = { name, scope, issueIds: [], placements: {} };
-        await data.commit("구조 만들기", [{ path: boardPath(id), expected: null, text: JSON.stringify(value, null, 2) }]);
+        await data.commit("구조 만들기", [{ path: boardPath(id), expected: null, text: JSON.stringify(value, null, 2) }], {listAction:"구조 만들기"});
         created = true;
         if (active()) ctx.open("structure", "board:" + id);
       }
@@ -849,7 +860,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     if (!selected.size) { ctx.notify("먼저 행을 고르세요."); return; }
     void run(async () => {
       const copies = await copyIssues(data, selected, all ? buildTree(data.issues.values()) : tree, async (mapping, writes) => {
-        if (all) return data.commit("이슈 복사", writes);
+        if (all) return data.commit("이슈 복사", writes, {listAction:"이슈 복사"});
         await changeBoard({ label: "이슈 복사", writes, apply: current => {
           const next = attachMembers(current, [...mapping.values()]);
           for (const [old, id] of mapping) {
@@ -886,7 +897,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       view.focus = "";
       persist();
       dialog.close();
-      scroller.focus({ preventScroll: true });
+      restoreFocus(scroller);
       offerUndo(stateRoot, ctx, removed + "개를 휴지통으로 옮겼어요.");
       ctx.select({});
       redraw();
@@ -935,7 +946,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
           writes.push({ path: issue.path, expected: before.text, fields: { level: replacements.get(issue.level) } });
         }
       }
-      await data.commit("구조 설정 변경", writes);
+      await data.commit("구조 설정 변경", writes, {listAction:"구조 설정 변경"});
       definitions = { value, text };
       redraw();
     }
@@ -950,7 +961,9 @@ export const renderStructure: Render = (host, ctx, ref) => {
 
   function history(redo = false, cancel?: () => Promise<void>): void {
     void run(async () => {
-      await (cancel ? cancel() : redo ? data.redo() : data.undo());
+      if (!active() || !host.getClientRects().length) return;
+      if (cancel) await cancel();
+      else await replay(ctx,host,{list:true},redo);
       if (!active()) return;
       if (!all || view.mode === "free") await reloadBoard();
       if (!active()) return;
@@ -965,6 +978,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
 
   function search(input: HTMLInputElement): void {
     view.query = input.value;
+    searchFolds = new Set();
     boardMessage = "";
     scroller.scrollTop = 0;
     persist();
@@ -1024,7 +1038,6 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const sort = view.sort;
     rowMenu(row, event, {
       ids, tree, mode, board: !all, sorted: !!sort, folded: folds.has(id), focused: !!view.focus,
-      undo: data.captureUndo?.(),
       valid(destination) {
         if (ids.some(key => !data.issues.has(key)) || destination && !data.issues.has(destination)) {
           ctx.notify("이슈가 없어졌어요. 목록을 확인하세요.");
@@ -1038,7 +1051,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       fold: () => toggleFold(id), branch: focusBranch, edit: () => edit(id),
       add: where => { void run(() => add(where), false); },
       move: (destination, zone) => { void run(() => move(ids, destination, zone)); },
-      copy: () => copy(ids), requestMove: () => requestMove(ids), history: undo => history(false, undo),
+      copy: () => copy(ids), requestMove: () => requestMove(ids), history,
       exclude: () => exclude(ids), remove: () => requestDelete(ids),
     });
   }, options);
@@ -1075,7 +1088,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const group = target.closest<HTMLElement>("[data-group]")?.dataset.group;
     const action = button?.dataset.action;
     const mode = button?.dataset.mode as Mode | undefined;
-    if (button && toolbar.contains(button)) scroller.focus({ preventScroll: true });
+    if (button && toolbar.contains(button)) restoreFocus(scroller);
     if (!boardReady && action !== "all" && !all) return;
     if (mode) { void run(() => switchMode(mode)); return; }
     switch (action) {
@@ -1129,7 +1142,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       case "status": {
         const issue = id && data.issues.get(id);
         if (!issue || busy || !(button instanceof HTMLButtonElement)) return;
-        scroller.focus({ preventScroll: true });
+        restoreFocus(scroller);
         choose(issue.id);
         button.disabled = true;
         void run(async () => {
@@ -1209,7 +1222,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
 
   // Obsidian consumes edit shortcuts at window capture, before they reach the table.
   host.ownerDocument.defaultView?.addEventListener("keydown", event => {
-    if (event.target !== scroller || event.isComposing || event.keyCode === 229 || event.altKey ||
+    if (event.target !== scroller || keyboard(event,scroller,true)!=="list" || event.altKey ||
         (event.key !== "Enter" && event.key !== "F2")) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1218,17 +1231,22 @@ export const renderStructure: Render = (host, ctx, ref) => {
     } else if (view.cursor) edit(view.cursor);
   }, { ...options, capture: true });
   host.addEventListener("keydown", event => {
-    if (event.isComposing || event.keyCode === 229 || (event.target as HTMLElement).closest("dialog")) return;
-    const target = event.target as HTMLElement;
-    if (target !== scroller) return;
+    if (keyboard(event,host)!=="list") return;
+    const action = bodyShortcut(event);
+    if (action==="undo" || action==="redo") {
+      event.preventDefault();
+      event.stopPropagation();
+      history(action==="redo");
+      return;
+    }
+    if (event.target !== scroller) return;
     const key = event.key;
     const id = view.cursor;
     const index = contiguous.indexOf(id);
     const cursor = tree.nodes.get(id);
     if (index >= 0 && tomorrowKey(event,ctx,host,id)) return;
     const go = (next?: string) => { if (next) { choose(next, true); reveal(next); } };
-    if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === "z") history(event.shiftKey);
-    else if (key === "Delete") requestDelete();
+    if (key === "Delete") requestDelete();
     else if (key === "Escape") {
       clearTimeout(detail);
       if (view.focus) focusBranch();
@@ -1298,7 +1316,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     event.preventDefault();
     const group = hit.target.dataset.group;
     const target = hit.target.dataset.issue;
-    scroller.focus({ preventScroll: true });
+    restoreFocus(scroller);
     void run(async () => {
       const issue = data.issues.get(source);
       if (group !== undefined && issue && bucket(issue, grouping, links) !== group) {
@@ -1327,7 +1345,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       if (!view.selected.size) view.selected.add(view.cursor);
       updateSelection();
     }
-    scroller.focus({ preventScroll: true });
+    restoreFocus(scroller);
   });
 
   function restore(): void {
@@ -1342,7 +1360,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       newChildEdit.delete(data);
       requestAnimationFrame(() => { if (active()) edit(direct, child); });
     }
-    if (view.refFocus && host.ownerDocument.activeElement === host.ownerDocument.body) stateRoot.focus({ preventScroll: true });
+    if (view.refFocus && host.ownerDocument.activeElement === host.ownerDocument.body) restoreFocus(stateRoot);
     enterBoard();
     if (newRef && createScope) requestName(createScope);
     if (newRef || session.lastBoardId !== boardId || !previous) announce();

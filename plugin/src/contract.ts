@@ -73,7 +73,8 @@ export interface Data {
  steps(planId:string):Promise<Step[]>;
  writeSteps(planId:string,rows:Step[],previous?:readonly Step[]):Promise<void>;
  commit(label:string,writes:Write[],detail?:HistoryDetail):Promise<void>;
- undo(path?:HistoryScope):Promise<void>; redo(path?:HistoryScope):Promise<void>;
+ // The workspace host explicitly resolves undefined to its visible paths. Screens use replay.
+ undo(path:HistoryScope | undefined):Promise<void>; redo(path:HistoryScope | undefined):Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
  attach(file:Blob,name:string,ppt?:{folder:string; powerPointSource?:string}):Promise<string>; resource(path:string):string;
  trashEmptySampleFolder(path:string):Promise<boolean>;
@@ -116,6 +117,61 @@ export interface Context {
  trashIssue(id:string):Promise<void>;
  newNote(title:string,issue?:string,folder?:string,page?:'html'):Promise<Note>;
 }
+type Owner = 'dialog' | 'menu' | 'detail' | 'editor' | 'list' | 'nothing';
+const layers = 'dialog[open],.modal,.mi-palette-panel,.menu,:popover-open:not(.toast),.mi-peek';
+function layer(doc: Document) {
+  return [...doc.querySelectorAll<HTMLElement>(layers)].reverse().find(el =>
+    !el.closest('[inert],.mi-closing,[hidden]') && el.getClientRects().length);
+}
+
+/** consumed: Obsidian already ran preventDefault for its own hotkey, which finds no editor to act on. */
+export function keyboard(event: KeyboardEvent, root: HTMLElement, consumed = false): Owner {
+  const el = event.target as HTMLElement;
+  if (event.defaultPrevented && !consumed || event.isComposing || event.keyCode === 229 || el !== root.ownerDocument.activeElement ||
+      !root.contains(el) || !el.getClientRects().length || el.closest('[inert],.mi-ghost,.mi-closing')) return 'nothing';
+  const top = layer(root.ownerDocument);
+  if (top && !top.contains(el)) return 'nothing';
+  if (top) return top.matches('.mi-peek') ? 'detail' : top.matches('.menu,:popover-open') ? 'menu' : 'dialog';
+  return el.closest('input:not([type=checkbox]),textarea,select,[contenteditable],.le') ? 'editor' : 'list';
+}
+
+export function restoreFocus(target?: HTMLElement | null) {
+  if (!target?.isConnected || !target.getClientRects().length || target.closest('[hidden],[inert],.mi-closing')) return false;
+  const top = layer(target.ownerDocument);
+  if (top && !top.contains(target)) return false;
+  target.focus({preventScroll:true});
+  return target.ownerDocument.activeElement === target;
+}
+
+// Chromium's native history spans inputs, even across a modal boundary.
+export function guardFieldHistory(root: HTMLElement, signal?: AbortSignal) {
+  const history = new WeakMap<Element, { past:string[]; future:string[] }>();
+  root.addEventListener('beforeinput', event => {
+    const input = event.target as HTMLInputElement;
+    if (!input.matches('input,textarea') || event.defaultPrevented) return;
+    const stack = history.get(input) ?? {past:[],future:[]};
+    if (stack.past.at(-1) !== input.value) stack.past.push(input.value);
+    if (stack.past.length>100) stack.past.shift();
+    stack.future.length = 0;
+    history.set(input,stack);
+  }, {signal});
+  root.addEventListener('keydown', event => {
+    if (event.ctrlKey === event.metaKey || event.altKey || !/^[zy]$/i.test(event.key) || keyboard(event,root)==='nothing') return;
+    const input = event.target as HTMLInputElement;
+    if (!input.matches('input,textarea') && !root.matches('.modal')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const stack = history.get(input);
+    if (!stack || input.readOnly) return;
+    const redo = event.shiftKey || event.key.toLowerCase()==='y';
+    const value = (redo ? stack.future : stack.past).pop();
+    if (value === undefined) return;
+    (redo ? stack.past : stack.future).push(input.value);
+    input.value = value;
+    input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:redo?'historyRedo':'historyUndo'}));
+  }, {signal,capture:true});
+}
+
 export type Cleanup = void|(()=>void)
 export type Render = (host:HTMLElement,ctx:Context,ref:string)=>Cleanup|Promise<Cleanup>
 

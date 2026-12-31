@@ -16,7 +16,7 @@ import { issueTone, loadTones } from '../ui/tones';
 import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 import type { Grid } from '../editor/excel/bridge';
 import { Modal, type App, type MarkdownView } from 'obsidian';
-import type { Context, Data } from '../contract';
+import { guardFieldHistory, keyboard, restoreFocus as focusVisible, type Context, type Data } from '../contract';
 import type { Density } from '../settings';
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from '../ui/icons';
 import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
@@ -71,7 +71,7 @@ export function rememberFocus(origin: HTMLElement | null) {
   const cell = origin?.closest<HTMLElement>('td[data-excel-row]');
   const table = cell?.closest<HTMLElement>('[data-excel-id]')?.dataset.excelId;
   return () => {
-    if (!origin || origin.ownerDocument.querySelector('.modal-container, dialog[open]')) return;
+    if (!origin) return;
     let target = origin;
     if (!target.isConnected && cell && table && editor?.isConnected) {
       const grid = editor.querySelector('[data-excel-id="' + CSS.escape(table) + '"]');
@@ -80,8 +80,7 @@ export function rememberFocus(origin: HTMLElement | null) {
       if (!replacement) return;
       target = replacement;
     }
-    if (!target.isConnected || !target.getClientRects().length) return;
-    target.focus({preventScroll:true});
+    if (!focusVisible(target)) return;
     if (selection && selection[0] !== null && selection[1] !== null &&
         (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement))
       target.setSelectionRange(...selection);
@@ -185,7 +184,7 @@ async function openResult(app:App, doc:Document, ctx:Context, entry:Entry, signa
     const range = editor.range(hit);
     if (!range) continue;
     const parent = range.startContainer.parentElement!;
-    parent.closest<HTMLElement>('.le')?.focus({preventScroll:true});
+    if (!focusVisible(parent.closest<HTMLElement>('.le'))) return;
     const selection = doc.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
@@ -208,7 +207,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   modal.modalEl.classList.add('mi-root','mi-palette-panel');
   modal.modalEl.dataset.density = density;
   modal.scope.register([], 'Escape', event => {
-    if (!event.isComposing && event.keyCode !== 229) modal.close();
+    if (keyboard(event,modal.modalEl)==='dialog') modal.close();
     return false;
   });
   const target = linkIssue && ctx.data.issues.get(linkIssue);
@@ -484,7 +483,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (entry.expand) {
       active = index;
       entry.expand();
-      input.focus({preventScroll:true});
+      focusVisible(input);
       draw();
       selected = current[active];
       return;
@@ -504,9 +503,19 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     }
   }
 
+  guardFieldHistory(modal.modalEl);
+  modal.modalEl.addEventListener('keydown',event=>{
+    if (event.key!=='Tab' || keyboard(event,modal.modalEl)!=='dialog') return;
+    const stops = [...modal.modalEl.querySelectorAll<HTMLElement>('input,button,[tabindex]')]
+      .filter(el=>el.tabIndex>=0 && !el.matches(':disabled') && el.getClientRects().length);
+    const index = stops.indexOf(event.target as HTMLElement);
+    event.preventDefault();
+    event.stopPropagation();
+    focusVisible(stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length] ?? input);
+  });
   input.addEventListener('input', reset);
   input.addEventListener('keydown', event => {
-    if (event.isComposing || event.keyCode === 229) {event.stopPropagation(); return;}
+    if (keyboard(event,root)!=='dialog') {event.stopPropagation(); return;}
     if (event.key === 'Escape' || searchKey(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -530,7 +539,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     selected = current[active];
   });
   list.addEventListener('keydown',event=>{
-    if (event.isComposing || event.keyCode===229) {
+    if (keyboard(event,root)!=='dialog') {
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -547,7 +556,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     const mode = button?.dataset.order;
     const count = Number(button?.dataset.count);
     if (usage && button && (count===5 || count===10 || count===20)) {
-      input.focus({preventScroll:true});
+      focusVisible(input);
       if (usage.recentCount===count) return;
       selected = current[active];
       usage.setRecentCount(count);
@@ -555,7 +564,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       return;
     }
     if (usage && button && (mode==='frequency' || mode==='recent')) {
-      input.focus({preventScroll:true});
+      focusVisible(input);
       const previous = pages.get('명령');
       if (!previous || usage.mode===mode) return;
       selected = current[active];
@@ -578,7 +587,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (result) choose(Number(result.dataset.result));
   });
   modal.open();
-  input.focus({preventScroll:true});
+  focusVisible(input);
   openWithMotion(modal.modalEl);
   // An empty palette with no previous issue or Step needs only file metadata.
   if (linkIssue || recent.get(ctx.data)?.length) loadIndex();

@@ -8,7 +8,7 @@ import { plainText, styledChars, type Style } from '../core/markdown/inline';
 import type { Row } from '../core/markdown/serialize';
 import { lineIssue, type LineKind } from '../core/markdown/lines';
 import { editable, samePoint, type EditorSelection } from './keys';
-import { placeSelection, readSelection } from './selection';
+import { contentRange, selectAll, placeSelection, readSelection } from './selection';
 import { followLink } from './links';
 import { pageBlock, pageLink, pageStyle } from './pageFormat';
 import type { JournalRowAction } from './lineEditor/rows';
@@ -197,10 +197,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   }, !selected);
   action(edit,'붙여넣기',() => { actions.checkpoint(); return actions.paste(); });
   action(edit,'텍스트로 붙여넣기',plainPaste);
-  action(edit,'모두 선택', () => {
-    const texts = root.querySelectorAll(':scope > .le-l > .le-t');
-    if (texts.length) doc.getSelection()?.setBaseAndExtent(texts[0],0,texts[texts.length-1],texts[texts.length-1].childNodes.length);
-  });
+  action(edit,'모두 선택', () => selectAll(root,true));
   if (!journal) menu.addSeparator();
   const canFormat = entries.some(editable);
   const format = (parent: Menu, op: string, label: string, state?: { checked: boolean; value: Partial<Style> }) => {
@@ -266,10 +263,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     action(menu,'링크 해제', () => {
       if (!link.isConnected) throw Error('링크가 바뀌었어요. 다시 선택하세요.');
       const text = link.closest('.le-t')!;
-      const range = doc.createRange();
-      range.selectNodeContents(text);
-      range.setEndBefore(link);
-      const offset = range.toString().length;
+      const offset = contentRange(text,link).toString().length;
       const row = rows.find(item => item.id === Number(link.closest<HTMLElement>('[data-row]')?.dataset.row));
       if (!editable(row)) throw Error('링크를 다시 선택하세요.');
       actions.checkpoint();

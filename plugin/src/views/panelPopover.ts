@@ -49,7 +49,7 @@ export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: 
     const { button, pop } = current;
     const rect = button.getBoundingClientRect();
     const gap = 6;
-    const left = Math.min(rect.right - pop.offsetWidth, win.innerWidth - pop.offsetWidth - gap);
+    const left = Math.min(button.dataset.panelAlign === "start" ? rect.left : rect.right - pop.offsetWidth, win.innerWidth - pop.offsetWidth - gap);
     const below = rect.bottom + gap;
     const above = below + pop.offsetHeight + gap > win.innerHeight;
     pop.classList.toggle("mi-above", above);
@@ -73,7 +73,7 @@ export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: 
 
   const options = { signal };
   win.addEventListener("resize", position, options);
-  host.addEventListener("scroll", position, options);
+  host.addEventListener("scroll", position, { signal, capture: true });
   signal.addEventListener("abort", () => close(), { once: true });
   doc.addEventListener("pointerdown", event => {
     if (!current) return;

@@ -1,3 +1,4 @@
+import { replaceField } from './selection';
 import { bindTopLayerMotion } from '../ui/motion';
 import { isExcelBlock } from '../core/markdown/excelBlock';
 import { searchKey } from './keys';
@@ -14,6 +15,7 @@ import { excelGridHtml, excelTableFromPaste, fitExcelText, inspectExcelTableBloc
 interface Host {
   model(): DocumentModel;
   enabled(): boolean;
+  preview(row: RawRow, source?: string): void;
   changed(replay?: TableReplay): void;
   redraw(): void;
   notify(message: string): void;
@@ -217,6 +219,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
       update(table);
       grid._source = row.src;
       mountNoteExcel(grid, {
+        preview: source => host.preview(row,source),
         current: () => host.enabled() && grid.isConnected && row.src === grid._source ? entry.table! : null,
         update, toast, showPasteChip, hidePasteChip, registerContext,
         changed: replay => {
@@ -370,6 +373,13 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
     if (target.closest('.mi-editor') !== shell || !target.closest(slot)) return false;
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || searchKey(event) || !host.enabled()) return true;
     const k = event.key.toLowerCase();
+    if (event.altKey && k === 'enter' && target instanceof view.HTMLTextAreaElement &&
+        target.closest<Grid>('[data-excel-id],.note-table')?._tableHistory?.editing()) {
+      event.preventDefault();
+      replaceField(target,'\n');
+      target.dispatchEvent(new Event('input',{bubbles:true}));
+      return true;
+    }
     if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
         (k==='arrowup' || k==='arrowdown')) {
       const cell = target.closest<HTMLTableCellElement>('td,th');

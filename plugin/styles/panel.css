@@ -27,74 +27,7 @@
 /* Issue details. Popovers stay in the owning view's token and keyboard scope. */
 .mi-root #insp .mi-detail-fields { min-width: 0; padding: 0; margin: 0; border: 0; }
 .mi-root #insp .insp { padding: var(--mi-px-14) var(--mi-px-14) var(--mi-px-30); container: mi-detail / inline-size; }
-.mi-root #insp .mi-panel-level {
-  border: 0; white-space: normal; overflow-wrap: anywhere;
-  display: inline-flex; align-items: center; gap: var(--mi-px-5); background: var(--mi-active);
-  color: var(--mi-text); font-weight: var(--mi-w-medium); padding: 0 var(--mi-px-8); height: var(--mi-h-sm); border-radius: var(--mi-r-ctl);
-}
-.mi-root #insp [data-panel-pop=level] .chip { height: auto; min-height: var(--mi-h-sm); white-space: normal; overflow-wrap: anywhere; }
 .mi-root #insp .ititle { margin: var(--mi-px-6) 0 var(--mi-px-2); padding: 0; height: var(--mi-h-md); line-height: 1.35; text-overflow: ellipsis; }
-.mi-root #insp .mi-panel-path, .mi-root #insp .mi-panel-help {
-  display: flex; align-items: center; flex-wrap: wrap; gap: var(--mi-px-5); font-size: var(--mi-t-sm); color: var(--mi-muted);
-}
-.mi-root #insp .mi-panel-help { margin-top: var(--mi-px-14); font-size: var(--mi-t-sm); }
-.mi-root #insp .mi-panel-path .lnk, .mi-root #insp .mi-inset .lnk {
-  font-size: var(--mi-t-sm); white-space: normal; overflow-wrap: anywhere; height: auto; min-height: var(--mi-h-tag);
-}
-.mi-root #insp .mi-group-title { margin: var(--mi-px-14) 0 var(--mi-px-5); font-size: var(--mi-t-sm); font-weight: var(--mi-w-bold); color: var(--mi-meta-fg); }
-.mi-root #insp .mi-inset > :is(.fr,.mi-panel-link) {
-  display: flex; align-items: center; min-height: var(--mi-row); gap: var(--mi-px-10);
-  padding: 0; font-size: var(--mi-t-md);
-}
-.mi-root #insp .mi-inset > * + * { border-top: var(--mi-px-1) solid var(--mi-line); }
-.mi-root #insp .mi-inset .fr > label {
-  font-size: var(--mi-t-sm); gap: var(--mi-px-7); white-space: normal; max-width: 48%; overflow-wrap: anywhere; flex: none;
-}
-.mi-root #insp .mi-inset .fr > label svg, .mi-root #insp .mi-panel-value svg { width: var(--mi-px-14); height: var(--mi-px-14); }
-.mi-root #insp .mi-inset .fr .v { margin-left: auto; justify-content: flex-end; }
-.mi-root #insp .mi-inset .fr .v .chip {
-  border: 0; border-radius: var(--mi-r-ctl); white-space: normal; height: auto; min-height: var(--mi-h-sm);
-  padding-inline: var(--mi-px-6); font-size: var(--mi-t-sm); justify-content: center; line-height: 1.4;
-}
-.mi-root #insp .mi-inset .fr .v .seg { flex-wrap: wrap; max-width: 100%; }
-.mi-root #insp .mi-inset .fr .v .seg .chip { padding-inline: clamp(var(--mi-px-4),calc(14cqi - var(--mi-px-30)),var(--mi-px-8)); white-space: nowrap; }
-.mi-root #insp .mi-panel-value {
-  display: inline-flex; align-items: center; gap: var(--mi-px-6); min-height: var(--mi-h-sm); height: auto; padding: 0 var(--mi-px-8);
-  border: 0; border-radius: var(--mi-r-ctl); background: none; font-size: var(--mi-t-sm); font-variant-numeric: tabular-nums;
-}
-.mi-root #insp .mi-panel-value > span { white-space: normal; overflow-wrap: anywhere; }
-.mi-root #insp .mi-panel-value svg { color: var(--mi-meta-fg); }
-.mi-root #insp .mi-panel-value[aria-expanded=true] {
-  background: var(--mi-hover);
-}
-.mi-root #insp [data-panel-pop] {
-  position: fixed; margin: 0; inset: auto; width: max-content; min-width: min(var(--mi-px-240),92vw); max-width: min(var(--mi-px-330),92vw);
-  max-height: 80vh; overflow: auto; padding: var(--mi-px-8); color: var(--mi-text);
-  border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface); background: var(--mi-bg-elev); box-shadow: var(--mi-shadow);
-}
-.mi-root #insp [data-panel-pop] .meta { display: block; padding: var(--mi-px-2) var(--mi-px-4); font-size: var(--mi-t-xs); font-weight: var(--mi-w-bold); }
-.mi-root #insp .mi-panel-choices { display: flex; flex-wrap: wrap; gap: var(--mi-px-4); margin-block: var(--mi-px-4) var(--mi-px-6); }
-.mi-root #insp .mi-inset .fr .v .mi-panel-choices .chip { min-height: var(--mi-h-sm); font-size: var(--mi-t-sm); }
-.mi-root #insp .mi-inset .fr .v [data-panel-pop] input {
-  display: block; width: 100%; margin-top: var(--mi-px-4); height: var(--mi-h-md); font-size: var(--mi-t-sm); font-weight: var(--mi-w-regular);
-}
-.mi-root #insp .mi-inset > .mi-panel-link { padding-block: var(--mi-px-4); color: var(--mi-link-fg); gap: var(--mi-px-6); }
-.mi-root #insp .mi-panel-link > :is([data-action=step],.meta) {
-  flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere;
-}
-.mi-root #insp .mi-panel-link [data-action=step] {
-  display: grid; text-align: start; border: 0; background: none; height: auto;
-  padding: 0; line-height: 1.5; color: var(--mi-text);
-}
-.mi-root #insp .mi-inset .mi-inspector-memo {
-  border: 0; border-radius: inherit; background: none; color: var(--mi-text-2); min-height: 0;
-}
-.mi-root #insp .mi-inspector-memo .le { padding: var(--mi-px-10) var(--mi-px-12) var(--mi-px-10) var(--mi-px-22); font-size: var(--mi-t-sm); }
-@container mi-detail (width < 238px) {
-  .mi-root #insp .mi-inset > .fr { flex-wrap: wrap; gap: var(--mi-px-4); }
-  .mi-root #insp .mi-inset .fr > label { max-width: 100%; }
-  .mi-root #insp .mi-inset .fr .v { max-width: 100%; }
-}
 
 /* Share a gutter between the title icon and top-level line markers. */
 .mi-root .mi-note {
@@ -215,3 +148,157 @@
   height: auto; max-height: 3lh; overflow: hidden; overflow-wrap: anywhere;
 }
 body .mi-root.mi-peek:has(> .mi-native-inspector) > .toast { max-inline-size: min(92vw, var(--mi-px-400)); }
+
+.mi-root #insp.mi-issue-mode {
+  display: flex; flex-direction: column; overflow: hidden; background: var(--mi-bg);
+  .insp { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 0; }
+  .mi-detail-fields { display: contents; --mi-detail-layout: narrow; }
+  .mi-issue-body, .mi-issue-main { display: flex; flex-direction: column; }
+  .mi-issue-body { min-height: 0; overflow: auto; reading-flow: flex-visual; }
+  .mi-issue-body:has(.mi-issue-links:focus-within) { reading-flow: normal; }
+  .mi-issue-rail { display: contents; }
+  .mi-issue-props, .mi-issue-main, .mi-issue-links { flex: none; min-width: 0; }
+  .mi-issue-props {
+    display: grid; grid-template-columns: minmax(0,1fr); column-gap: var(--mi-px-20);
+    padding: var(--mi-px-12) var(--mi-px-20) var(--mi-px-10); border-bottom: var(--mi-px-1) solid var(--mi-line);
+  }
+  .mi-issue-main { order: 1; gap: var(--mi-px-20); padding: var(--mi-px-16) var(--mi-px-20) var(--mi-px-14); }
+  .mi-issue-main > section { flex: none; min-width: 0; }
+  .mi-issue-links { order: 2; margin: 0 var(--mi-px-20); padding: var(--mi-px-12) 0 var(--mi-px-16); border-top: var(--mi-px-1) solid var(--mi-line); }
+  .mi-detail-head { flex: none; margin: 0; padding: var(--mi-px-12) var(--mi-px-14) var(--mi-px-14) var(--mi-px-20); background: var(--mi-bg); }
+  .mi-issue-path, .itop {
+    display: flex; align-items: center; min-height: var(--mi-px-26); gap: var(--mi-px-2);
+    color: var(--mi-muted); font-size: var(--mi-t-sm); margin-left: calc(-1 * var(--mi-px-6));
+  }
+  .mi-issue-path > .meta { padding-left: var(--mi-px-6); color: inherit; }
+  .mi-issue-path > .lnk, .mi-panel-level {
+    height: var(--mi-h-sm); padding-inline: var(--mi-px-6); min-width: 0;
+    color: inherit; background: none; white-space: nowrap;
+  }
+  .mi-issue-path > .lnk { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .mi-issue-path > .ib { width: var(--mi-px-28); }
+  textarea.ititle {
+    margin: var(--mi-px-4) 0 0; font-size: var(--mi-t-xl); font-weight: var(--mi-w-bold);
+    line-height: 1.35; letter-spacing: var(--mi-tracking-xl);
+  }
+  .itop { padding: 0; margin-block: var(--mi-px-2) calc(-1 * var(--mi-px-4)); }
+  .itop .mono { flex: none; margin-left: var(--mi-px-6); color: inherit; }
+  .mi-panel-level, .mi-panel-value {
+    display: inline-flex; align-items: center; justify-content: flex-start; gap: var(--mi-px-6); text-align: left;
+  }
+  .mi-panel-level > span:not(.lvi), .mi-panel-value > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :is(.mi-panel-value,[data-inline-open],[data-panel-pop=more]) kbd {
+    height: var(--mi-px-16); color: var(--mi-muted); background: var(--mi-active); flex: none;
+  }
+  .mi-prop:not(:hover,:focus-within) kbd { display: none; }
+  [data-panel-open][aria-expanded=true] { background: var(--mi-hover); }
+  [data-panel-pop] {
+    position: fixed; margin: 0; inset: auto; width: min(var(--mi-px-240),var(--mi-vw-92));
+    max-height: var(--mi-vh-80); overflow: auto; padding: var(--mi-px-8); color: var(--mi-text);
+    border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface); background: var(--mi-bg-elev); box-shadow: var(--mi-shadow);
+  }
+  [data-panel-pop] .meta { display: block; padding: var(--mi-px-2) var(--mi-px-4); font-size: var(--mi-t-xs); font-weight: var(--mi-w-bold); }
+  .mi-panel-choices { display: flex; flex-wrap: wrap; gap: var(--mi-px-4); margin-block: var(--mi-px-4) var(--mi-px-6); }
+  .mi-panel-choices .chip { max-width: 100%; min-height: var(--mi-h-sm); height: auto; white-space: normal; overflow-wrap: anywhere; }
+  [data-panel-pop=more] { width: min(var(--mi-px-190),var(--mi-vw-92)); padding: var(--mi-px-5); }
+  [data-panel-pop=more] button { width: 100%; justify-content: flex-start; font-weight: var(--mi-w-regular); }
+  [data-panel-pop=more] kbd { margin-left: auto; }
+  .ih {
+    color: var(--mi-muted); height: var(--mi-px-26); margin: 0 0 var(--mi-px-2);
+    font-size: var(--mi-t-sm); font-weight: var(--mi-w-bold);
+  }
+  .ih button { padding-inline: var(--mi-px-7); color: inherit; font-weight: var(--mi-w-medium); }
+  .mi-inspector-memo { min-height: 0; border: 0; background: none; }
+  .mi-inspector-memo .le > .le-ph { padding-inline-start: calc(var(--mi-px-20) + var(--mi-px-2)); }
+  .mi-inspector-memo .le {
+    --mi-lh: 1.65; --mi-editor-pitch: calc(1em * var(--mi-lh) + var(--mi-px-2));
+    padding: 0; font-size: var(--mi-px-14); line-height: var(--mi-lh);
+  }
+  .mi-inspector-row {
+    width: calc(100% + var(--mi-px-8)); height: calc(32px * var(--mi-wide)); min-height: 0;
+    margin: 0 0 0 calc(-1 * var(--mi-px-8)); padding: 0 0 0 var(--mi-px-8); gap: var(--mi-px-10);
+    font-size: var(--mi-t-md); white-space: nowrap; text-overflow: ellipsis;
+  }
+  .mi-inspector-row time { flex: 0 0 var(--mi-px-36); font-size: var(--mi-t-sm); color: var(--mi-muted); }
+  .mi-status-segment {
+    grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin-bottom: var(--mi-px-8);
+    padding: var(--mi-px-2); border-radius: var(--mi-px-8); background: var(--mi-active);
+  }
+  .mi-status-segment .chip {
+    height: var(--mi-h-md); min-width: 0; justify-content: center; gap: var(--mi-px-5); padding: 0;
+    font-size: var(--mi-px-12-5); color: var(--mi-muted); font-weight: var(--mi-w-regular);
+  }
+  .mi-status-segment .chip.on { background: var(--mi-bg-elev); box-shadow: var(--mi-segment-shadow); color: var(--mi-text); font-weight: var(--mi-w-bold); }
+  .mi-prop {
+    display: grid; align-items: start; grid-template-columns: var(--mi-px-54) minmax(0,1fr); gap: var(--mi-px-8);
+    padding-block: var(--mi-px-3);
+    min-height: calc(32px * var(--mi-wide)); overflow-wrap: anywhere;
+  }
+  .mi-prop > span {
+    font-size: var(--mi-t-sm); color: var(--mi-muted); white-space: nowrap;
+    line-height: var(--mi-px-18); margin-block: var(--mi-px-4); overflow: hidden; text-overflow: ellipsis;
+  }
+  .mi-custom-fields {
+    grid-column: 1 / -1; display: grid; min-width: 0; column-gap: var(--mi-px-8);
+    grid-template-columns: minmax(var(--mi-px-54), max-content) minmax(0, 1fr);
+  }
+  .mi-custom-fields > .mi-prop { grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .mi-custom-fields > .mi-prop > span {
+    max-width: var(--mi-px-96); white-space: normal; word-break: keep-all;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  }
+  .mi-prop .v, .mi-prop [role=group] {
+    display: flex; align-items: center; flex-wrap: wrap; gap: var(--mi-px-2); min-width: 0;
+    font-size: var(--mi-t-md); font-weight: var(--mi-w-medium);
+  }
+  .mi-prop .v { min-height: var(--mi-px-26); margin-left: calc(-1 * var(--mi-px-7)); }
+  .mi-panel-value {
+    height: var(--mi-px-26); padding-inline: var(--mi-px-7); width: 100%; min-width: 0; background: none;
+  }
+  .mi-panel-value.mi-empty { color: var(--mi-muted); font-weight: var(--mi-w-regular); }
+  .mi-prop .chip {
+    min-height: var(--mi-px-26); max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere;
+    color: var(--mi-muted); font-size: var(--mi-px-12-5); padding-inline: var(--mi-px-7);
+  }
+  .mi-prop .chip.on { background: var(--mi-active); color: var(--mi-text); font-weight: var(--mi-w-bold); }
+  .mi-prop .chip:not(.on) .mk { color: inherit; }
+  .mi-prop input {
+    width: 100%; min-width: 0; height: var(--mi-px-26); padding-inline-end: var(--mi-px-7);
+    &:not([type=date]) { padding-inline-start: var(--mi-px-7); }
+    border: 0; background: var(--mi-bg-input); color: var(--mi-text); font: inherit;
+  }
+  .mi-prop .v > input:is([type=text],[type=number]) {
+    background: transparent; box-shadow: none;
+    &::placeholder { color: var(--mi-muted); font-weight: var(--mi-w-regular); opacity: 1; }
+    &:hover { background: var(--mi-hover); }
+    &:focus { background: var(--mi-bg-input); box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent); }
+  }
+  .mi-prop [data-panel-pop] input { display: block; margin-top: var(--mi-px-4); font-size: var(--mi-t-md); font-weight: var(--mi-w-regular); }
+
+  @container mi-detail ((width >= 480px) and style(--mi-wide: 1)) or ((width >= 600px) and style(--mi-wide: 1.25)) or ((width >= 768px) and style(--mi-wide: 1.6)) {
+    .mi-detail-fields { --mi-detail-layout: medium; }
+  }
+  @container mi-detail ((width >= 720px) and style(--mi-wide: 1)) or ((width >= 900px) and style(--mi-wide: 1.25)) or ((width >= 1152px) and style(--mi-wide: 1.6)) {
+    .mi-detail-fields { --mi-detail-layout: wide; }
+  }
+  @container style(--mi-detail-layout: wide) {
+    .mi-issue-body { display: grid; grid-template-columns: minmax(0,1fr) calc(288px * var(--mi-wide)); overflow: hidden; reading-flow: normal; }
+    .mi-issue-main, .mi-issue-rail { overflow: auto; min-height: 0; order: 0; }
+    .mi-issue-main { padding-bottom: var(--mi-px-20); }
+    .mi-issue-rail { display: block; padding: var(--mi-px-14) var(--mi-px-16); background: var(--mi-bg-side); border-left: var(--mi-px-1) solid var(--mi-line); }
+    .mi-issue-props { padding: 0; border: 0; }
+    .mi-issue-links { margin: var(--mi-px-12) 0 0; padding-bottom: 0; }
+  }
+  @container style(--mi-detail-layout: medium) {
+    .mi-issue-props { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .mi-prop:has(.mi-inspector-labels) { grid-column: 1 / -1; }
+  }
+  @container style(--mi-detail-layout: narrow) {
+    .mi-detail-head { padding: var(--mi-px-10) var(--mi-px-10) var(--mi-px-12) var(--mi-px-14); }
+    textarea.ititle { font-size: var(--mi-px-17); }
+    .mi-issue-props { padding: var(--mi-px-12) var(--mi-px-14) var(--mi-px-8); }
+    .mi-issue-main { padding: var(--mi-px-14); }
+    .mi-issue-links { margin-inline: var(--mi-px-14); }
+    .mi-inspector-memo .le { font-size: var(--mi-t-md); }
+  }
+}

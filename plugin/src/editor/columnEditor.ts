@@ -1,6 +1,6 @@
 // Adapted from MI_Planner f04aa8c, web/js/note-columns.js:69-664.
+import { collapseAt, focusedRow } from './selection';
 import { readyForFirstInput } from './newNoteFocus';
-import { pushScope } from '../util/keyScope';
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { columnText } from '../core/markdown/columnLayout';
 import { Menu, Scope, type App } from 'obsidian';
@@ -13,7 +13,7 @@ import { addRowBelow, deleteColumn, insertColumn, mergeTarget, moveLine, rowInde
   widthsAfterDelete, widthsAfterInsert, type Layout } from '../core/markdown/columnLayout';
 import { flushEditor, mountEditor } from './LineEditor';
 import { createNoteToc } from './noteToc';
-import { routePaletteKey } from './keys';
+import { bindEditorScope, bodyShortcut, routePaletteKey } from './keys';
 import { boundaryError, ColumnSession, type Frame } from './columnSession';
 import { button, confirmPanel, divider, slider, toolbar, tools } from './columnTools';
 
@@ -92,7 +92,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
 
   function message(text: string) {
     if (closed()) return;
-    conflict.hidden = !session.conflict && !session.failed;
+    conflict.hidden = !session.failed;
     if (!conflict.hidden) {
       const versions = conflict.querySelectorAll('pre');
       versions[0].textContent = session.text;
@@ -100,19 +100,15 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     }
     status.textContent = session.conflict ? '다른 곳에서 바뀌었어요. 두 글을 비교하세요.' :
       session.layoutFailed ? '배치를 저장하지 못했어요. 다시 저장하세요.' : text;
-    retry.hidden = !session.conflict && !session.failed && !session.layoutFailed;
+    retry.hidden = !session.failed && !session.layoutFailed;
     retry.textContent = session.conflict ? '초안 복사 후 최신 본문 열기' : '다시 저장';
   }
 
   async function flush() {
     await session.drain();
-    const saveAll = () => Promise.all(cells.map(cell => flushEditor(cell.surface)));
-    const saved = await saveAll();
-    let ok = await session.settled(saved.every(Boolean));
+    const saveAll = async () => session.settled((await Promise.all(cells.map(cell => flushEditor(cell.surface)))).every(Boolean));
     // A superseded child save can report failure after its parent has already reconciled.
-    if (!ok && !session.failed && !session.conflict) {
-      ok = await session.settled((await saveAll()).every(Boolean));
-    }
+    const ok = await saveAll() || !session.failed && await saveAll();
     if (!ok) {
       message('본문을 저장하지 못했어요. 다시 저장하세요.');
       retry.hidden = false;
@@ -139,11 +135,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const lines = editor.querySelectorAll('.le-t');
     const line = lines[last ? lines.length - 1 : 0];
     if (line) {
-      const range = doc.createRange();
-      range.selectNodeContents(line);
-      range.collapse(!last);
-      doc.getSelection()?.removeAllRanges();
-      doc.getSelection()?.addRange(range);
+      collapseAt(line,last);
       line.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
   }
@@ -182,7 +174,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         if (!replays) return false;
         // Keep the edit between the two history commands that surrounded it.
         work = work.then(() => {
-          if (!alive || session.conflict || session.failed) {
+          if (!alive || session.failed) {
             ctx.notify('편집 위치가 바뀌어 입력하지 못했어요. 노트를 확인하고 다시 입력하세요.');
             return;
           }
@@ -197,7 +189,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       columnInput: (draft,state) => {
         if (!alive) return;
         session.input(id,draft,state);
-        if (session.conflict || session.failed) message('');
+        if (session.failed) message('');
       },
       read: async file => file === path ? session.frame.columns.parts[session.frame.ids.indexOf(id)] ?? null : ctx.data.read(file),
       commit: (label, writes, replay) => alive ? session.commit(id, label, writes,
@@ -590,39 +582,32 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     showMenu(menu, cells[index].node, event);
   }, bind);
 
-  // Buttons and separators do not get LineEditor's native scope.
+  // Native shortcuts can run before DOM keydown, including on the pane immediately after Escape.
+  const pane = root.closest<HTMLElement>('.mi-root') ?? root;
+  const paneHistory = (target: EventTarget | null) => target === pane && doc.activeElement === pane &&
+    root.getClientRects().length && (replays || session.hasEdits) && !pane.querySelector('.toast.show button');
   const app = (win as Window & { app?: App }).app;
   if (app) {
     const scope = new Scope(app.scope);
-    let pushed = false;
-    const leave = () => {
-      if (pushed) app.keymap.popScope(scope);
-      pushed = false;
-    };
     scope.register(null, null, event => {
       if (!composing && root.contains(doc.activeElement) && routePaletteKey(event, ctx)) return false;
-      if (event.isComposing || event.keyCode === 229 || composing || event.altKey || raw ||
-          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      const shortcut = bodyShortcut(event);
+      if (!shortcut || shortcut === 'palette' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+          composing || raw || !root.contains(doc.activeElement) && !paneHistory(event.target)) return;
       event.preventDefault();
-      void history(!event.shiftKey);
+      void history(shortcut === 'undo');
       return false;
     });
-    root.addEventListener('focusin', () => queueMicrotask(() => {
-      const el = doc.activeElement;
-      if (!closed() && !pushed && el && root.contains(el) && !el.closest('.mi-editor')) {
-        pushScope(app, scope, root);
-        pushed = true;
-      }
-    }), bind);
-    root.addEventListener('focusout', leave, bind);
-    abort.signal.addEventListener('abort', leave, { once: true });
+    bindEditorScope(app,scope,root,abort.signal,pane);
   }
 
   root.addEventListener('beforeinput', () => { toast.hidden = true; }, capture);
   // Capture before Obsidian consumes Alt+arrows and Mod+Z. Other panes and table cells own their keys.
   win.addEventListener('keydown', event => {
     const target = event.target as Element;
-    if (raw || !root.contains(target) || composing || event.isComposing || event.keyCode === 229 || target.closest(table)) return;
+    if (raw || composing || event.isComposing || event.keyCode === 229 || target.closest(table)) return;
+    const shortcut = bodyShortcut(event);
+    if (!root.contains(target) && !(shortcut && shortcut !== 'palette' && paneHistory(target))) return;
     if (doc.querySelector('.menu.mi-overlay')) return;
     const ctrl = event.ctrlKey || event.metaKey;
     const index = active();
@@ -630,7 +615,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const structural: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'row', Delete: 'remove' };
     let task: (() => void) | undefined;
     if (pressed === 'Escape' && panel) task = () => closePanel(true);
-    else if (!event.defaultPrevented && ctrl && !event.altKey && (pressed.toLowerCase() === 'z' || event.code === 'KeyZ')) task = () => void history(!event.shiftKey);
+    else if (!event.defaultPrevented && (shortcut === 'undo' || shortcut === 'redo')) task = () => void history(shortcut === 'undo');
     else if (event.altKey && event.shiftKey && !ctrl && structural[pressed]) {
       task = () => void run(() => structure(structural[pressed], index));
     } else if (event.altKey && (ctrl || cells.length > 1) && !event.shiftKey && (pressed === 'ArrowLeft' || pressed === 'ArrowRight')) {
@@ -638,9 +623,8 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       task = () => {
         if (!cells[to]) return message('이 방향에는 단이 없어요.');
         if (!ctrl) return focus(to);
-        const node = doc.getSelection()?.focusNode;
-        const row = (node?.nodeType === 1 ? node as Element : node?.parentElement)?.closest('.le-l');
-        if (row && cells[index].node.contains(row)) move(index, lineIndex(row), to);
+        const row = focusedRow(cells[index].node);
+        if (row) move(index, lineIndex(row), to);
       };
     }
     if (task) {
@@ -700,7 +684,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     }
   }, bind);
   win.addEventListener('beforeunload', event => {
-    if (session.failed || session.conflict) { event.preventDefault(); event.returnValue = ''; }
+    if (session.failed) { event.preventDefault(); event.returnValue = ''; }
   }, bind);
   await arrange();
   const child = (index: number) => lineEditors.get(cells[index]?.surface);

@@ -200,8 +200,8 @@ test('1000 × 20 cell edit p95', async ({},info) => {
   await desktop(info, fence('table',big), async (p,file) => {
     const grid = p.locator('[data-excel-id=big] table');
     await expect(grid.locator('td')).toHaveCount(20000);
-    const samples = await grid.evaluate(async (element: HTMLTableElement) => {
-      const times: number[] = [];
+    const {samples,typing} = await grid.evaluate(async (element: HTMLTableElement) => {
+      const times: number[] = [], typing: number[] = [];
       for (let i=0;i<30;i++) {
         const td = element.rows[1+i%8].cells[i%5];
         td.focus();
@@ -211,17 +211,22 @@ test('1000 × 20 cell edit p95', async ({},info) => {
         const field = td.querySelector('textarea')!;
         if (!field) throw new Error("F2 failed on sample " + i + " focus " + document.activeElement?.className);
         field.value = 'updated-'+i;
+        const typed = performance.now();
+        field.dispatchEvent(new InputEvent('input',{bubbles:true}));
+        typing.push(performance.now()-typed);
         await new Promise(requestAnimationFrame);
         const start = performance.now();
         field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
         if (td.innerText !== 'updated-'+i || !td.getBoundingClientRect().height) throw new Error('Edit not visible');
         times.push(performance.now()-start);
       }
-      return times;
+      return {samples:times,typing};
     });
-    const sorted = samples.slice().sort((a,b)=>a-b);
-    const p95 = sorted[Math.ceil(samples.length*.95)-1];
-    console.log({samples,p95});
+    const last = (list:number[]) => list.slice().sort((a,b)=>a-b)[Math.ceil(list.length*.95)-1];
+    const p95 = last(samples), typingP95 = last(typing);
+    console.log({samples,p95,typingP95});
+    // A letter typed in a cell of a large table must not wait for the whole table.
+    expect(typingP95).toBeLessThanOrEqual(50);
     await info.attach('edit-ms',{body:JSON.stringify({samples,p95}),contentType:'application/json'});
     expect(p95).toBeLessThanOrEqual(50);
     await expect.poll(() => readFile(file,'utf8')).toContain('updated-29');

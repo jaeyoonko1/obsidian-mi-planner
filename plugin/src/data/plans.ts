@@ -1,9 +1,58 @@
-import type { Step as ViewStep } from '../contract';
+import type { App } from 'obsidian';
+import type { Context, Step as ViewStep } from '../contract';
 import { isStage, type Step } from '../core/model';
 import { PLAN_COLUMNS, parsePlanRows, parsePlanTable, withStepGuide, type PlanTable } from '../core/plan/table';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 import { HISTORY_LIMIT, type Store } from './store';
 import { Conflict } from './conflict';
+
+type Field = {path:string; id:string; field:string; before:string; text:string};
+const draftKey = 'mi-planner.field-drafts';
+const leased = new Set<string>();
+
+// One lease per editing pane. An older save cannot clear a newer pane's checkpoint.
+export function fieldDraft(doc:Document, ctx:Context, path:string, id:string, field:string, before:string) {
+  const app = (doc.defaultView as Window & {app?:App}).app;
+  function read():Record<string,Field> {
+    const records:Record<string,Field> = app?.loadLocalStorage?.(draftKey) ?? {};
+    if (typeof records !== 'object' || Array.isArray(records) ||
+        Object.values(records).some(item => !item || typeof item.text !== 'string' || typeof item.before !== 'string'))
+      throw Error('초안 형식이 달라요. 저장한 값을 확인하세요.');
+    return records;
+  }
+  let saved:Record<string,Field> = {};
+  try { saved = read(); }
+  catch (error) {
+    console.warn('MI Planner could not read field drafts.',error);
+    ctx.notify('초안을 읽지 못했어요. 원본과 편집 내용을 확인하세요.');
+  }
+  const key = Object.keys(saved).find(k => !leased.has(k) && saved[k].path===path &&
+    saved[k].id===id && saved[k].field===field) ?? crypto.getRandomValues(new Uint32Array(4)).join('-');
+  const prior = saved[key];
+  leased.add(key);
+  let release = prior && ctx.data.drafts?.pendingField(path);
+  const retire = () => { release?.(); leased.delete(key); };
+  function update(text?:string) {
+    try {
+      if (text===undefined && !release && !prior) return;
+      if (!app?.saveLocalStorage) throw Error('No vault storage for field draft');
+      const drafts = read();
+      if (text===undefined || text===before) {
+        delete drafts[key];
+        release?.();
+        release = undefined;
+      } else {
+        release ??= ctx.data.drafts?.pendingField(path);
+        drafts[key]={path,id,field,before,text};
+      }
+      app.saveLocalStorage(draftKey,Object.keys(drafts).length ? drafts : null);
+    } catch (error) {
+      console.warn('MI Planner field checkpoint failed.',error);
+      ctx.notify?.('초안을 저장하지 못했어요. 저장을 확인한 뒤 창을 닫으세요.');
+    }
+  }
+  return { prior, update, retire, drop:()=>{ update(); retire(); } };
+}
 
 type Loaded = {
   path: string;
@@ -240,6 +289,12 @@ export class Plans {
           { path: base.path, text: document, expected: base.document },
         ], undefined, undefined, { stepVersions });
         updated = { path: base.path, writePath, original: text, document, prefix: '', table, tsv: true };
+      }
+      const actual = await this.store.read(updated.writePath);
+      if (actual !== text) {
+        this.loaded.delete(planId);
+        await this.store.saveDraft('Plan 저장', { planId, rows: draft.rows });
+        throw new Conflict(updated.writePath,text,actual);
       }
       this.loaded.set(planId, updated);
       this.expected.set(planId, updated);

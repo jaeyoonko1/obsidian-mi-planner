@@ -78,7 +78,7 @@ test('CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노
 
       await ui.pick(shared);
       await openInspectorDock(page);
-      await expect(ui.panel).toContainText('보드별 위치');
+      await expect(ui.panel.locator('[data-board-locations] .ih')).toHaveText(/보드\s*2/);
       for (const [name, parent] of [[names.a, personalParent], [names.c, departmentParent]]) {
         const title = /^title: "([^"]+)"/m.exec(await read(vault, issuePath(parent)))![1];
         await expect(ui.panel.getByRole('button', { name: new RegExp(name) })).toContainText(title);
@@ -366,7 +366,7 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(ui.rows).toHaveCount(5);
       await ui.pick(shared);
       await openInspectorDock(page);
-      await expect(ui.panel).toContainText('보드별 위치');
+      await expect(ui.panel.locator('[data-board-locations] .ih')).toHaveText(/보드\s*2/);
       await expect(ui.panel.getByRole('button', { name: new RegExp(names.a) })).toBeVisible();
       await expect(ui.panel.getByRole('button', { name: new RegExp(names.c) })).toBeVisible();
       await compareBoards(page, theme);

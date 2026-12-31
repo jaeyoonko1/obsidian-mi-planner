@@ -3,7 +3,7 @@ import type { Context, Data, Issue, Note, Write } from '../contract';
 import { sha256 } from '../core/hash';
 import { parentId, setNoteIssue } from '../core/noteIssue';
 import { childLevel } from '../core/structure/definitions';
-import { splitDocument, workspaceParser } from './document';
+import { splitDocument, workspaceParser, workspaceYaml } from './document';
 import { saveOpenNotes } from './folderNotes';
 
 export function issueNotes(data: Data, issueId: string): Note[] {
@@ -57,6 +57,8 @@ export async function prepareChildIssues(ctx: Context, path: string, items: Part
   const pending = new Map<string,Extract<Write,{text:string}>>();
   const staged = {...ctx,data:{...data,issues:new Map(data.issues),
     read:async (file:string) => pending.get(file)?.text ?? data.read(file)}};
+  const yaml = workspaceYaml.get(data.issues);
+  if (yaml) workspaceYaml.set(staged.data.issues,yaml);
   const issues: Issue[] = [];
   for (const fields of items) {
     const {issue,writes} = await issueWithJournal(staged,parent ?

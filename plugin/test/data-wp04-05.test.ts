@@ -20,6 +20,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { followLink, previewLink } from '../src/editor/links';
 import { assignNumber } from '../src/actions';
+import { pageFamily, pageFolder } from '../src/views/pageModel';
 
 const yaml = { parse: JSON.parse, stringify: JSON.stringify };
 const issuePath = 'MI/이슈/T-0001.md';
@@ -572,6 +573,128 @@ const prefix = 'MI/노트/';
 const text = (id:string,order:number) => document({mi_type:'note',mi_id:id,mi_order:order},id+' body');
 const pair = {[prefix+'A.md']:text('N-0001',1), [prefix+'B.md']:text('N-0002',2), [treePath]:'{}'};
 
+test('tree safety · trash refuses a swapped descendant even when the count and root are unchanged',async t=>{
+  const folder=prefix+'P', child=folder+'/C.md';
+  const fx=fixture({...pair,[folderBody(folder)]:text('N-0003',3),[child]:text('N-0004',4)});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const family=pageFamily(noteTree(data.notes.values(),{},data.tree),folder);
+  fx.files.set(child,text('N-0005',5));
+  fx.change(child);
+  await assert.rejects(trashEntry(ctx,folder,family.files,family.notes),/바뀌/);
+  assert.equal(fx.files.get(child),text('N-0005',5));
+  assert.equal(fx.removed.size,0);
+});
+
+for (const op of ['trash','mixed trash','move','rename','convert']) test('tree safety · '+op+' refuses an unindexed replacement',async t=>{
+  const folder=prefix+'P', child=folder+'/C.md';
+  const fx=fixture({...pair,[child]:text('N-0003',3),...(op==='mixed trash' && {[folder+'/D.pdf']:'pdf'})});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const outside=text('N-0004',4)+'\r\n외부';
+  fx.files.set(child,outside);
+  await assert.rejects(op==='move' ? moveEntry(ctx,child,prefix+'B.md','in') :
+    op==='rename' ? renameEntry(ctx,child,'D') : op==='convert' ? moveEntry(ctx,prefix+'B.md',child,'in') :
+    trashEntry(ctx,folder),/바뀌/);
+  assert.equal(fx.files.get(child),outside);
+  assert.equal(fx.files.get(prefix+'B.md'),pair[prefix+'B.md']);
+  assert.equal(fx.files.get(treePath),'{}');
+});
+
+test('tree safety · reordering preserves comments, unknown fields, BOM, CRLF and the last body byte',async t=>{
+  const path=prefix+'C.md';
+  const original='\ufeff---\r\nmi_type: note\r\nmi_id: N-0003\r\n# keep\r\nmi_order: 3  # rank\r\ncustom: "한글"\r\n---\r\n🙂끝'.normalize('NFD');
+  const parser={...simpleHeader,parse(source:string){
+    const fields=simpleHeader.parse(source);
+    return {...fields,mi_order:Number(fields.mi_order)};
+  }};
+  const fx=fixture({[path]:original,[prefix+'A.md']:original.replace('0003','0001').replace('order: 3','order: 1'),[treePath]:'{}'},parser);
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await moveEntry(ctx,path,prefix+'A.md','b');
+  assert.equal(fx.files.get(path),original.replace('order: 3','order: 0'));
+  await data.undo();
+  assert.equal(fx.files.get(path),original);
+  await data.redo();
+  assert.equal(fx.files.get(path),original.replace('order: 3','order: 0'));
+});
+
+test('tree safety · a moved child cannot silently become the parent folder body',async t=>{
+  const folder=prefix+'A';
+  const fx=fixture({...pair,[folder+'/child.md']:text('N-0003',3)});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const moved=await moveEntry(ctx,prefix+'A.md',folder,'in');
+  assert.equal(moved,folder+'/A (2).md');
+  assert.equal(noteTree(data.notes.values(),{},data.tree).get(moved)?.note?.id,'N-0001');
+  await data.undo();
+  assert.equal(fx.files.get(prefix+'A.md'),pair[prefix+'A.md']);
+});
+
+test('tree safety · renaming a child cannot fold it into the parent row',async t=>{
+  const path=prefix+'P/C.md';
+  const fx=fixture({...pair,[path]:text('N-0003',3)});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await assert.rejects(renameEntry(ctx,path,'P'),/폴더/);
+  assert.equal(fx.files.get(path),text('N-0003',3));
+});
+
+test('tree safety · rename cannot turn an unrelated child into its body',async t=>{
+  const folder=prefix+'P', child=folder+'/C.md';
+  const fx=fixture({...pair,[child]:text('N-0003',3)});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const rename=t.mock.method(fx.app.fileManager,'renameFile',async()=>{});
+  await assert.rejects(renameEntry(ctx,folder,'C'),/폴더/);
+  assert.equal(rename.mock.callCount(),0);
+});
+
+test('tree safety · a damaged order map cannot silently lose a reorder',async t=>{
+  const file=prefix+'C.pdf';
+  const fx=fixture({...pair,[treePath]:'[]',[file]:'pdf'});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await assert.rejects(moveEntry(ctx,file,prefix+'A.md','b'),/순서/);
+  assert.equal(fx.files.get(treePath),'[]');
+});
+
+for (const op of ['move','rename']) test('tree safety · '+op+' keeps the original selection through an async editor flush',async t=>{
+  const fx=fixture(pair);
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const source=prefix+'B.md';
+  t.after(watchNote(data,{path:()=>source,flush:async()=>{
+    fx.files.set(source,text('N-0009',9));
+    fx.change(source);
+    return true;
+  }}));
+  await assert.rejects(op==='move' ? moveEntry(ctx,source,prefix+'A.md','in') : renameEntry(ctx,source,'C'),/바뀌/);
+  assert.equal(fx.files.get(source),text('N-0009',9));
+});
+
+test('tree safety · tied siblings keep an outside rank that has not reached the index',async t=>{
+  const paths=['A','B','C'].map(name=>prefix+name+'.md');
+  const fx=fixture({...Object.fromEntries(paths.map((p,i)=>[p,text('N-000'+(i+1),0)])),[treePath]:'{}'});
+  t.after(fx.close);
+  const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
+  fx.files.set(paths[1],text('N-0002',17));
+  await assert.rejects(moveEntry(ctx,paths[2],paths[1],'b'),/바뀌/);
+  assert.equal(fx.files.get(paths[1]),text('N-0002',17));
+  assert.equal(fx.files.get(paths[2]),text('N-0003',0));
+});
+
+test('tree safety · branch colour cannot overwrite a newer child icon from another window',async t=>{
+  const folder=prefix+'P', key='noteIcon:N-0002';
+  const fx=fixture({[folderBody(folder)]:text('N-0001',1),[folder+'/C.md']:text('N-0002',2),
+    [iconStatePath]:JSON.stringify({[key]:{shape:'star',color:'pink'}})});
+  t.after(fx.close);
+  const data=await fx.setup(), other=await fx.setup();
+  await other.remember(key,{shape:'heart',color:'lime'},{expected:{shape:'star',color:'pink'}});
+  await assert.rejects(setBranchColor(data,'N-0001',{shape:'star',color:'blue'},null),/다른 창/);
+  assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!)[key],{shape:'heart',color:'lime'});
+});
+
 async function dropFixture(t:import('node:test').TestContext, failure='') {
   const original = Buffer.from([208,207,17,224,0,255]);
   const name = '자료.pptx', path = resolve('outside',name), base = resolve('vault');
@@ -611,7 +734,8 @@ async function dropFixture(t:import('node:test').TestContext, failure='') {
   if (failure==='order') fx.app.vault.adapter.process = async ()=>{throw Error('order')};
   const drop = fileDrop(fx.app,new Store(fx.app,()=>{},yaml),{
     realpath:async p=>{check('resolve');return p},
-    lstat:async ()=>({isFile:()=>failure!=='folder',size:original.length,mtimeMs:1,ino:1,mode:failure==='readonly'?0o444:0o644}),
+    lstat:async ()=>({isFile:()=>failure!=='folder',size:original.length,mtimeMs:1,
+      ino:failure==='replaced' && calls.includes('create') ? 2 : 1,mode:failure==='readonly'?0o444:0o644}),
     readFile:async p=>{
       check(!calls.includes('read')?'read':disk.has(p)&&!calls.includes('restore')?'recheck':'verify');
       if (failure==='changed' && calls.includes('recheck')) disk.set(p,Buffer.alloc(original.length));
@@ -650,6 +774,43 @@ test('tree drop same vault undo refuses a replaced file',async t=>{
   f.fx.files.set(result.path,'ff');
   await assert.rejects(result.undo());
   assert.equal(f.fx.files.get(result.path),'ff');
+});
+
+test('tree safety · failed drop order write rolls back only the verified new copy',async t=>{
+  const f=await dropFixture(t,'order');
+  await assert.rejects(f.put(false,f.path,prefix+'A.md','in'),/order/);
+  assert.ok(f.fx.files.has(prefix+'A.md'));
+  assert.ok(!f.fx.files.has(prefix+'A/'+f.name));
+  assert.deepEqual(f.disk.get(f.path),f.original);
+  assert.ok(!f.fx.folders.has(prefix+'A'));
+});
+
+test('tree safety · stale drop undo leaves the copy in place after a later insert',async t=>{
+  const f=await dropFixture(t);
+  const first=await f.put(true), second=await f.put(true,f.path,first.path);
+  await assert.rejects(first.undo());
+  assert.equal(f.fx.files.get(first.path),f.original.toString('hex'));
+  await second.undo();
+  await first.undo();
+  assert.ok(!f.fx.files.has(first.path));
+});
+
+test('tree safety · external tree order changes block drop undo before either file changes',async t=>{
+  const f=await dropFixture(t);
+  const result=await f.put();
+  f.fx.files.set(treePath,JSON.stringify({[result.path]:42}));
+  await assert.rejects(result.undo());
+  assert.equal(f.fx.files.get(result.path),f.original.toString('hex'));
+  assert.ok(!f.disk.has(f.path));
+});
+
+test('tree safety · an identical replacement at the outside path is not the file selected for trash',async t=>{
+  const f=await dropFixture(t,'replaced');
+  const result=await f.put();
+  assert.ok(result.warning);
+  assert.ok(!f.calls.includes('trash'));
+  assert.deepEqual(f.disk.get(f.path),f.original);
+  assert.equal(f.fx.files.get(result.path),f.original.toString('hex'));
 });
 test('tree drop Windows resolves case before deciding whether to rename', {skip:process.platform!=='win32'},async t=>{
   const f=await dropFixture(t);
@@ -984,6 +1145,28 @@ test('a save cut off by a crash is put back at the next start, later edits are n
   }
 });
 
+test('a cut or shortened note is completed only with its own version kept',async t=>{
+  const full='---\nmi_type: note\n---\n첫 줄\n가나다';
+  const record=JSON.stringify({x:{label:'노트 편집',saving:true,finish:true,before:['옛 글'],writes:[{path:notePath,text:full,expected:'옛 글'}]}});
+  // later: the file was written this long after the record.
+  for (const [now,later,after,kept] of [
+    [full.slice(0,-1)+'\uFFFD',60_000,full,full.slice(0,-1)+'\uFFFD'],
+    [full.slice(0,-4),50,full,full.slice(0,-4)],
+    [full.slice(0,-4),60_000,full.slice(0,-4),full],
+  ] as const) {
+    const f=fixture({[notePath]:now,[recoveryFile]:record},simpleHeader);
+    t.after(f.close);
+    const {vault}=f.app, find=vault.getFileByPath.bind(vault);
+    Object.assign(vault,{getFileByPath:(path:string)=>{ const file=find(path); return file && Object.assign(file,{stat:{mtime:1_000_000+later}}); }});
+    Object.assign(vault.adapter,{stat:async()=>({mtime:1_000_000})});
+    vault.readBinary=async()=>new Uint8Array([0xea,0xb0]).buffer;
+    await f.setup();
+    assert.equal(f.files.get(notePath),after);
+    assert.ok([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text===kept));
+    assert.deepEqual(JSON.parse(f.files.get(recoveryFile)!),{});
+  }
+});
+
 test('a restart finishes a joint save or keeps all of it apart',async t=>{
   const issue='MI/이슈/T-0001.md', journal='MI/일지/2026/2026-12-15.md';
   const entry={label:'이슈',saving:true,finish:true,before:[null,'앞'],writes:[{path:issue,text:'이슈 글',expected:null},{path:journal,text:'앞\n이슈 줄',expected:'앞'}]};
@@ -1039,6 +1222,57 @@ test('a file in an old Korean encoding is refused before anything is written',as
   assert.ok(![...f.files.keys()].some(path=>path.startsWith('MI/보관/')));
   await data.commit('노트 편집',[{path:notePath,text:'고침',expected:'정상 \uFFFD 글자'}]);
   assert.equal(f.files.get(notePath),'고침');
+});
+
+test('a header that cannot be split keeps every other line, or is refused',()=>{
+  const parse=(text:string):Record<string,unknown>=>{
+    const joined=text.replace(/\[[^\]]*\]/g,list=>list.replace(/\s+/g,' '));
+    if (/\[[^\]]*$/.test(joined)) throw Error('unclosed');
+    return Object.fromEntries(joined.split('\n').filter(line=>line.trim()&&!/^#/.test(line)).map(line=>{
+      const [,key,value]=/^([^:]+): *(.*)$/.exec(line)!;
+      if (value==='*x' && !text.includes('&x')) throw Error('anchor');
+      const raw=value.replace(/ #.*$/,'');
+      return [key,/^\d+$/.test(raw)?Number(raw):raw];
+    }));
+  };
+  const parser={parse,stringify:(fields:Record<string,unknown>)=>Object.entries(fields).map(([k,v])=>k+': '+v).join('\n')+'\n'};
+  for (const rest of ['문서번호: 00123 # 확정\ntags: [\n  회의,\n  설계\n]\n','가: &x 001\n나: *x\n','[[링크]]: 001\n']) {
+    const source='---\nmi_order: 3\n'+rest+'---\n본문';
+    const {fields}=splitDocument(source,parser);
+    assert.equal(replaceFrontmatter(source,{...fields,mi_order:7},parser),source.replace('mi_order: 3','mi_order: 7'));
+    assert.equal(replaceFrontmatter(source,{...fields,mi_step:'S'},parser),source.replace(rest,rest+'mi_step: S\n'));
+  }
+  // The changed value itself spans lines in a way no single line can replace.
+  const nested='---\n나: *x\n가: &x [\n 1\n]\n---\n';
+  assert.throws(()=>replaceFrontmatter(nested,{...splitDocument(nested,parser).fields,가:'새'},parser),/머리말/);
+});
+
+test('trash keeps the bytes of a file in another encoding and undo never writes broken letters',async t=>{
+  const path='MI/노트/옛 글.md', garbled='\uFFFD\uFFFD';
+  const f=fixture({[path]:garbled,[notePath]:'[[옛 글]]'},simpleHeader);
+  t.after(f.close);
+  f.app.vault.readBinary=async()=>new Uint8Array([0xb0,0xa1]).buffer;
+  const copies:string[]=[];
+  Object.assign(f.app.vault,{copy:async(file:{path:string},to:string)=>{ copies.push(file.path,to); }});
+  const data=await f.setup();
+  await data.commit('노트 휴지통',[{path,trash:true,expected:garbled}]);
+  assert.ok(!f.files.has(path));
+  assert.equal(copies[0],path); assert.match(copies[1],/^MI\/보관\//);
+  assert.ok(![...f.files].some(([at,text])=>at.startsWith('MI/보관/') && text===garbled));
+  await data.undo(undefined);
+  assert.ok(!f.files.has(path));
+});
+
+test('a note linked from a file in another encoding is not renamed',async t=>{
+  const other='자료/밖.md';
+  const f=fixture({[notePath]:'본문',[other]:'\uFFFD [[합성]]'},simpleHeader);
+  t.after(f.close);
+  f.app.vault.readBinary=async()=>new Uint8Array([0xb0,0xa1]).buffer;
+  Object.assign(f.app.metadataCache,{resolvedLinks:{[other]:{[notePath]:1}}});
+  let renamed=0;
+  const store=new Store(Object.assign(f.app,{fileManager:{renameFile:async()=>{ renamed++; }}}) as unknown as App,()=>{},yaml);
+  await assert.rejects(store.renameEntry({path:notePath} as never,'MI/노트/새.md'),/자료\/밖\.md/);
+  assert.equal(renamed,0);
 });
 
 const iconNotes = {
@@ -1677,6 +1911,107 @@ import * as issueActions from '../src/actions';
 import * as saves from '../src/editor/save';
 import { ColumnSession } from '../src/editor/columnSession';
 
+for (const operation of ['trash','status','journal']) test('safe records · replaced issue blocks '+operation,async t=>{
+  const journal = document({mi_type:'journal',mi_id:'jr/2026-12-15'},'- [ ] 합성 BSP [[T-0001]]');
+  const f=fixture({[issuePath]:document(issueFields),[journalPath]:journal});
+  t.after(f.close);
+  const data=await f.setup(), ctx={data,notify:assert.fail} as unknown as Context;
+  const replacement=document({...issueFields,mi_id:'T-0099'},'다른 글');
+  f.files.set(issuePath,replacement);
+  const api=actions(ctx);
+  await assert.rejects(operation==='trash' ? api.trashIssue('T-0001') :
+    operation==='status' ? api.patchIssue('T-0001',{status:'done'}) :
+    issueActions.commitJournal(ctx,journalPath,journal,journal.replace('[ ]','[x]')),Conflict);
+  assert.equal(f.files.get(issuePath),replacement);
+  assert.equal(f.files.get(journalPath),journal);
+});
+
+test('safe records · delayed metadata cannot overwrite an outside status',async t=>{
+  const f=fixture({[issuePath]:document(issueFields)});
+  t.after(f.close);
+  const data=await f.setup(), api=actions({data,notify:assert.fail} as unknown as Context);
+  const replacement=document({...issueFields,status:'hold'},'바깥 글');
+  f.files.set(issuePath,replacement);
+  await assert.rejects(api.patchIssue('T-0001',{status:'done'}),Conflict);
+  assert.equal(f.files.get(issuePath),replacement);
+});
+
+test('safe records · rename keeps a first alias written by the user',async t=>{
+  const f=fixture({[issuePath]:document({...issueFields,aliases:['별명','다른 별명']})});
+  t.after(f.close);
+  const data=await f.setup();
+  await actions({data,notify:assert.fail} as unknown as Context).patchIssue('T-0001',{title:'새 제목'});
+  assert.deepEqual(splitDocument(f.files.get(issuePath)!,yaml).fields.aliases,['새 제목','별명','다른 별명']);
+});
+
+test('safe records · change one field without reformatting the YAML or adding a final newline',()=>{
+  const raw = "\ufeff---  \r\n# 유지\r\nstatus: 'todo'   # 이유\r\nextra: 001 # 숫자\r\n...";
+  assert.equal(replaceFrontmatter(raw,{status:'done',extra:'001'},{...simpleHeader,
+    stringify:(fields:Record<string,unknown>)=>Object.entries(fields).map(([key,value])=>key+': '+JSON.stringify(value)).join('\n')+'\n'}),raw.replace("'todo'",'"done"'));
+});
+
+test('safe records · disconnect preserves a user BOM and whitespace outside a created block',async t=>{
+  const f=fixture();
+  t.after(f.close);
+  const agents=(await f.setup()).agents!;
+  await agents.apply(await agents.preview(),'connect');
+  f.files.set('AGENTS.md','\ufeff'+f.files.get('AGENTS.md')!+'  \r\n');
+  await agents.apply(await agents.preview(),'disconnect');
+  assert.equal(f.files.get('AGENTS.md'),'\ufeff  \r\n');
+});
+
+test('safe records · pending large text survives quit without local storage',async t=>{
+  const f=fixture();
+  t.after(f.close);
+  const data=await f.setup(), slot=data.drafts!.open(notePath);
+  const text='가'.repeat(700000)+'📝';
+  slot.update({before:'old',text},'pending');
+  await data.drafts!.flush();
+  const recovered=(await f.setup()).drafts!.open(notePath).draft;
+  assert.equal(recovered?.text.length,text.length);
+  assert.ok(recovered?.text===text);
+});
+
+test('safe records · resolving a stale lease cannot delete a newer disk draft',async t=>{
+  const id='00000000-0000-0000-0000-000000000001';
+  const record=(text:string)=>JSON.stringify({[id]:{path:notePath,before:'old',text}});
+  const f=fixture({[draftFile]:record('first')});
+  t.after(f.close);
+  const data=await f.setup(), slot=data.drafts!.open(notePath);
+  f.files.set(draftFile,record('outside'));
+  slot.update(undefined,'saved');
+  await data.drafts!.flush();
+  assert.equal(f.files.get(draftFile),record('outside'));
+});
+
+test('safe records · HTML rename cannot erase a destination recovery draft',async t=>{
+  const from='MI/노트/가.html', to='MI/노트/나.html';
+  const f=fixture({[from]:'<p>합성</p>'});
+  t.after(f.close);
+  const data=await f.setup(), key='html.draft.'+to;
+  const draft={value:'이전 초안',expected:'old'};
+  await data.remember(key,draft);
+  f.files.delete(from);
+  f.files.set(to,'<p>합성</p>');
+  f.vaultEvents.emit('rename',{path:to},from);
+  await data.html.flush();
+  assert.deepEqual((await f.setup()).state(key,null),draft);
+});
+
+test('safe records · failed HTML storage write stays readable and retries on flush',async t=>{
+  const f=fixture();
+  t.after(f.close);
+  const data=await f.setup(), adapter=f.app.vault.adapter, write=adapter.write;
+  adapter.write=async()=>{throw Error('EBUSY');};
+  data.html.set('N-0001',{memo:'보존'});
+  await data.html.flush();
+  adapter.write=write;
+  assert.deepEqual(await data.html.get('N-0001'),{memo:'보존'});
+  await data.html.flush();
+  assert.deepEqual(await (await f.setup()).html.get('N-0001'),{memo:'보존'});
+});
+
+
 test('loop1 title changed outside during an edit is not overwritten',async t=>{
   const f=fixture({[issuePath]:document(issueFields)});
   t.after(f.close);
@@ -1692,6 +2027,58 @@ test('loop1 title changed outside during an edit is not overwritten',async t=>{
   await edit.save({title:'mine'},async ()=>true);
   assert.equal(splitDocument(f.files.get(issuePath)!,yaml).fields.title,'mine');
   assert.ok(f.files.get(issuePath)!.endsWith('new body'));
+});
+
+test('IssueEdit remembers its own saves and still asks after an outside change',async t=>{
+  const f=fixture({[issuePath]:document(issueFields)});
+  t.after(f.close);
+  const data=await f.setup();
+  const ctx={data,notify:assert.fail} as unknown as Context;
+  Object.assign(ctx,actions(ctx));
+  const edit=new issueActions.IssueEdit(ctx,data.issues.get('T-0001')!);
+  const save=(f_date:string)=>edit.save({fields:{f_date}},async ()=>assert.fail());
+  await save('2026-12-23');
+  await save('2026-12-24');
+  await save('2026-12-24');
+  await edit.save({due:'2026-12-23'},async ()=>assert.fail());
+  await edit.save({due:'2026-12-24'},async ()=>assert.fail());
+  const current=splitDocument(f.files.get(issuePath)!,yaml).fields;
+  assert.equal(current.f_date,'2026-12-24');
+  assert.equal(current.due,'2026-12-24');
+  const outside=document({...current,f_date:'2026-12-25'});
+  f.files.set(issuePath,outside);
+  assert.equal(await edit.save({fields:{f_date:'2026-12-26'}},async (mine,value)=>{
+    assert.deepEqual([mine,value],['2026-12-26','2026-12-25']);
+    return false;
+  }),false);
+  assert.equal(f.files.get(issuePath),outside);
+  await save('2026-12-25');
+});
+
+test('IssueEdit can refill a cleared custom date and detects an outside edit after clearing',async t=>{
+  const f=fixture({[issuePath]:document(issueFields)});
+  t.after(f.close);
+  const data=await f.setup();
+  const ctx={data,notify:assert.fail} as unknown as Context;
+  Object.assign(ctx,actions(ctx));
+  const edit=new issueActions.IssueEdit(ctx,data.issues.get('T-0001')!);
+  const save=(f_date:string|null)=>edit.save({fields:{f_date}},async ()=>assert.fail('unexpected conflict'));
+  await save('2026-12-23');
+  await save(null);
+  await save('2026-12-24');
+  const fields=()=>splitDocument(f.files.get(issuePath)!,yaml).fields;
+  assert.equal(fields().f_date,'2026-12-24');
+  await save(null);
+  const outside=document({...fields(),f_date:'2026-12-25'});
+  f.files.set(issuePath,outside);
+  let choices=0;
+  assert.equal(await edit.save({fields:{f_date:'2026-12-26'}},async (mine,value)=>{
+    choices++;
+    assert.deepEqual([mine,value],['2026-12-26','2026-12-25']);
+    return false;
+  }),false);
+  assert.equal(choices,1);
+  assert.equal(f.files.get(issuePath),outside);
 });
 
 test('loop1 Esc in the title keeps title and aliases on disk',async t=>{
@@ -1869,4 +2256,58 @@ test('N3 · renaming an unranked sibling preserves position without rewriting ne
   assert.deepEqual(ordered(),paths);
   await data.redo();
   assert.deepEqual(ordered(),[paths[0],renamed,paths[2]]);
+});
+
+test('safe records · changing status cannot edit a note substituted for a journal',async t=>{
+  const journal=document({mi_type:'journal',mi_id:'jr/2026-12-15'},'- [ ] 합성 BSP [[T-0001]]');
+  const f=fixture({[issuePath]:document(issueFields),[journalPath]:journal});
+  t.after(f.close);
+  const data=await f.setup(), api=actions({data,notify:assert.fail} as unknown as Context);
+  const outside=document({mi_type:'note',mi_id:'N-0002'},'- [ ] 합성 BSP [[T-0001]]');
+  f.files.set(journalPath,outside);
+  await assert.rejects(api.patchIssue('T-0001',{status:'done'}),Conflict);
+  assert.equal(f.files.get(journalPath),outside);
+  assert.equal(f.files.get(issuePath),document(issueFields));
+});
+
+test('safe settings · invalid state is reported and never overwritten',async t=>{
+  const path='MI/.mi/state.json';
+  for (const raw of ['{','[]']) {
+    const f=fixture({[path]:raw}), notices:string[]=[];
+    t.after(f.close);
+    const data=await createWorkspaceData(f.app,f.plugin,yaml,message=>{notices.push(message);});
+    assert.ok(notices.some(message=>message.includes('설정')));
+    await assert.rejects(data.remember('test',true));
+    assert.equal(f.files.get(path),raw);
+  }
+});
+
+test('safe settings · a stale HTML pane cannot clear a newer outside draft',async t=>{
+  const path='MI/.mi/state.json', key='html.draft.N-0001';
+  const before={value:'이전',expected:'first'}, outside={value:'다른 창',expected:'next'};
+  const f=fixture({[path]:JSON.stringify({[key]:before})});
+  t.after(f.close);
+  const data=await f.setup();
+  f.files.set(path,JSON.stringify({[key]:outside}));
+  await assert.rejects(data.remember(key,null),Conflict);
+  assert.deepEqual(JSON.parse(f.files.get(path)!)[key],outside);
+});
+
+test('safe records · an unclosed header cannot be buried under a second one',()=>{
+  assert.throws(()=>replaceFrontmatter('---\nmi_id: N-0001\nbroken: [',{status:'done'},simpleHeader));
+});
+
+test('safe records · note names are searchable across Hangul composition',async t=>{
+  const path='MI/노트/'+'한글'.normalize('NFD')+'.md';
+  const f=fixture({[path]:document({mi_type:'note',mi_id:'N-0001'})});
+  t.after(f.close);
+  const data=await f.setup();
+  assert.equal(searchIndex(data,'한글')[0]?.path,path);
+});
+
+test('safe records · a flow header keeps untouched numeric tokens and spacing',()=>{
+  const text='---\r\n{  "raw":9007199254740993, "status":"todo" }\r\n---\r\n본문';
+  const {fields}=splitDocument(text,yaml);
+  const next=replaceFrontmatter(text,{...fields,status:'done'},yaml);
+  assert.equal(next,text.replace('"todo"','"done"'));
 });

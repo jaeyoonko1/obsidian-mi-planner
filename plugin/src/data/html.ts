@@ -71,7 +71,10 @@ export class HtmlStorage {
       if (key !== undefined && key !== id) continue;
       clearTimeout(entry.timer);
       this.pending.delete(id);
-      const write=this.store.enqueue(()=>this.store.saveInternal(fileName(id),entry.values)).catch(error=>this.report(error));
+      const write=this.store.enqueue(()=>this.store.saveInternal(fileName(id),entry.values)).catch(error=>{
+        if (!this.pending.has(id)) this.pending.set(id,entry);
+        this.report(error);
+      });
       this.writes.add(write);
       void write.then(()=>this.writes.delete(write));
     }

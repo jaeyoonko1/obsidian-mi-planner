@@ -30,6 +30,7 @@ interface Host {
 }
 export function mountNoteExcel(block: Grid, host: Host & {
   showPasteChip(options: Chip): void; hidePasteChip(): void;
+  preview?(source?: string): void;
   current(): Table | null; update(model: Table): void;
 }): void;
 export function mountTable(block: Grid, table: object, host: Host & {
