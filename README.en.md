@@ -143,6 +143,7 @@ The editor cannot open legacy `.ppt` files or files protected by a password or D
 - **Link an issue from a note** — Press **Alt+I** or click **+ 이슈 연결** (Link issue) below the title. Search for an issue or press **Enter** to create one with the note’s title. Type `/이슈` to insert just a reference. Moving the note to the trash keeps the issue.
 - **[PowerPoint editing](#open-and-edit-powerpoint-files)** — Open a presentation from a note, edit slides, and export to PDF or PNG.
 - **Search palette** — Press **Ctrl+K** or **Ctrl+Space** to find issues, notes, and steps.
+- **Recent notes** — Leave the search box empty to see recently opened or edited notes and journal days below commands. The current document is omitted. Choose 5, 10, or 20 entries per device.
 - **Appearance** — Adjust text and control size with density and choose compact, normal, or wide line spacing. Set the row height of the note list and journal as a number. Views share one font and use macOS-style hover effects and transitions.
 - **New version notices** — Git installs show updates in the status bar and apply them with the **업데이트** (Update) button in plugin settings.
 

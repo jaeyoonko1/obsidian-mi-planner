@@ -50,7 +50,7 @@ test('second brain · palette, source actions and connection preview in Chromium
     const data={notes:new Map([['N-0001',{id:'N-0001',path:note,title:'원본'}]]),
       issues:new Map([['T-0001',{id:'T-0001',title:'이슈',requester:'',status:'todo',path:owner}]]),
       tree:{files:new Set([plain,note]),folders:new Set(),duplicates:new Map([[copy,'T-0001']])},
-      plans:new Map(),journals:new Map(),state:(k,v)=>v,canConvert:path=>path===plain,
+      plans:new Map(),journals:new Map(),recentFiles:()=>[],state:(k,v)=>v,canConvert:path=>path===plain,
       read:async path=>raw.has(path)?'---\\nkey: 속성표식\\n---\\n'+raw.get(path):null,
       subscribe:fn=>{listeners.add(fn);return ()=>listeners.delete(fn)}};
     const ctx={data,openFile:path=>opened.push(path),open:(kind,id)=>opened.push(id),

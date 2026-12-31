@@ -9,6 +9,9 @@ import { editorsFor } from '../editor/findDocuments';
 import { searchKey } from '../editor/keys';
 import { clearFlash } from '../ui/flash';
 import { ring } from '../ui/ring';
+import { ago } from '../ui/recentShelfFlow';
+import { M, play, still } from '../ui/spring';
+import { slideThumb } from './journalMotion';
 import { issueTone, loadTones } from '../ui/tones';
 import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 import type { Grid } from '../editor/excel/bridge';
@@ -92,6 +95,14 @@ function markedTitle(title:string, query:string) {
   const at = query ? title.toLowerCase().indexOf(query.toLowerCase()) : -1;
   if (at<0) return esc(title);
   return esc(title.slice(0,at))+'<b>'+esc(title.slice(at,at+query.length))+'</b>'+esc(title.slice(at+query.length));
+}
+
+function switchHeading(title:string, label:string, key:'order'|'count', value:string,
+                       choices:Record<string,string>) {
+  const buttons = Object.entries(choices).map(([id,text]) =>
+    `<button type="button" data-${key}="${id}" class="${id===value?'on':''}" aria-pressed="${id===value}">${text}</button>`);
+  return `<div class="pg pg-switch ${key==='order'?'pg-commands':'pg-recent'}">${title}<span class="seg" role="group" aria-label="${label}">
+    <i class="jr-thumb" aria-hidden="true"></i>${buttons.join('')}</span></div>`;
 }
 
 const searches = new WeakMap<Document, AbortController>();
@@ -220,18 +231,21 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   let failed = false;
   const pages = new Map<Entry['group'], PalettePage<Entry>>();
   const usage = ctx.commandUsage;
+  const activeItem = ctx.activeTreeItem?.() ?? '';
+  const activePath = ctx.data.journals.get(activeItem) ?? (activeItem || app.workspace?.getActiveFile()?.path);
   const win = doc.defaultView!;
   let bodies: Awaited<ReturnType<typeof loadPaletteBodies>> | undefined;
   let bodyGeneration = 0;
   let frame = 0;
   let selected: Entry | undefined;
-  let loading = true;
+  let loading = false;
   let active = 0;
   let current: Entry[] = [];
   let alive = true;
+  let searchIndexed = false;
   const unsubscribe = ctx.data.subscribe(path=>{
     if (!alive) return;
-    if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv')) loadIndex();
+    if (generation && (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv'))) loadIndex();
     if (linkIssue) return;
     const issuesChanged = !path || path==='MI/이슈' || path.startsWith('MI/이슈/') || issueEntries.length!==ctx.data.issues.size ||
       (/\.md$/i.test(path) && issueEntries.some(entry=>entry.path===path));
@@ -240,9 +254,12 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (issuesChanged) indexIssues();
     const recordsChanged = !path || path==='MI/일지' || path.startsWith('MI/일지/') || recordEntries.length!==ctx.data.journals.size ||
       recordEntries.some(entry=>entry.path===path);
-    if (notesChanged) indexNotes();
-    if (recordsChanged) indexRecords();
-    if (notesChanged || recordsChanged || issuesChanged) loadBodies();
+    if (!input.value.trim()) searchIndexed = false;
+    else {
+      if (notesChanged) indexNotes();
+      if (recordsChanged) indexRecords();
+      if (notesChanged || recordsChanged || issuesChanged) loadBodies();
+    }
     if (issuesChanged || notesChanged || recordsChanged) draw(true);
   });
   const stopIcons = watchNoteIcons(list, ctx.data);
@@ -288,7 +305,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     for (const path of files) if (!notes.has(path)) noteEntries.push({ key: path, group: '노트', glyph: 'file', path,
       title: basename(path), hint: path.replace(/^MI\/노트\//,''), haystack: norm(path+' '+(ctx.data.tree?.duplicates?.get(path) ?? '')+' '+(ctx.data.duplicateTitle?.(path) ?? '')+tags(path)), run: () => ctx.openFile(path) });
   }
-  if (!linkIssue) { indexIssues(); indexNotes(); indexRecords(); }
+  if (!linkIssue) indexIssues();
   const commandEntries: Entry[] = commands.map(command => ({ key: command.id, group: '명령', glyph: command.glyph,
     title: `MI: ${command.title}`, hint: command.hint ?? '', haystack: norm(`MI: ${command.title}`), run: command.run }));
   let stepEntries: Entry[] = [];
@@ -311,15 +328,33 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     selected = undefined;
     active = 0;
     list.scrollTop = 0;
+    if (!linkIssue && input.value.trim() && !searchIndexed) {
+      indexNotes();
+      indexRecords();
+      loadBodies();
+      searchIndexed = true;
+      if (!generation) return loadIndex();
+    }
     draw();
   }
-  function draw(preserve = false) {
+  function draw(preserve = false, moving?:HTMLElement) {
     const scroll = list.scrollTop;
-    const focusedMode = rows.querySelector<HTMLElement>('[data-order]:focus')?.dataset.order;
+    const focused = rows.querySelector<HTMLElement>('.seg button:focus')?.dataset;
+    const previousThumb = moving?.parentElement?.querySelector<HTMLElement>('.jr-thumb')?.style.transform;
     const query = input.value.trim();
+    let recentStart = -1, recentEnd = -1;
     function add(entries:Entry[], limit:number) {
       if (!entries.length || pages.has(entries[0].group)) return;
       pages.set(entries[0].group,new PalettePage(entries,query,limit,entries===commandEntries ? usage?.order : undefined));
+    }
+    function visibleRows(page:PalettePage<Entry>):Entry[] {
+      const {group} = page;
+      const {items,more} = groupPage(page.rows,page.visible);
+      if (more) items.push({
+        key:'more:'+group, group, glyph:'plus', title:group+' 더 보기', hint:'', haystack:'',
+        run:()=>{}, expand:()=>{ page.visible += page.limit; }
+      });
+      return items;
     }
     if (linkIssue || query) {
       add(stepEntries,linkIssue ? 30 : 6);
@@ -337,15 +372,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
           frame = win.requestAnimationFrame(()=>{ frame = 0; draw(true); });
         }
       }
-      current = orderedGroups([...pages.values()]).flatMap(page=>{
-        const {group} = page;
-        const {items:rows,more} = groupPage(page.rows,page.visible);
-        if (more) rows.push({
-          key:'more:'+group, group, glyph:'plus', title:group+' 더 보기', hint:'', haystack:'',
-          run:()=>{}, expand:()=>{ page.visible += page.limit; }
-        });
-        return rows;
-      });
+      current = orderedGroups([...pages.values()]).flatMap(visibleRows);
       // Exact lines in either group precede excerpts from the other group.
       if ([...pages.values()].some(page=>page.lineFirst)) {
         const phrase = norm(query);
@@ -361,44 +388,74 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         current = [...current.filter(entry=>!partial(entry)),...current.filter(partial)];
       }
     } else {
-      const entries = new Map([...issueEntries, ...stepEntries, ...noteEntries, ...recordEntries].map(entry => [entry.key, entry]));
-      const latest = (recent.get(ctx.data) ?? []).flatMap(key => entries.get(key) ?? []);
-      add(commandEntries,7);
+      add(commandEntries,5);
       const commands = pages.get('명령');
       commands?.advance();
-      current = [...(commands?.rows.slice(0,commands.visible) ?? []), ...latest];
+      current = commands ? visibleRows(commands) : [];
+      recentStart = current.length;
+      for (const file of ctx.data.recentFiles(usage?.recentCount ?? 5,'documents',activePath)) {
+        const journal = file.kind==='journal';
+        const page = !journal && ctx.data.notes.get(file.id)?.page;
+        current.push({key:file.id, group:journal?'기록':'노트', path:file.path, title:file.title,
+          glyph:journal?'cal':page==='html'?'code':page==='table'?'table':'file', hint:ago(file.recent),
+          haystack:'', run:()=>ctx.open(journal?'day':'note',file.id)});
+      }
+      recentEnd = current.length;
+      for (const key of recent.get(ctx.data) ?? []) {
+        const entry = issueEntries.find(e=>e.key===key) ?? stepEntries.find(e=>e.key===key);
+        if (entry) current.push(entry);
+      }
     }
     if (failed) current.push({ key:'retry', group:'Step', glyph:'search', title:'색인을 읽지 못했습니다. 다시 시도하세요.',
       hint:'재시도', haystack:'', run: () => {}, expand: loadIndex });
     if (preserve) {
       const previous = selected;
       active = previous ? current.findIndex(e=>e.group===previous.group && e.key===previous.key) : 0;
+      if (active<0 && recentEnd>recentStart && (previous?.group==='노트' || previous?.group==='기록')) {
+        active = recentEnd-1;
+        selected = current[active];
+      }
     }
     active = Math.max(0, Math.min(active, current.length - 1));
     const headings = new Set<Entry['group']>();
+    const recentHeader = recentStart<0 ? '' :
+      switchHeading('최근 노트','최근 노트 개수','count',String(usage?.recentCount ?? 5),{5:'5',10:'10',20:'20'}) +
+      (recentStart===recentEnd ? '<div class="empty">최근 노트가 없어요.</div>' : '');
     rows.innerHTML = current.map((entry, index) => {
-      const label = headings.has(entry.group) ? '' : entry.group==='명령' && usage ?
-        `<div class="pg pg-commands">명령<span class="seg" role="group" aria-label="명령 정렬">
-          <button type="button" data-order="frequency" class="${usage.mode==='frequency'?'on':''}" aria-pressed="${usage.mode==='frequency'}">자주 쓴 순</button>
-          <button type="button" data-order="recent" class="${usage.mode==='recent'?'on':''}" aria-pressed="${usage.mode==='recent'}">최근 실행순</button>
-        </span></div>` : `<div class="pg">${entry.group}</div>`;
+      const isRecent = index>=recentStart && index<recentEnd;
+      const label = isRecent || headings.has(entry.group) ? '' : entry.group==='명령' && usage ?
+        switchHeading('명령','명령 정렬','order',usage.mode,{frequency:'자주 쓴 순',recent:'최근 실행순'}) :
+        `<div class="pg">${entry.group}</div>`;
       headings.add(entry.group);
       const issue = entry.group==='이슈' && ctx.data.issues.get(entry.key);
       const glyph = issue ? ring(issue.status,issueTone(ctx.data,issue)) :
+        isRecent ? (entry.group==='기록' ? icon('cal') : noteGlyph(entry.key,entry.glyph)) :
         entry.group==='노트' && !entry.expand ? noteGlyph(entry.key) :
         entry.group==='기록' && !entry.expand ? '<i class="dot" aria-hidden="true"></i>' : icon(entry.glyph);
       const record = entry.group==='기록' && entry.hit;
       const title = record ? snippet(record) : markedTitle(entry.title,query);
       const hint = record ? esc(entry.key) : entry.hit ? snippet(entry.hit) : esc(entry.hint);
-      return `${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}">${glyph}<span class="tt">${title}</span><span class="k meta">${hint}</span></button>`;
-    }).join('') + (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">본문을 읽고 있어요.</div>' :
+      return `${index===recentStart?recentHeader:''}${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}"${isRecent?' data-recent':''}>${glyph}<span class="tt">${title}</span><span class="k meta">${hint}</span></button>`;
+    }).join('') + (recentStart===current.length ? recentHeader : '') +
+      (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">본문을 읽고 있어요.</div>' :
       loading ? '<div class="empty" role="status">색인을 만드는 중입니다.</div>' :
-      current.length ? '' : '<div class="empty" role="status">결과가 없습니다. 검색어를 줄여 보세요.</div>');
+      current.length || recentHeader ? '' : '<div class="empty" role="status">결과가 없습니다. 검색어를 줄여 보세요.</div>');
+    for (const segment of rows.querySelectorAll<HTMLElement>('.seg')) {
+      const thumb = segment.querySelector<HTMLElement>('.jr-thumb')!;
+      const buttons = [...segment.querySelectorAll('button')];
+      const on = buttons.findIndex(button=>button.classList.contains('on'));
+      const transform = `translateX(${on*100}%)`;
+      slideThumb(thumb,transform);
+      if (moving && previousThumb && previousThumb!==transform && !still(thumb) &&
+          buttons[on].hasAttribute(moving.hasAttribute('data-order')?'data-order':'data-count'))
+        play(thumb,[{transform:previousThumb},{transform}],M.move);
+    }
     drawIcons(rows);
     drawNoteIcons(rows, ctx.data);
     if (preserve) list.scrollTop = scroll;
     select(active,!preserve);
-    if (focusedMode) (rows.querySelector<HTMLElement>(`[data-order="${focusedMode}"]`) ?? input).focus({preventScroll:true});
+    if (focused) (rows.querySelector<HTMLElement>(focused.order ? `[data-order="${focused.order}"]` :
+      `[data-count="${focused.count}"]`) ?? input).focus({preventScroll:true});
   }
 
   function select(index:number, reveal:boolean) {
@@ -433,7 +490,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       return;
     }
     restore = false;
-    if (entry.group !== '명령') recent.set(ctx.data, [entry.key, ...(recent.get(ctx.data) ?? []).filter(key => key !== entry.key)].slice(0, 5));
+    if (entry.group === '이슈' || entry.group === 'Step')
+      recent.set(ctx.data, [entry.key, ...(recent.get(ctx.data) ?? []).filter(key => key !== entry.key)].slice(0, 5));
     modal.close();
     if (entry.hit) {
       void openResult(app,doc,ctx,entry,search.signal).catch(error=>{
@@ -475,11 +533,28 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (event.isComposing || event.keyCode===229) {
       event.preventDefault();
       event.stopPropagation();
+      return;
+    }
+    const button = (event.target as HTMLElement).closest('.seg button');
+    if (button && (event.key==='ArrowLeft' || event.key==='ArrowRight')) {
+      event.preventDefault();
+      const choices = [...button.parentElement!.querySelectorAll('button')];
+      choices[(choices.indexOf(button as HTMLButtonElement)+(event.key==='ArrowRight'?1:-1)+choices.length)%choices.length].focus();
     }
   });
   list.addEventListener('click', event => {
-    const mode = (event.target as HTMLElement).closest<HTMLElement>('[data-order]')?.dataset.order;
-    if (usage && (mode==='frequency' || mode==='recent')) {
+    const button = (event.target as HTMLElement).closest<HTMLElement>('.seg button');
+    const mode = button?.dataset.order;
+    const count = Number(button?.dataset.count);
+    if (usage && button && (count===5 || count===10 || count===20)) {
+      input.focus({preventScroll:true});
+      if (usage.recentCount===count) return;
+      selected = current[active];
+      usage.setRecentCount(count);
+      draw(true,button);
+      return;
+    }
+    if (usage && button && (mode==='frequency' || mode==='recent')) {
       input.focus({preventScroll:true});
       const previous = pages.get('명령');
       if (!previous || usage.mode===mode) return;
@@ -495,7 +570,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         page.advance();
       }
       pages.set('명령',page);
-      draw(true);
+      draw(true,button);
       select(active,true);
       return;
     }
@@ -505,8 +580,9 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   modal.open();
   input.focus({preventScroll:true});
   openWithMotion(modal.modalEl);
-  if (!linkIssue) loadBodies();
-  loadIndex();
+  // An empty palette with no previous issue or Step needs only file metadata.
+  if (linkIssue || recent.get(ctx.data)?.length) loadIndex();
+  else draw();
   function loadIndex() {
     const token = ++generation;
     failed = false;

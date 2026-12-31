@@ -1,6 +1,7 @@
 export type CommandMode = 'frequency' | 'recent';
 interface Run { id:string; count:number; last:number }
-export interface CommandUsage { mode:CommandMode; runs:Run[] }
+export type RecentCount = 5 | 10 | 20;
+export interface CommandUsage { mode:CommandMode; runs:Run[]; recentCount:RecentCount }
 export const usageLimit = 128;
 export const halveAt = 128;
 
@@ -10,7 +11,7 @@ function bounded(runs:Run[], known:ReadonlySet<string>) {
 }
 
 export function readUsage(raw:unknown, known:ReadonlySet<string>):CommandUsage {
-  const empty:CommandUsage = {mode:'frequency',runs:[]};
+  const empty:CommandUsage = {mode:'frequency',runs:[],recentCount:5};
   if (!raw || typeof raw!=='object' || !('mode' in raw) || !('runs' in raw) ||
       (raw.mode!=='frequency' && raw.mode!=='recent') || !Array.isArray(raw.runs)) return empty;
   const seen = new Set<string>();
@@ -22,7 +23,8 @@ export function readUsage(raw:unknown, known:ReadonlySet<string>):CommandUsage {
     seen.add(run.id);
     runs.push({id:run.id,count:run.count,last:run.last});
   }
-  return {mode:raw.mode,runs:bounded(runs,known)};
+  const count = 'recentCount' in raw && raw.recentCount;
+  return {mode:raw.mode,runs:bounded(runs,known),recentCount:count===10 || count===20 ? count : 5};
 }
 
 export function recordRun(usage:CommandUsage, id:string, now:number, known:ReadonlySet<string>):CommandUsage {
@@ -31,7 +33,7 @@ export function recordRun(usage:CommandUsage, id:string, now:number, known:Reado
   const last = Math.max(now,...usage.runs.map(run=>run.last+1));
   const runs = [{id,count,last},...usage.runs.filter(run=>run.id!==id)];
   const decayed = count<halveAt ? runs : runs.map(run=>({...run,count:Math.floor(run.count/2)}));
-  return {mode:usage.mode,runs:bounded(decayed,known)};
+  return {...usage,runs:bounded(decayed,known)};
 }
 
 export function commandOrder({mode,runs}:CommandUsage):string[] {

@@ -110,17 +110,18 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const recentTime = (file: TFile) => Math.max(file.stat.mtime, opened.get(file) ?? 0);
   // The workspace restores an ordered list, without timestamps. Use file identity across renames.
   let lastOpen = Date.now() - 1;
+  function visit(file:TFile|null) {
+    if (file && indexable(file.path)) {
+      lastOpen = Math.max(Date.now(), lastOpen + 1);
+      opened.set(file, lastOpen);
+    }
+  }
   if (app.workspace) {
     app.workspace.getLastOpenFiles().forEach((path, rank) => {
       const file = app.vault.getFileByPath(path);
       if (file) opened.set(file, lastOpen - rank);
     });
-    plugin.registerEvent(app.workspace.on('file-open', file => {
-      if (file && indexable(file.path)) {
-        lastOpen = Math.max(Date.now(), lastOpen + 1);
-        opened.set(file, lastOpen);
-      }
-    }));
+    plugin.registerEvent(app.workspace.on('file-open', visit));
   }
   const metadata = new Map<string, RecordFields>();
   const listeners = new Set<(path: string) => void>();
@@ -710,14 +711,20 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         return () => app.metadataCache.offref(ref);
       },
     },
-    recentFiles(limit, filter) {
+    visitJournal(date) {
+      const path = journals.get(date);
+      if (path) visit(app.vault.getFileByPath(path));
+    },
+    recentFiles(limit, filter, excludePath) {
       const top: RecentFile[] = [];
       if (!Number.isInteger(limit) || limit <= 0) return top;
       for (const [path, { id, file, kind }] of indexed) {
         if (kind !== 'note' && kind !== 'journal' && kind !== 'issue') continue;
-        if (filter && filter !== kind) continue;
+        if (path === excludePath || (filter === 'documents' ? kind === 'issue' : filter && filter !== kind)) continue;
         const recent = recentTime(file);
         if (top.length === limit && recent <= top[limit - 1].recent) continue;
+        if (filter === 'documents' && (path.includes('/휴지통/') || path.includes('/보관/') ||
+            (kind === 'journal' && journals.get(id) !== path) || !app.vault.getFileByPath(path))) continue;
         let at = top.length;
         while (at && top[at - 1].recent < recent) at--;
         const title = kind === 'issue' ? issues.get(id)?.title : kind === 'note' ? notes.get(id)?.title : id;

@@ -1,5 +1,13 @@
 # 작업 기록
 
+## 2026-12-31 · WP-80 · Ctrl+K 최근 노트
+
+- 빈 찾기 창에 명령 5개와 더 보기, 최근 노트, 이전에 고른 이슈와 Step을 차례로 표시한다. 현재 문서는 뺀다. 셸프의 열기·수정 시각과 시간 문구를 공유하고 본문 색인은 검색어를 입력할 때 시작한다.
+- 수정한 곳은 `plugin/src/views/palette.ts`, `plugin/styles/find.css`, `plugin/src/core/commandOrder.ts`, `plugin/src/contract.ts`, `plugin/src/host.ts`, `plugin/src/data/workspace.ts`, `plugin/src/ui/recentShelf*.ts`, `plugin/test/`의 관련 시험 4개, `qa/loop4-u.spec.ts`, `qa/recent-notes.spec.ts`와 두 README다.
+- `plugin/`에서 `npx tsc --noEmit`, `npm run build`, `npm test` 통과. 904건 중 901 통과, 3 건너뜀. 합성 문서 3천 개에서 20개 조회 중앙값은 단독 시험 0.87 ms, 전체 시험 1.01 ms다. 창 전체를 그리는 시간은 포함하지 않는다.
+- 실제 Obsidian 합성 랩에서 트리 순서, 일지, 휴지통과 20개 보충, 이슈·Step 중복 없음, 5·10·20개, 키보드, 초점과 스크롤, 동작 줄이기, 검색과 같은 프로필 새로고침을 확인했다. 라이트·다크 1366·1440·1920·3840px 캡처는 `qa/screens/WP-80/`에 있다.
+- 격리 볼트를 만드는 실제 앱 시험에서 최근 노트, 셸프, 찾기, 노트와 이슈 연결, 일지 41건이 통과했다. 미실행은 실제 한글 입력기와 전체 실제 앱 시험이다.
+
 ## 2026-12-31 · WP-78 · 0.8.17 평가 4회차 지적 수정, 명령 목록 정렬
 
 - 네 묶음을 따로 만들고 실제 앱에서 확인한 뒤 합쳤다. 항목과 근거는 [계획](superpowers/plans/2026-12-31-beta-loop-4.md)에 있다.

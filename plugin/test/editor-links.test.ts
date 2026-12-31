@@ -129,6 +129,38 @@ test('Recent files rank opens and edits together and filter before limiting', as
   assert.deepEqual(data.recentFiles(0), []);
 });
 
+test('palette ranks journal visits, note opens and edits after excluding current, missing and system files', async t => {
+  const a = note('Demo A',1), b = note('Demo B',2), gone = note('Gone',3,500);
+  const journal = {path:'MI/일지/2026-12-15.md',stat:{mtime:5},frontmatter:{mi_type:'journal',mi_id:'jr/2026-12-15'}};
+  const files = [a,b,gone,journal,{...note('Hidden',4,600),path:'MI/노트/휴지통/Hidden.md'},
+    {...note('Backup',5,700),path:'MI/보관/Backup.md'},
+    {path:'MI/이슈/T-2001.md',stat:{mtime:800},frontmatter:{mi_type:'issue',mi_id:'T-2001',title:'Demo',level:'issue',status:'todo'}}];
+  const {ctx:{data},workspace} = await fixture(t,files);
+  files.splice(files.indexOf(gone),1);
+  assert.deepEqual(data.recentFiles(2,'documents',a.path).map(x=>x.path),[journal.path,b.path]);
+  workspace.emit('file-open',a);
+  data.visitJournal('2026-12-15');
+  workspace.emit('file-open',b);
+  assert.deepEqual(data.recentFiles(5,'documents',b.path).map(x=>x.path),[journal.path,a.path]);
+  a.stat.mtime = Date.now()+500;
+  assert.deepEqual(data.recentFiles(2,'documents').map(x=>x.path),[a.path,b.path]);
+});
+
+test('palette gets twenty recent notes from 3000 documents without reading bodies', async t => {
+  const files = Array.from({length:3000},(_,i)=>note('Demo '+i,i,(i*997)%3000));
+  const {ctx:{data}} = await fixture(t,files);
+  data.read = async()=>assert.fail('Unexpected body read');
+  const expected = [...files].sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,20).map(file=>file.path);
+  const samples = Array.from({length:3},()=>{
+    const start = performance.now();
+    const items = data.recentFiles(20,'documents');
+    const elapsed = performance.now()-start;
+    assert.deepEqual(items.map(item=>item.path),expected);
+    return elapsed;
+  }).sort((a,b)=>a-b);
+  t.diagnostic('recentFiles(20) / 3000 docs (ms): median='+samples[1].toFixed(2));
+});
+
 test('Recent shelf keeps the top eight on a 6000-document index without reads', async t => {
   const files = Array.from({ length: 6000 }, (_, i) => note('Demo ' + i, i, i));
   const { ctx: {data} } = await fixture(t, files);

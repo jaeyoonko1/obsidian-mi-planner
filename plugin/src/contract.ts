@@ -55,7 +55,8 @@ export interface Data {
    flush(key?:string):Promise<void>;
  };
  readHtml(path:string):Promise<Uint8Array>;
- recentFiles(limit:number, kind?:RecentKind):RecentFile[];
+ recentFiles(limit:number, kind?:RecentKind|'documents', excludePath?:string):RecentFile[];
+ visitJournal(date:string):void;
  listBoardIds():Promise<string[]>;
  reviewBoardViews():Promise<boolean>;
  tree?: TreeFiles;
@@ -84,6 +85,8 @@ export interface Data {
 export interface Context {
  commandUsage?: {
    readonly mode:import('./core/commandOrder').CommandMode;
+   readonly recentCount:import('./core/commandOrder').RecentCount;
+   setRecentCount(count:import('./core/commandOrder').RecentCount):void;
    readonly order:readonly string[];
    setMode(mode:import('./core/commandOrder').CommandMode):void;
    record(id:string):void;

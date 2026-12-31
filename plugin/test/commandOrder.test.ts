@@ -29,12 +29,23 @@ test('invalid data resets, obsolete IDs survive until the bound is exceeded',()=
   for (const broken of [null,{},'bad',{mode:'other',runs:[]}, {mode:'recent',runs:[null]},
       {...used,runs:[used.runs[0],used.runs[0]]}, ...[ {count:-1},{count:Infinity},{last:NaN},{id:'private text'} ]
         .map(change=>({...used,runs:[{...used.runs[0],...change}]}))])
-    assert.deepEqual(readUsage(broken,ids),{mode:'frequency',runs:[]});
+    assert.deepEqual(readUsage(broken,ids),{mode:'frequency',runs:[],recentCount:5});
   const runs = Array.from({length:usageLimit},(_,i)=>({id:'old-'+i,count:2,last:i+1}));
   const full = readUsage({...used,runs},ids);
   assert.equal(full.runs.length,usageLimit);
   assert.deepEqual(commandOrder(recordRun(full,'h1',300,ids)),['h1']);
   assert.deepEqual(readUsage({...used,runs:[...runs,...used.runs]},ids),used);
+});
+
+test('recent note count shares device usage and accepts 0.8.17 records',()=>{
+  const legacy = {mode:'recent',runs:used.runs};
+  for (const recentCount of [undefined,null,'20',0,7,21,{},NaN])
+    assert.deepEqual(readUsage({...legacy,recentCount},ids),{...legacy,recentCount:5});
+  assert.deepEqual(readUsage(legacy,ids),{...legacy,recentCount:5});
+  for (const recentCount of [5,10,20]) {
+    const usage = readUsage({...legacy,recentCount},ids);
+    assert.equal(readUsage(recordRun(usage,'today',200,ids),ids).recentCount,recentCount);
+  }
 });
 
 test('palette prioritizes quality before usage, exact screens first and general notes first',()=>{

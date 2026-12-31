@@ -798,10 +798,12 @@ export class NativeHost {
     const saveUsage = (next:CommandUsage) => {
       usage = next;
       try { app.saveLocalStorage(key,usage); }
-      catch { this.context.notify('기기에 명령 순서를 저장하지 못했어요. 저장 공간을 확인하세요.'); }
+      catch { this.context.notify('기기에 찾기 설정을 저장하지 못했어요. 저장 공간을 확인하세요.'); }
     };
     this.context.commandUsage = {
       get mode() { return usage.mode; },
+      get recentCount() { return usage.recentCount; },
+      setRecentCount: recentCount=>saveUsage({...usage,recentCount}),
       get order() { return commandOrder(usage); },
       setMode: mode=>saveUsage({...usage,mode}),
       record: id=>saveUsage(recordRun(usage,id,Date.now(),known)),
@@ -846,6 +848,10 @@ export class NativeHost {
       this.paintStatus();
       if (leaf && !(leaf.view instanceof MiView || leaf.view instanceof MiFileView)) this.pendingPalette = false;
       const kind = this.activeKind();
+      if (this.ready && leaf?.view instanceof MiView && isJournal(leaf.view.kind)) {
+        const place = parseJournalRef(readRef(leaf.getViewState().state ?? {}));
+        if (place?.view === 'day') this.context.data.visitJournal(place.date);
+      }
       if (!this.ready && this.pressedPane && leaf?.view instanceof MiFileView && leaf.view.kind === 'note' && leaf.view.file)
         this.pendingNote = leaf.view.file.path;
       if (this.ready && leaf?.view instanceof MiFileView && leaf.view.kind === 'note') {
@@ -983,6 +989,9 @@ export class NativeHost {
   rememberJournal(mount: Mount, ref: string): void {
     const active = this.mainLeaf()?.view;
     if (!(active instanceof MiView) || active.mount !== mount) return;
+    // The journal changes days inside one view without a native file-open event.
+    const place = parseJournalRef(ref);
+    if (place?.view === 'day') this.context.data.visitJournal(place.date);
     // Keep the previous ref in getState until Obsidian snapshots this date change.
     if (active.getState().ref !== ref) {
       this.run(active.leaf.setViewState({type:active.getViewType(),state:{ref}}).then(()=>{
@@ -1121,6 +1130,8 @@ export class NativeHost {
       if (live?.goJournal(quick ? 'quick-add' : ref)) return;
       if (leaf.view instanceof MiView) {
         if (quick) leaf.view.mount.goJournal('quick-add');
+        const place = parseJournalRef(ref);
+        if (place?.view === 'day') data.visitJournal(place.date);
         this.lastJournal = { ref, on: today };
       }
     }

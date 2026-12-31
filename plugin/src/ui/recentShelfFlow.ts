@@ -4,6 +4,14 @@ import type { RecentKind } from '../contract';
 
 export type ShelfFilter = 'all' | RecentKind;
 
+export function ago(time: number) {
+  const minutes = Math.floor((Date.now() - time) / 60000);
+  if (minutes < 1) return '방금';
+  if (minutes < 60) return minutes + '분 전';
+  if (minutes < 1440) return Math.floor(minutes / 60) + '시간 전';
+  return Math.floor(minutes / 1440) + '일 전';
+}
+
 export function shelfSettings(data: Record<string, unknown>) {
   const count = data.recentShelfCount;
   const filter = data.recentShelfFilter;

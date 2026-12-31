@@ -6,19 +6,11 @@ import { getStepIndex, rememberFocus } from '../views/palette';
 import { esc } from '../util/dom';
 import { drawNoteIcons, noteIconChanged, noteIcon, paintNoteIcon, setMiIcon } from './icons';
 import { closeWithMotion, openWithMotion } from './motion';
-import { coverTransform, shelfPreview, type ShelfFilter } from './recentShelfFlow';
+import { ago, coverTransform, shelfPreview, type ShelfFilter } from './recentShelfFlow';
 
 const filters = { all: '전체', note: '노트', journal: '일지', issue: '이슈' };
 const blockers = '.menu, .modal-container, .prompt, dialog[open], :popover-open, .mi-peek, .mi-find, ' +
   '.mi-root :is(.pop, .ov, .ftb, .le-link-complete, .le-link-popup):not([hidden])';
-
-function ago(time: number) {
-  const minutes = Math.floor((Date.now() - time) / 60000);
-  if (minutes < 1) return '방금';
-  if (minutes < 60) return minutes + '분 전';
-  if (minutes < 1440) return Math.floor(minutes / 60) + '시간 전';
-  return Math.floor(minutes / 1440) + '일 전';
-}
 
 export class RecentShelf {
   private readonly trigger = document.createElement('div');
