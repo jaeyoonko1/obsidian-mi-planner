@@ -36,12 +36,14 @@ export const renderNote: Render = async (host, ctx, ref) => {
     host.replaceChildren(wrapper);
     return mountHtml(wrapper,ctx,path,note.id);
   }
-  const folders = logicalPath(path).split('/').slice(1, -1);
-  const crumb = folders.map((name, i) => i === folders.length - 1 ? '<b>' + escapeHtml(name) + '</b>' : escapeHtml(name)).join(' › ');
+  function breadcrumb(path:string) {
+    const folders = logicalPath(path).split('/').slice(1, -1);
+    return folders.map((name, i) => i === folders.length - 1 ? '<b>' + escapeHtml(name) + '</b>' : escapeHtml(name)).join(' › ');
+  }
   const title = escapeHtml(record.title);
   const step = record.step && '<button type="button" class="chip" data-note-step="' + escapeHtml(record.step) + '">' +
     escapeHtml(record.step) + '</button>';
-  host.innerHTML = '<div class="view mi-note"><div class="vh"><div class="mi-note-info' + (note ? ' mi-note-links' : '') + '"><div class="crumb">' + crumb + '</div>' +
+  host.innerHTML = '<div class="view mi-note"><div class="vh"><div class="mi-note-info' + (note ? ' mi-note-links' : '') + '"><div class="crumb">' + breadcrumb(path) + '</div>' +
     (note ? '<div class="mi-note-heading"><button type="button" class="ib" data-choose-icon aria-label="노트 아이콘 변경" title="노트 아이콘 변경" aria-haspopup="dialog">' +
       noteGlyph(note.id, note.page === 'table' ? 'table' : 'file') + '</button>' : '') +
     '<input class="ititle" data-note-title aria-label="' + (note ? '노트 제목' : '이슈 제목') + '" value="' + title +
@@ -93,7 +95,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   const flush = () => note ? flushColumnEditor(editor) : flushEditor(editor);
   async function mount(current:string) {
     if (!note) return mountEditor(editor, ctx, current);
-    const close = await mountColumnEditor(editor, ctx, current);
+    const close = await mountColumnEditor(editor, ctx, current, ref);
     // The editor replaces everything in its host.
     if (!abort.signal.aborted) { editor.append(mentions!.root); mentions!.refresh(); }
     return close;
@@ -180,16 +182,19 @@ export const renderNote: Render = async (host, ctx, ref) => {
   input.disabled = false;
   const observer = new MutationObserver(updateMeta);
   if (status) observer.observe(status, { childList: true });
-  const unsubscribe = ctx.data.subscribe(changed => {
+  const follow = (changed:string) => {
     const current = note && ctx.data.notes.get(ref);
     if (current && current.path !== savedPath && !input.disabled) {
       savedPath = current.path;
+      shell.querySelector('.crumb')!.innerHTML = breadcrumb(savedPath);
       if (input.value === savedTitle && input.ownerDocument.activeElement !== input)
         input.value = savedTitle = current.title;
       input.readOnly = systemRoot(nodePath(savedPath));
     }
     if (changed === savedPath && meta.isConnected) updateMeta();
-  });
+  };
+  const unsubscribe = ctx.data.subscribe(follow);
+  follow('');
   updateMeta();
   const unwatch = note && watchNote(ctx.data, {path:()=>ctx.data.notes.get(ref)?.path ?? savedPath, flush:()=>flush()});
   return () => { unsubscribe(); observer.disconnect(); unwatch?.(); mentions?.close(); abort.abort(); cleanup(); };

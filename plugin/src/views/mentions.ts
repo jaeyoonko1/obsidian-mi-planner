@@ -68,7 +68,7 @@ export function mountMentions(ctx: Context, doc: Document, id: string, path: () 
   let items: Mention[] = [], texts = new Map<string, MentionText | undefined>();
   list.hidden = !opened.has(id);
   head.setAttribute('aria-expanded', String(!list.hidden));
-  let limit = step, drawn = 0, timer = 0, closed = false, signature = '';
+  let limit = step, drawn = 0, timer: ReturnType<typeof setTimeout> | undefined, closed = false, signature = '';
 
   async function draw(enter = false): Promise<void> {
     const turn = ++drawn;
@@ -128,7 +128,9 @@ export function mountMentions(ctx: Context, doc: Document, id: string, path: () 
   });
   const unwatch = source.watch(() => {
     clearTimeout(timer);
-    timer = doc.defaultView!.setTimeout(refresh, 200);
+    // A closed pop-out window has no view, and its own timers fail.
+    if (doc.defaultView) timer = setTimeout(refresh, 200);
+    else unwatch();
   });
   refresh();
   return { root, refresh, close() { closed = true; clearTimeout(timer); unwatch(); root.remove(); } };

@@ -12,7 +12,7 @@ import { nextIssueId, usableIds } from './data/stateFiles';
 import { nextSequentialId } from './core/ids';
 import { parentId } from './core/noteIssue';
 import { appendLines, issueLine, joinDocument, journalDate, journalPath, linkedText, newJournal, splitDocument, taskLines, unlinkText, type Document } from './core/journal/link';
-import { parentTask, parseTaskTokens, type TaskTokens } from './core/journal/promote';
+import { parentTask, parseTaskTokens, promotionNotice, type TaskTokens } from './core/journal/promote';
 import { addIssueLink, changedIssueFields, rewriteLinks, syncLinkedLine, takeLinks } from './core/journal/sync';
 import { DEFAULT_LEVELS, DEFINITIONS_PATH, levelList, type Definitions } from './core/structure/definitions';
 
@@ -522,15 +522,17 @@ export async function promote(ctx: Context, path: string, index: number): Promis
     const tasks = taskLines(entry.doc.lines);
     const row = tasks.get(index);
     if (!row || row.id) return;
-    const tokens = parseTaskTokens(row.title, ctx.today);
+    const text = taskTitle(row.title).replace(/(^|\s)\\(?=~(?:오늘|내일|모레|\d{1,2}\/\d{1,2})(?:\s|$)|!(?:\s|$))/g,'$1');
+    const tokens = parseTaskTokens(text, ctx.today);
     const fields = tokenFields(ctx, { ...tokens, urgent: tokens.urgent || row.mark === '[!]' });
     const parent = parentTask(entry.doc.lines, tasks, index, row.indent, id => ctx.data.issues.has(id)) || fields.parent;
     const { issue, writes } = await prepareIssue(ctx, {
       ...fields, parent, planned: entry.date, status: row.mark === '[x]' ? 'done' : 'todo',
       mark: fields.mark || (row.mark === '[*]' ? 'star' : ''),
     });
-    entry.doc.lines[index].text = linkedText(row, issue);
-    await ctx.data.commit(`${issue.id} 할 일로 만들기`, [...writes, ...journalWrites(ctx.data,[entry])]);
+    entry.doc.lines[index].text = linkedText(row, { ...issue, title: row.title });
+    await ctx.data.commit(`${issue.id} 할 일로 만들기`, [...writes, ...journalWrites(ctx.data,[entry])],
+      { notice: promotionNotice(issue.due ? [issue.due] : []) });
   });
 }
 

@@ -381,7 +381,7 @@ test('S3 · 토큰·중복 방지·상위 연결·표시 해제·계획 이동�
       expect(bytes.split('\n').find(s => s.startsWith(key + ':'))?.slice(key.length + 1).trim().replace(/^["']|["']$/g, '')).toBe(value);
     }
     expect(await files()).toEqual([...initial, id + '.md'].sort());
-    const linked = '- [!] 승격 검사 [[' + id + ']]';
+    const linked = '- [!] 승격 검사 @사람 ~내일 ! 제품:X 에픽:T-0501 [[' + id + ']]';
     expect((await read()).trimEnd().split('\n').at(-1)).toBe(linked);
     await at(p, parent);
     await promote();

@@ -223,16 +223,22 @@ export class ColumnSession {
         await this.data.commit(label, [{path:attempted,text,expected:this.expected},...extra],
           joint ? {...detail,note:attempted} : detail);
       };
-      try {
-        await commit();
-      } catch (error) {
-        if (joint) throw error;
-        const actual = await this.readCurrent();
-        if (actual === this.expected && attempted !== this.path) await commit();
-        else if (actual !== null && actual !== this.expected && this.acceptHeader(actual)) {
-          text = columnText(this.header,next.columns);
+      let acceptedHeader = false;
+      for (;;) {
+        try {
           await commit();
-        } else if (actual !== text) {
+          break;
+        } catch (error) {
+          if (joint) throw error;
+          const actual = await this.readCurrent();
+          if (actual === text) break;
+          // The retry may itself have waited behind another rename.
+          if (actual === this.expected && attempted !== this.path) continue;
+          if (!acceptedHeader && actual !== null && actual !== this.expected && this.acceptHeader(actual)) {
+            acceptedHeader = true;
+            text = columnText(this.header,next.columns);
+            continue;
+          }
           this.unconfirmed = actual === null && submitted && cell !== undefined ? {id:cell,text} : undefined;
           this.outside = actual;
           this.conflict = actual !== this.expected;
@@ -307,9 +313,11 @@ export class ColumnSession {
 
   async readCurrent(): Promise<string|null> {
     if (this.noteId && !this.data.notes.has(this.noteId)) return null;
-    const path = this.path;
-    let text = await this.data.read(path);
-    if (path !== this.path) text = await this.data.read(this.path);
+    let path, text;
+    do {
+      path = this.path;
+      text = await this.data.read(path);
+    } while (path !== this.path);
     // The index may still point at an old name now occupied by another note.
     if (this.noteId && text !== null && text !== this.expected && draftNoteId(this.expected) === this.noteId &&
         draftNoteId(text) !== this.noteId) return null;
@@ -334,7 +342,7 @@ export class ColumnSession {
     } while (pending !== this.queue);
   }
 
-  async refresh(force = false, confirmed = force ? this.text : undefined) {
+  async refresh(force = false, confirmed = force ? this.text : undefined, prepare?: (text:string)=>boolean) {
     await this.drain();
     const pending = this.queue;
     const text = await this.readCurrent();
@@ -343,7 +351,24 @@ export class ColumnSession {
     if (force && this.text !== confirmed) throw Error('초안이 바뀌었어요. 다시 확인하세요.');
     // The save of the previous pane can arrive after this one restored its draft. Then nothing is in conflict.
     if (!force && !(this.conflict && text === this.text)) {
-      if (text === this.expected || this.acceptHeader(text) || this.failed || this.live.size) return false;
+      if (text === this.expected || this.acceptHeader(text) || this.failed) return false;
+      if (prepare && this.live.size > 1) {
+        this.status('다른 단에 저장하지 않은 글이 있어요. 먼저 저장하세요.');
+        return false;
+      }
+      if ((prepare && !prepare(text)) || this.live.size) return false;
+      if (this.data.isDropAppend?.(this.path,this.expected,text)) {
+        const {columns} = columnDocument(text);
+        if (columns.parts.length===this.frame.ids.length) {
+          this.past.push({...this.frame,store:true});
+          this.future.length = 0;
+          this.typingGroup = undefined;
+          this.frame = {...this.frame,columns};
+          this.expected = text;
+          this.recover();
+          return true;
+        }
+      }
       for (const [from,to] of [[this.past,this.future],[this.future,this.past]]) {
         const target = from.at(-1);
         if (target?.store && columnText(this.header,target.columns) === text) {

@@ -1,12 +1,14 @@
 import { objectParticle } from '../core/korean';
 
-import { readZip, safeSegment } from './zip';
+import { readZip, safeSegment, type WorkbookRanges } from './zip';
 
 export interface Sheet {
   name: string;
   rows: string[][];
   display?: Record<number,string[]>;
   errors?: Record<number,number[]>;
+  protected?: boolean;
+  merges?: {row:number;col:number;rowSpan:number;colSpan:number}[];
   covered?: Record<number,Set<number>>;
   rowNumbers: number[];
   date1904?: boolean;
@@ -82,7 +84,7 @@ function identifierMask(format: string) {
   };
 }
 
-export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMParser()): Promise<Sheet[]> {
+export async function parseXlsx(bytes: Uint8Array | WorkbookRanges, parser: DOMParser = new DOMParser()): Promise<Sheet[]> {
   const entries = await readZip(bytes);
   const workbook = xml(entries.get('xl/workbook.xml'), '통합 문서', parser).documentElement;
   const workbookRels = xml(entries.get('xl/_rels/workbook.xml.rels'), '시트 목록', parser).documentElement;
@@ -109,10 +111,12 @@ export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMPa
     if (['hidden', 'veryHidden'].includes(item.getAttribute('state') ?? '')) continue;
     const id = Array.from(item.attributes).find(attribute => attribute.localName === 'id' && attribute.namespaceURI)?.value;
     const rel = relations.get(id ?? '');
+    if (!rel && 'read' in bytes) throw Error('시트 정보가 손상됐어요. 파일을 복사하세요.');
     if (!rel || !rel.getAttribute('Type')?.endsWith('/worksheet')) continue;
     const path = sheetPath(rel.getAttribute('Target') ?? '');
     const root = xml(entries.get(path), '시트', parser).documentElement;
     const sheet: Sheet = { name: item.getAttribute('name') ?? '', rows: [], rowNumbers: [], date1904 };
+    if (children(workbook,'workbookProtection').length || children(root,'sheetProtection').length) sheet.protected = true;
     let rowNumber = 0;
     for (const row of children(root, 'sheetData').flatMap(data => children(data, 'row'))) {
       const previous = rowNumber;
@@ -161,12 +165,16 @@ export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMPa
         if (bottom < top || right < left || bottom > 1_048_576 || right >= columnLimit || area > 2_000_000) {
           throw new Error('엑셀 병합 범위를 확인하세요. 필요한 셀만 복사하세요.');
         }
+        const first = visible.get(top);
+        let rowSpan = 0;
         for (let y = top; y <= bottom; y++) {
           const index = visible.get(y);
           if (index === undefined) continue;
+          rowSpan++;
           const covered = (sheet.covered ??= {})[index] ??= new Set<number>();
           for (let x = y === top ? left + 1 : left; x <= right; x++) covered.add(x);
         }
+        if (first !== undefined) (sheet.merges ??= []).push({row:first,col:left,rowSpan,colSpan:right-left+1});
       }
     }
     results.push(sheet);

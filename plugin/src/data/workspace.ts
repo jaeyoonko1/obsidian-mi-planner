@@ -18,8 +18,9 @@ import { checkedTsv, Plans } from './plans';
 import { HtmlStorage } from './html';
 import { AgentFiles } from './agents';
 import { Drafts } from './drafts';
+import { boardPath, parseBoard } from '../core/structure/boards';
 import { Store } from './store';
-import { fileDrop } from './treeDrop';
+import { fileDrop, inspectSource, readDropTable } from './treeDrop';
 import { iconStatePath as STATE, inNoteTree, isPresentation, notesRoot, readNoteIcon, remap, treePath, type FolderOrder } from '../core/noteTree';
 
 const INDEX = 'MI/.mi/cache/index.json';
@@ -88,8 +89,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     const search = file.path.normalize('NFC').toLowerCase();
     decks.set(file.path, {file, search, title:titleOf(search)});
   }
+  const unindexed = new Set<string>();
   function indexTree() {
     files.clear();
+    for (const path of unindexed) files.add(path);
     folders.clear();
     decks.clear();
     for (const file of app.vault.getFiles?.() ?? []) {
@@ -526,6 +529,17 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const scan = performance.now();
   let scanned = 0, missing = 0;
   indexTree();
+  // Unknown extensions can be absent from Vault.getFiles even after a restart.
+  if ('getBasePath' in app.vault.adapter) {
+    const ranks = await loadCache(treePath);
+    for (const path of Object.keys(ranks)) {
+      if (!inNoteTree(path) || /[\\:\x00-\x1f]/.test(path) || files.has(path) || folders.has(path)) continue;
+      if ((await app.vault.adapter.stat(path))?.type==='file') {
+        unindexed.add(path);
+        files.add(path);
+      }
+    }
+  }
   for (const file of app.vault.getMarkdownFiles()) {
     indexTitle(file.path);
     if (!indexable(file.path)) continue;
@@ -592,6 +606,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     if ('stat' in file) { indexDeck(file as TFile); indexTitle(file.path); }
     const inTree = inNoteTree(file.path);
     if (inTree) {
+      unindexed.delete(file.path);
       ('children' in file ? folders : files).add(file.path);
       if ('children' in file || !indexable(file.path)) return notify(file.path);
     }
@@ -616,7 +631,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     } else decks.delete(file.path);
     if (!file.path.startsWith('MI/') || file.path.startsWith('MI/.mi/') || file.path.startsWith('MI/보관/')) return;
     if ('children' in file) {
-      for (const set of [files, folders]) for (const path of set) {
+      for (const set of [files, folders, unindexed]) for (const path of set) {
         if (path === file.path || path.startsWith(file.path + '/')) set.delete(path);
       }
     } else if (files.delete(file.path) && !indexable(file.path)) { notify(file.path); return; }
@@ -640,6 +655,11 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     if (folder || files.has(oldPath)) void html.rename(oldPath,file.path,folder ? files : undefined);
     forgetTitle(oldPath,folder);
     if (folder) {
+      for (const path of [...unindexed]) if (path.startsWith(oldPath+'/')) {
+        unindexed.delete(path);
+        const next = file.path + path.slice(oldPath.length);
+        if (inNoteTree(next)) unindexed.add(next);
+      }
       indexTree();
       for (const child of app.vault.getMarkdownFiles()) if (child.path.startsWith(file.path+'/')) indexTitle(child.path);
     } else {
@@ -780,6 +800,84 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   await store.recoverInterrupted(showMissing).catch(error => console.error('MI Planner could not check the last save.', error));
   await Promise.all(drafts.paths.map(settleDraft));
   await drafts.flush();
+  async function listBoardIds() {
+    const folder = 'MI/.mi/boards';
+    const adapter = app.vault.adapter;
+    const names = new Set<string>();
+    if (await adapter.exists(folder)) {
+      for (const path of (await adapter.list(folder)).files) {
+        if (!path.startsWith(folder + '/') || !/\.json$/i.test(path)) continue;
+        const id = path.slice(folder.length + 1, -5);
+        const key = id.toLowerCase();
+        if (!/^[a-z0-9_-]+$/i.test(id) || names.has(key) || id !== key || !path.endsWith('.json')) {
+          throw new Error('보드 파일 이름이 잘못됐거나 중복돼요. 소문자 ID와 확장자를 확인하세요.');
+        }
+        names.add(key);
+      }
+    }
+    names.delete('default');
+    return ['default', ...[...names].sort()];
+  }
+  // Views can normalize their saved mode on first paint. Snapshot old arrangements first.
+  async function migrateLayouts() {
+    const { adapter } = app.vault;
+    if (!await adapter.exists('MI/.mi/boards')) return;
+    const saved = object(state.structureBoards) && state.structureBoards.byBoard;
+    const names = new Set<string>();
+    const sources = new Map<string, ReturnType<typeof parseBoard>>();
+    let failed = false;
+    const ids = await listBoardIds();
+    await readPool(ids, 8, async id => {
+      try {
+        const path = boardPath(id);
+        if (id === 'default' && !await adapter.exists(path)) return;
+        const raw = await adapter.read(path);
+        if (raw.includes('\uFFFD')) throw Error('보드 파일 인코딩을 확인하세요.');
+        const board = parseBoard(raw, id);
+        const scope = board.scope ?? 'personal';
+        if (board.scope) names.add(scope + ':' + board.name.trim().normalize('NFC'));
+        const view = object(saved) && saved[id];
+        if ((id === 'default' || object(view) && view.mode === 'free' || 'mode' in board && board.mode === 'free')
+            && Object.keys(board.placements).length) sources.set(id, board);
+      } catch (error) {
+        failed = true;
+        console.warn('MI Planner could not read a previous Structure layout.', id, error);
+      }
+    }, () => disposed);
+    for (const id of ids) {
+      if (disposed) return;
+      const board = sources.get(id);
+      if (!board) continue;
+      try {
+        const destination = 'legacy-' + sha256(id).slice(0, 32);
+        const path = boardPath(destination);
+        if (ids.includes(destination)) continue;
+        const scope = board.scope ?? 'personal';
+        const base = '이전 자유 배치';
+        let name = base;
+        for (let n = 2; names.has(scope + ':' + name); n++) name = base + ' (' + n + ')';
+        const placements = { ...board.placements };
+        // Default falls back to the original hierarchy. Named boards put missing positions at root.
+        if (id === 'default') for (const { id, parent, order } of issues.values()) {
+          placements[id] ??= { parent, order };
+        }
+        const issueIds = board.issueIds ?? [...new Set([...Object.keys(placements),
+          ...Object.values(placements).map(p => p.parent).filter(Boolean)])];
+        const text = JSON.stringify({ name, scope, issueIds, placements });
+        parseBoard(text, destination);
+        await store.createBoardCopy(path, text);
+        names.add(scope + ':' + name);
+      } catch (error) {
+        failed = true;
+        console.warn('MI Planner could not copy a previous Structure layout.', id, error);
+      }
+    }
+    if (failed) historyNotice?.('일부 구조를 옮기지 못했어요. 원본 보드 파일을 확인하세요.');
+  }
+  await store.enqueueState(migrateLayouts).catch(error => {
+    console.warn('MI Planner could not list previous Structure layouts.', error);
+    historyNotice?.('구조 목록을 읽지 못했어요. 보드 폴더를 확인하세요.');
+  });
   const pendingCopies = new Set<string>();
   return {
     issues, notes, plans, journals, html, problems, drafts,
@@ -845,30 +943,24 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       const duplicate = 'kind' in record && record.kind === 'note' && (noteTitles.get(title) ?? 0) > 1;
       return { title, search, recent: recentTime(file), created:file.stat.ctime, duplicate };
     },
-    async listBoardIds() {
-      const folder = 'MI/.mi/boards';
-      const adapter = app.vault.adapter;
-      const names = new Set<string>();
-      if (await adapter.exists(folder)) {
-        for (const path of (await adapter.list(folder)).files) {
-          if (!path.startsWith(folder + '/') || !/\.json$/i.test(path)) continue;
-          const id = path.slice(folder.length + 1, -5);
-          const key = id.toLowerCase();
-          if (!/^[a-z0-9_-]+$/i.test(id) || names.has(key) || id !== key || !path.endsWith('.json')) {
-            throw new Error('보드 파일 이름이 잘못됐거나 중복돼요. 소문자 ID와 확장자를 확인하세요.');
-          }
-          names.add(key);
-        }
-      }
-      names.delete('default');
-      return ['default', ...[...names].sort()];
-    },
+    listBoardIds,
     tree: {
       files, folders, duplicates,
-      drop: fileDrop(app,store),
+      dropTable: source=>readDropTable(app,source),
+      inspectDrop: source=>inspectSource(app,source),
+      drop: fileDrop(app,store,undefined,(path,exists)=>{
+        if (exists) {
+          files.add(path);
+          if (!app.vault.getFileByPath(path)) unindexed.add(path);
+        } else {
+          files.delete(path);
+          unindexed.delete(path);
+        }
+        notify(path);
+      }),
       setPresentationGuard: flush => { store.flushPresentations = flush; },
       trashBranch: (path, files, order) => store.trashBranch(path, files, order),
-      kind: path => app.vault.getFolderByPath(path) ? 'folder' : app.vault.getFileByPath(path) ? 'file' : undefined,
+      kind: path => app.vault.getFolderByPath(path) ? 'folder' : app.vault.getFileByPath(path) || unindexed.has(path) ? 'file' : undefined,
       moving: () => store.moving,
       canReplay: redo => store.canReplayTree(redo),
       apply: (moves, writes) => store.treeCommit(moves, writes),
@@ -917,6 +1009,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       state.structureBoards = structuredClone(savedBoardState);
       return true;
     }),
+    isDropAppend: (path,before,after) => store.isDropAppend(path,before,after),
     captureUndo: createdPath => store.captureUndo(createdPath),
     undo: path => store.undo(path),
     redo: path => store.redo(path),

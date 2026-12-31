@@ -144,6 +144,8 @@ body .mi-root.mi-palette-panel {
 .mi-root .pal .pi :is(.tt,.k) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .mi-root .pal .pi .k { max-width:50%; font-size:calc(var(--jr-u) * 12.5); font-weight:400; color:var(--mi-muted); }
 .mi-root .pal .pi :is(mark,b) { font-weight:700; color:inherit; background:none; padding:0; }
+.mi-root .pal .pi:not(.on) .mi-reveal-key { display:none; }
+.mi-root .pal .mi-reveal-key { flex:none; font-size:var(--mi-t-xs); white-space:nowrap; }
 .mi-root .pal .pi.on,.mi-root .pal .pi.on .k { color:var(--mi-on-accent); }
 .mi-root .pal .mi-ring { font-size:calc(var(--jr-u) * 16); }
 .mi-root .pal .pi.on .mi-ring { --mi-tone:var(--mi-on-accent); color:var(--mi-primary-bg); }

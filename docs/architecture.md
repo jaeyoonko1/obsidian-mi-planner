@@ -223,7 +223,7 @@ mi_pack: {owner: 나, ver: 12}
 |---|---|
 | `ids.json` | `{ "T": 524, "N": 40 }` |
 | `structure.json` | 수준 정의 `[{key,name,icon,color,rank}]`, 사용자 정의 필드 정의 `[{key,name,type,options,list,filter}]`, 분류 보기 묶기 순서, 위치 규칙 `[{when,path,priority}]` |
-| `boards/default.json` | 전체 이슈의 자유 배치 `{name, placements: {T-0509: {parent, order}}}` |
+| `boards/default.json` | 이전 전체 이슈 배치 원본 `{name, placements: {T-0509: {parent, order}}}` |
 | `boards/<id>.json` | 이름 있는 구조 `{name, scope, issueIds, placements}`. scope는 personal 또는 department이고 빈 issueIds는 0건이다(O-30). |
 | `issue-filters.json` | `{"v":1,"filters":[{"id":"…","name":"이번 주","query":"due >= startOfWeek() ORDER BY due ASC"}]}` |
 | `kanban.json` | `{"v":1,"columns":[{"id":"all","name":"전체","statuses":["todo","doing","hold","done"],"wip":null}],"lane":"none","rank":[]}` |
@@ -313,7 +313,7 @@ interface JournalRec { date; path }
 | 이슈 생성 | `vault.create('MI/이슈/T-…md', 문자열)` |
 | 문서 본문(일지·노트·메모) | 파일별 큐, 400ms 디바운스, `vault.process(file, cur => …)` |
 | Plan 셀 | 메모리 모델만 바꾸고 500ms 동안 모아서 `vault.process(planFile, md => 헤더·메모 보존 + serializeTable(model))` 한 번(O-21). 외부 변경이 오면 다시 파싱 |
-| 이동·삭제 | `fileManager.renameFile`, `fileManager.trashFile`(사용자 설정의 휴지통) |
+| 이동·삭제 | `fileManager.renameFile`, 이동 기록 재생은 `vault.rename`, 삭제는 `fileManager.trashFile`(사용자 설정의 휴지통) |
 | 보관 | 덮어쓰기 전 `MI/.mi/archive/<날짜>/<경로>`에 복사 |
 
 **충돌**: 문서를 불러올 때의 해시를 기억한다. `vault.process` 콜백에서 현재 내용의 해시가 다르고 편집기에 저장 안 한 변경이 있으면 쓰지 않고 `Conflict`를 던진다. 뷰는 상단에 "다른 곳에서 바뀌었어요 · 비교 · 내 것으로 · 바깥 것으로" 띠를 띄운다. 비교 창에서는 두 판을 블록 단위로 나란히 보여 준다. 저장 안 한 변경이 없으면 조용히 다시 불러온다.
@@ -322,7 +322,9 @@ interface JournalRec { date; path }
 
 **되돌리기**. Store는 작업 기록을 최대 50개 둔다. 노트에서 바꾼 연결·이슈 상태와 본문에서 이슈를 함께 만든 기록에는 `note`로 노트 경로를 표시한다. 다른 화면의 되돌리기 범위에서는 제외한다. 연결 알림은 저장 직후 잡아 둔 기록이 여전히 최신일 때만 되돌린다. 본문과 이슈를 함께 되돌릴 때는 `ColumnSession`이 `{note, text}`를 넘긴다. Store는 경로와 복원할 글을 대조하고, 뒤에 연결만 바꾼 기록이 있으면 중단하고 알린다.
 
-**구조 이동**: 형제 사이에 넣으면 `mi_order` = 두 이웃의 중간값이다. 이웃 간격이 1e-6보다 작으면 그 형제들을 0,1,2…로 다시 매긴다(여러 파일 쓰기, 작업 기록 하나). 자유 배치는 `boards/<id>.json`만 바꾼다.
+트리 이동은 Obsidian이 링크를 고친 파일의 전후 내용을 이동 단계별로 기록한다. 링크를 고칠 수 있는 파일이 UTF-8이 아니면 기존처럼 이동 전에 중단한다. 되돌리기와 다시 실행은 경로만 옮긴 뒤 기록과 바이트가 같은 파일을 보관하고 복원한다. 원문이 다르거나 복원하지 못한 파일은 경로를 알린다.
+
+**구조 이동**: 형제 사이에 넣으면 `mi_order` = 두 이웃의 중간값이다. 이웃 간격이 1e-6보다 작으면 그 형제들을 0,1,2…로 다시 매긴다(여러 파일 쓰기, 작업 기록 하나). 개인·부서 보드의 배치는 `boards/<id>.json`만 바꾼다.
 
 ## 7. 뷰와 Obsidian 연결
 
@@ -426,7 +428,8 @@ MI_Planner 저장소는 읽기 전용 참고 자료다. 원본 파일 경로와 
 ## WP-24 · 여러 Structure의 저장 경계
 
 - 이슈 ID는 보드 간 공통이다. `MI/이슈/<id>.md`가 원본이고 이슈 상태, 제목, 중요도, 노트와 일지가 이 ID를 따른다. 부서 분류가 원격 전송을 의미하지 않는다.
-- `MI/.mi/boards/default.json`은 기존 전체 보기 배치다. 새 보드마다 UUID를 파일명으로 쓰고 name, scope, issueIds, placements를 저장한다. issueIds가 빈 배열이면 0행, 전체 보기에서는 멤버 제한이 없다. 원본에서 사라진 참조는 사용자에게 알린다.
+- `MI/.mi/boards/default.json`은 기존 전체 보기 배치다. 시작할 때 이 파일과 저장 모드가 `free`인 보드에 배치가 있으면 원본을 유지하고 기존 보드 형식으로 한 번 복사한다. 복사본 ID는 `legacy-` 뒤에 원본 ID의 SHA-256 앞 32자리를 붙인다. 전체 보기의 생략된 배치는 이슈의 상위와 순서로 채운다. 이전 모드는 이슈 계층으로 연다.
+- 사용자가 만드는 보드마다 UUID를 파일명으로 쓰고 name, scope, issueIds, placements를 저장한다. issueIds가 빈 배열이면 0행, 전체 보기에서는 멤버 제한이 없다. 원본에서 사라진 참조는 사용자에게 알린다.
 - `MI/.mi/state.json`의 structureBoards에 마지막 보드와 범위, 범위별 마지막 보드 및 byBoard별 커서, 접힘, 열 순서·너비, 정렬·검색·스크롤을 기록한다. 최초 읽기에 한해 이전 structureView를 전체 보기로 해석한다. 기존 키와 default 파일을 일괄 변환하지 않는다. 별도 변환이 필요하면 합성 복사본의 해시와 보관 목록을 먼저 만든다.
 - 배치 변경은 편집 당시의 JSON을 기준으로 Store에서 확인한다. 저장 실패한 배치 작업은 세션에서 재검토한다. 원본 파일을 확인하고 다시 적용하기 전 자동으로 덮어쓰지 않는다. 보기 설정이 외부에서 변경되면 같은 키를 덮지 않고 알린다.
 - 첫 실행 중 Obsidian에 메타데이터가 없는 대규모 로컬 파일만 경로와 파일 객체를 확인해 읽고, 늦게 도착한 결과는 색인 변경 이벤트보다 우선하지 않는다. 쓰기는 기존 Vault 저장 흐름을 거친다.

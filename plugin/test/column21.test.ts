@@ -425,6 +425,27 @@ test('a moved note with different external content does not accept the local edi
   assert.equal(session.text,initial+' 입력');
 });
 
+test('the retry itself follows a second rename and never writes to either replacement', async()=>{
+  const {data,files,notes,id,initial,path,next,edit,session}=movingNote();
+  const end='MI/노트/끝.md', commit=data.commit;
+  const replacement=initial.replace(id,'N-0900');
+  data.commit=async(label,writes)=>{
+    const from=writes[0].path;
+    if (from===end) return commit(label,writes);
+    const to=from===path ? next : end;
+    files.set(to,files.get(from)!);
+    files.set(from,replacement);
+    notes.set(id,{id,path:to});
+    throw Error('renamed');
+  };
+  await edit();
+  assert.equal(files.get(end),initial+' 입력');
+  assert.equal(files.get(path),replacement);
+  assert.equal(files.get(next),replacement);
+  assert.equal(await session.replay(true),true);
+  assert.equal(files.get(end),initial);
+});
+
 test('a rename after entering the write queue retries only at the same ID',async()=>{
   const {data,edit,notes,files,id,path,next,initial}=movingNote();
   const commit=data.commit;

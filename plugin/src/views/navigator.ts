@@ -692,7 +692,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   function focusDrop(path:string) {
     if (!active) return;
     rebuild();
-    if (!nodes.has(path)) return;
+    if (path===notesRoot || !nodes.has(path)) {
+      (rows.querySelector<HTMLElement>('[data-node]') ?? body.querySelector<HTMLElement>('[data-action=newnote]'))?.focus();
+      return;
+    }
     const note = nodes.get(path)?.note;
     if (note) ctx.select({note:note.id});
     dropped = note ? '' : path;
@@ -705,9 +708,22 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const hit = zone((event.clientY - rect.top) / rect.height);
     return hit === 'in' && nodes.get(row.dataset.node!)?.file === row.dataset.node ? 'a' : hit;
   }
+  function emptyNotes(event:DragEvent) {
+    const el = event.target as Element;
+    if (el===body) return event.clientY>=journalSlot.getBoundingClientRect().top;
+    return el===rows || (rows.contains(el) && el.matches('.mi-tree-line')) ||
+      (el.matches('[data-empty-notes], [data-empty-notes] *') && !el.closest('button'));
+  }
   function over(event: DragEvent) {
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
+    if (external(event) && (!row || !target || detached(target.path))) {
+      clear();
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer!.dropEffect = emptyNotes(event) ? 'copy' : 'none';
+      return;
+    }
     if (!row || !target || detached(target.path) || target === dragging || (!dragging && !external(event))) return clear();
     event.preventDefault();
     if (external(event)) {
@@ -732,7 +748,15 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     clear();
     const row = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
     const target = row && nodes.get(row.dataset.node!);
-    if (!row || !target || detached(target.path)) return;
+    if (!row || !target || detached(target.path)) {
+      if (external(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (emptyNotes(event)) void showFileDrop(host,ctx,event.dataTransfer!,notesRoot,'in',
+          '노트 최상위에 넣어요.',focusDrop);
+      }
+      return;
+    }
     const place = preview?.row === row ? preview.zone : hit(event,row);
     if (external(event)) {
       event.preventDefault();
@@ -742,8 +766,9 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       const label = prior ?? target;
       const where = place === 'in' ? ' 아래에' : place === 'b' && !prior ? ' 앞에' : ' 다음에';
       row.focus({preventScroll:true});
-      showFileDrop(host,ctx,event.dataTransfer!,target.path,place,
-        '‹'+(titles[label.path] || label.name)+'›'+where+' 넣어요.',focusDrop);
+      const notePath = target.note?.path ?? (target.file && /\.md$/i.test(target.file) ? target.file : undefined);
+      void showFileDrop(host,ctx,event.dataTransfer!,target.path,place,
+        '‹'+(titles[label.path] || label.name)+'›'+where+' 넣어요.',focusDrop,notePath);
       return;
     }
     if (!dragging) return;

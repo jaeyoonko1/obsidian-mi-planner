@@ -45,7 +45,7 @@ export function rowMenu(anchor: HTMLElement, event: MouseEvent, actions: RowMenu
     menu.addSeparator();
     item("같은 위치에 추가", () => actions.add("after"));
     item("하위 이슈 추가", () => actions.add("child"));
-    if (board || mode === "free") item("위에 추가", () => actions.add("before"));
+    if (board) item("위에 추가", () => actions.add("before"));
     menu.addSeparator();
   }
   item(prefix + "복사", actions.copy);

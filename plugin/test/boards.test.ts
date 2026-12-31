@@ -154,7 +154,8 @@ test("0.3.0 selection is imported only for a missing default view", () => {
       issues: new Map([["T-0001", issue("T-0001")]]),
     } as unknown as Data).byBoard.default;
   };
-  assert.equal(state({}).mode, "free");
+  assert.equal(state({}).mode, "tree");
+  assert.equal(state({structureBoards: {byBoard: {default: {mode: "free"}}}}).mode, "tree");
   assert.equal(state({}).cursor, "T-0001");
   assert.deepEqual(state({}).selected, ["T-0001"]);
   assert.equal(state({lastSelection: {issue: "T-0099"}}).cursor, "");

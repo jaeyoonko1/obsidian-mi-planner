@@ -292,31 +292,34 @@ export function migrateBackups(vault:Vault, stopped:()=>boolean, notice?:(messag
       if (stopped()) return;
       const date=day.slice(previousRoot.length+1);
       if (!isDateKey(date)) continue;
-      const target=archiveRoot+'/'+date;
-      const {folders}=await listing(vault,day);
-      if (folders.length && full) {
-        if (!await safeFolder(full,target)) throw Error('보관 경로에 링크나 파일이 있어요.');
-        if (stopped()) return;
-        if (!await adapter.exists(target)) {
-          // Obsidian compares every file it knows with each folder that leaves, so one day costs one pass.
-          if (!await adapter.exists(archiveRoot)) await adapter.mkdir(archiveRoot);
-          await quiet();
-          if (await migrateFolder(day,target,true)) continue;
-          if (stopped()) return;
-          await adapter.mkdir(target);
-        }
-      }
-      // Overlap independent filesystem waits, without queuing a whole day of watcher events.
-      const operations=folders.values();
-      await Promise.all(Array.from({length:full ? 4 : 1},async()=>{
-        for (const dir of operations) {
-          if (stopped()) return;
-          try { await migrateFolder(dir,target+dir.slice(day.length)); }
-          catch (error) { failure(error); }
-        }
-      }));
-      if (full && !stopped()) await removeEmpty(full,day);
+      try { await migrateDay(day,archiveRoot+'/'+date); }
+      catch (error) { failure(error); }
     }
+  }
+  async function migrateDay(day:string,target:string) {
+    const {folders}=await listing(vault,day);
+    if (folders.length && full) {
+      if (!await safeFolder(full,target)) throw Error('보관 경로에 링크나 파일이 있어요.');
+      if (stopped()) return;
+      if (!await adapter.exists(target)) {
+        // Obsidian compares every file it knows with each folder that leaves, so one day costs one pass.
+        if (!await adapter.exists(archiveRoot)) await adapter.mkdir(archiveRoot);
+        await quiet();
+        if (await migrateFolder(day,target,true)) return;
+        if (stopped()) return;
+        await adapter.mkdir(target);
+      }
+    }
+    // Overlap independent filesystem waits, without queuing a whole day of watcher events.
+    const operations=folders.values();
+    await Promise.all(Array.from({length:full ? 4 : 1},async()=>{
+      for (const dir of operations) {
+        if (stopped()) return;
+        try { await migrateFolder(dir,target+dir.slice(day.length)); }
+        catch (error) { failure(error); }
+      }
+    }));
+    if (full && !stopped()) await removeEmpty(full,day);
   }
   // Defer startup once. A loaded renderer may never grant another idle slice.
   requestIdleCallback(async()=>{

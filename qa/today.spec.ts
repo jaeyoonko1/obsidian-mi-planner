@@ -100,7 +100,8 @@ test('WP51 목록 · 완료 복구, 미루기, 파일 갱신 중 F2, 연속 입�
       const added = view.locator('[data-iss]').filter({hasText:text});
       await expect(added).toBeInViewport();
       const id = await added.getAttribute('data-iss');
-      expect((await read(journal)).split('- [!] '+text+' [['+id+']]')).toHaveLength(2);
+      // The row appears before the journal is on disk.
+      await expect.poll(async ()=>(await read(journal)).split('- [!] '+text+' [['+id+']]').length).toBe(2);
     }
     for (const [mark,value] of [['긴급','urgent'], ['별표','star'], ['별표','']]) {
       await first.click({button:'right'});

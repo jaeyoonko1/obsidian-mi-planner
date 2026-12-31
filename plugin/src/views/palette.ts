@@ -21,6 +21,7 @@ import { guardFieldHistory, keyboard, restoreFocus as focusVisible, type Context
 import type { Density } from '../settings';
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from '../ui/icons';
 import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
+import { isTag } from '../util/node';
 
 export function groupPage<T>(rows: T[], visible: number) {
   return {items:rows.slice(0,visible),more:rows.length>visible};
@@ -58,7 +59,7 @@ export function getStepIndex(data: Data): Promise<StepIndex[]> {
 }
 
 export function rememberFocus(origin: HTMLElement | null) {
-  const selection = origin instanceof HTMLInputElement || origin instanceof HTMLTextAreaElement
+  const selection = isTag(origin, 'input') || isTag(origin, 'textarea')
     ? [origin.selectionStart, origin.selectionEnd, origin.selectionDirection ?? 'none'] as const : null;
   const restoreText = origin && editorBookmark(origin);
   const restoreRange = origin?.closest<Grid>('.note-table')?._rememberRange?.();
@@ -83,7 +84,7 @@ export function rememberFocus(origin: HTMLElement | null) {
     }
     if (!focusVisible(target)) return;
     if (selection && selection[0] !== null && selection[1] !== null &&
-        (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement))
+        (isTag(target, 'input') || isTag(target, 'textarea')))
       target.setSelectionRange(...selection);
     restoreText?.();
     restoreRange?.();
@@ -450,7 +451,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       const record = entry.group==='기록' && entry.hit;
       const title = record ? snippet(record) : markedTitle(entry.title,query);
       const hint = record ? esc(entry.key) : entry.hit ? snippet(entry.hit) : esc(entry.hint);
-      return `${index===recentStart?recentHeader:''}${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}"${isRecent?' data-recent':''}>${glyph}<span class="tt">${title}</span><span class="k meta">${hint}</span></button>`;
+      const shortcut = issue && !entry.expand ? '<span class="mi-reveal-key"><kbd>Ctrl+Enter</kbd> 구조에서 보기</span>' : '';
+      return `${index===recentStart?recentHeader:''}${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}"${isRecent?' data-recent':''}>${glyph}<span class="tt">${title}</span><span class="k meta">${hint}</span>${shortcut}</button>`;
     }).join('') + (recentStart===current.length ? recentHeader : '') +
       (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">본문을 읽고 있어요.</div>' :
       loading ? '<div class="empty" role="status">색인을 만드는 중입니다.</div>' :
@@ -493,7 +495,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (reveal) row.scrollIntoView({block:'nearest'});
   }
 
-  function choose(index: number) {
+  function choose(index: number, key?: KeyboardEvent) {
     const entry = current[index];
     if (!entry) return;
     if (entry.expand) {
@@ -508,7 +510,10 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (entry.group === '이슈' || entry.group === 'Step')
       recent.set(ctx.data, [entry.key, ...(recent.get(ctx.data) ?? []).filter(key => key !== entry.key)].slice(0, 5));
     modal.close();
-    if (entry.hit) {
+    if (key?.ctrlKey && !key.altKey && !key.shiftKey && !key.metaKey && entry.group === '이슈')
+      ctx.open('structure', 'reveal:' + entry.key);
+    // Words found inside an issue's memo open at those words.
+    else if (entry.hit) {
       void openResult(app,doc,ctx,entry,search.signal).catch(error=>{
         console.warn('MI Planner could not open a body search result.',error);
         ctx.notify('본문을 열지 못했어요. 파일을 확인하고 다시 찾으세요.');
@@ -545,7 +550,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       selected = current[active];
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      choose(active);
+      choose(active, event);
     }
   });
   list.addEventListener('mousemove',event=>{

@@ -4,7 +4,7 @@ import { onRendererError, openJournal,closeTrustSettings,copyBuiltPlugin,expect,
 import {repo} from '../tools/vault-fixtures.mjs'
 
 const screenRoot=join(repo,'qa','screens')
-const wp:Record<string,string>={today:'09',tasks:'11',week:'10',month:'10',structure:'12',classification:'12',free:'12',plan:'14',note:'07',day:'06',source:'07',palette:'17',import:'15'}
+const wp:Record<string,string>={today:'09',tasks:'11',week:'10',month:'10',structure:'12',classification:'12',plan:'14',note:'07',day:'06',source:'07',palette:'17',import:'15'}
 const matrix=process.env.MI_MATRIX==='1'
 const variants=matrix?['dark','light'].flatMap(t=>['compact','normal','cozy'].map(d=>[t+'-'+d,t,d])):
  [['dense','dark','compact'],['light','light','normal'],['dark','dark','normal'],['cozy','dark','cozy']]
@@ -104,9 +104,7 @@ for(const [width,height] of (matrix?[[1440,900],[1280,800],[1024,768]]:[[1440,90
  }
  await shot(key)
  }
- for(const [mode,title] of [['classification','분류 기준'],['free','자유 배치']]){
- await p.getByText(title,{exact:true}).first().click({timeout:3000});await shot(mode)
- }
+ await p.getByText('분류 기준',{exact:true}).first().click({timeout:3000});await shot('classification')
  const mainProduct=nav.locator('[data-toggle][aria-expanded=false]').filter({hasText:'DEMO-HBM12'})
  if(await mainProduct.count())await mainProduct.first().click({timeout:3000})
  await nav.getByText('R12A',{exact:true}).first().click({timeout:3000})

@@ -12,6 +12,8 @@ import { replaceFrontmatter, splitDocument } from '../src/data/document';
 import { BodySearch, saveReplacement } from '../src/editor/findDocuments';
 import { PLAN_COLUMNS } from '../src/core/plan/table';
 import { sha256 } from '../src/core/hash';
+import { prepareNoteDrop, putNoteDrop, undoDrops } from '../src/data/dropNote';
+import { fileLink } from '../src/core/markdown/fileLink';
 import { fileDrop } from '../src/data/treeDrop';
 import { Store } from '../src/data/store';
 import { ColumnSession } from '../src/editor/columnSession';
@@ -828,9 +830,9 @@ test('tree safety · branch colour cannot overwrite a newer child icon from anot
   assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!)[key],{shape:'heart',color:'lime'});
 });
 
-async function dropFixture(t:import('node:test').TestContext, failure='') {
+async function dropFixture(t:import('node:test').TestContext, failure='',name='자료.pptx') {
   const original = Buffer.from([208,207,17,224,0,255]);
-  const name = '자료.pptx', path = resolve('outside',name), base = resolve('vault');
+  const path = resolve('outside',name), base = resolve('vault');
   const fx = fixture({...pair,[prefix+name]:'11',['기타/'+name]:'22',['MI/첨부/'+name]:'33'});
   t.after(fx.close);
   const data = await fx.setup();
@@ -865,7 +867,8 @@ async function dropFixture(t:import('node:test').TestContext, failure='') {
     },
   });
   if (failure==='order') fx.app.vault.adapter.process = async ()=>{throw Error('order')};
-  const drop = fileDrop(fx.app,new Store(fx.app,()=>{},yaml),{
+  const dropStore = new Store(fx.app,()=>{},yaml);
+  const drop = fileDrop(fx.app,dropStore,{
     realpath:async p=>{check('resolve');return p},
     lstat:async ()=>({isFile:()=>failure!=='folder',size:original.length,mtimeMs:1,
       ino:failure==='replaced' && calls.includes('create') ? 2 : 1,mode:failure==='readonly'?0o444:0o644}),
@@ -885,8 +888,127 @@ async function dropFixture(t:import('node:test').TestContext, failure='') {
     drop(ctx,{path:from,name},target,zone,copy);
   const children = () => noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)!),data.tree)
     .get('MI/노트')!.children.map(n=>n.path);
-  return {fx,disk,calls,put,base,path,name,original,children,ids};
+  return {fx,disk,calls,put,base,path,name,original,children,ids,ctx,dropStore};
 }
+
+for (const name of ['가.xlsx','가.xlsm','가.xls','표.ppt','표.pptx','표.potx','가.pdf','가.html','가.htm','글.md','가.png','가.zip','가.exe','자료']) {
+  for (const root of [false,true]) test('drop choices '+name+(root?' at root':' on note'),async t=>{
+    const f=await dropFixture(t,'',name);
+    const target=root?'MI/노트':prefix+'A.md';
+    for(const copy of [true,false]) {
+      const result=await f.put(copy,f.path,target,'in');
+      assert.equal(f.disk.has(f.path),copy);
+      assert.ok(result.path.startsWith(root?prefix:prefix+'A/'));
+      assert.equal(f.fx.files.get(result.path),f.original.toString('hex'));
+      await result.undo();
+      assert.ok(!f.fx.files.has(result.path));
+      assert.deepEqual(f.disk.get(f.path),f.original);
+    }
+    const link=fileLink(name,f.path);
+    for(const contents of [link,...(/\.(xlsx|xlsm)$/.test(name)?['표 내용']:[])]) {
+      const fx=fixture({[prefix+'A.md']:'---\nmi_type: note\nmi_id: N-0001\n---\n원문'},simpleHeader);
+      t.after(fx.close);
+      const ctx={...f.ctx,data:await fx.setup()};
+      const result=await putNoteDrop(ctx,await prepareNoteDrop(ctx.data,root?undefined:prefix+'A.md'),name,contents);
+      assert.ok(fx.files.get(result.path)?.endsWith(contents+'\n'));
+      if(root) assert.equal(result.path,prefix+name.replace(/\.[^.]+$/,'')+'.md');
+      await result.undo();
+      if(root) assert.ok(fx.removed.has(result.path));
+      assert.ok(fx.files.get(prefix+'A.md')?.endsWith('원문'));
+    }
+  });
+}
+
+test('drop flushes typing and guards BOM, CRLF, changes before commit and undo',async t=>{
+  const before='\ufeff'+text('N-0001',1).replaceAll('\n','\r\n'), path=prefix+'A.md';
+  const fx=fixture({[path]:before});
+  t.after(fx.close);
+  const data=await fx.setup(),ctx={data} as Context;
+  let dirty=true;
+  t.after(watchNote(data,{path:()=>path,async flush(){
+    if(dirty) {fx.files.set(path,before+' 입력'); dirty=false}
+    return true;
+  }}));
+  const snapshot=await prepareNoteDrop(data,path);
+  assert.equal(dirty,false);
+  const session=new ColumnSession(data,path,(await data.read(path))!,()=>{});
+  const old=session.frame;
+  const result=await putNoteDrop(ctx,snapshot,'x.txt','링크\n두 줄');
+  assert.equal(fx.files.get(path),before+' 입력\r\n링크\r\n두 줄\r\n');
+  assert.ok(await session.refresh());
+  assert.ok(session.undoable);
+  assert.equal(session.frame.ids,old.ids);
+  await result.undo();
+  assert.equal(fx.files.get(path),before+' 입력');
+  fx.files.set(path,before+' 외부');
+  await assert.rejects(putNoteDrop(ctx,snapshot,'x.txt','링크'),/다른 곳|바뀌/);
+  const next=await putNoteDrop(ctx,await prepareNoteDrop(data,path),'x.txt','링크');
+  fx.files.set(path,before+' 새 글');
+  await assert.rejects(next.undo());
+  assert.equal(fx.files.get(path),before+' 새 글');
+});
+
+test('drop real disk when Obsidian does not index an extension, restart, move undo',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mi-files-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const base=join(dir,'vault'),name='가 # (1)%.abc',original=join(dir,name);
+  await mkdir(join(base,prefix),{recursive:true});
+  await writeFile(original,'bytes');
+  const f=fixture(pair);
+  t.after(f.close);
+  const adapter=f.app.vault.adapter;
+  const {rename,stat}=await import('node:fs/promises');
+  const oldExists=adapter.exists;
+  Object.assign(adapter,{getBasePath:()=>base,
+    exists:async(p:string)=>p.startsWith(prefix)?existsSync(join(base,p)):oldExists(p),
+    stat:async(p:string)=>existsSync(join(base,p))?{...await stat(join(base,p)),type:'file'}:null});
+  const data=await f.setup();
+  const ctx={data,refresh(){},notify(){},trashItem:async(p:string)=>rename(p,p+'.trash')} as unknown as Context;
+  const result=await data.tree!.drop(ctx,{name,path:original},'MI/노트','in',false);
+  assert.ok(!existsSync(original));
+  assert.ok(data.tree!.files.has(result.path));
+  assert.equal(await readFile(join(base,result.path),'utf8'),'bytes');
+  const reopened=await f.setup();
+  assert.ok(reopened.tree!.files.has(result.path));
+  await result.undo();
+  assert.equal(await readFile(original,'utf8'),'bytes');
+  assert.ok(!data.tree!.files.has(result.path));
+});
+
+test('drop undo owns binary and tree order together',async t=>{
+  const f=await dropFixture(t);
+  const result=await f.put(true);
+  const ranks=f.fx.files.get(treePath);
+  assert.ok(ranks?.includes(result.path));
+  await f.dropStore.undo(treePath);
+  assert.equal(f.fx.files.get(treePath),ranks);
+  await result.undo();
+  assert.ok(!f.fx.files.has(result.path));
+});
+
+test('drop refuses non-UTF-8 and does not replace an occupied new note',async t=>{
+  const path=prefix+'가.md',original=text('N-0001',1)+'\ufffd';
+  const f=fixture({[path]:original},simpleHeader);
+  t.after(f.close);
+  f.app.vault.readBinary=async()=>Uint8Array.of(0xff,0x80).buffer;
+  const data=await f.setup(),ctx={data} as Context;
+  await assert.rejects(putNoteDrop(ctx,await prepareNoteDrop(data,path),'가.png','새 글'),/UTF-8/);
+  assert.equal(f.files.get(path),original);
+  const result=await putNoteDrop(ctx,undefined,'가.png','새 글');
+  assert.equal(result.path,prefix+'가 (2).md');
+  await result.undo();
+  assert.equal(f.files.get(path),original);
+});
+
+test('multiple successes around a rejected file share one undo',async t=>{
+  const f=await dropFixture(t);
+  const first=await f.put(true);
+  await assert.rejects(f.put(true,resolve('outside','잘못된 이름')));
+  const last=await f.put(true,f.path,first.path);
+  await undoDrops([first,last]);
+  assert.ok(!f.fx.files.has(first.path)&&!f.fx.files.has(last.path));
+  assert.deepEqual(f.disk.get(f.path),f.original);
+});
 
 for (const stage of ['resolve','folder','read','create','readback','size','hash','order','recheck','changed','trash','readonly','destination']) {
   test('tree drop keeps the source on '+stage,async t=>{
@@ -1417,6 +1539,41 @@ test('a new hidden copy uses a plain write, because Obsidian does not index it',
   assert.ok([...f.files].some(([at,text])=>at.startsWith(archiveRoot+'/') && text===before));
 });
 
+for (const update of [true,false]) test('tree history preserves delayed link rewrites and later edits, update='+update,async t=>{
+  const from='MI/노트/B.md',to='MI/노트/모음.md', link='MI/노트/링크.md', other='자료/다른.md';
+  const before='\ufeff[[A]] · [[B]] · [[모음]]\r\n둘째 줄\r\n';
+  const after=update ? before.replace('[[B]]','[[모음]]') : before;
+  const f=fixture({[from]:'B',[link]:before,[other]:before});
+  t.after(f.close);
+  const notices:string[]=[];
+  const store=new Store(f.app,()=>{},yaml,message=>notices.push(message));
+  const rename=f.app.fileManager.renameFile;
+  Object.assign(f.app.vault,{rename,getConfig:()=>update});
+  Object.assign(f.app.metadataCache,{resolvedLinks:{[link]:{[from]:1},[other]:{[from]:1}}});
+  f.app.fileManager.renameFile=async(file,dest)=>{
+    await rename(file,dest);
+    if (update) setTimeout(()=>{
+      for (const path of [link,other]) {
+        f.files.set(path,f.files.get(path)!.replaceAll(dest===to?'[[B]]':'[[모음]]',dest===to?'[[모음]]':'[[B]]'));
+        f.change(path);
+      }
+    },40);
+  };
+  await store.treeCommit([{from,to}],async()=>[]);
+  await new Promise(resolve=>setTimeout(resolve,75));
+  assert.equal(f.files.get(link),after);
+  const edited=after+'추가\r\n';
+  f.files.set(other,edited);
+  await store.undo(undefined);
+  await new Promise(resolve=>setTimeout(resolve,75));
+  assert.equal(f.files.get(link),before);
+  assert.equal(f.files.get(other),edited);
+  assert.equal(notices.some(message=>message.includes(other)),update);
+  await store.redo(undefined);
+  assert.equal(f.files.get(link),after);
+  assert.equal(f.files.get(other),edited);
+});
+
 test('a note linked from a file in another encoding is not renamed',async t=>{
   const other='자료/밖.md';
   const f=fixture({[notePath]:'본문',[other]:'\uFFFD [[합성]]'},simpleHeader);
@@ -1426,6 +1583,7 @@ test('a note linked from a file in another encoding is not renamed',async t=>{
   let renamed=0;
   const store=new Store(Object.assign(f.app,{fileManager:{renameFile:async()=>{ renamed++; }}}) as unknown as App,()=>{},yaml);
   await assert.rejects(store.renameEntry({path:notePath} as never,'MI/노트/새.md'),/자료\/밖\.md/);
+  await assert.rejects(store.treeCommit([{from:notePath,to:'MI/노트/새.md'}],async()=>[]),/자료\/밖\.md/);
   assert.equal(renamed,0);
 });
 
@@ -2506,4 +2664,72 @@ test('files 6 · an outside edit survives skipping a stale undo and undoing a di
   await data.undo();
   assert.equal(f.files.get(a),'외부');
   assert.equal(f.files.get(b),pair[b]);
+});
+
+const legacyPath = 'MI/.mi/boards/default.json';
+const legacyBoard = { name:'합성', placements:{'T-0002':{parent:'T-0001',order:5}} };
+test('legacy layout copies once across two windows, retains inherited placements and avoids a taken name', async t => {
+  const original = JSON.stringify(legacyBoard);
+  const f = fixture({
+    [legacyPath]: original, [issuePath]: document({...issueFields,mi_order:8}),
+    'MI/이슈/T-0003.md': document({...issueFields,mi_id:'T-0003',parent:'[[T-0001]]',mi_order:9}),
+    'MI/.mi/boards/taken.json': JSON.stringify({name:'이전 자유 배치',scope:'personal',issueIds:[],placements:{}}),
+  });
+  t.after(f.close);
+  await Promise.all([f.setup(),f.setup()]);
+  const data = await f.setup();
+  const ids = (await data.listBoardIds()).filter(id=>!['default','taken'].includes(id));
+  assert.equal(ids.length,1);
+  const copy = JSON.parse(f.files.get('MI/.mi/boards/'+ids[0]+'.json')!);
+  assert.match(copy.name,/^이전 자유 배치.+/);
+  assert.equal(copy.scope,'personal');
+  assert.deepEqual(copy.issueIds.sort(),['T-0001','T-0002','T-0003']);
+  assert.deepEqual(copy.placements['T-0002'],legacyBoard.placements['T-0002']);
+  assert.deepEqual(copy.placements['T-0003'],{parent:'T-0001',order:9});
+  assert.equal(f.files.get(legacyPath),original);
+  assert.equal(f.removed.size,0);
+});
+
+test('legacy layout copies a named board on free without changing its membership or source', async t => {
+  const path = 'MI/.mi/boards/a.json';
+  const original = JSON.stringify({...legacyBoard,scope:'department',issueIds:['T-0002','T-0001']});
+  const f = fixture({[path]:original,'MI/.mi/state.json':JSON.stringify({structureBoards:{byBoard:{a:{mode:'free'}}}})});
+  t.after(f.close);
+  await f.setup();
+  const ids = (await (await f.setup()).listBoardIds()).filter(id=>!['default','a'].includes(id));
+  assert.equal(ids.length,1);
+  const copy = JSON.parse(f.files.get('MI/.mi/boards/'+ids[0]+'.json')!);
+  assert.equal(copy.name,'이전 자유 배치');
+  assert.equal(copy.scope,'department');
+  assert.deepEqual(copy.issueIds,['T-0002','T-0001']);
+  assert.deepEqual(copy.placements,legacyBoard.placements);
+  assert.equal(f.files.get(path),original);
+});
+
+for (const [name,raw,expected] of [
+  ['empty', '{"name":"합성","placements":{}}',0], ['damaged','{"placements":',1], ['blank','',1],
+] as const) test('legacy layout leaves '+name+' input alone',async t=>{
+  const f = fixture({[legacyPath]:raw});
+  t.after(f.close);
+  const notices:string[]=[];
+  const data=await createWorkspaceData(f.app,f.plugin,yaml,message=>notices.push(message));
+  assert.deepEqual(await data.listBoardIds(),['default']);
+  assert.equal(f.files.get(legacyPath),raw);
+  assert.equal(notices.length,expected);
+});
+
+test('legacy layout publishes only one complete copy across separate disk adapters',async t=>{
+  const base=await mkdtemp(join(tmpdir(),'mi-board-'));
+  t.after(()=>rm(base,{recursive:true,force:true}));
+  const dir=join(base,'MI/.mi/boards');
+  await mkdir(dir,{recursive:true});
+  const windowStore=()=>new Store({vault:{adapter:{getFullPath:(path:string)=>join(base,path)}}} as unknown as App,()=>{},yaml);
+  const path='MI/.mi/boards/legacy-a.json';
+  const versions=['가','나'].map(name=>JSON.stringify({...legacyBoard,name}));
+  await Promise.all(versions.map(text=>windowStore().createBoardCopy(path,text)));
+  const original=await readFile(join(base,path),'utf8');
+  assert.ok(versions.includes(original));
+  await windowStore().createBoardCopy(path,'{}');
+  assert.equal(await readFile(join(base,path),'utf8'),original);
+  assert.deepEqual(await readdir(dir),['legacy-a.json']);
 });

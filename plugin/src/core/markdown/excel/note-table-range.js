@@ -2,9 +2,9 @@
 // Cell-range operations for note tables (V-001). Pure functions on the parsed table of note-table-model.js:
 // copy / paste / fill / clear / navigation / rich cell rendering. No DOM.
 
-import { esc as escapeHtml, inlineToHtml } from "./excel-inline.js";
+import { esc as escapeHtml, escapeAttribute, excelTextFormat, inlineToHtml, needsTextFormat, sameCellBreak } from "./excel-inline.js";
 import {
-  cellText, clamp, clipboardTableText, growTable, setTableCellSource,
+  cellText, clamp, clipboardTableText, growTable, parseNoteTable, setTableCellSource,
 } from "./note-table-model.js";
 
 export const PAYLOAD_TYPE = "application/x-mi-planner-cells";
@@ -57,11 +57,19 @@ export function rangeToHtml(table, rc) {
       const align = /^:?-+:$/.test(table.alignments[rc.c0 + index] || "") ? (table.alignments[rc.c0 + index].startsWith(":") ? "center" : "right") : "";
       const inner = RICH.test(cellText(source)) ? cellHtml(source).replace(/<mark /g, "<span ").replace(/<\/mark>/g, "</span>")
         : escapeHtml(cellText(source)).replace(/\n/g, "<br>");
-      return "<td" + (align ? ` style="text-align:${align}"` : "") + ">" + inner + "</td>";
+      const styles = align ? ["text-align:" + align] : [];
+      if (needsTextFormat(cellPlain(source))) styles.push("mso-number-format:" + excelTextFormat);
+      return "<td" + (styles.length ? ' style="' + escapeAttribute(styles.join(";")) + '"' : "") + ">"
+        + inner.replace(/<br>/g, sameCellBreak) + "</td>";
     });
     return "<tr>" + cells.join("") + "</tr>";
   });
   return "<table><tbody>" + rows.join("") + "</tbody></table>";
+}
+
+export function noteTableBlockHtml(source) {
+  const table = parseNoteTable(source);
+  return table && rangeToHtml(table, { r0: 0, r1: table.rows.length - 1, c0: 0, c1: table.width - 1 });
 }
 
 /** Lossless copy between note tables (cell source as stored). */

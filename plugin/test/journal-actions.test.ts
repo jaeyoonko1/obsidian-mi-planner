@@ -110,6 +110,20 @@ test('tokens use valid Seoul calendar keys and preserve literal title words', ()
     assert.equal(parseTaskTokens('합성 ' + text, day).due, due);
 });
 
+test('plain Korean deadlines use quick-add calendar rules and ignore code, links and URLs', () => {
+  const day = '2026-12-31';
+  for (const [plain, token] of [['금요일까지','~금'],['목요일까지','~목'],['오늘까지','~오늘'],['내일까지','~내일'],
+    ['모레까지','~모레'],['12/30까지','~12/30'],['1/2까지','~1/2'],['2/29까지','~2/29']]) {
+    assert.deepEqual(parseTaskTokens('확인  자료 '+plain+' @합성',day), parseTaskTokens('확인  자료 '+token+' @합성',day));
+  }
+  assert.throws(()=>parseTaskTokens('확인 2/30까지',day),/날짜/);
+  for (const text of ['`일정 내일까지 확인`', '[[합성|일정 금요일까지 확인]]', '[일정 12/30까지 확인](https://example.invalid)',
+    '[일정 내일까지 확인](local.md)', 'https://example.invalid/내일까지', '금요일까지는', '작업내일까지', '<code>확인 내일까지 회신</code>', '`일정 ~금 확인`']) {
+    assert.deepEqual(parseTaskTokens(text,day),{title:text});
+    assert.deepEqual(parseTaskTokens('오늘까지 '+text,day),{title:text,due:day});
+  }
+});
+
 test('promotion uses physical body indices, links an ancestor, and serializes repeated requests', async () => {
   const { ctx, files, history, set } = fixture();
   const epic = await ctx.createIssue({ title: '합성 에픽', level: 'epic' });

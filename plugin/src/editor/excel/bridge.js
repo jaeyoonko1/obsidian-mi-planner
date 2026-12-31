@@ -5,5 +5,7 @@ export { inspectExcelTableBlock, excelTableFromPaste, serializeExcelTable } from
 export { readPayload, validChart, serializeExcelChart } from '../../core/markdown/excel/excel-chart-block.js';
 export { resolveExcelChart } from '../../core/markdown/excel/excel-chart-data.js';
 export { parseNoteTable } from '../../core/markdown/excel/note-table-model.js';
+export { noteTableBlockHtml } from '../../core/markdown/excel/note-table-range.js';
+export { excelClipboardDocument, excelTableBlockHtml } from '../../core/markdown/excel/excel-table-block.js';
 export { planPaste } from '../../core/markdown/excel/paste-doc.js';
-export { pasteNotes, tableBlockToSource } from '../../core/markdown/excel/paste-html.js';
+export { PASTE_LIMITS, pasteNotes, tableBlockToSource } from '../../core/markdown/excel/paste-html.js';

@@ -12,7 +12,7 @@ textarea.mi-first-input {
   position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
   width: var(--mi-px-1); height: var(--mi-px-1);
 }
-textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var(--layer-modal); }
+textarea.mi-first-recovery { position: fixed; inset: 18px; z-index: var(--layer-modal); }
 .mi-root .mi-editor .le button.mbox::before { border-radius: var(--mi-px-3); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);

@@ -27,6 +27,11 @@
   outline: var(--mi-px-3) solid color-mix(in srgb, var(--mi-accent) 50%, transparent) !important;
   outline-offset: var(--mi-px-1) !important;
 }
+/* Lists, rows and cells clip their content, so the line goes inside the control. */
+.mi-root :is(.pscroll, .mi-issues, .kb-list, .st, .jr-days, #lbody, .mi-toc-rail, .mi-excel) :focus-visible,
+.mi-root .mi-issues-scroll:focus-visible {
+  outline-offset: calc(-1 * var(--mi-px-3)) !important;
+}
 .mi-root :is(.seg, .rseg) > button:is(.on, [aria-selected=true], [aria-pressed=true]) {
   animation: none !important;
 }

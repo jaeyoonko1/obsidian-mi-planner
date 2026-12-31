@@ -326,18 +326,22 @@ test('CR-027 · 기존 default 보드와 단일 보기 상태를 읽고 전체 �
     const ui = boardUI(page);
     await ui.structure();
     await expect(ui.current('default')).toBeVisible();
-    await expect(ui.tree.locator('[data-mode=free]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(ui.tree.locator('[data-mode=tree]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(ui.tree.locator('[data-mode]')).toHaveCount(2);
+    const copy = ui.menu.locator('[data-board-id]').filter({ hasText: '이전 자유 배치' });
+    await expect(copy).toHaveCount(1);
+    await copy.click();
     await expect(ui.row(departmentParent)).toBeVisible();
-    await expect(ui.row(shared)).toBeHidden();
-    await ui.row(departmentParent).locator('[data-action=fold]').click();
     const count = Object.keys(await issueHashes(vault)).length;
     await expect(ui.rows).toHaveCount(count);
     expect((await ui.names()).indexOf(shared)).toBe((await ui.names()).indexOf(departmentParent) + 1);
+    await ui.tool('all').click();
+    await expect(ui.current('default')).toBeVisible();
     await ui.pick(shared);
     await openInspectorDock(page);
     await expect(ui.panel).toContainText(shared);
     await expect(page.locator('[data-board-exclude]:visible')).toHaveCount(0);
-    for (const mode of ['class', 'tree', 'free']) {
+    for (const mode of ['class', 'tree']) {
       await ui.tree.locator(`[data-mode="${mode}"]`).click();
       await expect(ui.tree.locator(`[data-mode="${mode}"]`)).toHaveAttribute('aria-pressed', 'true');
       await expect(ui.row(shared)).toBeVisible();

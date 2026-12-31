@@ -2,7 +2,7 @@ import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from './sani
 import { inlineMath, mathBlocks } from './math';
 import { segment } from './blocks';
 import { numberedDate, standalonePresentation } from './lines';
-import { presentationPath } from './fileLink';
+import { localPath } from './fileLink';
 
 export interface Style {
   bold: boolean; italic: boolean; strike: boolean; underline: boolean;
@@ -24,7 +24,7 @@ const wikiToken = /^\[\[([^\[\]\x00-\x1f\\|]+)(?:\|([^\[\]\x00-\x1f]+))?\]\]/;
 const linkToken = /^\[([^\[\]\n]+)\]\(([^\s()<>"]+)(?: "([^"\n]*)")?\)/;
 /** A link drawn as an icon. Its words wait in the Markdown title, so other apps show the same emoji and a tooltip. */
 export const linkIcon = '🔗';
-export const linkTitle = (raw: string) => (linkToken.exec(raw)?.[3] ?? '').replace(/&(quot|amp);/g, (_, name) => name === 'quot' ? '"' : '&');
+export const linkTitle = (raw: string) => (linkToken.exec(raw)?.[3] ?? '').replace(/&(quot|amp|#10);/g, (_, name) => name === 'quot' ? '"' : name === 'amp' ? '&' : '\n');
 const atomCode = /^\x60([^\x60\n]+)\x60/;
 
 export interface SourceSpan { start: number; end: number }
@@ -78,7 +78,7 @@ export function styledChars(text: string, spans?: SourceSpan[], syntax?: number[
       const wiki = ch === '[' ? wikiToken.exec(rest) : null;
       const link = ch === '[' && !wiki ? linkToken.exec(rest) : null;
       const code = ch === '\x60' ? atomCode.exec(rest) : null;
-      if (wiki || (link && (safeHref(link[2]) || presentationPath(link[2]))) || code) {
+      if (wiki || (link && (safeHref(link[2]) || localPath(link[2]))) || code) {
         const atom: Atom = wiki ? { kind: 'wiki', raw: wiki[0], target: wiki[1], label: wiki[2] || wiki[1] } :
           code ? { kind: 'code', raw: code[0], target: '', label: code[1] } :
           { kind: 'link', raw: link![0], target: link![2], label: link![1] };
@@ -212,6 +212,22 @@ export function runs(chars: readonly StyledChar[]) {
 }
 
 export function serializeInline(source: readonly StyledChar[]): string {
+  const text = serialize(source, false);
+  if (!/==|\*|~~/.test(text)) return text;
+  // Markers cannot touch a space, so overlapping styles next to one can break. The words must survive that.
+  const words = source.map(char => char.ch).join('');
+  if (plainText(text) === words) return text;
+  const upright = () => source.map(char => ({ ...char, style: { ...char.style, italic: false } }));
+  // Italic that ends exactly where bold starts under a third style leaves '*****', which nothing can read.
+  for (const next of [() => serialize(source, true), () => serialize(source, true, true), () => serialize(upright(), true, true)]) {
+    const other = next();
+    if (plainText(other) === words) return other;
+  }
+  // Something other than the styles is at work, such as a backtick that the caller escapes.
+  return text;
+}
+
+function serialize(source: readonly StyledChar[], tags: boolean, bare = false): string {
   const chars = source.map(char => ({ ...char, atom: char.atom?.kind === 'math' ? undefined : char.atom, style: { ...char.style } }));
   for (const key of ['bold', 'italic', 'strike', 'highlight'] as const) {
     // Markdown delimiters need a non-space on both sides of a styled run.
@@ -230,13 +246,21 @@ export function serializeInline(source: readonly StyledChar[]): string {
       start = end;
     }
   }
+  if (bare) for (let start = 0; start < chars.length; start++) {
+    if (!/\s/.test(chars[start].ch)) continue;
+    let end = start + 1;
+    while (end < chars.length && /\s/.test(chars[end].ch)) end++;
+    if (!chars.slice(start, end + 1).every(char => same(char.style, chars[start - 1]?.style ?? emptyStyle)))
+      for (const char of chars.slice(start, end)) Object.assign(char.style, { bold: false, italic: false, strike: false });
+    start = end - 1;
+  }
   type Wrapper = { open: string; close: string };
   function wrappers(style: Style): Wrapper[] {
     const result: Wrapper[] = [];
     if (style.strike) result.push({ open: '~~', close: '~~' });
     if (style.bold) result.push({ open: '**', close: '**' });
     if (style.italic) result.push({ open: '*', close: '*' });
-    if (style.highlight) result.push(style.highlight === HIGHLIGHTS[0] ? { open: '==', close: '==' } :
+    if (style.highlight) result.push(style.highlight === HIGHLIGHTS[0] ? tags ? { open: '<mark>', close: '</mark>' } : { open: '==', close: '==' } :
       { open: '<mark style="background:' + style.highlight + '">', close: '</mark>' });
     if (style.underline) result.push({ open: '<u>', close: '</u>' });
     if (style.color || style.size) {
@@ -247,21 +271,20 @@ export function serializeInline(source: readonly StyledChar[]): string {
   }
   let open: Wrapper[] = [];
   let text = '';
-  for (const run of runs(chars)) {
-    const next = wrappers(run.style);
+  const parts = runs(chars);
+  const styles = parts.map(run => wrappers(run.style));
+  const has = (list: Wrapper[] | undefined, item: Wrapper) => !!list?.some(other => other.open === item.open);
+  for (const [index, run] of parts.entries()) {
+    // The style that lasts longest goes outside, so a short one inside it does not cut it into pieces.
+    const until = (item: Wrapper) => { let end = index; while (has(styles[end + 1], item)) end++; return end; };
+    const kept: Wrapper[] = [];
+    for (const item of open) { if (!has(styles[index], item)) break; kept.push(item); }
     // Bold and italic toggle independently, so overlapping ranges need no duplicated star run.
-    const priorStars = open.filter(item => item.open.startsWith('*'));
-    const nextStars = next.filter(item => item.open.startsWith('*'));
-    let common = 0;
-    while (open[common] && next[common] && open[common].open === next[common].open) common++;
-    const starsOnly = open.slice(common).every(item => item.open.startsWith('*')) &&
-      next.slice(common).every(item => item.open.startsWith('*'));
-    if (starsOnly) {
-      text += priorStars.filter(item => !nextStars.some(other => other.open === item.open)).reverse().map(item => item.close).join('') +
-        nextStars.filter(item => !priorStars.some(other => other.open === item.open)).map(item => item.open).join('');
-    } else {
-      text += open.slice(common).reverse().map(item => item.close).join('') + next.slice(common).map(item => item.open).join('');
-    }
+    if (open.slice(kept.length).every(item => item.open.startsWith('*')))
+      kept.push(...open.slice(kept.length).filter(item => has(styles[index], item)));
+    const added = styles[index].filter(item => !has(kept, item)).sort((a, b) => until(b) - until(a));
+    text += open.filter(item => !has(kept, item)).reverse().map(item => item.close).join('') + added.map(item => item.open).join('');
+    const next = [...kept, ...added];
     open = next;
     if (run.atom && run.atom.label === run.text) text += run.atom.raw;
     else {

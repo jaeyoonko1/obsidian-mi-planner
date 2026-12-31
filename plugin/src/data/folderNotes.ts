@@ -155,7 +155,7 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   if (!drop?.create && (!drop || managed(source)) && isBody(source) && tree.kind(source) === 'file') source = nodePath(source);
   if (isBody(target) && tree.kind(target) === 'file') target = nodePath(target);
   assertMove(source, target);
-  const {order, nodes, write} = await snapshot(data,source,target);
+  const {order, nodes, write} = await snapshot(data,source,...(target===notesRoot ? [] : [target]));
   const moves:TreeMove[] = [];
   const file = !!drop?.create || tree.kind(source) === 'file';
   if ((!drop?.create && !tree.kind(source)) || !tree.kind(target) || (drop && !nodes.has(target)))
@@ -204,7 +204,7 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
       if (markdown) await noteOrder(data,markdown,path,value,next,writes);
       else next[path] = value;
     } else if (managed(path)) for (const [index, child] of children.entries()) {
-      if (!child.markdown) next[child.path] = index;
+      if (drop || !child.markdown) next[child.path] = index;
       else if (child.order !== index) {
         await noteOrder(data,child.markdown,child.path,index,next,writes);
       }

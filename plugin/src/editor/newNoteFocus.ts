@@ -1,3 +1,4 @@
+import { isElement } from '../util/node';
 import { isFindKey } from './keys';
 import { selectField } from './selection';
 type Start = {path: string; focus: (text: string) => boolean};
@@ -79,7 +80,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   let destination: HTMLElement | undefined;
   field.addEventListener('focusout',event=>{
     const next = event.relatedTarget;
-    if (next instanceof HTMLElement && next.closest('.workspace-leaf') && !next.matches('.mi-root') && !target?.contains(next))
+    if (isElement(next) && next.closest('.workspace-leaf') && !next.matches('.mi-root') && !target?.contains(next))
       destination = next;
   });
   const request = {path:'',deliver(host:HTMLElement) {

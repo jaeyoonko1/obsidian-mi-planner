@@ -1,6 +1,7 @@
 // MI_Planner f04aa8c web/js/excel-table-block.js L1-495 (local adapter).
 // Candidate Markdown storage for editable Excel tables. Unknown blocks stay in the Markdown source.
 import { joinBlocks, segment } from "./mdblocks.js";
+import { esc, escapeAttribute, excelTextFormat, needsTextFormat, sameCellBreak } from "./excel-inline.js";
 import { clipboardTableText, compareTableValues, parseClipboardTable, tableSortValue } from "./note-table-model.js";
 import { isExcelDimension, isExcelFillPattern, isExcelNumber, isExcelStyle } from "./paste-excel.js";
 
@@ -378,7 +379,98 @@ export function copyExcelRange(table, range) {
   if (!validClipboardGrid(cells)) return null;
   const data = JSON.stringify({ version: 1, cells });
   if (data.length > MAX_SOURCE_LENGTH) return null;
-  return { data, text: clipboardTableText(cells.map(row => row.map(cell => cell?.displayText ?? ""))) };
+  return { data, text: clipboardTableText(cells.map(row => row.map(cell => cell?.displayText ?? ""))),
+    html: excelClipboardDocument(rangeHtml(table, range)) };
+}
+
+// Formats and separators retain Office's original CSS quoting. Unlike cell styles,
+// they are free strings in v1. Allow a single CSS value, never another declaration.
+function officeValue(value) {
+  return value && !/[\0\r\n\f]/.test(value)
+    && /^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:[\p{L}\d _.,%#$@+\-/:?[\]]|\\.)+)$/u.test(value) ? value : "";
+}
+
+function styleAttribute(styles) {
+  // A newline can terminate a quoted font name before the closing quote.
+  const css = Object.entries(styles).filter(([, value]) => value && !/[\0\r\n\f]/.test(value))
+    .map(([name, value]) => name + ":" + value);
+  return css.length ? ' style="' + escapeAttribute(css.join(";")) + '"' : "";
+}
+
+function copyText(text) {
+  const html = esc(text).replace(/\r\n?|\n/g, sameCellBreak);
+  return /(^|\n) | {2}|\t| ($|\r?\n)/.test(text) ? '<span style="white-space:pre-wrap">' + html + '</span>' : html;
+}
+
+function cellHtml(cell) {
+  if (!cell) return "<td></td>";
+  const { value, displayText, richText, styles, fillPattern, width, height, rowSpan, colSpan } = cell;
+  const number = value?.type === "number";
+  const raw = value ? ' x:' + (number ? "num" : "str") + '="' + escapeAttribute(value.raw) + '"' : "";
+  const format = officeValue(cell.numberFormat);
+  const protect = !number && (needsTextFormat(displayText) || (value && (!format || needsTextFormat(value.raw))));
+  const css = styleAttribute({ ...styles, width: points(width), height: points(height),
+    "mso-pattern": fillPattern && fillPattern.foreground + " " + fillPattern.pattern,
+    "mso-number-format": protect ? excelTextFormat : format });
+  const spans = (rowSpan > 1 ? ' rowspan="' + rowSpan + '"' : "") + (colSpan > 1 ? ' colspan="' + colSpan + '"' : "");
+  const content = richText ? richText.map(line => line.map(run => {
+    const tag = run.script || "span";
+    // The reader normalizes <u> and <s> to the CSS longhand. Office uses the shorthand.
+    const { "text-decoration-line": lines, ...font } = run.styles;
+    if (lines) font["text-decoration"] = lines;
+    return "<" + tag + styleAttribute(font) + ">" + copyText(run.text) + "</" + tag + ">";
+  }).join("")).join(sameCellBreak) : copyText(displayText);
+  return "<td" + spans + raw + css + ">" + content + "</td>";
+}
+
+// Excel divides pixel sizes by the display scale (88px becomes 44px at 200%). Points keep their size.
+const points = (value) => value && value.replace(/^([\d.]+)(?:px)?$/i, (_, size) => +(size * 0.75).toFixed(3) + "pt");
+
+function sizeAttribute(name, value) {
+  if (!value) return "";
+  const size = points(value);
+  const pixels = Math.round(parseFloat(size) * 4 / 3);
+  return ' ' + name + '="' + pixels + '" style="' + name + ':' + size + '"';
+}
+
+// Only called with a validated table and whole merges. A null outside a merge
+// still needs a td so the next value stays in its original column.
+function rangeHtml(table, { r0, r1, c0, c1 }) {
+  const separators = table.numberSeparators;
+  const css = styleAttribute({ "border-collapse": "collapse",
+    "mso-displayed-decimal-separator": officeValue(separators?.decimal),
+    "mso-displayed-thousand-separator": officeValue(separators?.thousands) });
+  let html = "<table" + css + ">";
+  const coveredUntil = new Uint16Array(table.columns.length);
+  for (let c = c0; c <= c1; c++) {
+    const id = table.columns[c];
+    const width = table.columnWidths && Object.hasOwn(table.columnWidths, id) && table.columnWidths[id];
+    html += "<col" + sizeAttribute("width", width) + ">";
+  }
+  for (let r = r0; r <= r1; r++) {
+    const row = table.rows[r];
+    html += "<tr" + sizeAttribute("height", row.height) + ">";
+    for (let c = c0; c <= c1; c++) {
+      if (coveredUntil[c] > r) continue;
+      const cell = row.cells[c];
+      html += cellHtml(cell);
+      if (cell?.rowSpan > 1 || cell?.colSpan > 1) {
+        coveredUntil.fill(r + (cell.rowSpan ?? 1), c, c + (cell.colSpan ?? 1));
+      }
+    }
+    html += "</tr>";
+  }
+  return html + "</table>";
+}
+
+export function excelTableBlockHtml(block) {
+  const table = inspectExcelTableBlock(block)?.table;
+  return table && rangeHtml(table, { r0: 0, r1: table.rows.length - 1, c0: 0, c1: table.columns.length - 1 });
+}
+
+export function excelClipboardDocument(html) {
+  return '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>'
+    + html + "</body></html>";
 }
 
 export function pasteCopiedExcelRange(table, rowId, columnId, data, { valuesOnly = false } = {}) {

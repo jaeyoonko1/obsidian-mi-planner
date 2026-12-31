@@ -1,7 +1,7 @@
 import { jsonText, repairState, stateFiles } from './stateFiles';
 import { objectParticle } from '../core/korean';
 import { constants, existsSync } from 'node:fs';
-import { copyFile, lstat, mkdir, open, readdir, rename } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -19,7 +19,18 @@ import { assertLinksUtf8, isUtf8 } from './encoding';
 class StaleMove extends Error {}
 
 type Change = { path: string; iconKeys?: string[]; before: string | null; after: string | null };
-type HistoryEntry = HistoryDetail & { sourcePath?: string; label: string; changes: Change[]; moves?: TreeMove[] };
+type LinkChange = { path:string; before:string; after:string } | { path:string; unconfirmed:string };
+type LinkHistory = Map<TreeMove,LinkChange[]>;
+type HistoryEntry = HistoryDetail & { sourcePath?: string; label: string; changes: Change[]; moves?: TreeMove[]; links?:LinkHistory };
+
+function movedPath(path:string, move:TreeMove) {
+  return path===move.from || path.startsWith(move.from+'/') ? move.to+path.slice(move.from.length) : path;
+}
+
+// A concurrent edit to the surrounding prose must never become part of a rename.
+function withoutLinks(text:string) {
+  return bare(text).replace(/\r\n?/g,'\n').replace(/\[\[[^\]\n]*\]\]|\]\([^\n)]*\)/g,'\0');
+}
 
 function historyPaths(entry: HistoryEntry): string[] {
   return entry.changes.map(change => change.path).concat(
@@ -301,6 +312,28 @@ export class Store {
         return;
       }
     }
+  }
+
+  // Publish a complete migration copy without replacing a board created in another window.
+  async createBoardCopy(path: string, text: string): Promise<void> {
+    assertVaultPath(path);
+    const { adapter } = this.app.vault;
+    if (!('getFullPath' in adapter) || typeof adapter.getFullPath !== 'function') {
+      // The adapter-only path runs under enqueueState's shared vault queue.
+      if (!await adapter.exists(path)) await adapter.write(path, text);
+      return;
+    }
+    const target = adapter.getFullPath(path);
+    const temp = target + '.' + randomUUID() + '.tmp';
+    const file = await open(temp, 'wx');
+    try {
+      try { await file.writeFile(text); await file.sync(); }
+      finally { await file.close(); }
+      try { await link(temp, target); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+    } finally { await unlink(temp); }
   }
 
   async saveInternal(path: string, value: unknown): Promise<void> {
@@ -781,12 +814,16 @@ export class Store {
   }
 
   /** Windows refuses to rename a folder while any program holds a file inside it. */
-  async renameEntry(entry: TAbstractFile, to: string): Promise<void> {
+  async renameEntry(entry: TAbstractFile, to: string, capture?:Map<string,string>, replay=false): Promise<void> {
     const {path} = entry;
-    await assertLinksUtf8(this.app,path,to);
+    if (!replay) await assertLinksUtf8(this.app,path,to,capture);
     // A virus scan or a sync client lets go within a moment. PowerPoint does not.
     for (const wait of [100, 300, 600, 1000, 2000, 0]) {
-      try { return await this.app.fileManager.renameFile(entry, to); }
+      try {
+        // FileManager would resolve identical links a second time, including links edited since the move.
+        if (replay && this.app.vault.rename) return await this.app.vault.rename(entry,to);
+        return await this.app.fileManager.renameFile(entry, to);
+      }
       catch (error) {
         if (!busy(error) || !this.app.vault.getAbstractFileByPath(path)) throw error;
         if (wait) await new Promise(resolve => setTimeout(resolve, wait));
@@ -813,7 +850,69 @@ export class Store {
     return !!stack[stack.length-1]?.moves;
   }
 
-  private async relocate(moves: TreeMove[], backwards: boolean, action: () => Promise<void>): Promise<void> {
+  private async captureLinks(move:TreeMove, originals:Map<string,string>, changes:LinkChange[]) {
+    const vault=this.app.vault as App['vault'] & {getConfig?(name:string):unknown};
+    const pending=new Map(originals);
+    const cache=this.app.metadataCache as App['metadataCache'] & {isCacheClean?():boolean};
+    // renameFile may resolve before the link writer. A disabled setting can still prompt for this move.
+    const automatic=vault.getConfig?.('alwaysUpdateLinks')!==false;
+    const start=performance.now();
+    for (let delay=0; pending.size; delay=Math.min(500,delay*2 || 25)) {
+      const elapsed=performance.now()-start;
+      if (elapsed>=4000 || elapsed>=(automatic ? 1000 : 250) && cache?.isCacheClean?.()!==false) break;
+      if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+      for (const [path,before] of pending) {
+        const destination=movedPath(path,move);
+        const file=vault.getFileByPath(destination);
+        try {
+          if (!file) throw Error('Missing link source');
+          const after=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await vault.readBinary(file));
+          if (before===after) continue;
+          if (withoutLinks(before)!==withoutLinks(after)) throw Error('Concurrent edit');
+          changes.push({path,before,after});
+        } catch {
+          this.historyNotice?.('링크 변경을 기록하지 못했어요. 다음 파일을 확인하세요. '+destination);
+        }
+        pending.delete(path);
+      }
+    }
+    // A late writer cannot be distinguished from a person editing the file. Check it on replay,
+    // but never manufacture an after image or overwrite that file.
+    if (automatic) for (const [path,before] of pending) changes.push({path,unconfirmed:sha256(before)});
+  }
+
+  private async restoreLinks(move:TreeMove, changes:LinkChange[], reverse:boolean) {
+    const {vault}=this.app;
+    const skipped:string[]=[];
+    for (const change of changes) {
+      const path=reverse ? change.path : movedPath(change.path,move);
+      const file=vault.getFileByPath(path);
+      try {
+        if (!file) throw Error('Missing link source');
+        const bytes=Buffer.from(await vault.readBinary(file));
+        if ('unconfirmed' in change) {
+          if (sha256(bytes)!==change.unconfirmed) skipped.push(path);
+          continue;
+        }
+        const expected=reverse ? change.after : change.before;
+        const wanted=reverse ? change.before : change.after;
+        if (!bytes.equals(Buffer.from(expected))) throw Error('Link source changed');
+        await this.backup(path,expected,randomUUID());
+        await vault.process(file,current=>{
+          if (file.path!==path) throw Error('Link source moved');
+          assertExact(path,expected,current);
+          return wanted;
+        });
+        if (!Buffer.from(await vault.readBinary(file)).equals(Buffer.from(wanted))) throw Error('Link write failed');
+        if (path.startsWith('MI/')) this.changed(path,bare(wanted));
+      } catch {
+        skipped.push(path);
+      }
+    }
+    if (skipped.length) this.historyNotice?.('링크를 복원하지 못했어요. 다음 파일을 확인하세요. '+skipped.join(', '));
+  }
+
+  private async relocate(moves: TreeMove[], backwards: boolean, action: () => Promise<void>, links:LinkHistory): Promise<void> {
     const done: TreeMove[] = [];
     const vault = this.app.vault;
     const step = async (move:TreeMove, reverse:boolean) => {
@@ -829,17 +928,26 @@ export class Store {
       const file = vault.getAbstractFileByPath(src);
       if (!file || vault.getAbstractFileByPath(dst)) throw new StaleMove('이동할 파일 또는 같은 이름의 항목을 확인하세요. (' + dst + ')');
       const created = create && !reverse ? await vault.createFolder(create) : undefined;
-      try { await this.renameEntry(file, dst); }
+      const recorded=links.get(move);
+      const originals=new Map<string,string>();
+      try { await this.renameEntry(file, dst, originals, !!recorded); }
       catch (error) {
         if (created && !created.children.length) await this.app.fileManager.trashFile(created);
         throw error;
+      }
+      if (recorded) await this.restoreLinks(move,recorded,reverse);
+      else {
+        const changes:LinkChange[]=[];
+        links.set(move,changes);
+        await this.captureLinks(move,originals,changes);
       }
       if (reverse && create) {
         const folder = vault.getFolderByPath(create);
         if (folder && !folder.children.length) {
           try { await this.app.fileManager.trashFile(folder); }
           catch (error) {
-            await this.renameEntry(file, src);
+            await this.renameEntry(file, src, undefined, true);
+            await this.restoreLinks(move,links.get(move)!,false);
             throw error;
           }
         }
@@ -863,11 +971,23 @@ export class Store {
   }
 
   treeCommit(moves: TreeMove[], writes: () => Promise<Write[]>, capture?:(undo:()=>Promise<void>)=>void): Promise<void> {
+    const links:LinkHistory=new Map();
     return this.enqueue(() => this.relocate(moves, false, async () => {
       const prior = this.past.at(-1);
       await this.commitQueued('노트 트리 편집', await writes(), moves);
-      if (capture && prior !== this.past.at(-1)) capture(this.captureUndo()!.run);
-    }));
+      if (prior !== this.past.at(-1)) this.past.at(-1)!.links=links;
+      if (capture && prior !== this.past.at(-1)) {
+        // A file drop owns both the binary and its rank. Never replay the rank in isolation.
+        const entry = this.past.pop()!;
+        capture(()=>this.replay([entry],[],true,entry));
+      }
+    },links));
+  }
+
+  isDropAppend(path:string,before:string,after:string) {
+    const entry = this.past.at(-1);
+    return entry?.label==='노트에 파일 넣기' && entry.note===path &&
+      entry.changes[0]?.before===before && entry.changes[0].after===after;
   }
 
   captureUndo(createdPath?: string | { path:string; before:string }) {
@@ -939,7 +1059,7 @@ export class Store {
             await this.replace(change.path, change.before, change.after);
             applied.push(change);
           }
-          if (backwards && entry.moves?.length) await this.relocate(entry.moves, true, async () => {});
+          if (backwards && entry.moves?.length) await this.relocate(entry.moves, true, async () => {}, entry.links!);
         } catch (error) {
           await this.rollback(applied, error);
           await this.recordRecovery(id, { label: entry.label, changes: desired });
@@ -947,7 +1067,7 @@ export class Store {
         }
       };
       try {
-        if (!backwards && entry.moves?.length) await this.relocate(entry.moves, false, replayWrites);
+        if (!backwards && entry.moves?.length) await this.relocate(entry.moves, false, replayWrites, entry.links!);
         else await replayWrites();
       } catch (error) {
         // Editors own matching text frames and retry them after the user resolves a conflict.

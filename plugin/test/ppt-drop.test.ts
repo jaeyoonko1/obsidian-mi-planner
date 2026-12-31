@@ -35,7 +35,11 @@ test('Reject ambiguous paths, executable suffixes, device paths and alternate st
     'file:///C:/a.exe:b.pptx','file:///a%00.pptx','file://user@host/share/a.pptx','file:///a%2fb.pptx',
     'file:///C:/../x.pptx','file:relative.pptx','file:///a%zz.pptx','file:///a.docx','file:////server/share/a.pptx']) {
     assert.equal(presentationPath(url),'',url);
-    await assert.rejects(openExternalLink(url,{openExternal:assert.fail,openPath:assert.fail}),/지원하지/);
+    if (url === 'file:///C:/a.pptx.exe' || url === 'file:///a.docx') {
+      const calls:string[] = [];
+      await openExternalLink(url,{openExternal:assert.fail,async openPath(){calls.push('open');return ''},showItemInFolder(){calls.push('show')}});
+      assert.deepEqual(calls,[url.endsWith('.exe')?'show':'open']);
+    } else await assert.rejects(openExternalLink(url,{openExternal:assert.fail,openPath:assert.fail}),/지원하지/);
   }
 });
 

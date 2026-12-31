@@ -1,8 +1,10 @@
 import { physicalLines, segment, joinBlocks } from '../core/markdown/blocks';
-import { emptyStyle, escapePlain, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
+import { emptyStyle, escapePlain, plainText, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
 import { buildLine, parseLine } from '../core/markdown/lines';
 import { mathBlocks } from '../core/markdown/math';
-import { COLORS, HIGHLIGHTS, SIZES, palette, safeHref } from '../core/markdown/sanitize';
+import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from '../core/markdown/sanitize';
+import type { Row } from '../core/markdown/serialize';
+import { excelClipboardDocument, excelTableBlockHtml, noteTableBlockHtml } from './excel/bridge.js';
 import type { Data } from '../contract';
 import { isPresentation } from '../core/noteTree';
 import { presentationUrl } from '../core/markdown/fileLink';
@@ -121,8 +123,47 @@ export function withoutCopiedIssueLinks(text: string): string {
   }).join('');
 }
 
+export function tableSelectionHtml(rows: Row[], lines: string[]): string | undefined {
+  if (!rows.some(row => row.type === 'raw')) return;
+  const parts: string[] = [];
+  let table = false;
+  for (const [i, row] of rows.entries()) {
+    const line = lines[i];
+    if (!line.trim()) { parts.push('<br>'); continue; }
+    if (row.type === 'line') {
+      if (row.kind !== 'p' || row.depth || row.link || row.mark || plainText(line) !== line) return;
+      parts.push('<p>' + escapeHtml(line) + '</p>');
+      continue;
+    }
+    if (!row.block || row.src !== line) return;
+    const html = row.block.kind === 'table' ? noteTableBlockHtml(line) : excelTableBlockHtml({ ...row.block, src: line });
+    if (!html) return;
+    table = true;
+    parts.push(html);
+  }
+  return table ? excelClipboardDocument('<div data-mi-table-source="1">' + parts.join('') + '</div>') : undefined;
+}
+
+// The ribbon's async clipboard fallback can only read standard MIME types.
+export function tableClipboardSource(data: DataTransfer): string {
+  if (!data.getData('text/html').includes('<div data-mi-table-source="1"')) return '';
+  const source = data.getData('application/x-mi-lines') || data.getData('text/plain');
+  return /^(?:\x60{3,}|~{3,})mi-excel-table[ \t]*$/m.test(source) ||
+    (source.includes('|') && /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\||$)/m.test(source)) ? source : '';
+}
+
+// Obsidian's HTML-to-Markdown conversion would flatten the stored table into a pipe table.
+export function pasteTableSource(event: ClipboardEvent, editor: { replaceSelection(text: string): void }): void {
+  const data = event.clipboardData;
+  if (!data || event.defaultPrevented) return;
+  const source = data.getData('text/plain');
+  if (!source || !tableClipboardSource(data)) return;
+  event.preventDefault();
+  editor.replaceSelection(source);
+}
+
 export function clipboardMarkdown(doc: Document, data: DataTransfer, formatting: boolean): string {
-  const own = data.getData('application/x-mi-lines');
+  const own = data.getData('application/x-mi-lines') || tableClipboardSource(data);
   if (own) {
     const parts = segment(own);
     for (const block of parts.blocks) {

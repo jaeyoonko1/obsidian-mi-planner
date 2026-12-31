@@ -1,7 +1,7 @@
 import { visits } from './visits';
 export { hazards, visits } from './visits';
 export const screens = ['plain','columns','table','excel','code','picture','ppt','quote','callout','fold',
-  'day','week','month','issues','detail','kanban','tree','class','free','plan','finder','split',
+  'day','week','month','issues','detail','kanban','tree','class','plan','finder','split',
   'outsideNote','outsidePlan','outsideIssue','outsideState','panes','popout','linked',
   'noteTree','tasks','evaluation','recent','icon'] as const;
 export type Screen = typeof screens[number] | 'crash';
@@ -16,7 +16,7 @@ const editing = ['Enter','Backspace','Delete','Tab','Shift+Tab','Escape','Contro
   'Control+s','Control+b','Control+i','Control+Home','Control+End','Control+f','Control+;','Control+Shift+;'];
 const text = ['letter','letter','korean','compose','paste','burst'];
 const pointer = ['click','click','double','drag','menu'];
-const boards = ['issues','tree','class','free','kanban','tasks'];
+const boards = ['issues','tree','class','kanban','tasks'];
 
 export function generate(seed: number, steps: number, pool: readonly Screen[] = screens): Operation[] {
   if (!pool.length) throw new Error('At least one screen required');

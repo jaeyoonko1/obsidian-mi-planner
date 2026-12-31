@@ -140,7 +140,7 @@ test('WP55 구조 · 키보드, 접기, 필터, 편집 중 우클릭과 여러 �
   });
 });
 
-test('WP55 구조 · 분류 묶음 입력과 이동 제한, 자유 배치 위에 추가', async ({}, info) => {
+test('WP55 구조 · 분류 묶음 입력과 이동 제한, 개인 보드 위에 추가', async ({}, info) => {
   await isolatedBoards(info, async (page, vault) => {
     const ui = await structure(page);
     await ui.tree.locator('[data-mode=class]').click();
@@ -154,8 +154,10 @@ test('WP55 구조 · 분류 묶음 입력과 이동 제한, 자유 배치 위에
     await ui.move(child);
     for (const label of ['위로', '아래로', '앞 이슈 안으로', '한 단계 바깥으로']) await ui.disabled(label);
     await ui.closeMove();
-    await ui.tree.locator('[data-mode=free]').click();
-    await expect(ui.current('default')).toBeVisible();
+    const board = await ui.create('personal', '합성 배치');
+    await ui.importIssues([personalParent, shared, child]);
+    await ui.drag(shared, personalParent);
+    await ui.drag(child, personalParent);
     const original = await read(vault, issue(child));
     await ui.open(child);
     await ui.item('위에 추가').click();
@@ -163,7 +165,7 @@ test('WP55 구조 · 분류 묶음 입력과 이동 제한, 자유 배치 위에
     await expect(title).toBeFocused();
     await title.press('Enter');
     await expect(title).toHaveCount(0);
-    await expect.poll(async () => (await readBoard(vault, 'default')).placements['T-0523']).toEqual({ parent: personalParent, order: 0.5 });
+    await expect.poll(async () => (await readBoard(vault, board)).placements['T-0523']).toEqual({ parent: personalParent, order: 0.5 });
     expect(await read(vault, issue(child))).toBe(original);
     await ui.undo();
     await expect(ui.row('T-0523')).toHaveCount(0);
@@ -201,7 +203,7 @@ test('구조 · 줄의 빈칸을 더블클릭하면 상세가 열리고 단추�
   await isolatedBoards(info, async page => {
     const ui = await structure(page);
     const detail = page.locator('.mi-peek:visible');
-    for (const mode of ['tree', 'class', 'free']) {
+    for (const mode of ['tree', 'class']) {
       await page.locator('[data-mode=' + mode + ']:visible').click();
       const row = ui.row('T-0509');
       await row.locator('.cpath').dblclick();

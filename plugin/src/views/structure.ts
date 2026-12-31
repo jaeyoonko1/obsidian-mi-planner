@@ -17,6 +17,7 @@ import { dropZone, planMove, type DropZone } from "../core/structure/move";
 import { ancestors, branchIds, buildTree, visibleRows, type Board, type Row } from "../core/structure/tree";
 import { boardPath, excludeFromBoard, issuesForBoard, newBoardId, parseBoard, validateBoardName, type BoardScope } from "../core/structure/boards";
 import { icon } from "../util/dom";
+import { isElement, isNode, isTag } from "../util/node";
 import { issueTone } from "../ui/tones";
 import { editLevels, notifyError, offerUndo, showDialog } from "./structure/dialogs";
 import { groupMenu, rowMenu, type AddPosition } from "./structure/menu";
@@ -31,6 +32,7 @@ export { jsonObject, readDefinitions, stepRefs, trashBranch } from "./structure/
 export { bindIcons, dueLabel, esc, levelIcon, mark, statusRing, tool } from "./structure/render";
 
 interface ViewState extends Omit<BoardView, "selected" | "branchFolds"> {
+  revealed: string; showDone: boolean;
   boardId: string; branchFolds: Set<string>; selected: Set<string>; anchor: string; ref: string; refFocus: boolean;
 }
 type BoardEdit = { label: string; apply: (current: Board) => Board; writes: Write[] };
@@ -39,6 +41,7 @@ const states = new WeakMap<HTMLElement, ViewState>();
 const dueColumn = 6;
 const dueWidth = 96;
 
+export const structureJumps = new WeakMap<HTMLElement, (id: string) => void>();
 export const newChildEdit = new WeakMap<Data, Issue>();
 
 export const renderStructure: Render = (host, owner, ref) => {
@@ -55,18 +58,21 @@ export const renderStructure: Render = (host, owner, ref) => {
   const saved = boardView(session.byBoard[boardId], all);
   const view: ViewState = previous?.boardId === boardId ? previous : {
     ...saved, boardId, branchFolds: new Set(saved.branchFolds), selected: new Set(saved.selected),
-    anchor: saved.cursor, ref: "", refFocus: false,
+    anchor: saved.cursor, ref: "", refFocus: false, revealed: "", showDone: false,
   };
   states.set(stateRoot, view);
-  const newRef = !!route || !!createScope || view.ref !== ref;
-  const direct = newRef ? route?.[2] || (ref && data.issues.has(ref) ? ref : "") : "";
+  if (ref === "free") view.mode = "tree";
+  const requested = ref.startsWith("reveal:") ? ref.slice(7) : "";
+  const newRef = !!requested || !!route || !!createScope || view.ref !== ref;
+  const direct = newRef ? requested || route?.[2] || (ref && data.issues.has(ref) ? ref : "") : "";
   view.ref = ref;
   const pending = drafts.get(data) ?? new Map<string, BoardEdit>();
   drafts.set(data, pending);
   let reviewed = false;
   let loading = 0;
   let boardMessage = "";
-  let revealed = false;
+  let jump = direct;
+  let pendingRow = "";
   let definitions = { value: data.state<Definitions>("structure", {}), text: null as string | null };
   let configReady = false;
   let board: Board = { name: "전체 이슈", placements: {}, ...(all ? {} : { issueIds: [] }) };
@@ -83,6 +89,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   let folds = new Set<string>();
   // A search starts unfolded and folds on its own, so clearing it brings the saved folds back.
   let searchFolds = new Set<string>();
+  const savedFolds = () => view.query.trim() ? searchFolds : view.focus ? view.branchFolds : view.folded[view.mode];
   let entries: Array<Row | { group: string; label: string; count: number; footer?: true }> = [];
   const stats = new Map<string, { done: number; total: number }>();
   let windowStart = 0;
@@ -141,10 +148,10 @@ export const renderStructure: Render = (host, owner, ref) => {
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
   function persist(flush = false): void {
-    if (!active() || !boardReady && (!all || view.mode === "free")) return;
+    if (!active() || !boardReady) return;
     clearTimeout(saveTimer);
-    const { boardId: _, anchor, ref, refFocus, ...rest } = view;
-    session.byBoard[boardId] = { ...rest, selected: [...view.selected], branchFolds: [...view.branchFolds] };
+    const { boardId: _, anchor, ref, refFocus, revealed, showDone, ...rest } = view;
+    session.byBoard[boardId] = { ...rest, incomplete: view.incomplete || showDone, selected: [...view.selected], branchFolds: [...view.branchFolds] };
     dirty = true;
     const save = () => {
       dirty = false;
@@ -162,7 +169,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     persist(true);
     host.ownerDocument.dispatchEvent(new CustomEvent("mi-boards-changed", { detail: { id: boardId, scope } }));
   }
-  const modeLabel = { tree: "이슈 계층", class: "분류 기준", free: "자유 배치" };
+  const modeLabel = { tree: "이슈 계층", class: "분류 기준" };
   const fieldNames = () => new Map([["status", "상태"], ["priority", "우선순위"], ["level", "수준"], ["requester", "요청자"],
     ["assignee", "담당자"], ["product", "제품"], ["due", "납기"],
     ...fields.map(field => [field.key, field.name] as [string, string])]);
@@ -253,11 +260,13 @@ export const renderStructure: Render = (host, owner, ref) => {
       (body.lastElementChild as HTMLElement).style.setProperty("--mi-count", String(entries.length - last));
       return;
     }
+    const focused = body.ownerDocument.activeElement;
+    if (focused?.matches(".str[data-issue]") && body.contains(focused)) restoreFocus(scroller);
     body.classList.toggle("mi-structure-window", dense);
     const spacer = (count: number) => dense ? '<div class="mi-structure-spacer" aria-hidden="true" style="--mi-count:' + count + '"></div>' : "";
     groupController?.abort();
     body.innerHTML = entries.length ? spacer(first) + rowsHtml(first, last) + spacer(entries.length - last)
-      : loadError || ((!all || view.mode === "free") && !boardReady)
+      : loadError || (!all && !boardReady)
         ? '<div class="empty">' + esc(loadError || "구조를 불러오는 중이에요.") + '</div>'
         : view.query || view.incomplete ? emptyAction('검색 조건에 맞는 이슈가 없어요.', '조건 해제', 'data-action="clear-filter"')
         : view.focus ? emptyAction('하위 이슈가 없어요.', '필터 해제', 'data-action="focus"')
@@ -351,13 +360,51 @@ export const renderStructure: Render = (host, owner, ref) => {
     });
   }
 
+  function matchesQuery(issue: Issue, query: string): boolean {
+    return !query || [issue.id, issue.title, issue.requester, issue.step].some(value => value?.toLocaleLowerCase().includes(query));
+  }
+
+  function prepareReveal(issue: Issue): void {
+    const filters: string[] = [];
+    const clearSearch = !matchesQuery(issue, view.query.trim().toLocaleLowerCase());
+    if (clearSearch) {
+      view.query = "";
+      // Closing the finder can return focus here, and a focused field is not drawn again.
+      const field = bar.querySelector<HTMLInputElement>("[data-board-search]");
+      if (field) field.value = "";
+      searchFolds.clear();
+    }
+    if (view.focus && !ancestors(tree, issue.id).some(parent => parent.id === view.focus)) {
+      view.focus = "";
+      filters.push("하위 이슈 필터");
+    }
+    if (view.incomplete && issue.status === "done") {
+      view.incomplete = false;
+      view.showDone = true;
+      filters.push("미완료 필터");
+    }
+    if (clearSearch || filters.length) {
+      const message = filters.length ? (clearSearch ? "검색을 지우고 " : "") + filters.join("와 ") + "를 해제했어요." : "검색을 지웠어요.";
+      ctx.notify(issue.id + "을 보여 주려고 " + message);
+    }
+    view.revealed = pendingRow = view.cursor = view.anchor = issue.id;
+    view.selected = new Set([issue.id]);
+    boardMessage = "";
+  }
+
   function redraw(): void {
     if (!active()) return;
+    const keepRow = body.querySelector(".str.cur:focus");
     stale = false;
-    tree = buildTree(all ? data.issues.values() : issuesForBoard(data.issues.values(), board), !all || view.mode === "free" ? board : undefined);
+    tree = buildTree(all ? data.issues.values() : issuesForBoard(data.issues.values(), board), !all ? board : undefined);
+    if (jump && boardReady) {
+      const issue = tree.nodes.get(jump);
+      if (issue) prepareReveal(issue);
+      else boardMessage = "이 구조에서 이슈를 찾을 수 없어요. 전체 이슈를 확인하세요.";
+      jump = "";
+    }
     const query = view.query.trim().toLocaleLowerCase();
-    const matches = (issue: Issue) => (!view.incomplete || issue.status !== "done") &&
-      (!query || [issue.id, issue.title, issue.requester, issue.step].some(value => value?.toLocaleLowerCase().includes(query)));
+    const matches = (issue: Issue) => (!view.incomplete || issue.status !== "done") && matchesQuery(issue, query);
     const compare = (a: Issue, b: Issue) => {
       if (!view.sort) return (tree.placement.get(a.id)?.order ?? 0) - (tree.placement.get(b.id)?.order ?? 0) || a.id.localeCompare(b.id);
       const rank = { high: 0, normal: 1, low: 2 };
@@ -369,26 +416,12 @@ export const renderStructure: Render = (host, owner, ref) => {
     fields = fieldList(definitions.value.fields);
     byLevel = new Map(levels.map(level => [level.key, level]));
     grouping = Array.isArray(definitions.value.groupBy) && fieldNames().has(definitions.value.groupBy[0]) ? definitions.value.groupBy[0] : "status";
-    const savedFolds = () => new Set(view.focus ? view.branchFolds : view.folded[view.mode]);
-    folds = query ? new Set(searchFolds) : savedFolds();
-    if (direct && !revealed && boardReady) {
-      revealed = true;
-      const issue = tree.nodes.get(direct);
-      if (issue) {
-        view.cursor = view.anchor = direct;
-        view.selected = new Set([direct]);
-        if (view.focus && !ancestors(tree, direct).some(item => item.id === view.focus)) {
-          view.focus = "";
-          boardMessage = "이슈 위치를 보려고 하위 필터를 해제했어요.";
-        }
-        const saved = savedFolds();
-        if (view.mode === "class") saved.delete(bucket(issue, grouping, links));
-        else for (const item of ancestors(tree, direct)) saved.delete(item.id);
-        if (view.focus) view.branchFolds = saved;
-        else view.folded[view.mode] = [...saved];
-        if (!query) folds = saved;
-        if (!matches(issue)) boardMessage = "검색 또는 미완료 필터에 가려진 이슈예요. 필터를 해제하세요.";
-      } else boardMessage = "이 구조에서 이슈를 찾을 수 없어요. 전체 이슈를 확인하세요.";
+    folds = new Set(savedFolds());
+    // Product links and grouping definitions may arrive after the first visible frame.
+    const target = tree.nodes.get(view.revealed);
+    if (target) {
+      if (view.mode === "class") folds.delete(bucket(target, grouping, links));
+      else for (const parent of ancestors(tree, target.id)) folds.delete(parent.id);
     }
     // Count work items, excluding their intermediate grouping levels, even when folded.
     stats.clear();
@@ -420,7 +453,7 @@ export const renderStructure: Render = (host, owner, ref) => {
         return [{ group, label, count: rows.length }, ...(folds.has(group) ? [] :
           [...rows.map(issue => ({ issue, depth: 0 })), { group, label, count: rows.length, footer: true as const }])];
       });
-    } else entries = view.mode === "free" && !boardReady ? [] : visibleRows(tree, folds, view.focus);
+    } else entries = visibleRows(tree, folds, view.focus);
     if (view.mode !== "class" && (query || view.incomplete)) entries = entries.filter(item => "issue" in item && matches(item.issue));
     contiguous = entries.flatMap(item => "issue" in item ? [item.issue.id] : []);
     const count = [...tree.children.keys()].filter(Boolean).length;
@@ -438,13 +471,11 @@ export const renderStructure: Render = (host, owner, ref) => {
       (view.mode === "class" ? "묶기" : "계층") + '</span>' + chain +
       tool("definitions", view.mode === "class" ? "묶기 편집" : "계층 편집", "pen", "ghost") + '</div><div class="tb">' +
       tool("expand", "모두 펼치기", "expand") + tool("collapse", "모두 접기", "collapse") +
-      tool("focus", view.focus ? "필터 해제" : "하위 이슈만", "sub", view.focus ? "on" : "") +
+      (view.focus ? tool("focus", "필터 해제", "sub", "on") : "") +
       '<span class="vsep"></span>' + tool("copy", "복사", "copy") +
-      tool("move", "이동…", "move") + (all ? "" : '<button type="button" class="btn" data-board-exclude data-action="exclude">이 구조에서 제외</button>') +
+      (all ? "" : '<button type="button" class="btn" data-board-exclude data-action="exclude">이 구조에서 제외</button>') +
       tool("delete", all ? "휴지통으로 옮기기" : "원본 휴지통으로 옮기기", "trash", "danger") +
       tool("undo", "되돌리기", "undo") + '<button class="btn" type="button" data-action="redo">다시 실행</button><span class="sp"></span><span class="meta" data-selected-count></span></div>' +
-      (view.mode === "free" ? '<div class="banner">' + icon("tree") + '<span><b>' + esc(board?.name ?? "내 구조") +
-        '</b> · 배치만 바뀌고 원본은 그대로예요.</span></div>' : "") +
       (missing.length ? '<div class="banner" role="alert">원본을 찾지 못했어요. 휴지통을 확인하세요. ' + esc(missing.slice(0, 5).join(", ")) + ' · ' + missing.length + '건</div>' : "") +
       (boardMessage ? '<div class="banner" role="status">' + esc(boardMessage) + '</div>' : "") +
       (draft ? '<div class="banner" role="alert">다른 변경이 있습니다. 최신 배치를 읽고 다시 적용하세요. · ' + esc(draft.label) +
@@ -457,7 +488,14 @@ export const renderStructure: Render = (host, owner, ref) => {
     // For the first large board, let ResizeObserver supply the actual viewport
     // before paint. Explicit jumps and scroll restoration need the spacers now.
     if (measured || entries.length <= 200 || direct || view.scroll || view.left || body.childElementCount) drawRows(true);
-    if (boardReady && view.cursor && !ctx.selection.note && !inline.busy() && !busy) syncSelection();
+    if (keepRow && contiguous.includes(view.cursor)) {
+      reveal(view.cursor);
+      const current = body.querySelector<HTMLElement>(".str.cur");
+      if (current) { current.tabIndex = -1; restoreFocus(current); }
+    }
+    // The detail may show an issue opened from search. A redraw, such as after saving its title, must not swap it.
+    const other = ctx.selection.issue && ctx.selection.issue !== view.cursor && data.issues.has(ctx.selection.issue);
+    if (boardReady && view.cursor && !other && !ctx.selection.note && !inline.busy() && !busy) syncSelection();
   }
 
   function syncSelection(): void {
@@ -540,7 +578,19 @@ export const renderStructure: Render = (host, owner, ref) => {
     });
   }
 
-  function setFolded(keys: Set<string>): void {
+  function setFolded(keys: Set<string>, replace = false): void {
+    // A click elsewhere must not save the automatic expansion along the reveal path.
+    if (replace) view.revealed = "";
+    else if (view.revealed) {
+      const target = tree.nodes.get(view.revealed);
+      const path = !target ? [] : view.mode === "class" ? [bucket(target, grouping, links)] : ancestors(tree, target.id).map(parent => parent.id);
+      const closed = path.some(key => keys.has(key));
+      for (const key of savedFolds()) {
+        if (folds.has(key)) continue;
+        keys.add(key);
+      }
+      if (closed) view.revealed = "";
+    }
     if (view.query.trim()) searchFolds = keys;
     else if (view.focus) view.branchFolds = keys;
     else view.folded[view.mode] = [...keys];
@@ -556,6 +606,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   }
 
   function focusBranch(): void {
+    view.revealed = "";
     if (view.focus) view.focus = "";
     else if (view.cursor) {
       view.focus = view.cursor;
@@ -564,6 +615,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     else return ctx.notify("먼저 행을 고르세요.");
     persist();
     redraw();
+    restoreFocus(scroller);
   }
 
   async function run(operation: () => Promise<void>, redrawAfter = true): Promise<void> {
@@ -586,8 +638,7 @@ export const renderStructure: Render = (host, owner, ref) => {
 
   async function move(ids: string[], target: string, zone: DropZone): Promise<void> {
     if (!ids.length) return;
-    const local = !all || view.mode === "free";
-    if (local) {
+    if (!all) {
       await changeBoard({ label: "구조 배치 변경", writes: [], apply: current => moveBoard(current, data.issues, ids, target, zone) });
       if (!active()) return;
       if (view.sort) { view.sort = ""; persist(); }
@@ -637,12 +688,12 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (!all && text === null) {
       session.lastBoardId = "default";
       ctx.notify("마지막 구조 파일이 없어요. 전체 이슈로 돌아갑니다.");
-      ctx.open("structure", "board:default");
+      ctx.open("structure", jump ? "board:default:" + jump : "board:default");
       return;
     }
     board = parseBoard(text, boardId);
-    if (!all && direct && !route && !board.issueIds?.includes(direct)) {
-      ctx.open("structure", "board:default:" + direct);
+    if (!all && jump && !board.issueIds?.includes(jump)) {
+      ctx.open("structure", "board:default:" + jump);
       return;
     }
     boardText = text;
@@ -760,16 +811,12 @@ export const renderStructure: Render = (host, owner, ref) => {
   }
 
   async function switchMode(mode: Mode): Promise<void> {
+    view.revealed = "";
     view.mode = mode;
     view.focus = "";
     view.scroll = 0;
     scroller.scrollTop = 0;
     persist();
-    if (mode === "free" && all) {
-      boardReady = false;
-      redraw();
-      await reloadBoard();
-    }
   }
 
   async function addMember(values: Partial<Issue>, source: Issue | undefined, where: AddPosition,
@@ -780,8 +827,8 @@ export const renderStructure: Render = (host, owner, ref) => {
     const ids = jsonObject<{ T?: number }>(expected, {});
     const { id, sequence } = await nextIssueId(data, ids.T ?? 0);
     const issue: Issue = { title: "새 이슈", level: "issue", status: "todo", mark: "", priority: "normal", planned: "",
-      due: "", requester: "", step: "", fields: {}, ...values, parent: all ? values.parent ?? "" : "",
-      order: all && values.order !== undefined ? values.order : data.issues.size, id, path: "MI/이슈/" + id + ".md" };
+      due: "", requester: "", step: "", fields: {}, ...values, parent: "",
+      order: data.issues.size, id, path: "MI/이슈/" + id + ".md" };
     const now = new Date().toISOString();
     const fields = issueToFrontmatter({ ...issue.fields, mi_type: "issue", mi_id: id, title: issue.title, level: issue.level,
       aliases: [issue.title], status: issue.status, priority: issue.priority, parent: issue.parent ? "[[" + issue.parent + "]]" : "", mi_order: issue.order,
@@ -793,7 +840,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       { path: issue.path, text: "---\n" + stringifyYaml(fields).trimEnd() + "\n---\n", expected: null },
     ];
     await changeBoard({ label: "이슈 추가", writes, apply: current => {
-      const next = all ? current : attachMembers(current, [id]);
+      const next = attachMembers(current, [id]);
       if (!source || where === "root") return next;
       return moveBoard(next, new Map(data.issues).set(id, issue), [id], source.id, where === "child" ? "inside" : where);
     } }, false, retainConflict);
@@ -824,14 +871,13 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (group && (view.mode !== "class" || group.key !== grouping)) {
       throw new Error("분류 기준이 바뀌었어요. 기존 분류로 돌아가거나 Esc로 초안을 취소하세요.");
     }
-    const placed = !all || view.mode === "free";
     const grouped = !group ? {} : group.key === "product"
       ? { step: group.value ? await chooseProductStep(group.value) : "" }
       : groupPatch({ fields: values.fields ?? {} } as Issue, group.key, group.value, fields, levels);
     const draft: Partial<Issue> = {
-      level: childLevel(levels, parent), ...grouped, ...values, parent: placed ? "" : parentId,
+      level: childLevel(levels, parent), ...grouped, ...values, parent: !all ? "" : parentId,
     };
-    const added = placed ? await addMember(draft, parent, parent ? "child" : "root", false) : await ctx.createIssue(draft);
+    const added = !all ? await addMember(draft, parent, parent ? "child" : "root", false) : await ctx.createIssue(draft);
     if (active() && parent) setFolded(new Set([...folds].filter(id => id !== parent.id)));
     return added;
   }
@@ -850,12 +896,10 @@ export const renderStructure: Render = (host, owner, ref) => {
     const values: Partial<Issue> = { title: "새 이슈", parent, level, order };
     if (view.mode === "class" && source) Object.assign(values, grouping === "product"
       ? { step: source.step } : groupPatch(source, grouping, bucket(source, grouping, links), fields, levels));
-    const placed = !all || (view.mode === "free" && source && where !== "root");
-    const added = placed ? await addMember(values, source, where) : await ctx.createIssue(values);
+    const added = !all ? await addMember(values, source, where) : await ctx.createIssue(values);
     if (!active()) return;
     if (view.query) { view.query = ""; persist(); }
     if (where === "child" && source) setFolded(new Set([...folds].filter(id => id !== source.id)));
-    if (all && placed && view.sort) { view.sort = ""; persist(); }
     if (view.mode === "class") setFolded(new Set([...folds].filter(key => key !== bucket(added, grouping, links))));
     redraw();
     choose(added.id, true);
@@ -977,7 +1021,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       if (cancel) await cancel();
       else await replay(ctx,host,{list:true},redo);
       if (!active()) return;
-      if (!all || view.mode === "free") await reloadBoard();
+      if (!all) await reloadBoard();
       if (!active()) return;
       definitions = await readDefinitions(data);
       view.selected = new Set([...view.selected].filter(id => data.issues.has(id)));
@@ -989,6 +1033,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   }
 
   function search(input: HTMLInputElement): void {
+    view.revealed = "";
     view.query = input.value;
     searchFolds = new Set();
     boardMessage = "";
@@ -1111,17 +1156,19 @@ export const renderStructure: Render = (host, owner, ref) => {
       case "clear-filter": {
         const input = bar.querySelector<HTMLInputElement>('[data-board-search]')!;
         input.value = '';
-        view.incomplete = false;
+        view.showDone = view.incomplete = false;
         search(input);
         return;
       }
-      case "incomplete": view.incomplete = !view.incomplete; boardMessage = ""; persist(); redraw(); return;
+      case "incomplete": view.showDone = false; view.incomplete = !view.incomplete; boardMessage = ""; persist(); redraw(); return;
       case "review": void run(async () => {
         clearTimeout(saveTimer);
         if (await data.reviewBoardViews()) {
           const latest = boardState(data, true);
           if (!active()) return;
           const next = boardView(latest.byBoard[boardId], all);
+          view.revealed = "";
+          view.showDone = false;
           Object.assign(view, next, { selected: new Set(next.selected), branchFolds: new Set(next.branchFolds), anchor: next.cursor });
           dirty = false;
           boardMessage = "다른 창에서 저장한 보기와 배치를 불러왔어요. 초안을 확인하세요.";
@@ -1143,17 +1190,16 @@ export const renderStructure: Render = (host, owner, ref) => {
       case "redo": history(true); return;
       case "add": void run(() => add("after"), false); return;
       case "definitions": requestConfig(); return;
-      case "expand": setFolded(new Set()); return;
+      case "expand": setFolded(new Set(), true); return;
       case "collapse": setFolded(new Set(view.mode === "class" ? groupOptions(grouping, levels, fields, [...tree.nodes.values()], links).map(([key]) => key) :
-        [...tree.children.keys()].filter(Boolean))); return;
+        [...tree.children.keys()].filter(Boolean)), true); return;
       case "focus": focusBranch(); return;
-      case "move": requestMove(); return;
       case "delete": requestDelete(); return;
       case "undo": history(); return;
       case "priority":
       case "status": {
         const issue = id && data.issues.get(id);
-        if (!issue || busy || !(button instanceof HTMLButtonElement)) return;
+        if (!issue || busy || !isTag(button, 'button')) return;
         restoreFocus(scroller);
         choose(issue.id);
         button.disabled = true;
@@ -1220,6 +1266,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (!measured) return;
     if (stale && !busy && !inline.busy()) redraw();
     else drawRows();
+    if (pendingRow) enterBoard();
   });
   resize.observe(scroller);
   let redrawQueued = false;
@@ -1242,9 +1289,11 @@ export const renderStructure: Render = (host, owner, ref) => {
     });
   });
 
+  const gridTarget = (event: KeyboardEvent) => event.target === scroller ||
+    isElement(event.target) && event.target.matches(".str[data-issue]") && body.contains(event.target);
   // Obsidian consumes edit shortcuts at window capture, before they reach the table.
   host.ownerDocument.defaultView?.addEventListener("keydown", event => {
-    if (event.target !== scroller || keyboard(event,scroller,true)!=="list" || event.altKey ||
+    if (!gridTarget(event) || keyboard(event,scroller,true)!=="list" || event.altKey ||
         (event.key !== "Enter" && event.key !== "F2")) return;
     event.preventDefault();
     event.stopPropagation();
@@ -1261,13 +1310,18 @@ export const renderStructure: Render = (host, owner, ref) => {
       history(action==="redo");
       return;
     }
-    if (event.target !== scroller) return;
+    if (!gridTarget(event)) return;
     const key = event.key;
     const id = view.cursor;
     const index = contiguous.indexOf(id);
     const cursor = tree.nodes.get(id);
     if (index >= 0 && tomorrowKey(event,ctx,host,id)) return;
-    const go = (next?: string) => { if (next) { choose(next, true); reveal(next); } };
+    const go = (next?: string) => {
+      if (!next) return;
+      if (event.target !== scroller) restoreFocus(scroller);
+      choose(next, true);
+      reveal(next);
+    };
     if (key === "Delete") requestDelete();
     else if (key === "Escape") {
       clearTimeout(detail);
@@ -1357,11 +1411,47 @@ export const renderStructure: Render = (host, owner, ref) => {
   }, options);
   scroller.addEventListener("dragend", () => { drag = ""; clearDrag(); }, options);
   scroller.addEventListener("dragleave", event => {
-    if (!(event.relatedTarget instanceof Node) || !scroller.contains(event.relatedTarget)) clearDrag();
+    if (!isNode(event.relatedTarget) || !scroller.contains(event.relatedTarget)) clearDrag();
   }, options);
 
+  function focusReveal(): void {
+    if (!pendingRow || !scroller.clientHeight) return;
+    reveal(pendingRow);
+    const row = body.querySelector<HTMLElement>('[data-issue="' + CSS.escape(pendingRow) + '"]');
+    if (!row) return;
+    row.tabIndex = -1;
+    if (!restoreFocus(row)) return;
+    fill.show(row, pendingRow, false, 1500);
+    ctx.select({ issue: pendingRow });
+    pendingRow = "";
+  }
+
+  structureJumps.set(host, id => {
+    clearTimeout(detail);
+    if (!active()) return;
+    if (!boardReady) {
+      jump = id;
+      if (loadError) ctx.open("structure", "board:default:" + id);
+      else restoreFocus(stateRoot);
+      return;
+    }
+    if (!all && !board.issueIds?.includes(id)) return ctx.open("structure", "board:default:" + id);
+    if (!scroller.clientHeight) restoreFocus(stateRoot);
+    if (contiguous.includes(id) && !stale) {
+      choose(id);
+      pendingRow = id;
+    } else {
+      jump = id;
+      redraw();
+      persist();
+    }
+    focusReveal();
+  });
+
   const enterBoard = gridEntry(host, listeners.signal, () => {
-    if (!boardReady || !contiguous.length || createScope) return;
+    if (!boardReady || !contiguous.length) return;
+    if (pendingRow) { focusReveal(); return; }
+    if (createScope) return;
     if (!contiguous.includes(view.cursor)) {
       view.cursor = view.anchor = contiguous[0];
       if (!view.selected.size) view.selected.add(view.cursor);
@@ -1376,7 +1466,6 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (view.scroll) scroller.scrollTop = view.scroll;
     if (view.left) scroller.scrollLeft = view.left;
     if (view.scroll) drawRows();
-    if (direct) reveal(direct);
     const child = newChildEdit.get(data);
     if (child && child.id === direct) {
       newChildEdit.delete(data);
@@ -1387,10 +1476,15 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (newRef && createScope) requestName(createScope);
     if (newRef || session.lastBoardId !== boardId || !previous) announce();
   }
-  if (!all || view.mode === "free") {
+  if (!all) {
     redraw();
     void reloadBoard().then(() => { if (boardReady) restore(); }, error => {
       if (!active()) return;
+      if (jump) {
+        ctx.notify("구조를 읽지 못했어요. 전체 이슈로 돌아갑니다.");
+        ctx.open("structure", "board:default:" + jump);
+        return;
+      }
       loadError = String(error);
       redraw();
     });
@@ -1425,7 +1519,8 @@ export const renderStructure: Render = (host, owner, ref) => {
   }, error => { if (active()) notifyError(ctx, error); });
   return () => {
     const focused = host.ownerDocument.activeElement;
-    view.refFocus = focused === scroller;
+    structureJumps.delete(host);
+    view.refFocus = focused === scroller || !!focused?.matches(".str[data-issue]");
     groupController?.abort();
     clearTimeout(detail);
     if (dirty) persist(true);

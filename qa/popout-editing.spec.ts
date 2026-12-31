@@ -51,3 +51,28 @@ for (const moved of [true,false]) test('Popout · '+(moved ? 'typing goes on aft
     expect(await readFile(file,'utf8')).toContain('첫째 줄\n둘째 줄');
   });
 });
+
+test('Popout · F2 renames an issue in Structure after the tab moves to a new window',async({},info)=>{
+  await desktop(info,async(p,vault)=>{
+    await p.locator('[data-nav=structure]:visible').click();
+    await expect(p.locator('.mi-structure:visible [data-issue="T-0509"]')).toBeVisible();
+    const opened=p.context().waitForEvent('page');
+    await p.evaluate(()=>{ window.app.workspace.moveLeafToPopout(window.app.workspace.activeLeaf); });
+    const w=await opened;
+    const row=w.locator('.mi-structure:visible [data-issue="T-0509"]');
+    await expect(row).toBeVisible();
+    await w.bringToFront();
+    await p.evaluate(()=>window.app.workspace.iterateAllLeaves((leaf:any)=>{
+      const win=leaf.view.containerEl.ownerDocument.defaultView;
+      if (win!==window) (window as any).activeWindow=win;
+    }));
+    await row.locator('[data-inline-field=title]').click();
+    await w.keyboard.press('F2');
+    const input=row.locator('[data-inline-input=title]');
+    await expect(input).toBeFocused();
+    await input.fill('새 창에서 바꾼 제목');
+    await w.keyboard.press('Enter');
+    await expect.poll(()=>readFile(join(vault,'MI/이슈/T-0509.md'),'utf8')).toContain('새 창에서 바꾼 제목');
+    await w.screenshot({path:info.outputPath('popout-structure.png')});
+  });
+});

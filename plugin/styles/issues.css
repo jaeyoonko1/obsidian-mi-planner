@@ -80,6 +80,10 @@
   transition: none;
 }
 
+.mi-root .mi-structure .str.cur[data-new-issue] {
+  box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent);
+}
+
 .mi-root .mi-issues tbody tr.sel,
 .mi-root .mi-issues tbody tr[aria-current=true] {
   background: var(--mi-sel);

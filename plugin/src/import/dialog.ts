@@ -1,4 +1,5 @@
 
+import { isElement } from '../util/node';
 import { setMiIcon, type MiIcon } from '../ui/icons';
 import { bindTopLayerMotion } from '../ui/motion';
 import { escapeValue as escapeHtml } from '../core/markdown/sanitize';
@@ -17,7 +18,7 @@ export function hydrateIcons(root: ParentNode): void {
 export function dialog(title: string, glyph: MiIcon, subtitle = '') {
   const active = document.activeElement;
   const doc = active?.ownerDocument ?? document;
-  const original = active instanceof HTMLElement ? active : null;
+  const original = isElement(active) ? active : null;
   const overlay = doc.createElement('dialog');
   overlay.className = 'mi-root mi-product-dialog';
   overlay.setAttribute('aria-label', title);

@@ -9,6 +9,7 @@ import type { Row } from '../core/markdown/serialize';
 import { lineIssue, type LineKind } from '../core/markdown/lines';
 import { editable, samePoint, type EditorSelection } from './keys';
 import { contentRange, selectAll, placeSelection, readSelection } from './selection';
+import { canLaunch, localPath } from '../core/markdown/fileLink';
 import { followLink } from './links';
 import { pageBlock, pageLink, pageLinkIcon, pageStyle } from './pageFormat';
 import type { JournalRowAction } from './lineEditor/rows';
@@ -257,7 +258,8 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   menu.addSeparator();
   if (link) {
     const target = link.dataset.link!;
-    action(menu,'링크 열기', () => followLink(ctx,target));
+    const local = localPath(target);
+    action(menu,local ? (canLaunch(local) ? '기본 앱에서 열기' : '탐색기에서 보기') : '링크 열기', () => followLink(ctx,target));
     action(menu,'링크 주소 복사', () => void doc.defaultView!.navigator.clipboard.writeText(target)
       .catch(() => ctx.notify('주소를 복사하지 못했어요. 클립보드 권한을 확인하세요.')));
     const edit = (change: (text: string, from: number, to: number) => string) => () => {

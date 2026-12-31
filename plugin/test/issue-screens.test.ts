@@ -12,6 +12,7 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
     stdin: { contents: `
       export { renderKanban } from './src/views/kanban';
       export { renderIssues } from './src/views/issues';
+      export { renderInspector } from './src/views/inspector';
       export { renderStructure } from './src/views/structure';
       export { renderTasks } from './src/views/tasks';
       export { renderEvaluation } from './src/views/evaluation';
@@ -41,10 +42,12 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
       Menu: class {
         items = [];
         addItem(build) {
-          const item = {setTitle(name){this.name=name;return this}, setDisabled(){return this},
+          const item = {setIcon(){return this}, setTitle(name){this.name=name;return this}, setDisabled(){return this},
             setChecked(value){this.checked=value;return this}, onClick(run){this.run=run;return this}};
           build(item); this.items.push(item);
         }
+        addSeparator() {}
+        showAtMouseEvent(){ window.items=this.items }
         onHide() {}
         showAtPosition(){ window.items=this.items }
       }
@@ -73,6 +76,32 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
           planned:today,due:i===3?'2028-01-03':i%2?'2027-01-03':'',assignee:'',requester:'',mark:'',step:'',labels:[],order:i});
       }
       data.plans.clear();
+      if(name==='Inspector'){
+        host.id='insp';
+        ctx.selection={issue:'T-0004'};
+        data.listBoardIds=async()=>['sample'];
+        const board={name:'합성',scope:'personal',issueIds:['T-0001','T-0002','T-0004'],placements:{}};
+        window.boardParent=parent=>{
+          state.structureBoards={lastBoardId:'sample'};
+          board.placements['T-0004']={parent,order:0};
+          document.dispatchEvent(new CustomEvent('mi-boards-changed',{detail:{id:'sample'}}));
+        };
+        const fields=[{key:'f_old',name:'에픽',type:'text'},{key:'f_other',name:'에픽',type:'text'},{key:'f_kind',name:'유형',type:'text'}];
+        data.read=async path=>path.endsWith('structure.json')?JSON.stringify({fields}):
+          path.endsWith('sample.json')?JSON.stringify(board):'';
+        const listeners=new Set();
+        data.subscribe=fn=>{listeners.add(fn);return ()=>listeners.delete(fn)};
+        for(const row of data.issues.values()){
+          row.fields={};
+          row.path='MI/이슈/'+row.id+'.md';
+        }
+        Object.assign(data.issues.get('T-0004'),{parent:'T-0002',fields:{f_old:'직접 입력'}});
+        window.update=(id,patch)=>{
+          const next={...data.issues.get(id),...patch};
+          data.issues.set(id,next);
+          for(const fn of listeners)fn(next.path);
+        };
+      }
       if(name==='Evaluation') data.plans.set('P',{id:'P',productName:'합성',productId:'A',plan:'계획'});
       if(name==='Plan'){
         data.plans.set('PL-000001',{id:'PL-000001',path:'MI/제품/합성/계획.md',productName:'합성',productId:'P-000001',plan:'계획'});
@@ -235,6 +264,18 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
     assert.ok(await el('.ck .mi-ring[data-status=todo]').isVisible());
     assert.equal(await p.locator('[data-iss=T-0004] .mi-ring').count(),1);
   });
+  await t.test('Structure offers branch focus and move by menu with a visible filter exit', async()=>{
+    await show('Structure');
+    assert.equal(await p.locator('.tb [data-action=focus],.tb [data-action=move]').count(),0);
+    await el('.str[data-issue=T-0001]').click({button:'right'});
+    const names = await p.evaluate(()=>(window as any).items.map((i:any)=>i.name));
+    assert.ok(names.includes('하위 이슈만 보기'));
+    assert.ok(names.some((name:string)=>name.startsWith('이동')));
+    await p.evaluate(()=>(window as any).items.find((i:any)=>i.name==='하위 이슈만 보기').run());
+    assert.equal(await p.locator('.str[data-issue]').count(),1);
+    await el('.tb [data-action=focus]').click();
+    assert.equal(await p.locator('.str[data-issue]').count(),6);
+  });
   await t.test('Structure keeps padded table dates and the countdown',async()=>{
     await show('Structure');
     assert.equal(await el('[data-issue=T-0002] .due').textContent(),'01/03 · D-3');
@@ -251,6 +292,39 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
   await t.test('Plan uses the same overdue label as the inspector',async()=>{
     await show('Plan');
     assert.equal(await el('[data-step=S-1] .due').textContent(),'3일 지남');
+  });
+  await t.test('open detail follows moves, renames and levels without replacing a field being edited',async()=>{
+    await show('Inspector');
+    const parent = p.locator('.mi-issue-props [data-action=issue]');
+    assert.deepEqual(await parent.allTextContents(),['구조: 합성 T-0001','합성 T-0002']);
+    assert.equal(await p.locator('.mi-prop > span[title="에픽"]').count(),1);
+    assert.equal(await p.locator('.mi-custom-fields [data-input]').count(),3);
+    assert.ok(await el('[data-input=f_kind]').isHidden());
+    await el('[data-action=edit-own]').click();
+    assert.ok(await el('[data-input=f_kind]').evaluate(input=>document.activeElement===input));
+    assert.equal(await el('[data-input=f_old]').inputValue(),'직접 입력');
+    await el('[data-input=f_old]').fill('입력 중');
+    const update = (id:string,patch:object) => p.evaluate(([id,patch])=>(window as any).update(id,patch),[id,patch]);
+    await update('T-0002',{title:'새 이름'});
+    assert.equal(await parent.last().textContent(),'새 이름');
+    await update('T-0002',{level:'project'});
+    assert.equal(await el('[data-input=f_kind]').isVisible(),true);
+    assert.deepEqual(await parent.allTextContents(),['구조: 합성 T-0001','새 이름']);
+    await update('T-0004',{parent:'T-0001'});
+    assert.deepEqual(await parent.allTextContents(),['구조: 합성 T-0001']);
+    assert.equal(await el('[data-input=f_old]').inputValue(),'입력 중');
+    assert.ok(await el('[data-input=f_old]').evaluate(input=>document.activeElement===input));
+    await update('T-0001',{title:'직접 입력'});
+    assert.equal(await p.locator('.mi-issue-props').getByText(/^구조:/).count(),0);
+    await update('T-0001',{parent:'T-0004'});
+    await update('T-0004',{parent:'missing'});
+    assert.equal(await parent.count(),0);
+    await p.evaluate(()=>(window as any).boardParent('T-0002'));
+    await parent.first().waitFor();
+    assert.deepEqual(await parent.allTextContents(),['새 이름']);
+    await p.evaluate(()=>(window as any).boardParent(''));
+    await parent.first().waitFor({state:'detached'});
+    assert.equal(await el('[data-input=f_old]').inputValue(),'입력 중');
   });
   assert.deepEqual(errors,[]);
 });

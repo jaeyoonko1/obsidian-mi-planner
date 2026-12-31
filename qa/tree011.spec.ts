@@ -1,12 +1,12 @@
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.js';
+import { boardUI } from './wp24-boardHelpers';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { onRendererError, openInspectorDock, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
 
 const issue = (id: number) => '이슈/T-0' + id + '.md';
 const journal = '일지/2026/2026-12-15.md';
-const board = '.mi/boards/default.json';
 const config = '.mi/structure.json';
 const output = join(repo, 'qa/screens/040/structure');
 
@@ -140,11 +140,12 @@ test('S6 · 3구역 이동, 순환 거부, 들여쓰기와 되돌리기·다시 
 });
 
 test('S6 · 접힘 복원, 방향키, Esc 순서, 다중 선택과 이동 창', async ({}, info) => {
-  await desktop(info, async ({ tree, inspector, ids, pick, row, press, tool, dialog, read }) => {
+  await desktop(info, async ({ p, tree, inspector, ids, pick, row, press, tool, dialog, read }) => {
     await pick(503);
     await press('ArrowLeft');
     await expect(row(509)).toHaveCount(0);
-    await tool('focus');
+    await row(503).locator('.lvi').click({ button: 'right' });
+    await p.locator('.menu:visible .menu-item').filter({ hasText: '하위 이슈만 보기' }).click();
     await expect.poll(ids).toEqual(['T-0509', 'T-0510', 'T-0511']);
     await press('Escape');
     await expect(row(503)).toBeVisible();
@@ -166,7 +167,8 @@ test('S6 · 접힘 복원, 방향키, Esc 순서, 다중 선택과 이동 창', 
     await expect(tree.locator('[data-selected-count]')).toHaveText('3개 선택');
     await pick(510, ['Control']);
     await expect(tree.locator('[data-selected-count]')).toHaveText('2개 선택');
-    await tool('move');
+    await row(509).locator('.lvi').click({ button: 'right' });
+    await p.locator('.menu:visible .menu-item').filter({ hasText: '2건 이동…' }).click();
     await dialog.locator('[data-move-query]').fill('T-0504');
     await dialog.locator('select').selectOption('T-0504');
     await dialog.locator('[type=submit]').click();
@@ -232,8 +234,8 @@ test('S6 · 키보드 형제·하위 추가, 제목 편집, 하위 포함 휴지
   });
 });
 
-test('S6 · 분류 머리로 상태 변경, 묶기 편집, 자유 배치 파일 격리', async ({}, info) => {
-  await desktop(info, async ({ tree, row, mode, read, tool, dialog, snapshot, press }) => {
+test('S6 · 분류 머리로 상태 변경, 묶기 편집, 개인 보드 파일 격리', async ({}, info) => {
+  await desktop(info, async ({ p, tree, row, mode, read, tool, dialog, snapshot, press }) => {
     const before = await snapshot();
     await mode('class');
     await drag(row(509), tree.locator('[data-group=todo]'));
@@ -248,19 +250,22 @@ test('S6 · 분류 머리로 상태 변경, 묶기 편집, 자유 배치 파일 
     await expect(tree.locator('[data-group=high]')).toBeVisible();
     await tool('undo');
     await expect(tree.locator('[data-group=todo]')).toBeVisible();
-    await mode('free');
-    await expect(tree.locator('.banner')).toContainText('원본은 그대로');
+    const ui = boardUI(p);
+    const board = '.mi/boards/' + await ui.create('personal', '합성 배치') + '.json';
+    await ui.importIssues(['T-0509', 'T-0511']);
+    const placed = await snapshot();
     await drag(row(511), row(509));
     await expect(row(511).locator('.inv')).toHaveText('⤴');
     expect(JSON.parse(await read(board)).placements['T-0511'].parent).toBe('T-0509');
     const after = await snapshot();
-    expect(Object.keys(after).filter(path => after[path] !== before[path])).toEqual([board]);
-    expect({ ...before, [board]: after[board] }).toEqual(after);
+    expect(Object.keys(after).filter(path => after[path] !== placed[path])).toEqual([board]);
+    expect({ ...placed, [board]: after[board] }).toEqual(after);
     await press('Control+z');
     await expect(row(511).locator('.inv')).toHaveCount(0);
-    await expect.poll(snapshot).toEqual(before);
+    await expect.poll(snapshot).toEqual(placed);
     await press('Control+Shift+z');
     await expect(row(511).locator('.inv')).toHaveText('⤴');
+    await tool('all');
     await mode('tree');
     await expect(row(511).locator('.inv')).toHaveCount(0);
   });
@@ -334,8 +339,9 @@ test('S7 · 상하 이동 120ms, 상위·하위 경로, Step 왕복과 즉시 �
       expect(elapsed).toBeGreaterThanOrEqual(120);
     }
     const link = (name: string, value = '') => inspector.locator('[data-action="' + name + '"]' + (value ? '[data-value="' + value + '"]' : ''));
-    await expect(link('issue')).toHaveCount(3);
-    await link('issue', 'T-0503').click();
+    // The type and epic values from the parents (O-78) are links too.
+    await expect(inspector.locator('[data-action="issue"]:not(.mi-ancestor *)')).toHaveCount(3);
+    await link('issue', 'T-0503').first().click();
     await expect(id).toHaveText('T-0503');
     await expect(inspector.locator('[data-inline-related-count]')).toHaveText('0/3');
     await link('issue', 'T-0509').click();

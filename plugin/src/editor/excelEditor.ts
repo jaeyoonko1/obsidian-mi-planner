@@ -15,6 +15,7 @@ import { excelGridHtml, excelTableFromPaste, fitExcelText, inspectExcelTableBloc
 interface Host {
   model(): DocumentModel;
   enabled(): boolean;
+  canRefresh(): boolean;
   preview(row: RawRow, source?: string): void;
   changed(replay?: TableReplay): void;
   redraw(): void;
@@ -219,6 +220,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
       update(table);
       grid._source = row.src;
       mountNoteExcel(grid, {
+        canRefresh: host.canRefresh,
         preview: source => host.preview(row,source),
         current: () => host.enabled() && grid.isConnected && row.src === grid._source ? entry.table! : null,
         update, toast, showPasteChip, hidePasteChip, registerContext,

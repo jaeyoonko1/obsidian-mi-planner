@@ -19,8 +19,8 @@ import { usableIds } from "../data/stateFiles";
 import { splitDocument as splitJournal, taskLines } from "../core/journal/link";
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, isStage, STAGE_LABELS } from "../core/model";
 import { stepRisk } from "../core/plan/risk";
-import { childLevel, fieldList, fieldValue, levelList, noteFolder } from "../core/structure/definitions";
-import { ancestors, branchIds, buildTree } from "../core/structure/tree";
+import { ancestorLevels, DEFINITIONS_PATH, childLevel, fieldList, fieldValue, levelList, noteFolder } from "../core/structure/definitions";
+import { ancestors, branchIds, buildTree, type Placement } from "../core/structure/tree";
 import { splitDocument } from "../data/markdown";
 import { flushEditor, mountEditor } from "../editor/LineEditor";
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from "../ui/icons";
@@ -101,9 +101,12 @@ function chip(label: string, name: string, value = "", selected = false, prefix 
     '" data-field="' + esc(name) + '" data-value="' + esc(value) + '">' + prefix + esc(label) + '</button>';
 }
 function fieldRow(label: string, name: string, options: [string, string][], current: string): string {
-  return prop(label, '<div role="group" aria-label="' + esc(label) + '">' +
+  return prop(label, fieldGroup(label, name, options, current));
+}
+function fieldGroup(label: string, name: string, options: [string, string][], current: string): string {
+  return '<div role="group" aria-label="' + esc(label) + '">' +
     options.map(([value, title]) => chip(title, name, value, current === value,
-      name === "mark" ? '<span aria-hidden="true" class="mk ' + esc(value) + '">' + (value === "star" ? "★" : "!") + '</span>' : "")).join("") + '</div>');
+      name === "mark" ? '<span aria-hidden="true" class="mk ' + esc(value) + '">' + (value === "star" ? "★" : "!") + '</span>' : "")).join("") + '</div>';
 }
 function action(name: string, title: string, glyph?: MiIcon, value = "", classes = "chip"): string {
   return '<button type="button" class="' + classes + '" data-action="' + name + '" data-value="' + esc(value) +
@@ -189,6 +192,10 @@ export const renderInspector: Render = (host, ctx) => {
   let generation = 0;
   let failedRead: { id: string; path: string } | undefined;
   let boardRequest = 0;
+  let activeBoard = data.state<BoardSelection>("structureBoards", {}).lastBoardId ?? "default";
+  let placements: Map<string, Placement> | undefined;
+  let definitionRequest = 0;
+  const rendered = new WeakMap<HTMLElement, string>();
   let boardLocationMarkup = "";
   let relatedMarkup = "";
   let currentLabelsMarkup = "";
@@ -200,6 +207,7 @@ export const renderInspector: Render = (host, ctx) => {
   let links = new Map<string, StepRef>();
   let levels = levelList(undefined, ctx.levels());
   let fields = fieldList(undefined);
+  const fieldsByName = new Map<string, typeof fields>();
   let noteRules: unknown;
   let editor: HTMLElement | undefined;
   let cleanEditor: (() => void) | undefined;
@@ -442,7 +450,8 @@ export const renderInspector: Render = (host, ctx) => {
     noteRules = definitions.value.locations;
     links = loaded;
     if (selectedIssue && text !== null) {
-      renderIssue(selectedIssue, journal, notes);
+      issue = data.issues.get(selectedIssue.id) ?? selectedIssue;
+      renderIssue(issue, journal, notes);
       const memoHost = host.querySelector<HTMLElement>("[data-inspector-memo]")!;
       editor = memoHost;
       const cleanup = await mountEditor(memoHost, ctx, selectedIssue.path);
@@ -469,12 +478,18 @@ export const renderInspector: Render = (host, ctx) => {
     if (!value || !region) return;
     const request = ++boardRequest;
     let markup: string;
+    let placement: Map<string, Placement> | undefined;
     try {
       const { boards, error } = await readNamedBoards(data);
-      const selected = data.state<BoardSelection>("structureBoards", {}).lastBoardId;
+      const selected = activeBoard;
       const rows: string[] = [];
       for (const [id, board] of boards) {
         if (!board.scope || !board.issueIds?.includes(value.id)) continue;
+        if (id === selected) {
+          const members = new Set(board.issueIds);
+          placement = new Map(Object.entries(board.placements).filter(([child, entry]) =>
+            members.has(child) && members.has(entry.parent)));
+        }
         const parentId = board.placements[value.id]?.parent;
         const parent = parentId && board.issueIds.includes(parentId) ? data.issues.get(parentId) : undefined;
         const detail = boardScopeLabels[board.scope] + " · " + (parent ? parent.title + " 아래" : "최상위") +
@@ -490,7 +505,10 @@ export const renderInspector: Render = (host, ctx) => {
       markup = heading("보드") + '<div class="meta" role="status">보드 위치를 읽지 못했어요. 보드 파일을 확인하세요.</div>';
     }
     if (!active() || request !== boardRequest || value.id !== issue?.id ||
-        !host.contains(region) || markup === boardLocationMarkup) return;
+        !host.contains(region)) return;
+    placements = placement;
+    refreshHierarchy();
+    if (markup === boardLocationMarkup) return;
     const focused = host.ownerDocument.activeElement;
     const focusId = focused && region.contains(focused) ? focused.getAttribute("data-value") : null;
     region.innerHTML = markup;
@@ -568,6 +586,7 @@ export const renderInspector: Render = (host, ctx) => {
       }
     }
     if (!selected) return;
+    refreshHierarchy();
     const labels = host.querySelector<HTMLElement>("[data-inline-labels]");
     const markup = labelsHtml(selected);
     if (labels && currentLabelsMarkup !== markup) {
@@ -635,35 +654,103 @@ export const renderInspector: Render = (host, ctx) => {
     return levelIcon(level) + '<span>' + esc(level?.name ?? value.level) + '</span>';
   }
 
+  // Only replace derived content. Fields, the memo editor and open popovers can hold drafts.
+  function replaceDerived(region: HTMLElement, markup: string): void {
+    if (rendered.get(region) === markup) return;
+    const focused = host.ownerDocument.activeElement;
+    const restore = region.contains(focused);
+    region.innerHTML = markup;
+    rendered.set(region, markup);
+    bindIcons(region);
+    if (restore) (region.querySelector<HTMLElement>("button") ?? stateRoot).focus({ preventScroll: true });
+  }
+
+  function fieldText(current: unknown): string {
+    return Array.isArray(current) ? current.join(", ") : String(current ?? "");
+  }
+
+  function customControl(field: typeof fields[number], current: unknown): string {
+    const choices = field.options ?? [];
+    if (field.type === "boolean" || field.type === "checkbox") {
+      return fieldGroup(field.name, field.key, [["true", "예"], ["false", "아니요"], ["", "없음"]], fieldText(current));
+    }
+    if (choices.length) {
+      const saved = Array.isArray(current) ? current.map(String) : [fieldText(current)];
+      return '<span data-unlisted="' + esc(field.key) + '"></span>' +
+        choices.map(label => chip(label, field.key, label, saved.includes(label))).join("") +
+        (!field.list ? chip("없음", field.key, "", !fieldText(current)) : "");
+    }
+    const type = field.type === "number" ? "number" : field.type === "date" ? "date" : "text";
+    return '<input aria-label="' + esc(field.name) + '" type="' + type + '" data-input="' +
+      esc(field.key) + '"' + (type === "date" ? "" : ' placeholder="없음"') +
+      ' value="' + esc(fieldText(current)) + '">';
+  }
+
+  function ancestorValue(parent: Issue, own?: string): string {
+    const different = !!own && own !== parent.title;
+    const edit = own !== undefined && !different;
+    return '<div class="mi-ancestor' + (different ? ' meta' : '') + '">' +
+      action("issue", (different ? "구조: " : "") + parent.title, undefined, parent.id, "lnk") +
+      '<button type="button" class="ib" data-action="reveal" aria-label="구조에서 보기" title="구조에서 보기">' + icon("tree") + '</button>' +
+      (edit ? '<button type="button" class="ib" data-action="edit-own" aria-label="직접 입력" title="직접 입력">' + icon("pen") + '</button>' : "") +
+      '</div>';
+  }
+
+  function refreshHierarchy(): void {
+    const value = issue && data.issues.get(issue.id);
+    const path = host.querySelector<HTMLElement>("[data-parent-path]");
+    const extra = host.querySelector<HTMLElement>(".mi-level-fields");
+    if (!value || !path || !extra) return;
+    const parents = ancestors({ nodes: data.issues, placement: placements ?? data.issues }, value.id);
+    replaceDerived(path, parents.map(parent => action("issue", parent.title, undefined, parent.id, "lnk"))
+      .join('<span>›</span>') || empty("최상위"));
+    const inherited = ancestorLevels(levels, value, parents);
+    for (const slot of host.querySelectorAll<HTMLElement>("[data-ancestor]")) {
+      const name = slot.dataset.ancestor!;
+      const parent = inherited.get(name);
+      inherited.delete(name);
+      const own = (fieldsByName.get(name) ?? []).map(field => fieldText(value.fields[field.key])).filter(Boolean);
+      for (const input of slot.parentElement!.querySelectorAll<HTMLInputElement>("input[data-input]")) {
+        const saved = fieldText(value.fields[input.dataset.input!]);
+        if (input.defaultValue === saved || input === host.ownerDocument.activeElement || pendingFields.has(input)) continue;
+        if (input.value === input.defaultValue) input.value = saved;
+        input.defaultValue = saved;
+      }
+      for (const span of slot.parentElement!.querySelectorAll<HTMLElement>("[data-unlisted]")) {
+        const field = fieldsByName.get(name)?.find(item => item.key === span.dataset.unlisted);
+        if (!field) continue;
+        const raw = value.fields[field.key];
+        const saved = Array.isArray(raw) ? raw.map(String) : [fieldText(raw)];
+        span.textContent = saved.filter(item => item && !field.options?.includes(item)).join(", ");
+      }
+      replaceDerived(slot, parent ? ancestorValue(parent, own.join(", ")) : "");
+    }
+    replaceDerived(extra, [...inherited].map(([name,parent]) => prop(name, ancestorValue(parent))).join(""));
+  }
+
   function renderIssue(value: Issue, journals: { date: string; text: string }[], notes: Note[]): void {
     const tree = buildTree(data.issues.values());
-    const parents = ancestors(tree, value.id);
     const children = issueChildren(value.id, tree);
     const linked = links.get(value.step);
-    const custom = fields.map(field => {
-      const current = value.fields[field.key];
-      const choices = Array.isArray(field.options) ? field.options : [];
-      if (field.type === "boolean" || field.type === "checkbox") {
-        return fieldRow(field.name, field.key, [["true", "예"], ["false", "아니요"], ["", "없음"]], String(current ?? ""));
-      }
-      if (choices.length) return prop(field.name, choices.map(label => chip(label, field.key, label,
-        field.list ? Array.isArray(current) && current.includes(label) : current === label)).join("") +
-        (!field.list ? chip("없음", field.key, "", !current) : ""));
-      const type = field.type === "number" ? "number" : field.type === "date" ? "date" : "text";
-      return prop(field.name, '<input aria-label="' + esc(field.name) + '" type="' + type + '" data-input="' +
-        esc(field.key) + '"' + (type === "date" ? "" : ' placeholder="없음"') +
-        ' value="' + esc(Array.isArray(current) ? current.join(", ") : current) + '">');
-    }).join("");
+    fieldsByName.clear();
+    for (const field of fields) {
+      const group = fieldsByName.get(field.name);
+      if (group) group.push(field);
+      else fieldsByName.set(field.name, [field]);
+    }
+    const custom = [...fieldsByName].map(([name, group]) => prop(name,
+      group.map(field => customControl(field, value.fields[field.key])).join("") +
+      '<div data-ancestor="' + esc(name) + '"></div>')).join("");
     const linkedDays = linked && value.status !== "done" ? dDay(linked.step.next_lot, ctx.today) : null;
     const lot = linkedDays === null ? "" : linkedDays < 0 ? -linkedDays + "일 지남" : linkedDays === 0 ? "오늘" : "D-" + linkedDays;
     const detail = linked && [esc(linked.step.name), isStage(Number(linked.step.stage)) ? "셋업 " + esc(linked.step.stage) + "/6" : "",
       lot && '<span class="' + dueTone(linkedDays) + '">' + lot + '</span>'].filter(Boolean).join(" · ");
     const path = '<div class="mi-issue-path" aria-label="상위 경로">' +
       (hasBack() ? action("back", "돌아가기", "back", "", "lnk") : "") +
-      (parents.map(parent => action("issue", parent.title, undefined, parent.id, "lnk")).join('<span>›</span>') || empty("최상위")) +
+      '<div data-parent-path></div>' +
       '<span class="sp"></span><button type="button" class="ib" data-panel-open="more" aria-label="더 보기" aria-expanded="false" aria-haspopup="dialog">' +
       icon("more") + '</button><div popover="manual" role="dialog" aria-label="더 보기" data-panel-pop="more">' +
-      tool("source", "파일 원문", "code") + '<button type="button" class="btn" data-action="undo">' + icon("undo") +
+      tool("reveal", "구조에서 보기", "tree") + tool("source", "파일 원문", "code") + '<button type="button" class="btn" data-action="undo">' + icon("undo") +
       '되돌리기<kbd>Ctrl+Z</kbd></button>' + tool("trash", "원본 휴지통으로", "trash", "danger") + '</div></div>';
     const levelPicker = '<button type="button" class="mi-panel-level" data-panel-open="level" data-panel-align="start" aria-expanded="false" ' +
       'aria-haspopup="dialog" aria-keyshortcuts="L" title="수준 변경 (L)">' + levelContent(value) + '</button>' +
@@ -679,7 +766,8 @@ export const renderInspector: Render = (host, ctx) => {
       prop("라벨", '<div class="mi-inspector-labels"><div data-inline-labels>' + labelsHtml(value) + '</div>' +
         '<button type="button" class="chip meta" data-action="open-label">+ 라벨</button>' +
         '<input type="text" aria-label="새 라벨" data-label-input hidden></div>') +
-      (custom ? '<div class="mi-custom-fields">' + custom + '</div>' : "");
+      (custom ? '<div class="mi-custom-fields">' + custom + '</div>' : "") +
+      '<div class="mi-level-fields"></div>';
     const spacer = '<span class="sp"></span>';
     const stepCard = heading("제품 · Step", undefined, spacer +
       (value.step ? action("link-step", "바꾸기") + action("clear-step", "해제") : action("link-step", "연결…"))) +
@@ -705,6 +793,7 @@ export const renderInspector: Render = (host, ctx) => {
       '<div class="mi-issue-links">' + stepCard + '<div class="mi-board-locations" data-board-locations tabindex="-1">' +
       heading("보드") + '<div class="meta" role="status">보드 위치를 불러오는 중이에요.</div></div></div></aside></div>', true);
     host.querySelector("[data-inline-open]")!.insertAdjacentHTML("beforeend", '<kbd aria-hidden="true">N</kbd>');
+    if (activeBoard === "default") refreshHierarchy();
     void updateBoardLocations();
   }
 
@@ -853,6 +942,17 @@ export const renderInspector: Render = (host, ctx) => {
     if (button.closest('[data-panel-pop="more"]')) host.querySelector<HTMLButtonElement>('[data-panel-open="more"]')!.click();
     if (button.dataset.field) { patch(button.dataset.field, value, true); return; }
     switch (button.dataset.action) {
+      case "edit-own": {
+        const cell = button.closest<HTMLElement>(".v")!;
+        cell.classList.add("mi-edit-own");
+        cell.querySelector<HTMLElement>("input, [data-field]")?.focus();
+        break;
+      }
+      case "reveal": {
+        const id = issue?.id;
+        if (id) run(async () => ctx.open("structure", "reveal:" + id), false);
+        break;
+      }
       case "source": if (issue) ctx.source(issue.path); break;
       case "back": historyDepth.set(stateRoot, Math.max(0, (historyDepth.get(stateRoot) ?? 0) - 1)); ctx.action("back"); break;
       case "issue": jump({ issue: value }); break;
@@ -996,7 +1096,11 @@ export const renderInspector: Render = (host, ctx) => {
     }
     if (input.matches("[data-label-input]") && !input.value.trim() && !input.hidden && !pending) closeLabel(input);
   }, options);
-  host.ownerDocument.addEventListener(boardsChanged, () => { void updateBoardLocations(); }, options);
+  host.ownerDocument.addEventListener(boardsChanged, event => {
+    // The board selection is persisted asynchronously after the switch.
+    activeBoard = (event as CustomEvent<{id: string}>).detail?.id ?? data.state<BoardSelection>("structureBoards", {}).lastBoardId ?? "default";
+    void updateBoardLocations();
+  }, options);
   // Keep the active memo editor mounted while another view updates the linked issue.
   const unsubscribe = data.subscribe(path => {
     clearMissingIssue();
@@ -1007,6 +1111,15 @@ export const renderInspector: Render = (host, ctx) => {
         return;
       }
     }
+    if (path === DEFINITIONS_PATH) {
+      const request = ++definitionRequest;
+      void readDefinitions(data).then(({value}) => {
+        if (!active() || request !== definitionRequest) return;
+        levels = levelList(value.levels, ctx.levels());
+        refreshHierarchy();
+      }).catch(error => notifyError(ctx, error));
+    }
+    if (path.startsWith("MI/.mi/boards/")) void updateBoardLocations();
     if (!path || path.startsWith("MI/이슈/")) refreshInline();
     const missingStep = issue?.step && !links.has(issue.step) && path.startsWith("MI/제품/");
     if ((!path || missingStep) && !pending && !titleDraft && !host.hasAttribute("data-inline-held") &&

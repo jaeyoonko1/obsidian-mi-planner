@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Issue, Level } from "../src/contract";
-import { bucket, childLevel, fieldValue, groupOptions, groupPatch, noteFolder } from "../src/core/structure/definitions";
+import { ancestorLevels, DEFAULT_LEVELS, bucket, childLevel, fieldValue, groupOptions, groupPatch, noteFolder } from "../src/core/structure/definitions";
 import { dropZone, planMove } from "../src/core/structure/move";
 import { ancestors, branchIds, buildTree, visibleRows } from "../src/core/structure/tree";
 
@@ -22,6 +22,27 @@ test("folding, focused branches, ancestors and descendant completion preserve or
   assert.deepEqual([...folds], ["T-0001"]);
   assert.deepEqual(ancestors(tree, "T-0003").map(item => item.id), ["T-0001", "T-0002"]);
   assert.deepEqual(branchIds(tree, ["T-0001", "T-0003"]), ["T-0001", "T-0002", "T-0003"]);
+});
+
+test("detail uses the nearest higher level by vault name even in a reversed, broken or cyclic chain", () => {
+  const levels = DEFAULT_LEVELS.map(level => level.key === "epic" ? { ...level, key: "area", name: "영역" } : level);
+  const child = issue("leaf", "near", 0, { fields: { f_area: "직접 입력" } });
+  const near = issue("near", "gap", 0, { level: "area" });
+  const middle = issue("gap", "type");
+  const type = issue("type", "far", 0, { level: "type" });
+  const far = issue("far", "leaf", 0, { level: "area" });
+  const resolve = () => ancestorLevels(levels, child, ancestors(buildTree([child, near, middle, type, far]), child.id));
+  assert.deepEqual([...resolve()], [["영역", near], ["유형", type]]);
+  near.title = "바꾼 제목";
+  assert.equal(resolve().get("영역")?.title, near.title);
+  near.level = "issue";
+  assert.equal(resolve().get("영역")?.id, far.id);
+  child.parent = type.id;
+  child.level = "type";
+  assert.deepEqual([...resolve()], [["영역", far]]);
+  child.parent = "missing";
+  assert.equal(resolve().size, 0);
+  assert.deepEqual(child.fields, { f_area: "직접 입력" });
 });
 
 test("rootless data stays reachable and walks terminate", () => {

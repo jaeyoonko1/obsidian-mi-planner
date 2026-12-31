@@ -15,15 +15,18 @@ export interface Step { [key:string]:string; id:string; code:string; name:string
 export interface Level { key:string; name:string; icon:string; color:string; rank:number }
 export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
 export type HistoryScope = string | { list: true } | { open: string[]; note?: string } | { note: string; text?: string } | { path: string; text: string };
-export interface HistoryDetail { listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean; typingGroup?: symbol }
+export interface HistoryDetail { notice?: string; listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean; typingGroup?: symbol }
 export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
 export type Write = {path:string; text:string; expected:string|null; iconKeys?:string[]} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
 export interface DropResult { path:string; warning?:string; undo():Promise<void> }
-export type TreeDrop = (ctx:Context,source:{name:string;path:string},target:string,
-  zone:import('./core/noteTree').Zone,copy:boolean)=>Promise<DropResult>;
+export interface DropSource {name:string;path:string;size?:number;mtimeMs?:number;ino?:number;local?:string}
+export type TreeDrop = (ctx:Context,source:DropSource,target:string,
+  zone:import('./core/noteTree').Zone,copy:boolean,options?:import('./data/dropStream').Transfer)=>Promise<DropResult>;
 interface TreeFiles {
  drop:TreeDrop;
+ inspectDrop(source:DropSource):Promise<DropSource>;
+ dropTable(source:DropSource):Promise<{text?:string;reason?:string}>;
  files:ReadonlySet<string>;
  duplicates?:ReadonlyMap<string,string>;
  folders:ReadonlySet<string>;
@@ -61,7 +64,8 @@ export interface Data {
  reviewBoardViews():Promise<boolean>;
  tree?: TreeFiles;
  presentationPaths?():Iterable<string>;
-  captureUndo?(createdPath?: string | { path:string; before:string }): { label: string; run(): Promise<void>; requireSource?(open: () => boolean, sourcePath?: string): void } | undefined;
+ isDropAppend?(path:string,before:string,after:string):boolean;
+ captureUndo?(createdPath?: string | { path:string; before:string }): { label: string; run(): Promise<void>; requireSource?(open: () => boolean, sourcePath?: string): void } | undefined;
  issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
  canConvert?(path:string):boolean;
  duplicateTitle?(path:string):string|undefined;
@@ -94,6 +98,7 @@ export interface Context {
  };
  readonly officeEnabled?:boolean;
  filePath?(file:File):string;
+ shortcutTarget?(path:string):string;
  trashItem?(path:string):Promise<void>;
  office?: {
    open(path:string):Promise<void>;

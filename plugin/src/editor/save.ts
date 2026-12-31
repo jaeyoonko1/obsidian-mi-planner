@@ -7,6 +7,7 @@ export type TableReplay = 'undo' | 'redo';
 export interface EditorData extends Data {
   afterHistory?(edit: () => void): boolean;
   columnText?(): string;
+  columnPath?(): string;
   columnInput?(draft: Draft | undefined, state: SaveStatus): void;
   commit(label: string, writes: Write[], replay?: TableReplay | HistoryDetail): Promise<void>;
 }

@@ -151,6 +151,32 @@ test('a repeated single check promotion cannot create a second issue or overwrit
   assert.equal(files.get(path),source);
 });
 
+test('journal deadlines preserve authored words and group the notice, issue and undo',async t => {
+  const source = newJournal(today,'\r\n') + '- 확인  자료 금요일까지 @합성  \r\n  - [*] 하위 내일까지\r\n12/30까지 검토\r\n';
+  const {files,data,promote} = await fixture(t,source);
+  const commit = data.commit;
+  const notices: string[] = [];
+  data.commit = (name,writes,detail) => {
+    notices.push(detail?.notice ?? '');
+    return commit(name,writes,detail);
+  };
+  await promote();
+  assert.deepEqual([...data.issues.values()].map(i=>[i.title,i.due]),[
+    ['확인  자료','2026-12-25'],['하위','2026-12-24'],['검토','2026-12-30']]);
+  const linked = files.get(path)!;
+  assert.ok(linked.includes('확인  자료 금요일까지 @합성 [['));
+  assert.ok(linked.includes('하위 내일까지 [['));
+  assert.ok(linked.includes('12/30까지 검토 [['));
+  assert.equal(notices.length,1);
+  assert.match(notices[0],/납기 12\/25\(금\).*12\/24\(목\).*12\/30\(수\)/);
+  await data.undo(path);
+  assert.equal(files.get(path),source);
+  assert.equal(data.issues.size,0);
+  await data.redo(path);
+  assert.equal(files.get(path),linked);
+  assert.equal(data.issues.size,3);
+});
+
 test('one undo restores journal, IDs and issues including nested tasks and parsed tokens',async t => {
   const source = newJournal(today,'\r\n') + '- 상위 ~내일\r\n  - [*] 하위\r\n- [x] 완료\r\n';
   const {files,data,promote} = await fixture(t,source);

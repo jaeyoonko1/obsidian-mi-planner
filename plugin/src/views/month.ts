@@ -1,3 +1,4 @@
+import { isNode } from '../util/node';
 import { issueDueDays } from '../core/today';
 import type { Issue } from '../contract';
 import { addDays, isoWeek } from '../core/dates';
@@ -368,7 +369,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
   const root = view.closest('.mi-root');
   win.addEventListener('keydown', event => {
     if (view.dataset.view !== 'month' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
-        !(event.target instanceof Node && (view.contains(event.target) || event.target === root)) ||
+        !(isNode(event.target) && (view.contains(event.target) || event.target === root)) ||
         eventTarget(event, '.jr-list, .jr-list-head') ||
         !(view.contains(doc.activeElement) || doc.activeElement === root)) return;
     const cell = eventTarget(event, '.mog [data-day]');

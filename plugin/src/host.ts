@@ -1,3 +1,4 @@
+import { isElement, isTag } from './util/node';
 import { showHistory } from './views/history';
 import { collectWeek } from './views/week';
 import { pageHost } from './views/pageDialog';
@@ -7,6 +8,8 @@ import { navigateHistory, renderHelp } from './ui/shortcutHelp';
 import { inOwnerWindow, pushScope } from './util/keyScope';
 import { miNotice } from './ui/notice';
 import { remote, shell, webFrame, webUtils } from 'electron';
+import { canLaunch, fileUrl } from './core/markdown/fileLink';
+import { undoFileDrop } from './views/fileDrop';
 import { openExternalLink } from './editor/links';
 import { selectedImageAction } from './editor/LineEditor';
 import { bodyShortcut, canRouteBodyKey, emptyWorkspace, routePaletteKey, trackComposition, workspaceBlocked } from './editor/keys';
@@ -51,7 +54,7 @@ import { resetKey, wheelZoom, zoomScreen } from './util/wheelZoom';
 import { renderPlan } from './views/plan';
 import { saveLabel, type SaveStatus } from './editor/save';
 import { draftNotice, renderStatusbar, watchWordCount } from './views/statusbar';
-import { renderStructure } from './views/structure';
+import { renderStructure, structureJumps } from './views/structure';
 import { renderTasks } from './views/tasks';
 
 const journal = { label: '일지', icon: 'calendar', draw: renderJournal };
@@ -69,9 +72,9 @@ const viewType = (kind: Kind) => kind === 'navigator' ? 'mi-nav' : `mi-${kind}`;
 const isFileView = (kind: Kind): kind is 'day' | 'note' | 'plan' => kind === 'day' || kind === 'note' || kind === 'plan';
 const isDock = (kind: Kind) => kind === 'navigator' || kind === 'inspector';
 const isJournal = (kind: Kind | ''): kind is 'today' | 'week' | 'month' => kind === 'today' || kind === 'week' || kind === 'month';
-const isEditing = (target: EventTarget | null) => target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+const isEditing = (target: EventTarget | null) => isElement(target) && !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 const readRef = (state: Record<string, unknown>) => typeof state.ref === 'string' ? state.ref : '';
-const isBoardRequest = (kind: Kind, ref: string) => kind === 'structure' && /^(board|board-new):/.test(ref);
+const isBoardRequest = (kind: Kind, ref: string) => kind === 'structure' && (ref === 'free' || /^(board|board-new|reveal):/.test(ref));
 
 interface HostOptions {
   settings(): MiSettings;
@@ -240,7 +243,7 @@ class Mount {
 
   draw(ref: string): void {
     // Refresh a board being loaded in place, but open its creation dialog only on request.
-    this.ref = this.kind === 'structure' && ref.startsWith('board-new:') ? '' : ref;
+    this.ref = this.kind === 'structure' && (ref === 'free' || /^(board-new|reveal):/.test(ref)) ? '' : ref;
     this.paintDensity();
     const { slot } = this;
     if (!slot || !this.host.ready) return;
@@ -320,8 +323,11 @@ class Mount {
 
   followMovedNote(): void {
     if (this.kind !== 'note') return;
-    const path = this.host.context.data.notes.get(this.ref)?.path;
-    if (path && this.notePath && path !== this.notePath) this.redraw();
+    const note = this.host.context.data.notes.get(this.ref);
+    if (!note || !this.notePath || note.path === this.notePath) return;
+    // ColumnSession follows the id. Replacing the DOM here interrupts the native IME.
+    this.notePath = note.path;
+    if (note.page === 'html') this.redraw();
   }
 
   updateActive(kind: Kind | ''): void {
@@ -409,7 +415,7 @@ class MiView extends ItemView {
     const request = ++this.stateRequest;
     await super.setState(state, result);
     if (request !== this.stateRequest) return;
-    const ref = readRef(state);
+    const ref = this.kind === 'structure' && state.mode === 'free' ? 'free' : readRef(state);
     if (this.ref && ref !== this.ref) result.history = true;
     if (isBoardRequest(this.kind, ref)) {
       this.ref = '';
@@ -631,6 +637,7 @@ export class NativeHost {
       get officeEnabled() { return options.settings().officeEnabled; },
       filePath: file => webUtils?.getPathForFile?.(file) || (file as File & {path?:string}).path || '',
       // The renderer's own shell.trashItem fails on Windows (no COM there).
+      shortcutTarget: path=>shell.readShortcutLink(path).target,
       trashItem: remote && (path => remote!.shell.trashItem(path)),
       get today() { return todayInSeoul(); }, get me() { return options.settings().name; }, get selection() { return host.selection; },
       open: (kind: Kind, ref?: string): ReturnType<Context['open']> => host.run(host.open(kind, ref)),
@@ -689,7 +696,7 @@ export class NativeHost {
       if (event.defaultPrevented) return;
       if (this.ready && !event.isComposing && event.keyCode !== 229 && event.altKey &&
           !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.code === 'KeyN' || event.code === 'KeyI') &&
-          (event.target instanceof Element && event.target.closest('.mi-root') || activeMiTab() && event.target === doc.body) &&
+          (isElement(event.target) && event.target.closest('.mi-root') || activeMiTab() && event.target === doc.body) &&
           !doc.querySelector('dialog[open],.modal-container,.prompt,.menu')) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -918,9 +925,10 @@ export class NativeHost {
     this.unsubscribe?.();
     const record = async (promise: Promise<void>, label: string, message?: string) => {
       await this.track(promise);
-      if (this.disposed || !/할 일로 만들기|다음 날로 옮기기|노트 트리 편집/.test(label)) return;
+      if (this.disposed || (!message && !/할 일로 만들기|다음 날로 옮기기|노트 트리 편집/.test(label))) return;
       const last = data.captureUndo?.();
       if (last?.label === label) undoToast(this.context, message ?? label.replace(/할 일로 만들기$/, '할 일로 만들었어요.'), () => this.track(last.run()));
+      else if (message && label.includes('할 일')) this.context.notify(message);
     };
     if (this.context.office) data.tree?.setPresentationGuard(this.context.office.flush);
     this.data = { ...data,
@@ -931,7 +939,7 @@ export class NativeHost {
         },
         apply: (moves, writes, notice) => record(data.tree!.apply(moves,writes), '노트 트리 편집',
           notice ?? '하위 페이지를 만들었어요.') },
-      commit: (label,writes,detail) => record(data.commit(label,writes,detail),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
+      commit: (label,writes,detail) => record(data.commit(label,writes,detail),label,detail?.notice), writeSteps: (...args) => this.track(data.writeSteps(...args)),
       undo: path => { dismissUndo(this.context); return this.track(data.undo(path)); },
       redo: path => { dismissUndo(this.context); return this.track(data.redo(path)); },
     };
@@ -1135,6 +1143,11 @@ export class NativeHost {
     if (kind === 'navigator') { await workspace.ensureSideLeaf(viewType(kind), 'left', { reveal: true }); return; }
     const { data, today } = this.context;
     if (kind === 'note' && ref.endsWith('.md')) ref = this.refForPath('note',ref);
+    const reveal = kind === 'structure' && ref.startsWith('reveal:') ? ref.slice(7) : '';
+    if (reveal && !data.issues.has(reveal)) {
+      this.context.notify('이 구조에서 이슈를 찾을 수 없어요. 전체 이슈를 확인하세요.');
+      return;
+    }
     const quick = kind === 'today' && ref === 'quick-add';
     if (kind === 'day' && !newTab) {
       kind = 'today';
@@ -1165,6 +1178,25 @@ export class NativeHost {
       if (pending.queued !== request || this.disposed || this.mainLeaf() !== recent) return;
     }
     recent?.view.containerEl.ownerDocument.dispatchEvent(new Event('mi-navigation'));
+    if (reveal) {
+      this.closePeek(false);
+      const boards = workspace.getLeavesOfType(viewType('structure'));
+      const existing = recent && boards.includes(recent) ? recent : boards[0];
+      if (existing) {
+        if (workspace.activeLeaf !== existing) await workspace.revealLeaf(existing);
+        const grid = existing.view.containerEl.querySelector<HTMLElement>('.mi-structure');
+        const jump = grid && structureJumps.get(grid);
+        if (grid?.querySelector('[data-inline-held]') || grid?.hasAttribute('data-inline-held')) {
+          // Keep unfinished edits mounted, including group input rows outside the viewport.
+          newTab = true;
+        } else if (jump) {
+          if (workspace.activeLeaf !== existing) workspace.setActiveLeaf(existing, {focus:true});
+          jump(reveal);
+          await data.remember('lastView', {kind,ref:'',journal:this.lastJournal});
+          return existing;
+        }
+      }
+    }
     const surface = (item: WorkspaceLeaf) => item.view.containerEl.querySelector<HTMLElement>(
       '.mi-host-content > .mi-root > #host > .view:not(.mi-ghost)');
     const enter = recent && pageMotion(surface(recent), this.activeKind(), kind);
@@ -1241,13 +1273,19 @@ export class NativeHost {
   }
 
   private showInFolder(path:string) {
-    if (!this.app.vault.getAbstractFileByPath(path)) throw new Error('파일을 찾지 못했어요. 트리에서 다시 확인하세요.');
+    if (!this.app.vault.getAbstractFileByPath(path) && !this.data?.tree?.files.has(path)) throw new Error('파일을 찾지 못했어요. 트리에서 다시 확인하세요.');
     shell.showItemInFolder((this.app.vault.adapter as FileSystemAdapter).getFullPath(path));
   }
 
   private async openFile(path:string, external=false) {
     const {vault,workspace,viewRegistry} = this.app;
     const file = vault.getFileByPath(path);
+    const known = file || this.data?.tree?.files.has(path);
+    if (!known && (path.split('/').some(p=>!p || p.startsWith('.')) || /[\\:\x00-\x1f]/.test(path)
+      || (await vault.adapter.stat(path))?.type!=='file')) throw Error('파일을 찾지 못했어요. 위치를 확인하세요.');
+    if (!file || external || (!canLaunch(path) && !/\.(canvas|base)$/i.test(path))) {
+      return openExternalLink(fileUrl((vault.adapter as FileSystemAdapter).getFullPath(path)),shell);
+    }
     const reusable = /\.(?:html?|png|jpe?g|gif|bmp|svg|webp|avif|p[op]tx)$/i.test(path);
     const existing = (type?:string) => {
       if (!reusable) return;
@@ -1264,30 +1302,29 @@ export class NativeHost {
       await workspace.revealLeaf(leaf);
       workspace.setActiveLeaf(leaf,{focus:true});
     };
-    if (file && !external && /^MI\/첨부\/[^/\\]+$/.test(path) && file.path === path) {
+    const ext = file.extension.toLowerCase();
+    const viewable = viewRegistry?.getTypeByExtension?.(ext) || /^(pdf|png|jpe?g|gif|bmp|svg|webp|avif|mp3|wav|mp4|webm|ogg|flac|canvas|base)$/.test(ext);
+    // Obsidian opens an empty tab for a type it cannot show, such as attached HTML. Its own program opens that.
+    if (viewable && /^MI\/첨부\/[^/\\]+$/.test(path) && file.path === path) {
       const leaf = existing();
       return leaf ? reveal(leaf) : workspace.getLeaf('tab').openFile(file,{active:true});
     }
-    if (!file || (!inNoteTree(path) && !this.data?.tree?.duplicates?.has(path))) throw Error('파일을 찾을 수 없어요. 트리에서 다시 선택하세요.');
-    const ext = file.extension.toLowerCase();
-    if (!external) {
-      if (ext === 'md') return this.source(path);
-      if (isPresentation(path) && this.context.office && this.context.officeEnabled !== false) return this.context.office.open(path);
-      if (/^html?$/.test(ext)) {
-        const open = existing(htmlFileType);
-        if (open) return reveal(open);
-        const leaf = workspace.getLeaf('tab');
-        await leaf.setViewState({type:htmlFileType,state:{file:path},active:true});
-        return workspace.revealLeaf(leaf);
-      }
-      if (viewRegistry?.getTypeByExtension?.(ext) || /^(pdf|png|jpe?g|gif|bmp|svg|webp|avif|mp3|wav|mp4|webm|ogg|flac|canvas|base)$/.test(ext)) {
-        const leaf = existing();
-        return leaf ? reveal(leaf) : workspace.getLeaf('tab').openFile(file,{active:true});
-      }
+    if (/^MI\/첨부\//.test(path)) return openExternalLink(fileUrl((vault.adapter as FileSystemAdapter).getFullPath(path)),shell);
+    if (!inNoteTree(path) && !this.data?.tree?.duplicates?.has(path)) throw Error('파일을 찾을 수 없어요. 트리에서 다시 선택하세요.');
+    if (ext === 'md') return this.source(path);
+    if (isPresentation(path) && this.context.office && this.context.officeEnabled !== false) return this.context.office.open(path);
+    if (/^html?$/.test(ext)) {
+      const open = existing(htmlFileType);
+      if (open) return reveal(open);
+      const leaf = workspace.getLeaf('tab');
+      await leaf.setViewState({type:htmlFileType,state:{file:path},active:true});
+      return workspace.revealLeaf(leaf);
     }
-    if (this.app.openWithDefaultApp) return this.app.openWithDefaultApp(path);
-    const reason = await shell.openPath((vault.adapter as FileSystemAdapter).getFullPath(path));
-    if (reason) throw Error('파일을 열지 못했어요. 기본 앱과 파일 위치를 확인하세요.');
+    if (viewable) {
+      const leaf = existing();
+      return leaf ? reveal(leaf) : workspace.getLeaf('tab').openFile(file,{active:true});
+    }
+    return openExternalLink(fileUrl((vault.adapter as FileSystemAdapter).getFullPath(path)),shell);
   }
 
   async source(path: string): Promise<void> {
@@ -1785,6 +1822,7 @@ export class NativeHost {
       }
       case 'undo':
       case 'redo': {
+        if (name==='undo' && this.viewDocument().activeElement?.closest('[data-type="mi-nav"]') && undoFileDrop(ctx)) break;
         const leaf = this.historyLeaf();
         const target = leaf && this.historyTarget(leaf);
         const refuse = () => ctx.notify('작업한 파일이나 목록을 열고 다시 시도하세요.');
@@ -1979,7 +2017,7 @@ export class NativeHost {
           !root.ownerDocument.querySelector('dialog:modal,.modal-container,.prompt')) navigateHistory(this.app,event);
     }, {signal:abort.signal});
     const palette = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLElement && root.contains(event.target) && event.target.hasAttribute('data-inline-input') &&
+      if (isElement(event.target) && root.contains(event.target) && event.target.hasAttribute('data-inline-input') &&
           (event.isComposing || event.keyCode === 229 || event.target.hasAttribute('data-inline-composing')) &&
           (event.ctrlKey || event.metaKey) && ['k', ' '].includes(event.key.toLowerCase())) {
         event.preventDefault();
@@ -2014,14 +2052,14 @@ export class NativeHost {
       if (root.contains(event.target as Node) && filterEscape(event)) return false;
     });
     scope.register([], 'F2', event => {
-      if (event.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLElement)) return;
+      if (event.isComposing || event.keyCode === 229 || !isElement(event.target)) return;
       // Keep F2 in the pane scope. A second app.scope would mask every other MI binding.
       const date = event.target.closest('.mog [data-day]');
       if (date && root.contains(date) && !isEditing(event.target)) {
         date.querySelector<HTMLButtonElement>('[data-mini-edit]')?.click();
         return false;
       }
-      const cell = event.target instanceof HTMLButtonElement && event.target.matches('[data-inline-field]')
+      const cell = isTag(event.target, 'button') && event.target.matches('[data-inline-field]')
         ? event.target : kind === 'tasks' && event.target.id === 'tl2'
           ? event.target.querySelector<HTMLButtonElement>('.ir.sel [data-inline-field=title]') : null;
       if (cell && root.contains(cell)) { cell.click(); return false; }
@@ -2040,7 +2078,7 @@ export class NativeHost {
     });
     let pushed = false;
     const enter = (event: FocusEvent) => {
-      if (isJournal(kind) && event.target instanceof HTMLElement) {
+      if (isJournal(kind) && isElement(event.target)) {
         // A completed row can disappear, leaving BODY focused for the next Ctrl+Z.
         const page = event.target.closest<HTMLElement>('.mi-jr');
         if (page) page.dataset.history = event.target.closest('.jr-pane, .jr-day-tasks, .mi-month-list') || event.target.matches('[data-day-panel]') ? 'list' : 'day';

@@ -1,3 +1,4 @@
+import { isTag } from '../util/node';
 import { issueDueDays } from '../core/today';
 import { ISSUE_STATUS_LABELS } from '../core/model';
 import type { Context, Issue, Plan, Step } from '../contract';
@@ -122,8 +123,8 @@ export function bindIssueList(box: HTMLElement, ctx: Context, draw: () => void, 
     if (!issue) return;
     const button = eventTarget(event, 'button[data-a]');
     if (button?.dataset.a === 'toggle' && event.detail <= 1) {
-      if (button instanceof HTMLButtonElement) button.disabled = true;
-      void toggleIssue(ctx, issue, box.closest<HTMLElement>('.view') ?? box).then(draw, reported).finally(() => { if (button instanceof HTMLButtonElement) button.disabled = false; });
+      if (isTag(button, 'button')) button.disabled = true;
+      void toggleIssue(ctx, issue, box.closest<HTMLElement>('.view') ?? box).then(draw, reported).finally(() => { if (isTag(button, 'button')) button.disabled = false; });
     } else if (!button) {
       chooseRow(issue.id);
       ctx.select({ issue: issue.id });

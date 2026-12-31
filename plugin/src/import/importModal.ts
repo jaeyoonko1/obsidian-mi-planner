@@ -1,4 +1,5 @@
 
+import { isTag } from '../util/node';
 import type { Context, Plan, RecordFields, Write } from '../contract';
 import { nextRandomId } from '../core/ids';
 import { splitDocument } from '../data/markdown';
@@ -187,7 +188,7 @@ export function openImport(ctx: Context, planId?: string, onUndo?: ImportUndo): 
     const choices = source && importTargets(source, ctx.data.plans.values(), initial);
     const active = ui.overlay.ownerDocument.activeElement as HTMLElement | null;
     const focusKey = active?.getAttribute('data-focus');
-    const editingName = active instanceof HTMLInputElement && active.matches('[data-product],[data-new-plan]');
+    const editingName = isTag(active, 'input') && active.matches('[data-product],[data-new-plan]');
     const draft = editingName ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     const scrollTop = ui.content.scrollTop;
     ui.content.innerHTML = '<div class="drop" data-drop>' + icon('table', 'lg') + '<div><b>'
@@ -281,7 +282,7 @@ export function openImport(ctx: Context, planId?: string, onUndo?: ImportUndo): 
       const next = Array.from(ui.content.querySelectorAll<HTMLElement>('[data-focus]'))
         .find(element => element.dataset.focus === focusKey);
       next?.focus({ preventScroll: true });
-      if (draft && next instanceof HTMLInputElement && next.value === draft.value.trim()) {
+      if (draft && isTag(next, 'input') && next.value === draft.value.trim()) {
         next.value = draft.value;
         next.setSelectionRange(draft.start, draft.end);
       }

@@ -2,7 +2,7 @@ import { otherTitle, otherTitles } from '../data/vaultTitles';
 import type { Context, Note } from '../contract';
 import { matchQuality } from '../core/tocSlash';
 import { safeHref } from '../core/markdown/sanitize';
-import { presentationPath } from '../core/markdown/fileLink';
+import { canLaunch, localPath } from '../core/markdown/fileLink';
 import { serializeInline, styledChars } from '../core/markdown/inline';
 
 export interface LinkCandidate { target: string; label: string; folder?: string; presentation?: boolean }
@@ -89,8 +89,12 @@ export function completionQuery(text: string, offset: number): { start: number; 
 }
 
 export async function openExternalLink(target: string, shell: typeof import('electron').shell): Promise<void> {
-  const path = presentationPath(target);
+  const path = localPath(target);
   if (path) {
+    if (!canLaunch(path)) {
+      if (!shell.showItemInFolder) throw Error('탐색기에서 파일 위치를 확인하세요.');
+      return shell.showItemInFolder(path);
+    }
     const reason = await shell.openPath(path);
     if (reason) throw Error('파일을 열지 못했어요. 위치와 기본 앱을 확인하세요. ' + reason);
     return;
@@ -107,7 +111,13 @@ function linkedIssue(ctx:Context,target:string) {
 }
 
 export function followLink(ctx: Context, target: string): void {
+  if (localPath(target)) return ctx.action('open-link',target);
   if (otherTitle(ctx.data,target)) return ctx.source(target);
+  const exact = ctx.data.noteIdAt?.(target);
+  if (exact) return void ctx.open('note',exact);
+  if (ctx.data.tree?.files.has(target)) return ctx.openFile(target);
+  const vaultPath = !/[\\:\x00-\x1f]/.test(target) && target.split('/').every(part=>part && !part.startsWith('.'));
+  if (vaultPath && target.includes('#') && /\.[^./]+$/.test(target)) return ctx.openFile(target,true);
   const issue = linkedIssue(ctx,target);
   if (issue) {
     ctx.select({ issue: issue.id });
@@ -117,18 +127,21 @@ export function followLink(ctx: Context, target: string): void {
   } else if (/^S-[0-9A-Z]{4,}$/.test(target)) {
     ctx.select({ step: target });
     ctx.open('inspector', target);
-  } else if (safeHref(target) || (ctx.officeEnabled !== false && presentationPath(target))) {
+  } else if (safeHref(target)) {
     ctx.action('open-link', target);
   } else {
     const date = journalDate(ctx, target);
     if (date) return void ctx.open('day', date);
     const note = findNote(ctx, target);
     if (note) ctx.open('note', note.id);
+    else if (vaultPath) ctx.openFile(target,true);
     else ctx.notify('링크 대상을 찾지 못했어요. 노트 이름을 확인하세요.');
   }
 }
 
 export function previewLink(ctx: Context, target: string): { title: string; detail: string } {
+  if (ctx.data.tree?.files.has(target) && !ctx.data.noteIdAt?.(target))
+    return {title:target.split('/').pop()!,detail:canLaunch(target) ? '파일 열기' : '탐색기에서 보기'};
   const outside = otherTitle(ctx.data,target);
   if (outside) return {title:outside.title,detail:'노트 · '+outside.path};
   const issue = linkedIssue(ctx,target);
@@ -138,8 +151,8 @@ export function previewLink(ctx: Context, target: string): { title: string; deta
   if (date) return { title: date, detail: '일지 · ' + ctx.data.journals.get(date) };
   const note = findNote(ctx, target);
   if (note) return { title: note.title, detail: '노트 · ' + note.path };
-  const path = presentationPath(target);
-  if (path) return {title:path, detail:'기본 앱에서 열기'};
+  const path = localPath(target);
+  if (path) return {title:path, detail:canLaunch(path) ? '기본 앱에서 열기' : '탐색기에서 보기'};
   if (safeHref(target) || /^S-/.test(target)) return { title: target, detail: '' };
   return { title: target, detail: '링크 대상을 찾지 못했어요.' };
 }

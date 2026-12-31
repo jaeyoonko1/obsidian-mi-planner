@@ -6,13 +6,32 @@ export interface TaskTokens {
   title: string; labels?: string[]; requester?: string; due?: string; urgent?: boolean; product?: string; epic?: string;
 }
 
+// Keep each code span or link together, including whitespace in labels and destinations.
+// Use offsets into the original so no placeholder or spacing change reaches the title.
+function taskWords(text: string): string[] {
+  const grouped = text.replace(/<code\b[^>]*>[^\n]*?<\/code>|(\x60+)[^\n]*?\1|\[\[[^\]\n]*\]\]|\[[^\[\]\n]*\](?:\([^\n)]*\)|\[[^\]\n]*\])/gi,
+    span => span.replace(/\s/g, '_'));
+  return Array.from(grouped.matchAll(/\s*\S+/g), match => text.slice(match.index!, match.index! + match[0].length));
+}
+
+export function promotionNotice(dates: readonly string[]): string | undefined {
+  if (!dates.length) return;
+  const labels = [...new Set(dates)].map(due => {
+    const date = new Date(due + 'T00:00:00Z');
+    return (date.getUTCMonth()+1) + '/' + date.getUTCDate() + '(' + '일월화수목금토'[date.getUTCDay()] + ')';
+  });
+  return '납기 ' + labels.join(', ') + '로 넣었어요';
+}
+
 export function parseTaskTokens(text: string, today: string): TaskTokens {
   const result: TaskTokens = { title: '' };
-  const words = text.trim().match(/\s*\S+/g) ?? [];
+  const words = taskWords(text.trim());
   // Only one of these fits in an issue. The last one counts and the others stay in the title.
   const later = (index: number, mark: RegExp) => words.some((word, i) => i > index && mark.test(word.trimStart()));
   const parts = words.filter((word, index) => {
-    const part = word.trimStart();
+    const raw = word.trimStart();
+    const deadline = /^(오늘|내일|모레|[일월화수목금토]요일|\d{1,2}\/\d{1,2})까지$/.exec(raw);
+    const part = deadline ? '~' + deadline[1].replace(/요일$/, '') : raw;
     if ([/^@./, /^제품:./, /^에픽:./].some(mark => mark.test(part) && later(index, mark))) return true;
     if (part.startsWith('@') && part.length > 1) result.requester = part.slice(1);
     else if (part.startsWith('제품:') && part.length > 3) result.product = part.slice(3);
@@ -49,7 +68,7 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
 export function taskPreview(text:string, today:string):string {
   try {
     const t = parseTaskTokens(text,today);
-    const bad = t.title.split(/\s+/).find(part => /^~./.test(part));
+    const bad = taskWords(t.title).map(word => word.trimStart()).find(part => /^~./.test(part));
     if (bad) return bad + ' 날짜를 읽지 못했어요. ~금이나 ~12/30처럼 적어 주세요';
     const date = t.due && new Date(t.due+'T00:00:00Z');
     return [date && `${date.getUTCMonth()+1}월 ${date.getUTCDate()}일 ${'일월화수목금토'[date.getUTCDay()]}요일`,

@@ -9,6 +9,7 @@ import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { splitDocument } from '../data/markdown';
 import { miNotice } from '../ui/notice';
 import { esc } from '../util/dom';
+import { isNode, isTag } from '../util/node';
 
 export type InlineField = 'title' | 'status' | 'assignee' | 'planned' | 'due' | 'priority';
 export type InlineOptions = {
@@ -149,12 +150,12 @@ export function newIssueFill(root: HTMLElement, signal: AbortSignal) {
   };
   signal.addEventListener('abort', clear, { once: true });
   return {
-    show(row: HTMLElement, issue: string, scroll = true) {
+    show(row: HTMLElement, issue: string, scroll = true, duration = 1200) {
       clear();
       id = issue;
       row.dataset.newIssue = '';
       if (scroll) row.scrollIntoView({ block: 'center', inline: 'nearest' });
-      timer = setTimeout(clear, 1200);
+      timer = setTimeout(clear, duration);
     },
     outside(ctx: Context, issue: string) {
       const body = root.ownerDocument.createDocumentFragment();
@@ -414,7 +415,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     }
     if (restore) problem(edit,'저장하지 못한 초안이에요. 최신 값을 확인하거나 Esc로 취소하세요.',true);
     input.focus({ preventScroll: true });
-    if (input instanceof HTMLInputElement && input.type === 'text') input.select();
+    if (isTag(input, 'input') && input.type === 'text') input.select();
   }
 
   function positionEditor() {
@@ -561,14 +562,14 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
 
   function collapseOnBlur(row: HTMLElement): void {
     if (signal.aborted || row.contains(doc.activeElement) || createRows.has(row) ||
-        [...composing].some(node => node instanceof Node && row.contains(node))) return;
+        [...composing].some(node => isNode(node) && row.contains(node))) return;
     // Optional fields may be filled before the title. Only discard an empty draft on blur.
     if (![...row.querySelectorAll<Control>('[data-inline-input]')].some(input =>
       input.value.trim() || input.validity.badInput)) collapse(row);
   }
 
   function create(row: HTMLElement): void {
-    if ([...composing].some(node => node instanceof Node && row.contains(node))) return;
+    if ([...composing].some(node => isNode(node) && row.contains(node))) return;
     const title = row.querySelector<HTMLInputElement>('[data-inline-input=title]')!;
     resumeAddition(row);
     if (title.disabled) return;
@@ -733,7 +734,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       event.stopPropagation();
       return;
     }
-    if (event.key === 'F2' && target instanceof HTMLButtonElement && target.matches('[data-inline-field]')) {
+    if (event.key === 'F2' && isTag(target, 'button') && target.matches('[data-inline-field]')) {
       event.preventDefault();
       event.stopPropagation();
       clearTimeout(delayed);

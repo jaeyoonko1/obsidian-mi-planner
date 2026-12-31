@@ -3,7 +3,8 @@ import { draftNoteId } from '../data/drafts';
 import { createIssuePage } from '../actions';
 import { separateFrontmatter } from '../core/markdown/serialize';
 import { miNotice } from '../ui/notice';
-import { collapseAt, focusedRow } from './selection';
+import { collapseAt, fieldBounds, focusedRow, selectField } from './selection';
+import type { Grid } from './excel/bridge.js';
 import { readyForFirstInput } from './newNoteFocus';
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { columnText } from '../core/markdown/columnLayout';
@@ -38,11 +39,14 @@ export function flushColumnEditor(host: HTMLElement): Promise<boolean> {
 const table = '[data-excel-slot], table, [role="grid"], [data-excel-id], .mi-excel, textarea, input';
 let helpNumber = 0;
 
-export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: string): Promise<() => void> {
-  const noteId = ctx.data.noteIdAt?.(path) ?? [...ctx.data.notes.values()].find(note=>note.path===path)?.id;
+export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: string, ref?:string): Promise<() => void> {
+  const noteId = ref ?? ctx.data.noteIdAt?.(path) ?? [...ctx.data.notes.values()].find(note=>note.path===path)?.id;
   await closedSave(ctx.data, noteId ?? path);
-  if (noteId) path = ctx.data.notes.get(noteId)?.path ?? path;
-  const original = await ctx.data.read(path);
+  let original;
+  do {
+    if (noteId) path = ctx.data.notes.get(noteId)?.path ?? path;
+    original = await ctx.data.read(path);
+  } while (noteId && ctx.data.notes.has(noteId) && ctx.data.notes.get(noteId)?.path !== path);
   const actualId = original && draftNoteId(original);
   if (noteId && (ctx.data.notes.get(noteId)?.path !== path || actualId && actualId !== noteId))
     throw Error('노트가 이동했어요. 다시 여세요.');
@@ -192,7 +196,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     node.innerHTML = '<div class="col-head" role="toolbar"></div><div class="col-surface"></div>';
     const surface = node.querySelector<HTMLElement>('.col-surface')!;
     let alive = true;
-    const key = (name: string) => id && name === 'editor-fold:' + path ? name + ':column:' + (id + 1) : name;
+    const key = (name: string) => id && name === 'editor-fold:' + session.path ? name + ':column:' + (id + 1) : name;
     const listeners = new Set<(changed: string) => void>();
     const data: EditorData = {
       ...ctx.data,
@@ -213,12 +217,13 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         return true;
       },
       columnText: () => session.text,
+      columnPath: () => session.path,
       columnInput: (draft,state) => {
         if (!alive) return;
         session.input(id,draft,state);
         if (session.failed) message('');
       },
-      read: async file => file === path ? session.frame.columns.parts[session.frame.ids.indexOf(id)] ?? null : ctx.data.read(file),
+      read: async file => file === session.path || file === path ? session.frame.columns.parts[session.frame.ids.indexOf(id)] ?? null : ctx.data.read(file),
       commit: (label, writes, replay) => alive ? session.commit(id, label, writes,
         typeof replay === 'string' ? replay : undefined, typeof replay === 'object' ? replay : undefined)
         : Promise.reject(new Error('편집기를 닫았어요.')),
@@ -226,12 +231,18 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       remember: (name, value) => ctx.data.remember(key(name), value),
       subscribe: listener => {
         listeners.add(listener);
-        const stop = ctx.data.subscribe(file => { if (file !== path) listener(file); });
+        let source = session.path;
+        const stop = ctx.data.subscribe(file => {
+          if (source !== session.path) {
+            source = session.path;
+            listener('');
+          } else if (file !== source) listener(file);
+        });
         return () => { listeners.delete(listener); stop(); };
       },
       undo: () => history(true), redo: () => history(false),
     };
-    const dispose = await mountEditor(surface, { ...ctx, data }, path, ctx, toc, undefined, menu => {
+    const dispose = await mountEditor(surface, { ...ctx, data }, session.path, ctx, toc, undefined, menu => {
       menu.addSeparator();
       columnMenu(menu, node);
     });
@@ -240,7 +251,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     // Only the parent owns the mode switch, raw source and native-editor button.
     surface.querySelector('.raw')?.classList.remove('raw');
     surface.querySelector('.le-source-actions')?.remove();
-    return { id, node, surface, ribbon, refresh() { for (const listener of listeners) listener(path); },
+    return { id, node, surface, ribbon, refresh() { for (const listener of listeners) listener(session.path); },
       close() { alive = false; dispose(); node.remove(); } };
   }
 
@@ -506,11 +517,13 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
           if (await session.refresh()) { for (const cell of cells) cell.refresh(); message(''); }
           return;
         }
-        if ((actual === session.savedText && !missing()) || !await flush()) return;
+        if (actual === session.savedText && !missing()) return;
+        const editingExcel = root.querySelector<HTMLTextAreaElement>('.note-excel-field:focus');
+        if (!editingExcel && !await flush()) return;
         const here = doc.activeElement;
         const owner = cellIndex(here);
         const selected = here?.closest('td,th');
-        const excel = selected?.closest<HTMLElement>('[data-excel-id]');
+        const excel = selected?.closest<Grid>('[data-excel-id]');
         const plain = selected?.closest<HTMLElement>('[data-excel-slot]');
         const field = here instanceof win.HTMLTextAreaElement ? here : undefined;
         const address = selected && {
@@ -520,24 +533,38 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
           source: plain?.dataset.src,
           index: Array.from(plain?.querySelectorAll('td,th') ?? []).indexOf(selected),
           editing: field && (field.closest('[data-editing]') || field.matches('.note-excel-field'))
-            ? [field.selectionStart,field.selectionEnd] as const : undefined,
+            ? fieldBounds(field) : undefined,
         };
         const before = shapeKey();
-        if (!await session.refresh()) return;
+        let preview:string|undefined;
+        const prepare = editingExcel && address ? (text:string) => {
+          if (composing || doc.activeElement !== editingExcel || !excel?._prepareRefresh) return false;
+          address.editing = fieldBounds(editingExcel);
+          const result = excel._prepareRefresh(text);
+          if (result.error) {
+            message(result.error);
+            ctx.notify(result.error);
+            editingExcel.addEventListener('blur', scheduleSync, { once:true });
+            return false;
+          }
+          preview = result.value;
+          return true;
+        } : undefined;
+        if (!await session.refresh(false,undefined,prepare)) return;
         if (!raw && !selected && before === shapeKey()) {
           // Moving the cells would drop the caret of the pane that did not save.
           for (const cell of cells) cell.refresh();
           toc?.refresh();
           return;
         }
-        const restore = owner >= 0 && doc.activeElement === here;
+        const restore = owner >= 0 && (doc.activeElement === here || !!prepare && !!doc.activeElement?.contains(root));
         session.frame.focus = Math.max(0, Math.min(owner, session.frame.ids.length - 1));
         await arrange();
         if (closed()) return;
         if (raw) setMode(true);
         else if (restore && (doc.activeElement?.contains(root) || doc.activeElement === here)) {
           const node = cells[active()].node;
-          const grids = [...node.querySelectorAll<HTMLElement>('[data-excel-id]')]
+          const grids = [...root.querySelectorAll<HTMLElement>('[data-excel-id]')]
             .filter(el => el.dataset.excelId === address?.id);
           const grid = grids.length === 1 ? grids[0] : undefined;
           const matches = address?.source && [...node.querySelectorAll<HTMLElement>('[data-excel-slot]')]
@@ -550,10 +577,26 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
             if (address?.editing) {
               target.dispatchEvent(new win.KeyboardEvent('keydown',{key:'F2',bubbles:true,cancelable:true}));
               const input = doc.activeElement;
-              if (input instanceof win.HTMLTextAreaElement) input.setSelectionRange(...address.editing);
+              if (input instanceof win.HTMLTextAreaElement && (!grid || target.contains(input))) {
+                if (preview !== undefined) {
+                  input.value = preview;
+                  input.dispatchEvent(new win.Event('input',{bubbles:true}));
+                  preview = undefined;
+                }
+                selectField(input,...address.editing);
+              }
             }
           } else if (address) ctx.notify('표가 바뀌었어요. 칸을 다시 선택하세요.');
           else focus(active());
+        }
+        if (preview !== undefined) {
+          // The incoming table can be inside a folded section with no mounted cell.
+          const fragment = doc.createDocumentFragment();
+          fragment.createSpan({text:'편집하던 칸을 열 수 없어요. 입력한 글을 복사하세요.'});
+          const copy = fragment.createEl('textarea',{attr:{readonly:'','aria-label':'복구할 칸의 글'}});
+          copy.value = preview;
+          copy.onclick = event=>event.stopPropagation();
+          miNotice(fragment,0);
         }
       },true);
     }, 0);

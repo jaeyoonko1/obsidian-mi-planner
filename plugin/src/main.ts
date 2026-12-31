@@ -10,6 +10,7 @@ import { Store } from './data/store';
 import { parseYaml, stringifyYaml } from 'obsidian';
 import { createData } from './data/index';
 import { renderExcelCodeBlock } from './editor/readonlyBlocks';
+import { pasteTableSource } from './editor/paste';
 import { ribbonCommands, type RibbonId } from './core/ribbon';
 import { refreshRibbons, registerRibbon } from './editor/ribbon';
 import { NativeHost } from './host';
@@ -69,6 +70,7 @@ export default class MiPlannerPlugin extends Plugin {
     this.miPreferences = readSettings(JSON.parse(raw ?? '{}'));
     watchTheme(this);
     const { workspace } = this.app;
+    this.registerEvent(workspace.on('editor-paste', pasteTableSource));
     const documents = this.motionDocuments;
     const tooltips = new Map<Document, () => void>();
     const bind = (doc: Document) => {

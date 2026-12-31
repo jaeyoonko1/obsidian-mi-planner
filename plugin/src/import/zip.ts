@@ -45,11 +45,26 @@ type Entry = {
   size: number; packed: number; offset: number;
 };
 
-export async function readZip(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
-  if (bytes.length > archiveLimit) throw new Error('ZIP 파일이 너무 커요. 범위를 나누세요.');
-  const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const u16 = (offset: number) => d.getUint16(offset, true);
-  const u32 = (offset: number) => d.getUint32(offset, true);
+export interface WorkbookRanges {
+  length:number;
+  read(start:number,end:number):Promise<Uint8Array<ArrayBuffer>>;
+}
+
+export async function readZip(bytes: Uint8Array | WorkbookRanges): Promise<Map<string, Uint8Array>> {
+  const ranges = 'read' in bytes ? bytes : undefined;
+  if (!ranges && bytes.length > archiveLimit) throw new Error('ZIP 파일이 너무 커요. 범위를 나누세요.');
+  let base = 0, block:Uint8Array, d:DataView;
+  async function load(start:number,stop:number) {
+    if (start<0 || stop<start || stop>bytes.length || (ranges && stop-start>entryLimit)) invalid();
+    base = start;
+    block = 'read' in bytes ? await bytes.read(start,stop) : bytes.subarray(start,stop);
+    if (block.length!==stop-start) invalid();
+    d = new DataView(block.buffer,block.byteOffset,block.byteLength);
+  }
+  const u16 = (offset: number) => d.getUint16(offset-base, true);
+  const u32 = (offset: number) => d.getUint32(offset-base, true);
+  const part = (start:number,end:number)=>block.subarray(start-base,end-base);
+  await load(Math.max(0,bytes.length-65557),bytes.length);
   let end = bytes.length - 22;
   const firstEnd = Math.max(0, end - 65535);
   while (end >= firstEnd && (u32(end) !== END || end + 22 + u16(end + 20) !== bytes.length)) end--;
@@ -58,6 +73,8 @@ export async function readZip(bytes: Uint8Array): Promise<Map<string, Uint8Array
   const central = u32(end + 16);
   if (count !== u16(end + 8) || count > countLimit || central + u32(end + 12) !== end) invalid();
 
+  if (ranges && end-central>4*1024*1024) invalid();
+  await load(central,end);
   const entries: Entry[] = [];
   const names = new Set<string>();
   let p = central;
@@ -69,15 +86,17 @@ export async function readZip(bytes: Uint8Array): Promise<Map<string, Uint8Array
     const nameLength = u16(p + 28);
     const next = p + 46 + nameLength + u16(p + 30) + u16(p + 32);
     const attributes = u32(p + 38);
-    total += size;
+    if (next>end) invalid();
+    const name = decodeName(part(p+46,p+46+nameLength));
+    const include = !ranges || /^xl\/.*\.(xml|rels)$/i.test(name);
+    if (include) total += size;
     if (next > end || (flags & ~0x080e) || (method !== 0 && method !== 8)
-        || (method === 0 && size !== packed) || size > entryLimit || total > archiveLimit
+        || (method === 0 && size !== packed) || (include && (size > entryLimit || packed > entryLimit)) || total > archiveLimit
         || ((attributes >>> 16) & 0xf000) === 0xa000) invalid();
-    const name = decodeName(bytes.subarray(p + 46, p + 46 + nameLength));
     const canonical = name.replace(/\/$/, '').normalize('NFC').toLowerCase();
     if (!entryName(name) || names.has(canonical) || (name.endsWith('/') && size)) invalid();
     names.add(canonical);
-    entries.push({ name, flags, method, crc: u32(p + 16), size, packed, offset: u32(p + 42) });
+    if (include) entries.push({ name, flags, method, crc: u32(p + 16), size, packed, offset: u32(p + 42) });
     p = next;
   }
   if (p !== end) invalid();
@@ -86,19 +105,24 @@ export async function readZip(bytes: Uint8Array): Promise<Map<string, Uint8Array
   let lastEnd = 0;
   for (const entry of entries.sort((a, b) => a.offset - b.offset)) {
     const { offset, flags, method, packed, size, name, crc } = entry;
+    await load(offset,offset+30);
     if (offset < lastEnd || offset + 30 > central || u32(offset) !== LOCAL
         || u16(offset + 6) !== flags || u16(offset + 8) !== method) invalid();
     const nameEnd = offset + 30 + u16(offset + 26);
     const start = nameEnd + u16(offset + 28);
-    if (start + packed > central || decodeName(bytes.subarray(offset + 30, nameEnd)) !== name) invalid();
+    if (start+packed>central) invalid();
+    const localCrc = u32(offset+14), localPacked = u32(offset+18), localSize = u32(offset+22);
+    await load(offset+30,nameEnd);
+    if (decodeName(part(offset+30,nameEnd))!==name) invalid();
     lastEnd = start + packed;
     if (flags & 8) {
+      await load(lastEnd,Math.min(central,lastEnd+16));
       // A descriptor may precede the next local header and may have its own signature.
       if (lastEnd + 16 <= central && u32(lastEnd) === 0x08074b50) lastEnd += 4;
       if (lastEnd + 12 > central || u32(lastEnd) !== crc || u32(lastEnd + 4) !== packed || u32(lastEnd + 8) !== size) invalid();
       lastEnd += 12;
-    } else if (u32(offset + 14) !== crc || u32(offset + 18) !== packed || u32(offset + 22) !== size) invalid();
-    const payload = bytes.slice(start, start + packed);
+    } else if (localCrc !== crc || localPacked !== packed || localSize !== size) invalid();
+    const payload = 'read' in bytes ? await bytes.read(start,start+packed) : bytes.slice(start,start+packed);
     const decoded = method === 0 ? payload : await inflate(payload, size);
     if (decoded.length !== size || crc32(decoded) !== crc) throw new Error('ZIP 파일 내용이 손상됐어요. 원본을 다시 받으세요.');
     if (!name.endsWith('/')) output.set(name, decoded);

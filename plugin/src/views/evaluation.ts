@@ -102,8 +102,22 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
   let closed=false;
   const error=(e:unknown)=>ctx.notify(e instanceof Error?e.message:'평가 내용을 확인하고 다시 시도하세요.');
   function run(job:Promise<unknown>) { void job.catch(error); }
+  // Serializing a large board takes longer than a frame, so show the change first.
+  // flush() runs this at once when the frame has not come, as in a hidden window.
+  const win=doc.defaultView!;
+  let draftFrame=0;
+  let draftTimer:ReturnType<typeof setTimeout>|undefined;
+  function saveDraft() {
+    if (!draftFrame) return;
+    win.cancelAnimationFrame(draftFrame);
+    clearTimeout(draftTimer);
+    draftFrame=0;
+    pending ??= checkpoint();
+    pending.update(JSON.stringify(db));
+  }
   async function flush():Promise<void> {
     clearTimeout(timer);
+    saveDraft();
     while (writing) await writing;
     if (revision===saved) return;
     const next=JSON.stringify(db),seq=revision;
@@ -138,8 +152,7 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
   }
   function changed() {
     revision++;
-    pending ??= checkpoint();
-    pending.update(JSON.stringify(db));
+    draftFrame ||= win.requestAnimationFrame(()=>{ draftTimer=setTimeout(saveDraft); });
     status.textContent='저장 안 됨 · 평가 변경 저장 대기 중';
     clearTimeout(timer);
     timer=setTimeout(()=>run(flush()),500);
@@ -275,6 +288,7 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
   await draw();
   return ()=>{
     closed=true;
+    saveDraft();
     unsubscribe();
     controls?.close();
     draft.retire();

@@ -13,7 +13,7 @@ const viewport = { width: 1440, height: 900 };
 const clock = new Date('2026-12-15T09:10:00+09:00');
 const html = 'MI/노트/MI 공정업무/HTML 문서.md';
 const screens = [
-  'structure', 'classification', 'free', 'tasks', 'week', 'month', 'day', 'plan',
+  'structure', 'classification', 'tasks', 'week', 'month', 'day', 'plan',
   'evaluation-list', 'evaluation', 'htmlPage', 'palette', 'import', 'pack-import', 'settings',
 ] as const;
 type Screen = typeof screens[number];
@@ -175,10 +175,7 @@ for (const mode of ['dark', 'light']) test('Aurora secondary visual · ' + mode 
       await main.locator('[data-mode=class]').click();
       await expect(main.locator('.mi-structure-group').first()).toBeVisible();
       await shot('classification');
-      await main.locator('[data-mode=free]').click();
-      await expect(main.locator('.banner')).toContainText('원본');
-      await expect(main.locator('[data-issue="T-0509"]')).toBeVisible();
-      await shot('free');
+      await expect(main.locator('[data-mode]')).toHaveCount(2);
 
       await nav.locator('[data-action=packin]').click();
       await expect(page.locator('.mi-product-dialog[open] .drop')).toContainText('ZIP');

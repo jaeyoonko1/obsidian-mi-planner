@@ -1,3 +1,4 @@
+import { isElement, isNode } from '../util/node';
 import type { App, Scope } from 'obsidian';
 import { pushScope } from '../util/keyScope';
 
@@ -43,7 +44,7 @@ export function canRouteBodyKey(doc: Document, event: KeyboardEvent): boolean {
   const target = event.target;
   const active = doc.activeElement;
   return (!active || active === doc.body || !active.isConnected) &&
-    (target === doc.body || (target instanceof Node && !target.isConnected)) && !workspaceBlocked(doc);
+    (target === doc.body || (isNode(target) && !target.isConnected)) && !workspaceBlocked(doc);
 }
 
 // Native scopes can run before DOM keydown and before the editor releases composition.
@@ -95,7 +96,7 @@ export function keyAction(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
   const digit = /^digit([0-3])$/i.exec(code)?.[1] || key;
   if (ctrl && alt && !shift && /^[0-3]$/.test(digit)) return digit === '0' ? 'p' : ('h' + digit) as KeyAction;
   if (((ctrl && !alt) || (alt && !ctrl)) && !shift && digit === '1') {
-    if (alt && 'target' in event && typeof Element !== 'undefined' && event.target instanceof Element && event.target.closest('.mi-jr')) return;
+    if (alt && 'target' in event && typeof Element !== 'undefined' && isElement(event.target) && event.target.closest('.mi-jr')) return;
     return 'cycle';
   }
   if (ctrl && !alt && key === 'enter') return shift ? 'promote' : 'done';

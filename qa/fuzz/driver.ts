@@ -22,7 +22,7 @@ export const moved = [note('renamed'),dirname(folder)+'/F84-moved.md',note('inne
 const modal = '.mi-peek:visible,.mi-palette:visible,.menu:visible,dialog[open],.modal:visible,[data-day-panel]:visible';
 const nav = '.workspace-leaf-content[data-type=mi-nav]:visible ';
 const root = '.mod-root .workspace-leaf-content:visible ';
-const board = ['issues','kanban','tree','class','free'];
+const board = ['issues','kanban','tree','class'];
 const targets: Partial<Record<Screen,string>> = {
   tasks:'#tq', plan:'.mi-plan .grr[data-step] .c-ppid', issues:'tr[data-issue=T-9841] [data-issue-detail]',
   detail:'.mi-peek [data-input=title]', kanban:'[data-kb-card=T-9841] [data-kb-grip]',
@@ -30,7 +30,6 @@ const targets: Partial<Record<Screen,string>> = {
   day:'.jr-sheet:not(.mi-ghost) .jr-day.selected .le .le-t', week:'.jr-days:not(.mi-ghost) .jr-day.selected .le .le-t',
   table:'.mi-note :is(.note-table-cell,.le:not(:has(.note-table-cell)) .le-t)', excel:'.mi-note :is(td[data-excel-row],.le:not(:has(td[data-excel-row])) .le-t)', ppt:'.mi-note .le-t',
   tree:'.mi-structure .str[data-issue=T-9841] .lvi',class:'.mi-structure .str[data-issue=T-9841] .lvi',
-  free:'.mi-structure .str[data-issue=T-9841] .lvi',
 };
 
 export class Driver {
@@ -122,7 +121,7 @@ export class Driver {
         await k.insertText('T-9841');
       }
       if (s==='detail') await this.target('issues').click();
-    } else if (s==='tree'||s==='class'||s==='free') {
+    } else if (s==='tree'||s==='class') {
       await this.nav('structure');
       const mode=p.locator(root+'[data-mode='+s+']');
       // The indexing notice can cover the toolbar. Use the button's native keyboard activation.
@@ -217,7 +216,7 @@ export class Driver {
     if (['click','double','drag','menu','hover'].includes(op)) {
       // End scrolls synchronously, but the virtual rows are recycled next frame.
       // Re-enter the view when the fixture has scrolled away, even if its old DOM still exists.
-      const scrolled=['tree','class','free'].includes(s) &&
+      const scrolled=['tree','class'].includes(s) &&
         await p.locator('.mi-structure .st:visible').first().evaluate(el=>el.scrollTop>0);
       if (scrolled || !await t.isVisible()) await this.open(s);
       await this.pointer(t,op,size);

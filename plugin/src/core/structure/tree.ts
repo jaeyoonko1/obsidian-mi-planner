@@ -33,7 +33,7 @@ export function buildTree(issues: Iterable<Issue>, board?: Board): Tree {
   return { nodes, placement, children };
 }
 
-export function ancestors(tree: Tree, id: string, limit = Infinity): Issue[] {
+export function ancestors(tree: Pick<Tree, "nodes" | "placement">, id: string, limit = Infinity): Issue[] {
   const seen = new Set([id]);
   const result: Issue[] = [];
   let parent = tree.placement.get(id)?.parent;

@@ -13,6 +13,7 @@ test('palette, journal navigation and in-editor find in the same window', async 
       export { renderHelp } from './src/ui/shortcutHelp';
       export { routePaletteKey } from './src/editor/keys';
       export { trackTitles } from './src/data/vaultTitles';
+      export { renderStructure, structureJumps } from './src/views/structure';
       export { openPalette } from './src/views/palette';
       export { FindController } from './src/editor/findBar';
       export { registerFindEditor } from './src/editor/findDocuments';
@@ -72,6 +73,93 @@ test('palette, journal navigation and in-editor find in the same window', async 
     }).observe(document.body,{childList:true});
   `});
   assert.deepEqual(errors,[]);
+  await t.test('issue reveal shortcut leaves Enter, Ctrl+click, notes and commands alone', async () => {
+    await p.evaluate(`window.pick = () => {
+      const issue = {id:'T-7777',title:'합성',status:'todo',requester:'',path:'MI/이슈/T-7777.md'};
+      mi.openPalette({}, {...ctx,data:{...data,read:async path=>path===issue.path?'합성본문표식':'',issues:new Map([[issue.id,issue]])}},
+        [{id:'sample',title:'명령시험',glyph:'tree',run:()=>ctx.open('command','sample')}],'normal');
+    }`);
+    for (const [text,key,kind,id] of [
+      ['T-7777','Enter','inspector','T-7777'], ['T-7777','Control+Enter','structure','reveal:T-7777'],
+      ['합성본문표식','Enter','note','T-7777'], ['합성본문표식','Control+Enter','structure','reveal:T-7777'],
+      ['T-7777','click','inspector','T-7777'], ['N-1','Control+Enter','note','N-1'],
+      ['명령시험','Control+Enter','command','sample'],
+    ]) {
+      await p.evaluate('pick()');
+      const input = p.locator('.mi-palette input');
+      await input.fill(text);
+      const row = p.locator('.mi-palette .pi.on');
+      await row.waitFor();
+      assert.equal((await row.innerText()).includes('구조에서 보기'),id.endsWith('T-7777'));
+      if (key==='click') await row.click({modifiers:['Control']});
+      else await input.press(key);
+      assert.deepEqual(await p.evaluate('window.destination'),[kind,id]);
+    }
+  });
+  await t.test('structure reveal handles folds, scope, completed rows, groups and virtual scrolling', async () => {
+    await p.addStyleTag({content:'.mi-structure .st{height:240px;overflow:auto}.mi-structure .str,.mi-structure .sth{height:26px}.mi-structure .mi-structure-spacer{height:calc(var(--mi-count) * 26px)}.mi-structure{--mi-srh:26px}'});
+    await p.evaluate(`window.grid = (view,id='T-4',board='default',count=6) => {
+      window.removeGrid?.();
+      const pane=document.body.appendChild(document.createElement('div'));
+      pane.className='mi-root'; pane.tabIndex=-1;
+      const host=pane.appendChild(document.createElement('div'));
+      const issues=new Map();
+      for(let n=1;n<=count;n++){
+        const id='T-'+n;
+        issues.set(id,{id,title:id,parent:[2,3,4,6].includes(n)?'T-'+(n-1):'',order:n,
+          level:'issue',status:n===4?'done':'todo',priority:'normal',mark:'',step:'',due:'',requester:'',fields:{}});
+      }
+      window.notices=[]; window.saved=null; window.destination=null;
+      const boardData={...data,issues,read:async path=>path.includes('/boards/')?
+        JSON.stringify({name:'개인',scope:'personal',issueIds:['T-1'],placements:{}}):null,
+        state:(key,d)=>key==='structureBoards'?{lastBoardId:board,byBoard:{[board]:view}}:d,
+        remember:async (key,value)=>{if(key==='structureBoards')window.saved=value.byBoard[board]}};
+      const context={...ctx,data:boardData,selection:{},today:'2026-12-31',levels:()=>[],
+        select(value){this.selection=value},notify:msg=>notices.push(msg)};
+      pane.focus();
+      const off=mi.renderStructure(host,context,id?'reveal:'+id:'');
+      window.jumpTo=key=>mi.structureJumps.get(host)(key);
+      window.reopen=()=>grid(saved,'','default',count);
+      window.removeGrid=()=>{off();pane.remove()};
+    }`);
+    const selected = p.locator('.mi-structure .str.sel.cur');
+    await p.evaluate("grid({query:'없는 글',folded:{tree:['T-1','T-2','T-3','T-5']}})");
+    assert.deepEqual(await p.evaluate('notices'),['T-4을 보여 주려고 검색을 지웠어요.']);
+    assert.deepEqual(await p.evaluate('saved.folded.tree'),['T-1','T-2','T-3','T-5']);
+    assert.equal(await p.locator('.mi-structure [data-issue=T-6]').count(),0);
+    assert.equal(await selected.getAttribute('data-issue'),'T-4');
+    assert.ok(await selected.evaluate(row=>row===document.activeElement && row.hasAttribute('data-new-issue')));
+    await p.keyboard.press('ArrowDown');
+    assert.equal(await selected.getAttribute('data-issue'),'T-5');
+    await p.locator('.mi-structure [data-issue=T-5] [data-action=fold]').click();
+    assert.equal(await p.locator('.mi-structure [data-issue=T-4]').count(),1);
+    await p.evaluate('reopen()');
+    assert.equal(await p.locator('.mi-structure [data-issue=T-4]').count(),0);
+    assert.equal(await p.locator('.mi-structure [data-issue=T-6]').count(),1);
+    await p.evaluate("grid({incomplete:true,focus:'T-5'})");
+    assert.equal(await selected.getAttribute('data-issue'),'T-4');
+    assert.equal(await p.evaluate('saved.incomplete'),true);
+    assert.deepEqual(await p.evaluate('notices'),['T-4을 보여 주려고 하위 이슈 필터와 미완료 필터를 해제했어요.']);
+    await p.evaluate('reopen()');
+    assert.equal(await p.locator('.mi-structure [data-issue=T-4]').count(),0);
+    await p.evaluate("grid({mode:'class',folded:{class:['done','todo']}})");
+    assert.equal(await selected.getAttribute('data-issue'),'T-4');
+    assert.equal(await p.locator('.mi-structure .str').count(),1);
+    assert.deepEqual(await p.evaluate('saved.folded.class'),['done','todo']);
+    await p.evaluate("grid({},'T-4','personal')");
+    assert.deepEqual(await p.evaluate('destination'),['structure','board:default:T-4']);
+    await p.evaluate("grid({mode:'free'},'T-3000','default',3000)");
+    assert.equal(await p.evaluate('saved.mode'),'tree');
+    assert.equal(await selected.getAttribute('data-issue'),'T-3000');
+    assert.ok(await selected.evaluate(row=>row.getBoundingClientRect().bottom<=row.closest('.st')!.getBoundingClientRect().bottom+1));
+    assert.ok(await p.locator('.mi-structure .str').count()<40);
+    await p.evaluate("jumpTo('T-1')");
+    assert.ok(await selected.evaluate(row=>row===document.activeElement && row.getAttribute('data-issue')==='T-1'));
+    await p.keyboard.press('F2');
+    assert.equal(await p.locator('.mi-structure [data-title-input]:focus').count(),1);
+    await p.keyboard.press('Escape');
+    await p.evaluate('removeGrid()');
+  });
   await t.test('palette accepts MI fields and ignores composition and modal dialogs',async()=>{
     assert.deepEqual(await p.evaluate(() => {
       const field = document.body.appendChild(document.createElement('input'));

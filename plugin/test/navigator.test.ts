@@ -95,7 +95,8 @@ test('Explorer files share the tree zones, restrictions, dialog and keyboard foc
     const path = 'MI/노트/가.md';
     const notices:string[] = [];
     const data = { notes:new Map([['N-1',{id:'N-1',title:'가',path,order:1}]]),
-      tree:{files:new Set(['MI/노트/나.pdf']),folders:new Set()}, plans:new Map(), issues:new Map(),
+      tree:{files:new Set(['MI/노트/나.pdf']),folders:new Set(),
+        inspectDrop:async (source:object)=>({...source,size:4})}, plans:new Map(), issues:new Map(),
       journals:new Map(), read:async()=>'', state:(_:string,v:unknown)=>v, listBoardIds:async()=>[] };
     await (window as any).ui.renderNavigator(document.querySelector('#side'), {
       selection:{}, data, filePath:(file:File)=>file.name, notify:(text:string)=>notices.push(text),
@@ -103,20 +104,23 @@ test('Explorer files share the tree zones, restrictions, dialog and keyboard foc
     }, 'today');
     const [note,pdf] = document.querySelectorAll<HTMLElement>('[data-node]');
     const transfer = new DataTransfer();
-    for (const name of ['가.htm','제외.txt','제외.zip']) transfer.items.add(new File(['test'],name));
+    for (const name of ['가.htm','자료.txt','묶음.zip']) transfer.items.add(new File(['test'],name));
     function drag(row:HTMLElement,fraction:number,type='dragover') {
       const rect = row.getBoundingClientRect();
       row.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:transfer,
         clientY:rect.top+rect.height*fraction}));
       return [...row.classList].find(value=>value.startsWith('drop-'));
     }
-    return [drag(note,.1),drag(note,.5),drag(note,.9),drag(pdf,.5),drag(note,.5,'drop'),notices];
+    const zones = [drag(note,.1),drag(note,.5),drag(note,.9),drag(pdf,.5),drag(note,.5,'drop')];
+    await new Promise<void>(done=>requestAnimationFrame(()=>done()));
+    return [...zones,notices];
   });
   assert.deepEqual(zones.slice(0,5), ['drop-b','drop-in','drop-a','drop-a',undefined]);
-  assert.equal(zones[5].length,1);
-  assert.match(zones[5][0],/제외.txt.*제외.zip/);
+  assert.deepEqual(zones[5],[]);
   const dialog = page.getByRole('dialog',{name:'파일 넣기'});
   assert.match(await dialog.innerText(),/‹가› 아래에 넣어요/);
+  assert.match(await dialog.innerText(),/가\.htm \(4 B\).*자료\.txt \(4 B\).*묶음\.zip \(4 B\)/);
+  assert.deepEqual(await dialog.locator('[type=submit]').allTextContents(),['복사하기','옮기기','노트에 링크만']);
   assert.equal(await dialog.locator(':focus').innerText(),'복사하기');
   await page.keyboard.press('Escape');
   await page.waitForSelector('.mi-file-drop',{state:'detached'});
@@ -139,7 +143,8 @@ test('a quick drop on a note at the scroll edge keeps the indicated child placem
       return [id,{id,title:id,path:'MI/노트/'+id+'.md',order:i}];
     }));
     const data = {notes, plans:new Map(),issues:new Map(),journals:new Map(),state:(_:string,v:unknown)=>v,
-      read:async()=>'',listBoardIds:async()=>[],tree:{files:new Set(),folders:new Set()}};
+      read:async()=>'',listBoardIds:async()=>[],tree:{files:new Set(),folders:new Set(),
+        inspectDrop:async (source:object)=>({...source,size:4})}};
     await (window as any).ui.renderNavigator(side,{selection:{},data,filePath:(file:File)=>file.name},'today');
     const target = side.querySelectorAll<HTMLElement>('[data-node]')[3];
     const body = side.querySelector<HTMLElement>('#lbody')!;
@@ -151,9 +156,12 @@ test('a quick drop on a note at the scroll edge keeps the indicated child placem
     drag('dragover');
     const inside = target.classList.contains('drop-in');
     drag('drop');
-    return [inside,document.querySelector('dialog')?.textContent?.includes('아래에 넣어요')];
+    return inside;
   });
-  assert.deepEqual(result,[true,true]);
+  assert.equal(result,true);
+  const dialog = page.getByRole('dialog',{name:'파일 넣기'});
+  assert.match(await dialog.innerText(),/아래에 넣어요/);
+  assert.equal(await dialog.locator(':focus').innerText(),'HTML 페이지로 복사하기');
 });
 
 test('page motion snapshots only visible rows, accepts input immediately and retires interrupted pictures', async t => {

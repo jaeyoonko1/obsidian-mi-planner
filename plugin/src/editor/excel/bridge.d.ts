@@ -10,6 +10,7 @@ export interface Chart {
 }
 export interface Grid extends HTMLElement {
   _source: string;
+  _prepareRefresh?(source: string): { error?: string; value?: string };
   _selection?(): Area;
   _rememberRange?(): () => void;
   _ribbon?(command: string, value?: string): void;
@@ -29,6 +30,7 @@ interface Host {
   registerContext(node: Grid, commands: Commands): void;
 }
 export function mountNoteExcel(block: Grid, host: Host & {
+  canRefresh(): boolean;
   showPasteChip(options: Chip): void; hidePasteChip(): void;
   preview?(source?: string): void;
   current(): Table | null; update(model: Table): void;
@@ -41,11 +43,15 @@ export function mountTable(block: Grid, table: object, host: Host & {
 export function fitExcelText(root: Element): void;
 export function excelGridHtml(table: Table): string;
 export function parseNoteTable(src: string): object | null;
+export function noteTableBlockHtml(src: string): string | null;
+export function excelTableBlockHtml(block: Block): string | null;
+export function excelClipboardDocument(html: string): string;
 export function inspectExcelTableBlock(block: Block): { id: string; table: Table | null } | null;
 export function serializeExcelTable(table: Table | null, eol: string): string | null;
 interface Paste { excel?: object; rows: unknown[]; cols: number; hasFormat: boolean; truncated?: object }
 export function excelTableFromPaste(block: Paste, ids: {id: string; rowIds: string[]; columnIds: string[]}): Table | null;
 export function tableBlockToSource(block: Paste, options: {format: boolean; eol: string}): string;
+export const PASTE_LIMITS: {cells:number;rows:number;cols:number};
 export function pasteNotes(block: Paste, options: {preserveMerges: boolean}): string[];
 export function planPaste(input: {html: string; text: string; keepSingleExcelCell: boolean}): {kind:'table'; block: Paste} | {kind:'doc'} | null;
 export function readPayload(block: Block): unknown;

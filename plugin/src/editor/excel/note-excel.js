@@ -1,7 +1,7 @@
 // MI_Planner f04aa8c web/js/note-excel.js L1-639. Local host, incremental rendering, navigation.
 import { replaceField, selectField } from "../selection";
 import {
-  clearExcelRange, copyExcelRange, editDisplayedCell, encodeTable, EXCEL_RANGE_TYPE, fillExcelRange,
+  clearExcelRange, copyExcelRange, editDisplayedCell, editExcelCell, encodeTable, EXCEL_RANGE_TYPE, fillExcelRange,
   pasteCopiedExcelRange, pasteExcelRange, pasteExcelTextRange, readExcelTable, replaceExcelTable, resizeExcelAxis, sortExcelRows,
 } from "../../core/markdown/excel/excel-table-block.js";
 import { normalizeRange } from "../../core/markdown/excel/note-table-range.js";
@@ -348,7 +348,7 @@ export function mountNoteExcel(block, host) {
     if (started) block.append(guide);
   }
 
-  function edit(cell, replacement) {
+  function edit(cell, replacement, atEnd = false) {
     if (field || !block.hasAttribute("data-excel-visible")) return;
     const table = current();
     if (!table) return;
@@ -365,6 +365,7 @@ export function mountNoteExcel(block, host) {
     input.value = sourceCell?.displayText ?? "";
     const initial = input.value;
     let pending;
+    let blocked;
     function preview() {
       const edited = editDisplayedCell(table, ...position, input.value);
       const after = edited && encodeTable(edited, previous.match(/\r\n?|\n/)[0]);
@@ -378,10 +379,12 @@ export function mountNoteExcel(block, host) {
 
     function finish(commit, focus, nextKey, reverse) {
       if (field !== input) return;
+      if (commit && pending && blocked) return toast(blocked, { error: true });
       if (commit && pending && (block._source !== previous || !current())) {
         return toast("표가 바뀌었어요. 입력한 글을 복사한 뒤 칸을 다시 선택하세요.", { error: true });
       }
       field = null;
+      delete block._prepareRefresh;
       // Transfer focus directly before removing the field. A transient focus on
       // the document body would invalidate focus styles across the whole pane.
       const step = nextKey === "Enter" && (reverse ? -1 : cell.rowSpan);
@@ -415,9 +418,30 @@ export function mountNoteExcel(block, host) {
       }
     });
     field = input;
+    // Release the preview only after checking the same anchor in the incoming document.
+    block._prepareRefresh = source => {
+      const refuse = message => {
+        blocked = message;
+        return { error: message };
+      };
+      const next = readExcelTable(source, id);
+      if (!next || !editExcelCell(next, ...position, { displayText: input.value, value: null }))
+        return refuse("편집하던 칸을 찾을 수 없어요. 입력한 글을 복사하세요.");
+      const incoming = cellAt(next, position);
+      if (pending && (incoming?.displayText !== sourceCell?.displayText ||
+          JSON.stringify(incoming?.value) !== JSON.stringify(sourceCell?.value)))
+        return refuse("다른 곳에서 칸을 바꿨어요. 입력한 글을 복사하고 확인하세요.");
+      // Never drop another unsaved edit when detaching this field from its old row.
+      if (!host.canRefresh())
+        return refuse("저장하지 않은 글이 있어요. 칸의 글을 복사하고 본문을 확인하세요.");
+      const value = pending?.value;
+      finish(false, false);
+      return { value };
+    };
     cell.append(input);
     input.focus({ preventScroll: true });
-    selectField(input);
+    if (atEnd) selectField(input, input.value.length);
+    else selectField(input);
     if (replacement !== undefined) { replaceField(input,replacement); preview(); }
   }
 
@@ -556,6 +580,7 @@ export function mountNoteExcel(block, host) {
     }
     try {
       event.clipboardData.setData("text/plain", contents.text);
+      event.clipboardData.setData("text/html", contents.html);
       event.clipboardData.setData(EXCEL_RANGE_TYPE, contents.data);
     } catch {
       toast("클립보드에 쓸 수 없어요. 복사 권한을 확인하세요.", { error: true });
@@ -667,7 +692,7 @@ export function mountNoteExcel(block, host) {
       move(event.key, event.shiftKey);
     } else if (event.key === "F2") {
       event.preventDefault();
-      edit(cell);
+      edit(cell, undefined, true);
     } else if (fill || (event.key === "Delete" && !event.shiftKey)) {
       event.preventDefault();
       const table = current();

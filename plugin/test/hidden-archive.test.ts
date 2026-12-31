@@ -194,6 +194,26 @@ async function onDisk(t:test.TestContext) {
   return {put,full,run,adapter,vault,renames,moves,notices};
 }
 
+test('archive · a locked date stays for the next start without blocking the next date',async t=>{
+  const f=await onDisk(t);
+  const first=old.replace('12-31','12-30');
+  await f.put(first);
+  await f.put(old);
+  const rename=f.adapter.rename;
+  f.adapter.rename=async(from,to)=>{
+    if (from==='MI/보관/2026-12-30') throw Object.assign(Error('held'),{code:'EPERM'});
+    await rename(from,to);
+  };
+  await f.run();
+  assert.deepEqual(await readFile(f.full(first)),original);
+  assert.deepEqual(await readFile(f.full(dest)),original);
+  assert.match(f.notices[0],/다음에 다시/);
+  f.adapter.rename=rename;
+  await f.run();
+  assert.deepEqual(await readFile(f.full(hidden(first))),original);
+  assert.equal(existsSync(f.full(first)),false);
+});
+
 test('archive · one day rename reports every copy, preserves renamed history and removes the day',async t=>{
   const f=await onDisk(t);
   const a=operation+'/MI/노트/a.md.bak', b=operation+'/MI/노트/하위/b.md.bak';

@@ -2,7 +2,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { desktop, main, nav, setup, tick } from './auroraHarness';
 import { openJournal, closeTrustSettings, expect, settleJournal, test, withIsolatedVault } from './harness';
-import { issueHashes } from './wp24-boardHelpers';
+import { boardUI, issueHashes } from './wp24-boardHelpers';
 import { repo } from '../tools/vault-fixtures.mjs';
 
 const journal = (root: string, day: string) => join(root, 'MI/일지/2026/2026-12-' + day + '.md');
@@ -211,13 +211,15 @@ test('5 · 하위 추가 뒤 Esc로 원래 구조 복원', async ({}, info) => {
   });
 });
 
-test('5 · 자유 배치에서 만든 하위의 배치도 함께 취소', async ({}, info) => {
+test('5 · 개인 보드에서 만든 하위의 배치도 함께 취소', async ({}, info) => {
   await desktop(info, async (p, root) => {
     const before = await issueHashes(root);
-    const board = join(root, 'MI/.mi/boards/default.json');
+    const ui = boardUI(p);
+    await ui.structure();
+    const id = await ui.create('personal', '합성 배치');
+    await ui.importIssues(['T-0509']);
+    const board = join(root, 'MI/.mi/boards', id + '.json');
     const snapshot = () => read(board).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-    await nav(p).locator('[data-nav=structure]').click();
-    await main(p).locator('[data-mode=free]').click();
     const row = main(p).locator('[data-issue=T-0509]');
     await row.locator('.clv').click();
     const original = await snapshot();

@@ -39,8 +39,9 @@ test('promotion commits the issue and linked journal once, guarded by the unmark
   }} as unknown as Context;
   await promoteLine(ctx,path,0,original,row);
   assert.equal(undo.length,1);
-  assert.match(files.get(path)!,/^- \[ \] 합성 확인 \[\[T-\d+\]\]\r\n- 보존\r\n$/);
+  assert.match(files.get(path)!,/^- \[ \] 합성 확인 ~내일 \[\[T-\d+\]\]\r\n- 보존\r\n$/);
   const issue = [...files.keys()].find(k => k.startsWith('MI/이슈/'))!;
+  assert.match(files.get(issue)!,/title: "합성 확인"/);
   assert.match(files.get(issue)!,/due: "2026-12-16"/);
   assert.deepEqual(undo.pop(),new Map([[path,original]]));
   await assert.rejects(promoteLine(ctx,path,0,original,row),/다시 선택/);

@@ -1,4 +1,4 @@
-import { linkIcon, linkTitle, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
+import { linkIcon, linkTitle, runs, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
 import type { EditableRow } from '../core/markdown/serialize';
 import { safeHref } from '../core/markdown/sanitize';
 import type { LineKind } from '../core/markdown/lines';
@@ -13,9 +13,12 @@ export function linkAddress(chars: StyledChar[], offset: number): boolean {
   let label = found[1].replace(/[.,;:!?'"*_~]+$/,'');
   while (label.endsWith(')') && label.split(')').length > label.split('(').length) label = label.slice(0,-1).replace(/[.,;:!?'"*_~]+$/,'');
   if (!/^(?:https?:\/\/|www\.)[^/?#.]+(?:\.[^/?#.]|[:/?#]|$)/i.test(label)) return false;
+  // A particle typed straight after the address is not part of it.
+  label = label.replace(/(?<=[a-z0-9])[가-힣]+$/i,'');
   const start = offset - found[1].length;
   const selected = chars.slice(start,start + label.length);
-  if (selected.some(char => char.atom)) return false;
+  // A style that changes inside the address means that its own characters were read as marks, so they are missing here.
+  if (selected.some(char => char.atom) || runs(selected).length > 1) return false;
   const target = (/^www\./i.test(label) ? 'https://' : '') + label.replace(/[()\\]/g, c => '%' + c.charCodeAt(0).toString(16));
   if (!safeHref(target)) return false;
   const atom = { kind: 'link' as const, label, target, raw: '[' + label + '](' + target + ')' };
@@ -29,9 +32,13 @@ export function pageLinkIcon(text: string, start: number, end: number): { text: 
   const old = chars[start]?.atom;
   if (old?.kind !== 'link' || chars.slice(start,end).some(char => char.atom !== old) || chars[end]?.atom === old) throw Error('링크를 다시 선택하세요.');
   const on = old.label !== linkIcon;
-  const words = linkTitle(old.raw) || old.target;
+  // An icon keeps the words on the first line of its title and the link's own title below.
+  const saved = linkTitle(old.raw).split('\n');
+  const words = on ? old.label : saved.shift() || old.target;
+  const note = saved.join('\n');
   const label = on ? linkIcon : /[\[\]\n]/.test(words) ? old.target : words;
-  const title = on && old.label !== old.target ? ' "' + old.label.replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '"' : '';
+  const value = on ? note ? words + '\n' + note : words === old.target ? '' : words : note;
+  const title = value && ' "' + value.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/\n/g,'&#10;') + '"';
   const atom = { ...old, label, raw: '[' + label + '](' + old.target + title + ')' };
   chars.splice(start,end - start,...label.split('').map(ch => ({ ch, style: chars[start].style, atom })));
   return { text: serializeInline(chars), end: start + label.length };

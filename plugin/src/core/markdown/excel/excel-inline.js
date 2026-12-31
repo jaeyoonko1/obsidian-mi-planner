@@ -12,6 +12,10 @@ export function markdownUrl(href) {
 }
 
 export const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const sameCellBreak = '<br style="mso-data-placement:same-cell">';
+export const excelTextFormat = '"\\@"';
+export const needsTextFormat = text => /^[\s\u200b]*[=+@-]|^\s*0\d|^\s*\d{16,}\s*$/.test(text);
+export const escapeAttribute = text => esc(text).replace(/"/g, "&quot;").replace(/\r/g, "&#13;").replace(/\n/g, "&#10;");
 const WIKI_TOKEN = /\[\[[^\x00\[\]\\\r\n]+\]\]/g;
 
 // ---------------------------------------------------------------- reader --

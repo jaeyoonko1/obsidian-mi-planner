@@ -1,3 +1,4 @@
+import { canLaunch } from '../core/markdown/fileLink';
 import { bindTopLayerMotion, closeWithMotion, openWithMotion } from '../ui/motion';
 import { openNoteIconPicker } from './note';
 import type { Context } from '../contract';
@@ -170,7 +171,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
       {title:'수정',glyph:'pen',run:()=>ctx.htmlAction(html,'edit')},
       {title:'새로고침',glyph:'undo',run:()=>ctx.htmlAction(html,'reload')});
     if (file && ctx.data.canConvert?.(file)) items.push({title:'MI 노트로 바꾸기',glyph:'file',run:()=>ctx.assignNumber(file)});
-    if (file) items.push({ title: '기본 앱으로 열기', glyph: 'open', run: () => ctx.openFile(file,true) });
+    if (file && canLaunch(file)) items.push({ title: '기본 앱으로 열기', glyph: 'open', run: () => ctx.openFile(file,true) });
     // The note file when there is one, otherwise the folder. A journal day that was never written has neither.
     const onDisk = file ?? note?.path ?? (journal ? ctx.data.journals.get(journal) : ctx.data.tree?.kind(path) && path);
     if (onDisk) items.push({ title: 'Windows 탐색기에서 열기', glyph: 'folder', run: () => ctx.showInFolder(onDisk) });

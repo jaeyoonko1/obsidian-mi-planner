@@ -37,6 +37,19 @@ export function fieldList(input: FieldDefinition[] | undefined): FieldDefinition
   }));
 }
 
+// ancestors() returns root first, so a nearer occurrence wins even in an inverted tree.
+export function ancestorLevels(levels: readonly Level[], issue: Issue, parents: readonly Issue[]): Map<string, Issue> {
+  const rank = levels.find(level => level.key === issue.level)?.rank;
+  const result = new Map<string, Issue>();
+  if (rank === undefined) return result;
+  const byKey = new Map(parents.map(parent => [parent.level, parent]));
+  for (const level of levels) {
+    const parent = byKey.get(level.key);
+    if (level.rank < rank && parent) result.set(level.name, parent);
+  }
+  return result;
+}
+
 export function childLevel(levels: readonly Level[], parent?: Issue): string {
   if (!parent) return levels[levels.length - 1]?.key ?? "issue";
   const index = levels.findIndex(level => level.key === parent.level);

@@ -4,6 +4,7 @@ import { actions, afterActions, commitJournal } from '../../actions';
 import type { Context, Data, Issue, Write } from '../../contract';
 import { addDays } from '../../core/dates';
 import { appendLines, joinDocument, journalDate, journalPath, newJournal, splitDocument, taskLines } from '../../core/journal/link';
+import { promotionNotice } from '../../core/journal/promote';
 import { inlineToHtml, plainText } from '../../core/markdown/inline';
 import { physicalLines } from '../../core/markdown/blocks';
 import { physicalIndex, readDocument, rowSource, writeDocument, type DocumentModel, type EditableRow, type Row } from '../../core/markdown/serialize';
@@ -86,6 +87,7 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
     const pending = new Map<string,Extract<Write,{text:string}>>();
     const relink: Write[] = [];
     const created: string[] = [];
+    const deadlines: string[] = [];
     let restored = 0;
     const issues = path && targets.length === 1 ? ctx.data.issues : new Map(ctx.data.issues);
     let label = '';
@@ -103,6 +105,7 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
           const issue = issueFromFrontmatter(fields);
           if (!issue) throw Error('할 일 속성을 확인한 뒤 다시 선택하세요.');
           created.push(issue.mi_id);
+          if (issue.due) deadlines.push(issue.due);
           if (targets.length === 1) continue;
           issues.set(issue.mi_id,{ ...issue, ...issueMetadata(fields), id:issue.mi_id, path:write.path, fields,
             parent:issue.parent ?? '', order:issue.mi_order ?? 0, priority:issue.priority ?? 'normal',
@@ -152,7 +155,8 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
     }
     const summary = restored === targets.length ? '개 다시 연결' : restored ? '개 할 일 만들기 및 연결' : '개 할 일로 만들기';
     await ctx.data.commit(targets.length === 1 ? label : targets.length + summary,[...pending.values(),...relink],
-      restored ? {isSourceOpen} : path ? {
+      restored ? {isSourceOpen, notice:promotionNotice(deadlines)} : path ? {
+        notice:promotionNotice(deadlines),
         listAction:'할 일로 만들기', isSourceOpen: isSourceOpen && (()=>isSourceOpen(created)),
       } : undefined);
   });

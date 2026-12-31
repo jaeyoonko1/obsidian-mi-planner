@@ -18,7 +18,7 @@ import { escapePlain, plainText, serializeInline, sliceInline, styledChars, empt
 import { adoptTaskLink, lineIssue, parseLine } from '../core/markdown/lines';
 import { codeBody, replaceCode } from '../core/markdown/fence';
 import { escapeHtml } from '../core/markdown/sanitize';
-import { makeRow, readDocument, rowSource, writeDocument, type EditableRow, type RawRow } from '../core/markdown/serialize';
+import { makeRow, readDocument, rowSeparator, rowSource, writeDocument, type EditableRow, type RawRow } from '../core/markdown/serialize';
 import { excelEditor } from './excelEditor';
 import { pageEditorMenu, pageLinkDialog } from './pageEditorMenu';
 import { bindFileDrop, bindPageGestures } from './pageGestures';
@@ -37,7 +37,7 @@ import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeIm
 import { caret, editable, insertMathBlock, keyAction, removeSelection, bindEditorScope, routePaletteKey, runStructural, samePoint, visibleLength,
   type EditorSelection } from './keys';
 import { completeLink, completionQuery, followLink, linkCandidates, previewLink, type LinkCandidate } from './links';
-import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles } from './paste';
+import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles, tableClipboardSource, tableSelectionHtml } from './paste';
 import { offerPpt, registerPptTarget } from './pptDrop';
 import { conflictFeedback, editorFailure } from './conflictNotice';
 import { closedSave, closingSave, EditorSave, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
@@ -297,6 +297,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     void loadTones(ctx.data).then(refreshTasks,error => notify(error,'제품 색을 불러오지 못했어요. 일지를 다시 여세요.'));
   }
   const unsubscribe = ctx.data.subscribe(changed => {
+    const next = editorData.columnPath?.();
+    if (next && path !== next) {
+      const saved = noteCarets.get(document);
+      const point = saved?.get(path);
+      if (point) { saved!.delete(path); saved!.set(next,point); }
+      path = next;
+      if (folds.size) persistFolds();
+    }
     if (changed === path && !busy && !composing) void save.changedOutside();
     if (!date) return;
     if (!changed || changed.startsWith('MI/제품/') || changed.endsWith('.steps.tsv')) refreshTones();
@@ -309,6 +317,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   const excel = excelEditor(shell, root, {
     model: () => model, enabled, history, notify: message => ctx.notify(message),
+    canRefresh: () => !save.dirty && save.state === 'saved',
     preview: (row,src) => save.compose(src && writeDocument({...model,
       rows:model.rows.map(item => item === row ? {...row,src} : item)})),
     changed: replay => {
@@ -384,6 +393,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   function place(range: EditorSelection) {
     lastSelection = visibleRange(model.rows,shown,range);
+    // A drawn formula hides its source, and a caret inside a hidden element cannot take text.
+    if (!quiet && root.ownerDocument.activeElement === root) math.sync(lastSelection);
     if (!quiet) placeDomSelection(root,model.rows,lastSelection);
   }
 
@@ -918,7 +929,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function insertText(selection: EditorSelection, text: string, typingInput = false): void {
-    if (!allowEdit(selection) || editCode(selection,text,typingInput)) return;
+    if (!allowEdit(selection)) {
+      // The rows were folded. Drop the selection, or the next letter would replace rows the user has only just seen.
+      const focus = selection.backward ? selection.start : selection.end;
+      if (typingInput) place(caret(focus.index,focus.offset));
+      return;
+    }
+    if (editCode(selection,text,typingInput)) return;
     const mathCaret = !selection.whole && math.replace(selection, text);
     if (mathCaret) {
       const same = selection.start.index === selection.end.index && mathCaret.start.index === selection.start.index;
@@ -931,6 +948,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const chars = styledChars(row.text);
     const prior = chars[point.offset - 1];
     const next = chars[point.offset];
+    // Typing on right after an address must not leave a link that opens the shorter one. A space links it again.
+    const auto = typingInput && /^[\x21-\x7e]$/.test(text) && prior?.atom?.kind === 'link' && next?.atom !== prior.atom &&
+      prior.atom.target.replace(/^https:\/\/(?=www\.)/,'').startsWith(prior.atom.label) && /^(?:https?:\/\/|www\.)/i.test(prior.atom.label) ? prior.atom : undefined;
+    if (auto) chars.forEach(char => { if (char.atom === auto) delete char.atom; });
     const pending = typingStyle?.row === row && typingStyle.offset === point.offset && samePoint(selection.start,selection.end)
       ? typingStyle : undefined;
     const style = pending?.style ?? (prior && !prior.atom ? prior.style : next && !next.atom && point.offset === 0 ? next.style : emptyStyle);
@@ -968,8 +989,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     changed(nextSelection,sameRow,sameRow ? writeActiveRow(point.index) : undefined,selection,typingInput ? value : undefined);
   }
 
-  function insertMarkdown(selection: EditorSelection, md: string, image = false): void {
-    if (!md || !allowEdit(selection,image || /[\r\n]/.test(md) || parseLine(md).kind !== 'p' ? 'structure' : 'range')) return;
+  function insertMarkdown(selection: EditorSelection, md: string, image = false, tableSource = false): void {
+    if (!md || !allowEdit(selection,image || tableSource || /[\r\n]/.test(md) || parseLine(md).kind !== 'p' ? 'structure' : 'range')) return;
     const point = removeSelection(model, selection);
     if (!point) { ctx.notify('읽기 전용 블록을 지나지 않는 위치에 붙여넣으세요.'); return; }
     const row = model.rows[point.index] as EditableRow;
@@ -983,13 +1004,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     const fenced = /^ {0,3}(?:`{3,}|~{3,})/m.test(md);
-    const structured = image || fenced || (row.link && !point.offset) || lines.some(line => {
+    const structured = image || fenced || tableSource || (row.link && !point.offset) || lines.some(line => {
       const parsed = parseLine(line);
       return parsed.depth || parsed.kind !== 'p';
     });
     const ending = row.eol;
     if (structured) {
-      const inserted = fenced ? readDocument(md,true).rows : lines.map(line => {
+      const inserted = fenced || tableSource ? readDocument(md,true).rows : lines.map(line => {
         const parsed = parseLine(line);
         return makeRow({ ...parsed, depth: parsed.depth + row.depth }, model.eol);
       });
@@ -1722,7 +1743,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }, { ...bind, capture: false });
 
   registerPptTarget(root,{
-    path,
+    get path() { return path; },
     current:()=>root.isConnected && enabled() && !composing && !composingRelease && !selectedImage ?
       writeDocument(model) : undefined,
     insert(selection,md) {
@@ -1773,7 +1794,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (mathCaret) { changed(mathCaret); return; }
     }
     const own = event.clipboardData.getData('application/x-mi-lines');
-    if (!/^ {0,3}(?:\x60{3,}|~{3,})/m.test(own) && excel.paste(event.clipboardData, selection.start.index, formatEnabled)) return;
+    const tableSource = !!tableClipboardSource(event.clipboardData);
+    if (!tableSource && !/^ {0,3}(?:\x60{3,}|~{3,})/m.test(own) && excel.paste(event.clipboardData, selection.start.index, formatEnabled)) return;
     const image = clipboardImage(event.clipboardData);
     const anchor = model.rows[selection.start.index];
     if (image && editable(anchor)) {
@@ -1786,7 +1808,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         insertMarkdown(current,md,true);
       }).catch(error => notify(error, '이미지를 붙여넣지 못했어요. 다시 시도하세요.'));
     } else {
-      insertMarkdown(selection, clipboardMarkdown(document, event.clipboardData, formatEnabled));
+      insertMarkdown(selection, clipboardMarkdown(document, event.clipboardData, formatEnabled), false, tableSource);
     }
   }, bind);
   async function pasteEmbed(selection: EditorSelection | null, embed: string) {
@@ -1824,7 +1846,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     const code = !range.whole && range.start.index === range.end.index && codeBody(model.rows[range.start.index]);
-    const lines = code ? [code.text.slice(range.start.offset,range.end.offset)] : model.rows.slice(range.start.index, range.end.index + 1).map((row, index, rows) => {
+    const selected = model.rows.slice(range.start.index, range.end.index + 1);
+    const lines = code ? [code.text.slice(range.start.offset,range.end.offset)] : selected.map((row, index, rows) => {
       if (!range.whole && row.type === 'raw') {
         const block = codeBody(row);
         if (block && !index && range.start.offset) return block.text.slice(range.start.offset);
@@ -1835,8 +1858,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const to = index === rows.length - 1 ? range.end.offset : visibleLength(row);
       return from === 0 && to === visibleLength(row) ? rowSource(row) : sliceInline(row.text, from, to);
     });
-    event.clipboardData.setData('text/plain', lines.join('\n'));
-    event.clipboardData.setData('application/x-mi-lines', lines.join('\n'));
+    const html = !code && tableSelectionHtml(selected, lines);
+    const source = html ? lines.map((line, i) => line + rowSeparator(selected[i], selected[i+1], '\n')).join('\n') : lines.join('\n');
+    event.clipboardData.setData('text/plain', source);
+    event.clipboardData.setData('application/x-mi-lines', source);
+    if (html) event.clipboardData.setData('text/html', html);
     event.preventDefault();
     event.stopPropagation();
     if (event.type === 'cut') deletion('delete', range);

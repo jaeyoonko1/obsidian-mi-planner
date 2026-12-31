@@ -438,7 +438,11 @@ export function mountTable(block, table, host) {
 
   async function copyFromButton() {
     try {
-      await navigator.clipboard.writeText(rangeToTsv(table, rect()));
+      const rc = rect();
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([rangeToTsv(table, rc)], { type: "text/plain" }),
+        "text/html": new Blob([rangeToHtml(table, rc)], { type: "text/html" }),
+      })]);
       status.textContent = "선택 영역을 복사했습니다.";
     } catch {
       fieldAt(end)?.focus();

@@ -146,7 +146,7 @@ async function verifyDesktop(page: Page, theme: string) {
   await expect(page.locator('.mi-peek .itop .mono')).toHaveText('T-0041');
   await page.keyboard.press('Escape');
   await expect(detail).toHaveText('T-0041');
-  await expect(inspector.locator('[data-action=issue]')).toHaveText(['관찰 기록 정비', '반복 관찰', '겨울 표본 비교']);
+  await expect(inspector.locator('[data-action=issue]:not(.mi-ancestor *)')).toHaveText(['관찰 기록 정비', '반복 관찰', '겨울 표본 비교']);
   await expect(inspector.locator('[data-input=title]')).toHaveValue('분포 다시 확인');
   await expect(selected('mark')).toHaveAttribute('data-value', 'urgent');
   await expect(selected('priority')).toHaveAttribute('data-value', 'high');
