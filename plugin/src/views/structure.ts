@@ -1150,8 +1150,12 @@ export const renderStructure: Render = (host, ctx, ref) => {
     scroller.focus();
   }, options);
   body.addEventListener("dblclick", event => {
-    const id = (event.target as HTMLElement).closest<HTMLElement>("[data-issue]")?.dataset.issue;
-    if (id && !(event.target as HTMLElement).closest("input,[data-inline-editor],[data-inline-field]:not([data-inline-field=title]),[data-action=step],[data-action=fold]")) ctx.select({ issue: id });
+    const target = event.target as HTMLElement;
+    const id = target.closest<HTMLElement>("[data-issue]")?.dataset.issue;
+    if (!id || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+        target.closest("button,input,[data-inline-editor]")) return;
+    ctx.select({ issue: id });
+    ctx.open("inspector", id);
   }, options);
   host.addEventListener("mi-inline-idle", () => {
     if (inline.busy() || body.querySelector("[data-inline-held]")) return;

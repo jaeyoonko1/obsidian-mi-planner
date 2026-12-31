@@ -196,3 +196,21 @@ test('WP55 구조 · 보드 안의 이동 경계, 정렬과 여러 건 제외 �
     await expect.poll(async () => (await readBoard(vault, board)).issueIds).toEqual([child, other]);
   });
 });
+
+test('구조 · 줄의 빈칸을 더블클릭하면 상세가 열리고 단추와 편집 칸은 그대로다', async ({}, info) => {
+  await isolatedBoards(info, async page => {
+    const ui = await structure(page);
+    const detail = page.locator('.mi-peek:visible');
+    for (const mode of ['tree', 'class', 'free']) {
+      await page.locator('[data-mode=' + mode + ']:visible').click();
+      const row = ui.row('T-0509');
+      await row.locator('.cpath').dblclick();
+      await expect(detail.locator('.itop .mono')).toHaveText('T-0509');
+      await page.screenshot({ path: info.outputPath('detail-' + mode + '.png') });
+      await page.keyboard.press('Escape');
+      await expect(detail).toHaveCount(0);
+    }
+    await ui.row('T-0509').locator('[data-inline-field=priority]').dblclick();
+    await expect(detail).toHaveCount(0);
+  });
+});

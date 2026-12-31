@@ -73,6 +73,12 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
     event.stopPropagation();
     if (event.isComposing || event.keyCode === 229 || !['Escape','Enter'].includes(event.key)) return;
     event.preventDefault();
+    const title = input.value.trim();
+    if (event.key === 'Enter' && !system && title && title !== initial) {
+      // Keep the typed name open so one wrong character does not cost the whole name.
+      try { pageName(title); }
+      catch (error) { pageError(ctx, error); return; }
+    }
     finish(event.key === 'Enter');
   });
   input.addEventListener('blur', () => finish(true));

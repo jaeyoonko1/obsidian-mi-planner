@@ -1,9 +1,9 @@
 import { objectParticle } from '../core/korean';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { App } from 'obsidian';
+import type { App, TAbstractFile } from 'obsidian';
 import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from '../contract';
 import { draftPath } from './drafts';
 import { backupPath, BackupWindow } from './backup';
@@ -490,6 +490,32 @@ export class Store {
     }
   }
 
+  /** Windows refuses to rename a folder while any program holds a file inside it. */
+  async renameEntry(entry: TAbstractFile, to: string): Promise<void> {
+    const {path} = entry;
+    const locked = (error: unknown) => ['EPERM','EBUSY','EACCES'].includes((error as NodeJS.ErrnoException)?.code ?? '');
+    // A virus scan or a sync client lets go within a moment. PowerPoint does not.
+    for (const wait of [100, 300, 600, 1000, 2000, 0]) {
+      try { return await this.app.fileManager.renameFile(entry, to); }
+      catch (error) {
+        if (!locked(error) || !this.app.vault.getAbstractFileByPath(path)) throw error;
+        if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+      }
+    }
+    const {vault} = this.app;
+    const adapter = vault.adapter as typeof vault.adapter & { getFullPath(path: string): string };
+    const files = vault.getFiles().filter(file => file.path === path || file.path.startsWith(path + '/'));
+    let holder = '';
+    for (const file of files.slice(0, 500)) {
+      const full = adapter.getFullPath(file.path);
+      // Renaming a file to its own name changes nothing and fails only when another program holds it.
+      try { await rename(full, full); }
+      catch (error) { if (locked(error)) { holder = file.name; break; } }
+    }
+    throw new Error(holder ? '다른 프로그램이 ' + holder + objectParticle(holder) + ' 열고 있어 이름이나 위치를 바꾸지 못했어요. 그 파일을 닫고 다시 시도하세요.' :
+      '다른 프로그램이 이 폴더를 쓰고 있어 이름이나 위치를 바꾸지 못했어요. 폴더를 연 프로그램을 닫고 다시 시도하세요.');
+  }
+
   private relocating = false;
   get moving(): boolean { return this.relocating; }
   canReplayTree(redo:boolean):boolean {
@@ -513,7 +539,7 @@ export class Store {
       const file = vault.getAbstractFileByPath(src);
       if (!file || vault.getAbstractFileByPath(dst)) throw new Error('이동할 파일 또는 같은 이름의 항목을 확인하세요. (' + dst + ')');
       const created = create && !reverse ? await vault.createFolder(create) : undefined;
-      try { await this.app.fileManager.renameFile(file, dst); }
+      try { await this.renameEntry(file, dst); }
       catch (error) {
         if (created && !created.children.length) await this.app.fileManager.trashFile(created);
         throw error;
@@ -523,7 +549,7 @@ export class Store {
         if (folder && !folder.children.length) {
           try { await this.app.fileManager.trashFile(folder); }
           catch (error) {
-            await this.app.fileManager.renameFile(file, src);
+            await this.renameEntry(file, src);
             throw error;
           }
         }

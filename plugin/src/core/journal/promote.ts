@@ -25,9 +25,12 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
     else {
       const match = /^~(\d{1,2})\/(\d{1,2})$/.exec(part);
       if (!match) return true;
-      const date = `${today.slice(0, 4)}-${match[1].padStart(2, '0')}-${match[2].padStart(2, '0')}`;
-      if (!isDateKey(date)) throw new Error('납기 날짜가 올바르지 않아요. 월과 일을 확인하세요.');
-      result.due = date;
+      // Without a year the nearest date is meant: 1/6 written in late December is next year.
+      const year = Number(today.slice(0, 4));
+      const dates = [year, year + 1, year - 1].map(y => `${y}-${match[1].padStart(2, '0')}-${match[2].padStart(2, '0')}`).filter(isDateKey);
+      if (!dates.length) throw new Error('납기 날짜가 올바르지 않아요. 월과 일을 확인하세요.');
+      const distance = (date: string) => Math.abs(Date.parse(date) - Date.parse(today));
+      result.due = dates.reduce((best, date) => distance(date) < distance(best) ? date : best);
     }
     return false;
   });

@@ -905,7 +905,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       if (!entry || app.vault.getAbstractFileByPath(to)) throw new Error('이동할 파일과 대상 경로를 확인하세요.');
       await store.flushPresentations?.(path);
       await store.ensureParent(to);
-      await app.fileManager.renameFile(entry, to);
+      await store.renameEntry(entry, to);
     }),
     subscribe(listener) {
       listeners.add(listener);

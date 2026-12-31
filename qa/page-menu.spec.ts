@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
@@ -88,6 +89,24 @@ test('page menu · tree commands, protected roots, rename and trash undo', async
     await p.getByLabel('페이지 이름').fill('바뀐 이름');
     await p.keyboard.press('Enter');
     await expect(row(p,'메뉴/바뀐 이름')).toBeVisible();
+    // A name with a forbidden character says which one and stays open, in the tree and in the title.
+    await right(p,'메뉴/다.md');
+    await command(p,'이름 변경').click();
+    await p.getByLabel('페이지 이름').fill('[공유] 다');
+    await p.keyboard.press('Enter');
+    await expect(p.locator('.notice').filter({hasText:'이름에 [ ] 글자는 쓸 수 없어요'})).toBeVisible();
+    await expect(p.getByLabel('페이지 이름')).toHaveValue('[공유] 다');
+    await p.getByLabel('페이지 이름').fill('공유 다');
+    await p.keyboard.press('Enter');
+    await row(p,'메뉴/공유 다.md').click();
+    const title = note(p).locator('[data-note-title]');
+    await title.fill('12:30 다');
+    await title.press('Enter');
+    await expect(p.locator('.notice').filter({hasText:'이름에 : 글자는 쓸 수 없어요'})).toBeVisible();
+    await expect(title).toHaveValue('12:30 다');
+    await title.fill('다');
+    await title.press('Enter');
+    await expect(row(p,'메뉴/다.md')).toBeVisible();
     await expect.poll(() => p.evaluate(() => !!window.app!.vault.getFileByPath('MI/노트/메뉴/바뀐 이름/바뀐 이름.md'))).toBe(true);
     expect(await readFile(join(vault,root,'메뉴/바뀐 이름/바뀐 이름.md'),'utf8')).toContain('나 본문');
     await right(p,'메뉴/가.md');
@@ -287,5 +306,43 @@ test('page editor · heading folds, double click and local image drop', async ({
     const saved = () => readFile(join(vault,root,'메뉴/다.md'),'utf8');
     await expect.poll(saved).toContain('![[MI/첨부/그림.png]]');
     expect(await saved()).toContain('첫 줄');
+  });
+});
+
+test('page rename · a file held by another program delays or names the folder rename', async ({},info) => {
+  await desktop(info,'light',async (p,vault) => {
+    const dir = join(vault,root,'l1 관리');
+    await mkdir(dir,{recursive:true});
+    await writeFile(join(dir,'l1 관리.md'),'---\nmi_type: note\nmi_id: N-9500\n---\n본문\n');
+    await writeFile(join(dir,'hbm-c.md'),'---\nmi_type: note\nmi_id: N-9501\n---\n하위\n');
+    await expect(row(p,'l1 관리')).toBeVisible();
+    // Like PowerPoint: the file stays readable, but its folder cannot be renamed.
+    const hold = async (seconds:number) => {
+      const held = spawn('powershell',['-NoProfile','-Command',
+        '$f=[IO.File]::Open($env:HELD,"Open","Read","Read");[Console]::Out.WriteLine("held");Start-Sleep ' + seconds + ';$f.Close()'],
+        {env:{...process.env,HELD:join(dir,'hbm-c.md')}});
+      await new Promise(resolve => held.stdout.once('data',resolve));
+      return held;
+    };
+    const rename = async () => {
+      await right(p,'l1 관리');
+      await command(p,'이름 변경').click();
+      await p.getByLabel('페이지 이름').fill('l1 관리 이슈 이력');
+      await p.keyboard.press('Enter');
+    };
+    const held = await hold(60);
+    try {
+      await rename();
+      await expect(p.locator('.notice').filter({hasText:'다른 프로그램이 hbm-c.md를 열고 있어'})).toBeVisible({timeout:10000});
+      await p.screenshot({path:info.outputPath('rename-locked.png')});
+      await expect(row(p,'l1 관리')).toBeVisible();
+    } finally { held.kill(); }
+    const brief = await hold(2);
+    try {
+      await rename();
+      await expect(row(p,'l1 관리 이슈 이력')).toBeVisible({timeout:10000});
+    } finally { brief.kill(); }
+    expect(await readFile(join(vault,root,'l1 관리 이슈 이력/l1 관리 이슈 이력.md'),'utf8')).toContain('본문');
+    expect(await readFile(join(vault,root,'l1 관리 이슈 이력/hbm-c.md'),'utf8')).toContain('하위');
   });
 });

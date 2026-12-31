@@ -46,6 +46,7 @@ test('page menu uses ordered siblings, folder bodies and protected descendants',
 
 test('page sheet validates Windows names and never lets the preview escape the notes folder', () => {
   for (const bad of ['..','NUL.txt','LPT1','.숨김','폴더/파일','마침.','a:b','a#b']) assert.throws(() => pageName(bad));
+  assert.throws(() => pageName('[공유] 회의: 1차'), /\[ \] : 글자/);
   for (const bad of ['','../보관','/','x//y','a/..','a/COM2','A:\\a']) assert.throws(() => pageFolder(bad));
   assert.equal(pageFolder('의견/결과'), root + '의견/결과');
   assert.equal(pageFolder(root + '의견/결과'), root + '의견/결과');

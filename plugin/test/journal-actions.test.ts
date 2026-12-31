@@ -102,6 +102,9 @@ test('tokens use valid Seoul calendar keys and preserve literal title words', ()
   assert.equal(parseTaskTokens('합성 ~모레', '2026-12-31').due, '2027-01-02');
   assert.equal(parseTaskTokens('메일 uid@example.invalid !중요', today).title, '메일 uid@example.invalid !중요');
   assert.throws(() => parseTaskTokens('합성 ~2/30', today), /날짜/);
+  for (const [day, text, due] of [['2026-12-31','~1/6','2027-01-06'], ['2026-12-31','~12/29','2026-12-29'],
+    ['2027-01-04','~12/30','2026-12-30'], ['2026-07-15','~3/2','2026-03-02'], ['2027-12-20','~2/29','2028-02-29']])
+    assert.equal(parseTaskTokens('합성 ' + text, day).due, due);
 });
 
 test('promotion uses physical body indices, links an ancestor, and serializes repeated requests', async () => {

@@ -80,6 +80,8 @@ export const renderNote: Render = async (host, ctx, ref) => {
     button.addEventListener('click', () => openNoteIconPicker(ctx, note.id, button), { signal: abort.signal });
   }
   input.readOnly = systemRoot(nodePath(path));
+  if (input.readOnly) input.addEventListener('click', () =>
+    ctx.notify('고정 페이지라 여기서는 이름을 바꿀 수 없어요. 왼쪽 트리에서 우클릭해 표시 이름을 바꾸세요.'), { signal: abort.signal });
   shell.querySelector('[data-expand-issue]')?.addEventListener('click', () => showIssuePage(ctx, issue, false, host.ownerDocument), { signal: abort.signal });
   input.disabled = true;
   let cleanup = () => {};
@@ -93,7 +95,15 @@ export const renderNote: Render = async (host, ctx, ref) => {
   }
   input.addEventListener('keydown', event => {
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === 'Enter') input.blur();
+    if (event.key === 'Enter') {
+      // Keep the typed name open so one wrong character does not cost the whole name.
+      const title = input.value.trim();
+      if (note && title && title !== savedTitle) {
+        try { pageName(title); }
+        catch (error) { event.preventDefault(); ctx.notify((error as Error).message); return; }
+      }
+      input.blur();
+    }
     if (event.key === 'Escape') { input.value = savedTitle; input.blur(); }
   }, { signal: abort.signal });
   let savedTitle = record.title;

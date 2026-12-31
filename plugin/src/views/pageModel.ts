@@ -23,9 +23,12 @@ export function pageFamily(nodes: Map<string, TreeNode>, path: string) {
 
 export function pageName(value: string) {
   const title = value.trim();
-  if (!title || /[<>:"/\\|?*#^[\]\x00-\x1f]|^\.|[. ]$/.test(title) ||
-    /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(title)) {
-    throw Error('파일 이름으로 쓸 수 있는 제목을 입력하세요.');
+  if (!title) throw Error('이름을 입력하세요.');
+  const bad = [...new Set(title.match(/[<>:"/\\|?*#^[\]]/g))];
+  if (bad.length) throw Error('이름에 ' + bad.join(' ') + ' 글자는 쓸 수 없어요. 빼고 다시 입력하세요.');
+  if (/^\.|\.$/.test(title)) throw Error('이름은 마침표로 시작하거나 끝날 수 없어요. 마침표를 빼고 다시 입력하세요.');
+  if (/[\x00-\x1f]/.test(title) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(title)) {
+    throw Error('Windows에서 쓸 수 없는 이름이에요. 다른 이름을 입력하세요.');
   }
   return title;
 }
