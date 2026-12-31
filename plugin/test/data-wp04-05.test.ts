@@ -14,6 +14,9 @@ import { PLAN_COLUMNS } from '../src/core/plan/table';
 import { sha256 } from '../src/core/hash';
 import { fileDrop } from '../src/data/treeDrop';
 import { Store } from '../src/data/store';
+import { ColumnSession } from '../src/editor/columnSession';
+import { packWrites } from '../src/pack/pack';
+import { archiveRoot } from '../src/data/backup';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -56,6 +59,7 @@ function fixture(initial: Record<string, string> = {}, parser = yaml) {
     vaultEvents.emit('modify', abstract(path));
   };
   const adapter = {
+    stat: async (path:string) => files.has(path) ? {type:'file',mtime:1,size:Buffer.byteLength(read(path))} : null,
     list: async (dir:string) => ({
       files:[...files.keys()].filter(p => p.slice(0,p.lastIndexOf('/'))===dir),
       folders:[...folders].filter(p => p.slice(0,p.lastIndexOf('/'))===dir),
@@ -83,7 +87,7 @@ function fixture(initial: Record<string, string> = {}, parser = yaml) {
       getFileByPath: visibleFile,
       getFolderByPath: visibleFolder,
       getAbstractFileByPath: (path: string) => visibleFile(path) ?? visibleFolder(path),
-      getFiles: () => [...files.keys()].filter(path => !hide(path)).map(abstract),
+      getFiles: () => [...files.keys()].filter(path => !hide(path)).map(path=>({path,stat:{size:Buffer.byteLength(read(path)),mtime:1}})),
       getAllFolders: () => [...folders].filter(path => !hide(path)).map(visibleFolder),
       trash: async ({path}: {path:string}, system:boolean) => {
         assert.equal(system,false);
@@ -260,7 +264,9 @@ test('second brain · root previews are exact, stale previews fail, user content
     assert.equal(original.includes('\r\n'),!!initial[a]?.includes('\r\n'));
     f.files.set(a,original+'추가한 글');
     await agents.apply(await agents.preview(),'disconnect');
-    assert.equal(f.files.get(a),(initial[a]??'')+'추가한 글');
+    // Text typed below the block stays on its own line.
+    const own=initial[a] ?? '';
+    assert.equal(f.files.get(a),own+(own.endsWith('끝') ? '\r\n' : '')+'추가한 글');
     f.files.set(a,original);
     await agents.apply(await agents.preview(),'connect');
     const block=original.match(/<!-- mi:agents -->[\s\S]*?<!-- \/mi:agents -->/)![0];
@@ -380,6 +386,130 @@ test('Hidden adapter-only state persists, merges external keys and supports boar
   assert.equal((await setup.setup()).state('old', false), true);
 });
 
+test('safe edit · a stale title edit never renames a replacement at the old path',async t=>{
+  const next='MI/노트/이동.md';
+  const original=document({mi_type:'note',mi_id:'N-0001'},'옮긴 노트');
+  const replacement=document({mi_type:'note',mi_id:'N-0002'},'다른 글');
+  const fx=fixture({[notePath]:replacement,[next]:original});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  await assert.rejects(renameEntry(ctx,notePath,'입력한 제목','N-0001'),/이동|바뀌/);
+  assert.equal(fx.files.get(notePath),replacement);
+  assert.equal(fx.files.get(next),original);
+});
+
+test('safe edit · pack update, undo and redo retain a single BOM',async t=>{
+  const path='MI/제품/합성/표.steps.tsv';
+  const fx=fixture({[path]:'\ufeff이전\r\n'});
+  t.after(fx.close);
+  const store=new Store(fx.app,()=>{},yaml);
+  const writes=packWrites({entries:[{path,name:'표.steps.tsv',previous:'이전\r\n',text:'\ufeff다음\r\n',status:'changed'}],
+    logWrite:{path:'MI/.mi/packs.json',expected:null,text:'{}'},priorVersion:1});
+  await store.commit('제품 팩 가져오기',writes);
+  assert.equal(fx.files.get(path),'\ufeff다음\r\n');
+  await store.undo(path);
+  assert.equal(fx.files.get(path),'\ufeff이전\r\n');
+  await store.redo(path);
+  assert.equal(fx.files.get(path),'\ufeff다음\r\n');
+});
+
+test('safe edit · state writers and icon history retain outside CRLF and final newline',async t=>{
+  const path='MI/.mi/state.json';
+  const fx=fixture({[path]:'{\r\n  "other": 1\r\n}\r\n',[notePath]:document({mi_type:'note',mi_id:'N-0001'})});
+  t.after(fx.close);
+  const data=await fx.setup();
+  function check() {
+    assert.match(fx.files.get(path)!,/\r\n$/);
+    assert.doesNotMatch(fx.files.get(path)!,/(?<!\r)\n/);
+  }
+  await data.remember('sample',true);
+  check();
+  await setBranchColor(data,'N-0001',{shape:'file',color:'blue'},null);
+  check();
+  await data.undo(path);
+  check();
+  await data.redo(path);
+  check();
+  await new Store(fx.app,()=>{},yaml).saveInternal(path,{other:2});
+  check();
+});
+
+test('safe edit · one undo after reopening restores original bytes and redo restores the edit',async t=>{
+  const before='\ufeff'+document({mi_type:'note',mi_id:'N-0001'},'앞\r\n끝');
+  const fx=fixture({[notePath]:before});
+  t.after(fx.close);
+  const data=await fx.setup();
+  const open=async()=>new ColumnSession(data,notePath,(await data.read(notePath))!,()=>{});
+  const first=await open();
+  await first.commit(0,'노트 편집',[{path:notePath,expected:first.frame.columns.parts[0],text:'앞\r\n끝 수정'}]);
+  first.close();
+  const second=await open();
+  assert.ok(await second.replay(true));
+  assert.equal(fx.files.get(notePath),before);
+  assert.equal(second.text,before.slice(1));
+  assert.ok(await second.replay(false));
+  assert.equal(fx.files.get(notePath),before+' 수정');
+});
+
+test('safe edit · reopened editor cannot undo creation, another note or an outside edit',async t=>{
+  const fx=fixture();
+  t.after(fx.close);
+  const data=await fx.setup();
+  const before=document({mi_type:'note',mi_id:'N-0001'},'본문');
+  await data.commit('새 노트',[{path:notePath,expected:null,text:before}]);
+  const session=new ColumnSession(data,notePath,before,()=>{});
+  assert.equal(await session.replay(true),false);
+  assert.equal(fx.files.get(notePath),before);
+  await data.commit('노트 편집',[{path:notePath,expected:before,text:before+' 바꿈'}]);
+  const other='MI/노트/다른.md';
+  await data.commit('새 노트',[{path:other,expected:null,text:'다른 글'}]);
+  fx.files.set(notePath,before+' 외부');
+  const reopened=new ColumnSession(data,notePath,fx.files.get(notePath)!,()=>{});
+  assert.equal(await reopened.replay(true),false);
+  assert.equal(fx.files.get(notePath),before+' 외부');
+  assert.equal(fx.files.get(other),'다른 글');
+});
+
+test('safe edit · interrupted save to a deleted note offers its exact text without recreating the file',async t=>{
+  const text='---\nmi_id: N-0001\n---\n끝\r\n';
+  const fx=fixture({'MI/.mi/recovery.json':JSON.stringify({one:{saving:true,before:['이전'],writes:[{path:notePath,text}]}})});
+  t.after(fx.close);
+  let open:(()=>Promise<void>)|undefined;
+  const store=new Store(fx.app,()=>{},yaml,(_,action)=>{open=action?.run;});
+  const shown:string[]=[];
+  await store.recoverInterrupted((path,value)=>shown.push(path,value));
+  assert.ok(open);
+  fx.files.set(notePath,'새 글');
+  await open();
+  assert.deepEqual(shown,[notePath,text]);
+  assert.equal(fx.files.get(notePath),'새 글');
+});
+
+test('safe edit · two workspaces keep separate conflict drafts after a sync lock and edits with identical timestamps',async t=>{
+  const before=document({mi_type:'note',mi_id:'N-0001'},'원본');
+  const fx=fixture({[notePath]:before});
+  t.after(fx.close);
+  const one=await fx.setup(), two=await fx.setup();
+  const first=new ColumnSession(one,notePath,before,()=>{});
+  const second=new ColumnSession(two,notePath,before,()=>{});
+  fx.intercept(path=>{if(path===notePath) throw Object.assign(Error('locked'),{code:'EBUSY'});});
+  const edit=(session:ColumnSession,text:string)=>session.commit(0,'노트 편집',[{path:notePath,expected:'원본',text}]);
+  await assert.rejects(edit(first,'첫 창'),/locked/);
+  assert.equal(fx.files.get(notePath),before);
+  fx.intercept(()=>{});
+  fx.files.set(notePath,before+'1');
+  fx.files.set(notePath,before+'2');
+  await assert.rejects(edit(second,'둘째 창'),Conflict);
+  await assert.rejects(edit(first,'첫 창'),Conflict);
+  first.close();
+  second.close();
+  await Promise.all([one.drafts!.flush(),two.drafts!.flush()]);
+  const records=Object.values(JSON.parse(fx.files.get('MI/.mi/drafts.json')!)) as {text:string}[];
+  assert.deepEqual(records.map(row=>row.text).sort(),['첫 창','둘째 창'].map(s=>before.replace('원본',s)).sort());
+  assert.equal(fx.files.get(notePath),before+'2');
+});
+
 test('Saving and undoing a file with a BOM keeps the BOM', async t => {
   const original = '\ufeff첫 줄\r\n';
   const setup = fixture({ [journalPath]: original });
@@ -405,7 +535,7 @@ test('Grouped writes roll back and retain the draft when an external write wins 
   assert.equal(setup.files.get(journalPath), '외부 수정');
   const recovery = setup.files.get('MI/.mi/recovery.json')!;
   assert.match(recovery, /초안/);
-  assert.ok([...setup.files.entries()].some(([path, body]) => path.startsWith('MI/보관/') && body === original));
+  assert.ok([...setup.files.entries()].some(([path, body]) => path.startsWith('MI/.mi/archive/') && body === original));
   setup.intercept(() => undefined);
   await data.commit('일지와 이슈 수정', [
     { path: issuePath, fields: { status: 'doing' } },
@@ -655,8 +785,11 @@ test('tree safety · a damaged order map cannot silently lose a reorder',async t
   const fx=fixture({...pair,[treePath]:'[]',[file]:'pdf'});
   t.after(fx.close);
   const data=await fx.setup(), ctx={data,refresh(){},notify(){}} as unknown as Context;
-  await assert.rejects(moveEntry(ctx,file,prefix+'A.md','b'),/순서/);
-  assert.equal(fx.files.get(treePath),'[]');
+  // The damaged map is kept in the archive, then the reorder is really written.
+  await moveEntry(ctx,file,prefix+'A.md','b');
+  assert.ok([...fx.files].some(([path,text])=>path.startsWith(archiveRoot+'/') && text==='[]'));
+  const order=JSON.parse(fx.files.get(treePath)!);
+  assert.ok(Number.isFinite(order[file]),JSON.stringify(order));
 });
 
 for (const op of ['move','rename']) test('tree safety · '+op+' keeps the original selection through an async editor flush',async t=>{
@@ -1096,7 +1229,7 @@ test('an empty, zeroed or damaged recovery record never blocks a save',async t=>
     await data.commit('노트 편집',[{path:notePath,text:'앞뒤',expected:'앞'}]);
     assert.equal(f.files.get(notePath),'앞뒤');
     assert.deepEqual(JSON.parse(f.files.get(recoveryFile)!),{});
-    assert.equal([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text===broken),/[^\0]/.test(broken));
+    assert.equal([...f.files].some(([path,text])=>path.startsWith('MI/.mi/archive/') && text===broken),/[^\0]/.test(broken));
   }
 });
 
@@ -1113,7 +1246,7 @@ test('internal files are swapped in whole, also while another program holds them
   await writeFile(disk(path),'\0\0\0');
   await Promise.all([1,2,3].map(n=>store.enqueueState(()=>store.updateInternal(path,old=>({...old as object,[n]:n})))));
   assert.deepEqual(JSON.parse(await readFile(disk(path),'utf8')),{1:1,2:2,3:3});
-  assert.deepEqual(await readdir(join(base,'MI/.mi')),['state.json']);
+  assert.deepEqual((await readdir(join(base,'MI/.mi'))).filter(name=>name!=='archive'),['state.json']);
 });
 
 test('a save cut off by a crash is put back at the next start, later edits are not',async t=>{
@@ -1139,8 +1272,8 @@ test('a save cut off by a crash is put back at the next start, later edits are n
     t.after(f.close);
     await f.setup();
     assert.equal(f.files.get(journal),after);
-    assert.equal([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text===full),archived);
-    assert.ok([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text==='만들다 만 글'));
+    assert.equal([...f.files].some(([path,text])=>path.startsWith('MI/.mi/archive/') && text===full),archived);
+    assert.ok([...f.files].some(([path,text])=>path.startsWith('MI/.mi/archive/') && text==='만들다 만 글'));
     assert.deepEqual(Object.keys(JSON.parse(f.files.get(recoveryFile)!)),['plan']);
   }
 });
@@ -1162,7 +1295,7 @@ test('a cut or shortened note is completed only with its own version kept',async
     vault.readBinary=async()=>new Uint8Array([0xea,0xb0]).buffer;
     await f.setup();
     assert.equal(f.files.get(notePath),after);
-    assert.ok([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text===kept));
+    assert.ok([...f.files].some(([path,text])=>path.startsWith(archiveRoot+'/') && text===kept));
     assert.deepEqual(JSON.parse(f.files.get(recoveryFile)!),{});
   }
 });
@@ -1176,7 +1309,7 @@ test('a restart finishes a joint save or keeps all of it apart',async t=>{
     await f.setup();
     assert.equal(f.files.get(journal),line);
     assert.equal(f.files.get(issue),made || now==='앞' ? '이슈 글' : undefined);
-    assert.equal([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text==='앞\n이슈 줄'),now!=='앞');
+    assert.equal([...f.files].some(([path,text])=>path.startsWith('MI/.mi/archive/') && text==='앞\n이슈 줄'),now!=='앞');
     assert.deepEqual(JSON.parse(f.files.get(recoveryFile)!),{});
   }
 });
@@ -1219,7 +1352,7 @@ test('a file in an old Korean encoding is refused before anything is written',as
     assert.equal(f.files.get(path),garbled);
   }
   await assert.rejects(assignNumber(data,plain),/UTF-8/);
-  assert.ok(![...f.files.keys()].some(path=>path.startsWith('MI/보관/')));
+  assert.ok(![...f.files.keys()].some(path=>path.startsWith('MI/.mi/archive/') || path.startsWith(archiveRoot+'/')));
   await data.commit('노트 편집',[{path:notePath,text:'고침',expected:'정상 \uFFFD 글자'}]);
   assert.equal(f.files.get(notePath),'고침');
 });
@@ -1253,14 +1386,35 @@ test('trash keeps the bytes of a file in another encoding and undo never writes 
   t.after(f.close);
   f.app.vault.readBinary=async()=>new Uint8Array([0xb0,0xa1]).buffer;
   const copies:string[]=[];
-  Object.assign(f.app.vault,{copy:async(file:{path:string},to:string)=>{ copies.push(file.path,to); }});
+  Object.assign(f.app.vault.adapter,{copy:async(from:string,to:string)=>{ copies.push(from,to); }});
   const data=await f.setup();
   await data.commit('노트 휴지통',[{path,trash:true,expected:garbled}]);
   assert.ok(!f.files.has(path));
-  assert.equal(copies[0],path); assert.match(copies[1],/^MI\/보관\//);
-  assert.ok(![...f.files].some(([at,text])=>at.startsWith('MI/보관/') && text===garbled));
+  assert.equal(copies[0],path); assert.match(copies[1],/^MI\/\.mi\/archive\//);
+  assert.ok(![...f.files].some(([at,text])=>at.startsWith(archiveRoot+'/') && text===garbled));
   await data.undo(undefined);
   assert.ok(!f.files.has(path));
+});
+
+test('a moved note in another encoding with its own links stays, and a rename in place does not',async t=>{
+  const f=fixture({[notePath]:'\uFFFD [비](../B.md)'},simpleHeader);
+  t.after(f.close);
+  f.app.vault.readBinary=async()=>new Uint8Array([0xb0,0xa1]).buffer;
+  Object.assign(f.app.metadataCache,{resolvedLinks:{[notePath]:{'MI/B.md':1}}});
+  const targets:string[]=[];
+  const store=new Store(Object.assign(f.app,{fileManager:{renameFile:async(_:unknown,to:string)=>{ targets.push(to); }}}) as unknown as App,()=>{},yaml);
+  await assert.rejects(store.renameEntry({path:notePath} as never,'MI/노트/모음/합성.md'),/링크가 든 이 노트/);
+  await store.renameEntry({path:notePath} as never,'MI/노트/새.md');
+  assert.deepEqual(targets,['MI/노트/새.md']);
+});
+
+test('a new hidden copy uses a plain write, because Obsidian does not index it',async t=>{
+  const f=fixture({[notePath]:'본문'},simpleHeader);
+  t.after(f.close);
+  const data=await f.setup();
+  const before='본문';
+  await data.commit('노트 휴지통',[{path:notePath,trash:true,expected:before}]);
+  assert.ok([...f.files].some(([at,text])=>at.startsWith(archiveRoot+'/') && text===before));
 });
 
 test('a note linked from a file in another encoding is not renamed',async t=>{
@@ -1297,7 +1451,7 @@ test('WP25-5 보기 상태 호환 · 무변환, 개별 병합과 초기화, 보�
   const saved = JSON.parse(fx.files.get(iconStatePath)!);
   assert.equal(Object.hasOwn(saved,noteIconKey),false);
   assert.deepEqual(saved,{...base,'noteIcon:N-0013':{shape:'star',color:'pink'}});
-  assert.ok([...fx.files].some(([path,text])=>path.startsWith('MI/보관/') && text===JSON.stringify(base)));
+  assert.ok([...fx.files].some(([path,text])=>path.startsWith('MI/.mi/archive/') && text===JSON.stringify(base)));
   fx.files.set(notePath,document({mi_type:'note',mi_id:'N-0099'}));
   fx.change(notePath);
   await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}),/노트/);
@@ -1331,8 +1485,9 @@ test('WP25-5 손상된 JSON, 보관 실패와 허용하지 않은 모양·색은
   const data=await fx.setup();
   for (const text of ['{','[]','null']) {
     fx.files.set(iconStatePath,text);
-    await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}));
-    assert.equal(fx.files.get(iconStatePath),text);
+    await data.remember(noteIconKey,microscope,{expected:null});
+    assert.ok([...fx.files].some(([path,saved])=>path.startsWith(archiveRoot+'/') && saved===text));
+    assert.deepEqual(JSON.parse(fx.files.get(iconStatePath)!),{[noteIconKey]:microscope});
   }
   fx.files.set(iconStatePath,'{}');
   for (const bad of [{...microscope,shape:'missing'}, {...microscope,shape:'<img>'}, {...microscope,color:'var(--x)'}, {...microscope,html:'<svg>'}]) {
@@ -1360,7 +1515,7 @@ test('WP25-5 보관하는 사이 삭제된 노트에는 아이콘을 쓰지 않�
   const write=adapter.write.bind(adapter);
   adapter.write=async(path,text)=>{
     await write(path,text);
-    if(path.startsWith('MI/보관/')) await fx.app.fileManager.trashFile(fx.app.vault.getFileByPath(notePath)!);
+    if(path.startsWith('MI/.mi/archive/')) await fx.app.fileManager.trashFile(fx.app.vault.getFileByPath(notePath)!);
   };
   await assert.rejects(data.remember(noteIconKey,microscope,{expected:null}),/노트/);
   assert.equal(fx.files.get(iconStatePath),'{}');
@@ -1375,7 +1530,7 @@ test('WP25-6 노트별 저장과 취소 · 원본 보관, 부분 실패와 50건
   const setup=fixture(Object.fromEntries(list.map(item=>[item.path,item.before])));
   t.after(setup.close);
   const data=await setup.setup(), [a,b]=list;
-  const backups=()=>[...setup.files].filter(([path])=>path.startsWith('MI/보관/'));
+  const backups=()=>[...setup.files].filter(([path])=>path.startsWith('MI/.mi/archive/'));
   await saveReplacement(data,{...a,after:a.before});
   assert.equal(backups().length,0);
   for(const item of [a,b])await saveReplacement(data,item);
@@ -1426,10 +1581,10 @@ test('WP25-6 보관 실패 시 원본과 이력 유지',async t=>{
   const setup=fixture({[notePath]:before});
   t.after(setup.close);
   const data=await setup.setup();
-  const create=setup.app.vault.create.bind(setup.app.vault);
-  setup.app.vault.create=(path,text,options)=>{
-    if(path.startsWith('MI/보관/'))throw Error('백업 실패');
-    return create(path,text,options);
+  const write=setup.app.vault.adapter.write.bind(setup.app.vault.adapter);
+  setup.app.vault.adapter.write=(path,text,options)=>{
+    if(path.startsWith('MI/.mi/archive/'))throw Error('백업 실패');
+    return write(path,text,options);
   };
   await assert.rejects(saveReplacement(data,{id,path:notePath,before,after:before+'추가'}),/백업 실패/);
   assert.equal(setup.files.get(notePath),before);
@@ -1728,7 +1883,7 @@ test('HTML · adapter storage, draft and legacy state follow tree, undo and nati
   assert.equal(fx.files.has(key(renamed)),false);
   assert.equal(sha256(await data.readHtml(next)),sha256(initial));
   await data.commit('HTML 원본 편집',[{path:next,text:initial.slice(1)+'변경',expected:sha256(initial.slice(1))}]);
-  assert.ok([...fx.files].some(([file,value])=>file.startsWith('MI/보관/')&&file.endsWith('/'+next+'.bak')&&value===initial.slice(1)));
+  assert.ok([...fx.files].some(([file,value])=>file.startsWith('MI/.mi/archive/')&&file.endsWith('/'+next+'.bak')&&value===initial.slice(1)));
   await assert.rejects(data.commit('HTML 원본 편집',[{path:next,text:'충돌',expected:sha256(initial.slice(1))}]),Conflict);
   assert.equal(fx.files.get(next),initial+'변경');
 });
@@ -1862,7 +2017,7 @@ test('loop1 corrupt drafts.json never blocks start and is kept in 보관', async
   const f=fixture({[draftFile]:'{broken'});
   t.after(f.close);
   await f.setup();
-  assert.ok([...f.files].some(([path,text])=>path.startsWith('MI/보관/') && text==='{broken'));
+  assert.ok([...f.files].some(([path,text])=>path.startsWith('MI/.mi/archive/') && text==='{broken'));
 });
 
 test('loop1 broken issue is listed as a problem with its path', async t => {
@@ -1899,9 +2054,14 @@ test('loop1 both backup layouts stay readable and out of link suggestions',async
   const data=await f.setup();
   assert.deepEqual([...data.presentationPaths!()],[deck]);
   for(const [expected,text] of [['one','two'],['two','three']]) await data.commit('edit',[{path:notePath,expected,text}]);
-  const names=[...f.files.keys()].filter(path=>/^MI\/보관\/[^/]+\/\d{6} N-0001.md/.test(path));
+  const names=[...f.files.keys()].filter(path=>/^MI\/\.mi\/archive\/[^/]+\/\d{6} N-0001.md/.test(path));
   assert.equal(names.length,2);
   assert.equal(await data.read(old+notePath),'zero');
+  assert.equal(await data.read(names[0]),'one');
+  assert.ok(names.every(path=>!f.app.vault.getFileByPath(path)));
+  const versions=await data.archives!(notePath,'');
+  assert.deepEqual(new Set(versions.map(file=>file.path)),new Set([...names,old+notePath]));
+  await assert.rejects(data.commit('overwrite',[{path:names[0],expected:'one',text:'replaced'}]));
   assert.equal(await data.read(names[0]),'one');
   await data.undo();
   assert.equal(f.files.get(notePath),'two');
@@ -2214,7 +2374,7 @@ test('loop2 typing alone is throttled, conflicts and destructive actions keep th
   t.after(f.close);
   const data = await f.setup();
   const write = (label:string,expected:string,text:string) => data.commit(label,[{path:notePath,expected,text}]);
-  const copies = () => [...f.files].filter(([p])=>p.startsWith('MI/보관/') && p.endsWith('/'+notePath+'.bak')).map(([,text])=>text);
+  const copies = () => [...f.files].filter(([p])=>p.startsWith('MI/.mi/archive/') && p.endsWith('/'+notePath+'.bak')).map(([,text])=>text);
   await write('노트 편집','one','two');
   await write('노트 편집','two','three');
   assert.deepEqual(copies(),['one']);
@@ -2270,15 +2430,16 @@ test('safe records · changing status cannot edit a note substituted for a journ
   assert.equal(f.files.get(issuePath),document(issueFields));
 });
 
-test('safe settings · invalid state is reported and never overwritten',async t=>{
+test('safe settings · invalid state is reported and kept in the archive before work goes on',async t=>{
   const path='MI/.mi/state.json';
   for (const raw of ['{','[]']) {
     const f=fixture({[path]:raw}), notices:string[]=[];
     t.after(f.close);
     const data=await createWorkspaceData(f.app,f.plugin,yaml,message=>{notices.push(message);});
-    assert.ok(notices.some(message=>message.includes('설정')));
-    await assert.rejects(data.remember('test',true));
-    assert.equal(f.files.get(path),raw);
+    assert.equal(notices.filter(message=>message.includes('state.json')).length,1);
+    await data.remember('test',true);
+    assert.deepEqual(JSON.parse(f.files.get(path)!),{test:true});
+    assert.ok([...f.files].some(([at,text])=>at.startsWith(archiveRoot+'/') && text===raw));
   }
 });
 
@@ -2310,4 +2471,39 @@ test('safe records · a flow header keeps untouched numeric tokens and spacing',
   const {fields}=splitDocument(text,yaml);
   const next=replaceFrontmatter(text,{...fields,status:'done'},yaml);
   assert.equal(next,text.replace('"todo"','"done"'));
+});
+
+for (const occupied of [false,true]) test('files 6 · skip a stale rename before restoring the previous one, occupied='+occupied,async t=>{
+  const f=fixture(pair), messages:string[]=[];
+  t.after(f.close);
+  const data=await createWorkspaceData(f.app,f.plugin,yaml,message=>messages.push(message));
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const b=await renameEntry(ctx,prefix+'B.md','B1');
+  const a=await renameEntry(ctx,prefix+'A.md','A1');
+  if (occupied) f.files.set(prefix+'A.md','외부');
+  else await f.app.fileManager.renameFile(f.app.vault.getFileByPath(a)!,prefix+'A2.md');
+  await data.undo();
+  assert.ok(messages.some(message=>message.includes('A1') && message.includes('건너')));
+  await data.undo();
+  assert.equal(f.files.get(prefix+'B.md'),pair[prefix+'B.md']);
+  assert.equal(f.files.has(b),false);
+  assert.equal(f.files.get(occupied?a:prefix+'A2.md'),pair[prefix+'A.md']);
+  assert.equal(f.files.get(prefix+'A.md'),occupied?'외부':undefined);
+  await data.redo();
+  assert.equal(f.files.get(b),pair[prefix+'B.md']);
+});
+
+test('files 6 · an outside edit survives skipping a stale undo and undoing a different file',async t=>{
+  const f=fixture(pair), messages:string[]=[];
+  t.after(f.close);
+  const data=await createWorkspaceData(f.app,f.plugin,yaml,message=>messages.push(message));
+  const a=prefix+'A.md', b=prefix+'B.md';
+  await data.commit('앞 작업',[{path:b,text:'앞',expected:pair[b]}]);
+  await data.commit('뒤 작업',[{path:a,text:'뒤',expected:pair[a]}]);
+  f.files.set(a,'외부');
+  await data.undo();
+  assert.ok(messages.some(message=>message.includes('뒤 작업') && message.includes('건너')));
+  await data.undo();
+  assert.equal(f.files.get(a),'외부');
+  assert.equal(f.files.get(b),pair[b]);
 });

@@ -5,7 +5,8 @@ import { createIssuePage } from '../src/actions';
 import { sha256 } from '../src/core/hash';
 import { noteTree, notesRoot } from '../src/core/noteTree';
 import { pageFamily, pageFolder, pageName, placement, previewFolders } from '../src/views/pageModel';
-import { pageBlock, pageLink, pageStyle } from '../src/editor/pageFormat';
+import { linkAddress, pageBlock, pageLink, pageLinkIcon, pageStyle } from '../src/editor/pageFormat';
+import { plainText, serializeInline, styledChars } from '../src/core/markdown/inline';
 import { makeRow, rowSource } from '../src/core/markdown/serialize';
 
 const root = notesRoot + '/';
@@ -110,4 +111,29 @@ test('WP-57 · PPT leaves count in confirmation and cannot protect or replace th
   assert.match(family.blocked,/하나/);
   assert.equal(pageFamily(nodes,root+'자료.pptx').blocked,'');
   assert.equal(pageFamily(nodes,deck).outdent,true);
+});
+
+test('a typed address becomes a link and keeps its text; other text does not',()=>{
+  const link = (text:string) => { const chars = styledChars(text); return linkAddress(chars,chars.length) ? serializeInline(chars) : null; };
+  assert.equal(link('참고 https://example.com/a?b=1'),'참고 [https://example.com/a?b=1](https://example.com/a?b=1)');
+  assert.equal(link('(https://example.com/a).'),'([https://example.com/a](https://example.com/a)).');
+  assert.equal(link('https://example.com/a_(b)'),'[https://example.com/a_(b)](https://example.com/a_%28b%29)');
+  assert.equal(link('www.example.com'),'[www.example.com](https://www.example.com)');
+  assert.equal(link('https://pc-1:8080/x'),'[https://pc-1:8080/x](https://pc-1:8080/x)');
+  for (const text of ['http://','https://...','www.','글https','[글](https://example.com)','`https://example.com`','javascript:alert(1)']) assert.equal(link(text),null,text);
+  const once = link('https://example.com/a_b_c')!;
+  assert.equal(plainText(once),'https://example.com/a_b_c');
+  assert.equal(serializeInline(styledChars(once)),once);
+});
+
+test('a link turns into an icon and back without losing its words',()=>{
+  for (const [text,icon] of [['앞 [보고 "A" & B](https://example.com/a) 뒤','앞 [🔗](https://example.com/a "보고 &quot;A&quot; &amp; B") 뒤'],
+    ['앞 [https://example.com](https://example.com) 뒤','앞 [🔗](https://example.com) 뒤']]) {
+    const label = plainText(text).length - 4;
+    const on = pageLinkIcon(text,2,2+label);
+    assert.equal(on.text,icon);
+    assert.equal(serializeInline(styledChars(icon)),icon);
+    assert.equal(pageLinkIcon(on.text,2,on.end).text,text);
+    assert.equal(plainText(pageLink(on.text,2,on.end,null)),plainText(text));
+  }
 });

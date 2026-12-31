@@ -111,7 +111,7 @@ export function mountFilters(
       <button type="button" class="btn ghost" data-if="reset">필터 초기화</button>
     </div>
     <div class="mi-filter-basic">
-      <input type="search" aria-label="이슈 텍스트" placeholder="키·제목·연결 항목 찾기">
+      <input type="search" aria-label="이슈 텍스트" placeholder="번호·제목·연결 항목 찾기">
       <div class="mi-filter-facets">
         ${facetKeys.map(key => `<button type="button" class="btn" data-filter-facet="${key}" aria-expanded="false" aria-controls="${prefix}-facet" popovertarget="${prefix}-facet">${facets[key]}</button>`).join('')}
         <button type="button" class="btn" data-if="dates" aria-expanded="false" aria-controls="${prefix}-dates" popovertarget="${prefix}-dates">기간</button>
@@ -181,7 +181,10 @@ export function mountFilters(
     problem = error;
     syncValidity();
     if (error) {
-      showMessage(advanced ? `${error.offset + 1}번째 위치 · ${error.message}` : error.message, true);
+      const token = expression.value.slice(error.offset,error.offset + error.length);
+      const reason = error.message.startsWith('날짜가 올바르지') && token
+        ? '‘' + token + '’은 날짜가 아니에요. ' + ctx.today + '처럼 적으세요.' : error.message;
+      showMessage(advanced ? (error.offset + 1) + '번째 위치 · ' + reason + ' 아래는 이전 조건의 결과예요.' : error.message, true);
     } else {
       showMessage(missingUser(query, ctx.me), true);
     }
@@ -298,7 +301,7 @@ export function mountFilters(
     const field = openedFacet;
     const counts = new Map<string, number>();
     for (const label of options.values()) counts.set(label, (counts.get(label) ?? 0) + 1);
-    visible.sort(([a, aLabel], [b, bLabel]) =>
+    if (field !== 'status') visible.sort(([a, aLabel], [b, bLabel]) =>
       Number(!b) - Number(!a) || aLabel.localeCompare(bLabel, 'ko') || a.localeCompare(b, 'ko'));
     values.innerHTML = visible.length ? visible.map(([value, label]) => {
       const key = field === 'project' || field === 'product';
@@ -344,9 +347,9 @@ export function mountFilters(
 
   const dialog = doc.createElement('dialog');
   dialog.className = 'mi-filter-dialog';
-  dialog.setAttribute('aria-label', '저장 필터');
+  dialog.setAttribute('aria-label', '필터 저장');
   dialog.innerHTML = `<form>
-    <div class="mi-filter-pop-head"><h2>저장 필터</h2><button type="button" class="mi-dialog-close" data-saved="close" aria-label="닫기">×</button></div>
+    <div class="mi-filter-pop-head"><h2>필터 저장</h2><button type="button" class="mi-dialog-close" data-saved="close" aria-label="닫기">×</button></div>
     <div data-saved-list>
       <div class="mi-filter-actions" data-filter-shortcuts></div>
       <label class="mi-filter-dialog-label">저장한 필터<select aria-label="저장한 필터"></select></label>
@@ -354,7 +357,7 @@ export function mountFilters(
         <button type="button" class="btn pri" data-saved="load">불러오기</button>
         <button type="button" class="btn" data-saved="update" title="선택한 저장 필터를 현재 검색 조건으로 갱신">현재 조건으로 갱신</button>
         <button type="button" class="btn" data-saved="copy">다른 이름으로 저장</button>
-        <button type="button" class="btn" data-saved="rename">이름 변경</button>
+        <button type="button" class="btn" data-saved="rename">이름 바꾸기</button>
         <button type="button" class="btn" data-saved="delete">삭제</button>
       </div>
     </div>
@@ -408,7 +411,6 @@ export function mountFilters(
     listPanel.hidden = mode !== 'list';
     editPanel.hidden = mode === 'list';
     name.parentElement!.hidden = mode === 'delete' || mode === 'update';
-    name.readOnly = saving;
     submit.disabled = saving || !snapshot || !editor?.base || reloadRequired || (mode !== 'rename' && mode !== 'delete' && invalidQuery());
     closeSaved.disabled = cancelEdit.disabled = saving;
     dialog.setAttribute('aria-busy', String(loading || saving));
@@ -492,7 +494,8 @@ export function mountFilters(
     if (!editor?.base || saving || reloadRequired || !snapshot || composing) return;
     const { base, mode, id, query: savedQuery } = editor;
     if (mode === 'list' || (mode !== 'delete' && mode !== 'rename' && invalidQuery())) return;
-    const named = name.value.trim().normalize('NFC');
+    const submitted = name.value;
+    const named = submitted.trim().normalize('NFC');
     if ((mode === 'new' || mode === 'copy' || mode === 'rename') && !named) {
       writeError = '이름이 비어 있어요. 필터 이름을 입력하세요.';
       paintSaved();
@@ -505,7 +508,7 @@ export function mountFilters(
       : mode === 'delete' ? previous.filter(filter => filter.id !== id)
       : previous.map(filter => filter.id === id
         ? (mode === 'rename' ? { ...filter, name: named } : { ...filter, query: savedQuery }) : filter);
-    const file: FilterFile = { v: 1, filters: next };
+    const file: FilterFile = { ...base.value, v: 1, filters: next };
     const checked = serializeFilters(file);
     if (!checked.ok) {
       writeError = checked.error.message;
@@ -526,7 +529,10 @@ export function mountFilters(
       if (mode === 'delete' && id === currentSaved) currentSaved = '';
       if (mode === 'new' || mode === 'copy' || mode === 'update') currentSaved = newId;
       saving = false;
-      closeLibrary();
+      if ((mode === 'new' || mode === 'copy' || mode === 'rename') && (name.value !== submitted || composing === name)) {
+        editor = { mode:'rename', id:newId, base:saved, query:savedQuery };
+        writeError = '이름이 바뀌었어요. 다시 저장하세요.';
+      } else closeLibrary();
     } catch (error) {
       if (signal.aborted) return;
       reloadRequired = true;

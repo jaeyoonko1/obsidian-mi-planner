@@ -56,6 +56,7 @@ export function parseEvaluations(raw:string|null):EvalData {
     db.eval_wafers.some(w => lots.get(w.lot_id) !== w.evaluation_id) ||
     db.eval_cells.some(c => eq.get(c.equipment_id) !== c.evaluation_id || wafers.get(c.wafer_id) !== c.evaluation_id ||
       !c.field_values || typeof c.field_values !== 'object' || Array.isArray(c.field_values) || ![0,1].includes(c.excluded))) throw invalid();
+  if (new Set(db.eval_cells.map(c => JSON.stringify([c.evaluation_id,c.equipment_id,c.wafer_id]))).size !== db.eval_cells.length) throw invalid();
   return db;
 }
 

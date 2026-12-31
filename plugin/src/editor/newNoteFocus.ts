@@ -1,3 +1,4 @@
+import { isFindKey } from './keys';
 import { selectField } from './selection';
 type Start = {path: string; focus: (text: string) => boolean};
 const starts = new WeakMap<HTMLElement,Start>();
@@ -15,6 +16,43 @@ export function registerStart(host: HTMLElement, root: HTMLElement, path: string
   starts.set(root,{path,focus});
   signal.addEventListener('abort',()=>starts.delete(root),{once:true});
   if (pendingStarts.delete(host)) focusStart(host);
+}
+
+// Typing starts as soon as a row is clicked, before the note view exists to receive it.
+const early = new WeakMap<Document,{ref:string; events:KeyboardEvent[]; stop:()=>void}>();
+export const keyBlocker = 'dialog:modal,.menu,.modal-container,.mi-palette,.mi-peek,:popover-open:not(.toast,.eval-toast)';
+
+export function collectEarlyKeys(doc: Document, ref: string): () => KeyboardEvent[] {
+  // A second click on the same row keeps what was typed after the first.
+  const events = takeEarlyKeys(doc,ref);
+  early.get(doc)?.stop();
+  const view = doc.defaultView!;
+  const key = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.metaKey ||
+        target !== doc.body && !target.matches('.mi-root,.mi-root [data-node]') || doc.querySelector(keyBlocker)) return;
+    const writes = !event.ctrlKey && event.key.length === 1;
+    // The first Space, Enter or arrow still belongs to the tree.
+    if (!(isFindKey(event) || writes && (events.length || event.key !== ' ') || events.length && !event.ctrlKey &&
+        (['Enter','Home','End'].includes(event.key) || event.key.startsWith('Arrow')))) return;
+    events.push(event);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const stop = () => {
+    view.removeEventListener('keydown',key,true);
+    if (early.get(doc)?.events === events) early.delete(doc);
+  };
+  early.set(doc,{ref,events,stop});
+  view.addEventListener('keydown',key,true);
+  return () => { stop(); return events.splice(0); };
+}
+
+export function takeEarlyKeys(doc: Document, ref: string): KeyboardEvent[] {
+  const request = early.get(doc);
+  if (request?.ref !== ref) return [];
+  request.stop();
+  return request.events.splice(0);
 }
 
 // A real control accepts IME, paste and corrections while the vault write and

@@ -16,15 +16,11 @@ import {
 	applyTextAnchor,
 	splitRun,
 } from "../ooxml/format";
-import { REL_BASE, ensureRelationship, relsPathFor } from "../ooxml/rels";
+import { REL_BASE, ensureRelationship } from "../ooxml/rels";
 import { writeFlip, writeFrame, writeRotation } from "./geometryWrite";
 import type { CommandContext } from "./commands";
-import { selectedShapes } from "./commands";
+import { parts, selectedShapes } from "./commands";
 import { currentTextSelection } from "./textSelection";
-
-function parts(ctx: CommandContext): string[] {
-	return [ctx.slide.partPath, relsPathFor(ctx.slide.partPath)];
-}
 
 function targetBodies(ctx: CommandContext): TextBody[] {
 	const out: TextBody[] = [];
@@ -117,24 +113,6 @@ export function applyParagraphFormat(ctx: CommandContext, patch: ParagraphPatch,
 			if (body.source && applyParagraphPatchToBody(body.source, patch)) changed = true;
 		}
 		return changed;
-	});
-}
-
-export function applyParagraphFormatAt(
-	ctx: CommandContext,
-	shapeId: string,
-	paragraphIndex: number,
-	patch: ParagraphPatch,
-	label: string,
-): boolean {
-	const own = ctx.slide.shapes.slice(ctx.slide.templateShapes);
-	const shape = own.find((s) => s.id === shapeId);
-	if (!shape || shape.kind !== "shape") return false;
-	const para = shape.text?.paragraphs[paragraphIndex]?.source;
-	if (!para) return false;
-	return ctx.editor.transact(label, parts(ctx), () => {
-		applyParagraphPatch(para, patch);
-		return true;
 	});
 }
 

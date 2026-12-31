@@ -8,8 +8,12 @@ export interface TaskTokens {
 
 export function parseTaskTokens(text: string, today: string): TaskTokens {
   const result: TaskTokens = { title: '' };
-  const words = text.trim().split(/\s+/);
-  const parts = words.filter(part => {
+  const words = text.trim().match(/\s*\S+/g) ?? [];
+  // Only one of these fits in an issue. The last one counts and the others stay in the title.
+  const later = (index: number, mark: RegExp) => words.some((word, i) => i > index && mark.test(word.trimStart()));
+  const parts = words.filter((word, index) => {
+    const part = word.trimStart();
+    if ([/^@./, /^제품:./, /^에픽:./].some(mark => mark.test(part) && later(index, mark))) return true;
     if (part.startsWith('@') && part.length > 1) result.requester = part.slice(1);
     else if (part.startsWith('제품:') && part.length > 3) result.product = part.slice(3);
     else if (part.startsWith('에픽:') && part.length > 3) result.epic = part.slice(3);
@@ -27,7 +31,10 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
       if (!match) return true;
       // Without a year the nearest date is meant: 1/6 written in late December is next year.
       const year = Number(today.slice(0, 4));
-      const dates = [year, year + 1, year - 1].map(y => `${y}-${match[1].padStart(2, '0')}-${match[2].padStart(2, '0')}`).filter(isDateKey);
+      const suffix = '-' + match[1].padStart(2, '0') + '-' + match[2].padStart(2, '0');
+      // Leap days can be eight years apart across a non-leap century.
+      const offsets = suffix === '-02-29' ? [0, 1, -1, 2, -2, 3, -3, 4, -4] : [0, 1, -1];
+      const dates = offsets.map(offset => String(year + offset).padStart(4, '0') + suffix).filter(isDateKey);
       if (!dates.length) throw new Error('납기 날짜가 올바르지 않아요. 월과 일을 확인하세요.');
       const distance = (date: string) => Math.abs(Date.parse(date) - Date.parse(today));
       result.due = dates.reduce((best, date) => distance(date) < distance(best) ? date : best);
@@ -35,7 +42,7 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
     return false;
   });
   if (result.labels) result.labels = normalizeLabels(result.labels);
-  result.title = parts.length === words.length ? text.trim() : parts.join(' ');
+  result.title = parts.join('').trim();
   return result;
 }
 

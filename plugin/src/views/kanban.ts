@@ -1,4 +1,5 @@
 import { issueDueDays } from '../core/today';
+import { ring } from '../ui/ring';
 import { emptyAction } from '../ui/empty';
 import { listHistory } from '../ui/undoToast';
 import { keyboard, restoreFocus, type Context, type Issue, type Render } from '../contract';
@@ -15,7 +16,9 @@ import { bindIssueMenu, tomorrowKey } from './issueMenu';
 import { escapeHTML as esc, eventTarget, icon, icons, markHTML, viewRoot } from './today';
 
 import { gridEntry } from './gridEntry';
+import { bindIcons, levelIcon } from './structure/render';
 
+const virtualThreshold = 40;
 const lastCard = new WeakMap<Context['data'], string>();
 const path = 'MI/.mi/kanban.json';
 const modes = { none: '없음', assignee: '담당자', product: '제품', priority: '우선순위' };
@@ -109,18 +112,22 @@ function configure(root: HTMLElement, base: Base, save: (next: BoardFile) => Pro
   });
 }
 
-function card(issue: Issue, today: string, mark: string): string {
+function hasMeta(issue: Issue): boolean {
+  return !!(issue.assignee?.trim() || issue.due || issue.priority === 'high' || issue.priority === 'low');
+}
+
+function card(issue: Issue, today: string, mark: string, levels: ReturnType<Context['levels']>): string {
   const id = esc(issue.id);
   const assignee = issue.assignee?.trim() ? '<div data-kb-field="assignee">' + editCell(issue, 'assignee') + '</div>' : '';
   const due = issue.due ? `<div data-kb-field="due"${(issueDueDays(issue, today) ?? 0) < 0 ? ' class="red"' : ''}>${editCell(issue, 'due')}</div>` : '';
   const priority = issue.priority === 'high' || issue.priority === 'low' ?
     `<div data-kb-field="priority">${editCell(issue, 'priority')}</div>` : '';
   return `<article class="kb-card"${mark} data-kb-card="${id}">
-    <div><button type="button" data-kb-field="key" title="상세 열기">${id}</button>
+    <div>${issue.level === 'issue' ? '' : levelIcon(levels.find(level => level.key === issue.level))}<button type="button" data-kb-field="key" title="상세 열기">${id}</button>
       <span data-kb-field="mark">${markHTML(issue.mark)}</span><span class="sp"></span>
       <button class="ib" type="button" aria-label="${id} 이동" title="끌어서 이동 · Space로 위치 선택" data-kb-grip>${icon('grip')}</button></div>
     <div data-kb-field="title">${editCell(issue, 'title')}</div>
-    ${assignee || due || priority ? `<div class="kb-meta">${assignee}${due}${priority}</div>` : ''}
+    ${hasMeta(issue) ? `<div class="kb-meta">${assignee}${due}${priority}</div>` : ''}
   </article>`;
 }
 
@@ -163,6 +170,7 @@ async function stepChoices(ctx: Context): Promise<StepChoice[]> {
 type Cell = {
   root: HTMLElement; list: HTMLElement; inline: ReturnType<typeof bindInline>; abort: AbortController;
   column: Column; key: string; rows: Row[]; start: number; end: number; day: string;
+  metaCounts: number[];
 };
 type Move = {
   base: Base; source: Cell; issue: Issue; original: Promise<string | Error>; dest: Cell;
@@ -206,12 +214,12 @@ export const renderKanban: Render = (host, owner, ref) => {
     <div class="kb-filters"></div>
     <div class="tb"><div class="seg">${quick.map(([name], i) => `<button type="button" aria-pressed="false" data-quick="${i}">${name}</button>`).join('')}</div>
       <span class="sp"></span><button type="button" class="btn" data-kb="manual">수동 순서</button>
-      <label>스윔레인 <select data-kb-lane>${Object.entries(modes).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label></div>
+      <label class="kb-lane">스윔레인 <select data-kb-lane>${Object.entries(modes).map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select>${icon('chevd')}</label></div>
     <div class="kb-error" role="alert" hidden><span></span> <button class="btn" type="button" data-kb="reload">다시 불러오기</button></div>
     <div data-kb-empty hidden></div>
-    <div class="kb-grid" tabindex="-1"><div class="kb-measure" aria-hidden="true"></div><div class="kb-heads"></div><div class="kb-body"></div></div>
+    <div class="kb-grid" tabindex="-1"><div class="kb-measure" aria-hidden="true"><div></div></div><div class="kb-heads"></div><div class="kb-body"></div></div>
     <div class="kb-live" role="status" aria-live="polite"></div>
-    <div class="hint"><span><kbd>↑↓←→</kbd>탐색</span><span><kbd>Enter</kbd>상세</span><span><kbd>F2</kbd>제목</span><span><kbd>Space</kbd>이동</span><span><kbd>Esc</kbd>취소</span></div>
+    <div class="hint"><span><kbd>↑↓←→</kbd>탐색</span><span><kbd>Enter</kbd>상세 열기</span><span><kbd>F2</kbd>제목</span><span><kbd>Space</kbd>이동</span><span><kbd>Esc</kbd>취소</span></div>
   </div>`;
   icons(root);
   const grid = root.querySelector<HTMLElement>('.kb-grid')!;
@@ -259,7 +267,8 @@ export const renderKanban: Render = (host, owner, ref) => {
     const el = doc.createElement('section');
     el.dataset.kbColumn = column.id;
     const product = mode === 'product' && key;
-    el.innerHTML = `<div class="kb-list"></div><div class="kb-add">${addRow(`${column.name} 이슈 만들기`, {
+    el.innerHTML = `<div class="kb-list"></div><div class="kb-add">${addRow(`${column.name} 이슈 추가`, {
+      openLabel: '이슈 추가',
       hint: `상태 · ${ISSUE_STATUS_LABELS[targetStatus(column)]}`,
       extra: product ? '<select aria-label="제품 Step"></select>' : '',
     })}</div>`;
@@ -276,31 +285,49 @@ export const renderKanban: Render = (host, owner, ref) => {
       draftId: () => JSON.stringify([column.id,mode,key]),
       defaults,
       create: async values => {
-        if (select && !steps.some(step => step.id === select.value && step.product === key))
+        // The Step chosen at Enter counts, not the one shown when a queued row is saved.
+        const step = values.step ?? select?.value;
+        if (select && !steps.some(item => item.id === step && item.product === key))
           throw new Error('제품에 연결할 Step을 선택하세요.');
-        return ctx.createIssue({ ...defaults(), ...values, ...(select && { step: select.value }) });
+        return ctx.createIssue({ ...defaults(), ...values, ...(select && { step }) });
       },
       saved: afterSave,
     }, abort.signal);
-    const cell: Cell = { root: el, list, inline, abort, column, key, rows: [], start: -1, end: -1, day: '' };
+    const cell: Cell = { root: el, list, inline, abort, column, key, rows: [], metaCounts: [0], start: -1, end: -1, day: '' };
     elements.set(list, cell);
     elements.set(el, cell);
     list.addEventListener('scroll', () => paint(cell), { signal: abort.signal });
     return cell;
   }
 
-  const stride = () => measure.getBoundingClientRect().height || 1;
+  // Prefix counts keep mixed card heights exact when density or zoom changes.
+  function geometry(cell: Cell) {
+    const base = measure.getBoundingClientRect().height;
+    const meta = measure.firstElementChild!.getBoundingClientRect().height;
+    const offset = (i: number) => i * base + cell.metaCounts[i] * meta;
+    function indexAt(y: number) {
+      let low = 0, high = cell.rows.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (offset(mid + 1) <= y) low = mid + 1;
+        else high = mid;
+      }
+      return low;
+    }
+    return { offset, indexAt };
+  }
   function editing(cell: Cell) {
     const control = cell.list.querySelector('input,select,textarea,[contenteditable=true]');
     return !!control && (cell.inline.busy() || cell.list.contains(doc.activeElement));
   }
-  function visibleRange({ list, rows }: Cell) {
-    if (rows.length <= 40) return { start: 0, end: rows.length };
+  function visibleRange(cell: Cell) {
+    const { list, rows } = cell;
+    if (rows.length <= virtualThreshold) return { start: 0, end: rows.length };
     const viewport = list.clientHeight;
     if (!viewport) return;
-    const height = stride();
-    const top = Math.min(list.scrollTop / height, Math.max(0, rows.length - viewport / height));
-    return { start: Math.max(0, Math.floor(top) - 4), end: Math.min(rows.length, Math.ceil(top + viewport / height) + 4) };
+    const { offset, indexAt } = geometry(cell);
+    const top = Math.min(list.scrollTop, Math.max(0, offset(rows.length) - viewport));
+    return { start: Math.max(0, indexAt(top) - 4), end: Math.min(rows.length, indexAt(top + viewport) + 5) };
   }
   function paint(cell: Cell, range = visibleRange(cell)) {
     if (!range) return;
@@ -312,20 +339,29 @@ export const renderKanban: Render = (host, owner, ref) => {
     cell.start = start;
     cell.end = end;
     cell.day = today;
-    const spacer = (count: number) => count > 0 ? `<div aria-hidden="true" style="height:calc(var(--mi-kb-height) * ${count})"></div>` : '';
+    const spacer = (from: number, to: number) => from < to ?
+      `<div aria-hidden="true" style="height:calc(var(--mi-kb-height) * ${to-from} + var(--mi-h-tag) * ${cell.metaCounts[to]-cell.metaCounts[from]})"></div>` : '';
+    const levels = ctx.levels();
     const focused = list.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
-    list.innerHTML = spacer(start) + rows.slice(start, end).map(row => card(row.issue, today, fill.mark(row.issue.id))).join('') + spacer(rows.length - end);
+    list.innerHTML = spacer(0, start) + rows.slice(start, end).map(row => card(row.issue, today, fill.mark(row.issue.id), levels)).join('') + spacer(end, rows.length);
     icons(list);
+    bindIcons(list);
     if (focused) {
       const handle = findCard(cell, focused)?.querySelector<HTMLElement>('[data-kb-grip]');
       restoreFocus(handle ?? grid);
     }
   }
+  let shown = false, stale = false;
   const resize = new ResizeObserver(entries => {
+    const pane = entries.find(entry => entry.target === root);
+    if (pane) shown = pane.contentRect.width > 0;
+    if (!shown) return;
+    if (stale) { schedule(); return; }
     const visible = entries.filter(entry => entry.contentRect.height > 0)
       .map(entry => elements.get(entry.target)).filter((cell): cell is Cell => !!cell);
     paintLists(visible);
   });
+  resize.observe(root);
   function paintLists(lists: Cell[]) {
     const windows = lists.map(cell => ({ cell, range: visibleRange(cell) }));
     for (const { cell, range } of windows) if (range) paint(cell, range);
@@ -337,7 +373,7 @@ export const renderKanban: Render = (host, owner, ref) => {
     const issue = cell.rows[index]?.issue;
     if (!issue) return;
     if (!findCard(cell, issue.id)) {
-      cell.list.scrollTop = stride() * index;
+      cell.list.scrollTop = geometry(cell).offset(index);
       paint(cell);
     }
     const el = findCard(cell, issue.id);
@@ -391,6 +427,8 @@ export const renderKanban: Render = (host, owner, ref) => {
         const rows = group.rows[j];
         if (cell.rows.length !== rows.length || rows.some((row, index) => row.issue !== cell.rows[index].issue)) {
           cell.start = -1;
+          cell.metaCounts = [0];
+          for (const { issue } of rows) cell.metaCounts.push(cell.metaCounts.at(-1)! + Number(hasMeta(issue)));
         }
         cell.rows = rows;
         resize.observe(cell.list);
@@ -454,7 +492,7 @@ export const renderKanban: Render = (host, owner, ref) => {
       if (over) warnings.push(`${name} WIP ${totals[i] - wip}건 초과`);
       const tooltip = `표시 ${count}건 · 전체 ${totals[i]}건${wip === null ? '' : ` · WIP 제한 ${wip}건`}${over ? ` · ${totals[i] - wip}건 초과` : ''}`;
       return `<div data-kb-head="${esc(id)}" data-first="${targetStatus(column)}" title="${tooltip}">
-        <strong>${esc(name)}</strong><span class="meta kb-count">${wip === null ? count :
+        ${ring(targetStatus(column), 0)}<strong>${esc(name)}</strong><span class="meta kb-count">${wip === null ? count :
           `${count}개 표시 · <span class="${over ? 'warn' : ''}">전체 ${totals[i]} / ${wip}</span>`}</span></div>`;
     }).join('');
     const focused = grid.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
@@ -463,7 +501,7 @@ export const renderKanban: Render = (host, owner, ref) => {
     empty.hidden = !!ordered.length || !!invalidRef || !!userError;
     if (!empty.hidden) empty.innerHTML = rows.length
       ? emptyAction('조건에 맞는 이슈가 없어요.','조건 해제','data-kb="clear"')
-      : emptyAction('첫 열에 이슈를 추가하세요.','첫 이슈 추가','data-kb="first"');
+      : emptyAction('첫 열에 이슈를 추가하세요.','이슈 추가','data-kb="first"');
     if (invalidRef) {
       say(`${parsed.ok ? '' : parsed.error.message} 조건을 다시 입력하세요.`);
       return;
@@ -502,6 +540,7 @@ export const renderKanban: Render = (host, owner, ref) => {
       if (!result.ok) throw new Error(result.error.message);
       const options = result.value.lane === 'product' ? await (choices ??= stepChoices(ctx)) : [];
       if (signal.aborted || ticket !== generation) return;
+      if (!root.checkVisibility()) { stale = true; return; }
       steps = options;
       rows = next;
       base = { raw, value: result.value };
@@ -519,7 +558,14 @@ export const renderKanban: Render = (host, owner, ref) => {
   let frame = 0;
   function schedule() {
     if (signal.aborted || frame) return;
-    frame = win.requestAnimationFrame(() => { frame = 0; void reload(); });
+    stale = true;
+    if (!shown) return;
+    frame = win.requestAnimationFrame(() => {
+      frame = 0;
+      if (!shown || signal.aborted || !root.checkVisibility()) return;
+      stale = false;
+      void reload();
+    });
   }
   async function saveSettings(snapshot: Base, next: BoardFile) {
     const write = writeBoard(snapshot, next);
@@ -662,12 +708,14 @@ export const renderKanban: Render = (host, owner, ref) => {
     const rect = el?.getBoundingClientRect();
     let anchor = el ? dest.rows.find(row => row.issue.id === el.dataset.kbCard)?.issue : dest.rows.at(-1)?.issue;
     let side: Move['side'] = rect && event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
-    if (!el && dest.rows.length > 200 && target?.closest('.kb-list')) {
-      const offset = (event.clientY - dest.list.getBoundingClientRect().top + dest.list.scrollTop) / stride();
-      const row = dest.rows[Math.floor(offset)];
+    if (!el && dest.rows.length > virtualThreshold && target?.closest('.kb-list')) {
+      const y = event.clientY - dest.list.getBoundingClientRect().top + dest.list.scrollTop;
+      const { offset, indexAt } = geometry(dest);
+      const index = indexAt(y);
+      const row = dest.rows[index];
       if (row) {
         anchor = row.issue;
-        side = offset % 1 < .5 ? 'before' : 'after';
+        side = y < (offset(index) + offset(index + 1)) / 2 ? 'before' : 'after';
       }
     }
     if (dest !== m.dest || anchor !== m.anchor || side !== m.side || !grid.querySelector('[data-drop]')) {

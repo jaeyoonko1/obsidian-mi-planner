@@ -1021,7 +1021,7 @@ test('WP25-5 충돌 안내와 두 탭, 폴더 노트 전환, 이름 변경, 기�
     await nest(p,vault);
     await expect(node(p,'A').locator(marker)).toBeVisible();
     await node(p,'A').click({button:'right'});
-    await p.getByRole('menuitem',{name:'이름 변경'}).click();
+    await p.getByRole('menuitem',{name:'이름 바꾸기'}).click();
     await p.getByLabel('페이지 이름').fill('새 이름');
     await p.keyboard.press('Enter');
     await expect(node(p,'새 이름').locator(marker)).toBeVisible();

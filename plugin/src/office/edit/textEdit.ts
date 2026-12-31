@@ -46,10 +46,28 @@ export function commitTextBody(boxEl: HTMLElement): CommitResult {
 		for (const { source, text } of entry.runs) {
 			if (source && isMath(source)) {
 				para.insertBefore(source.cloneNode(true), end);
+			} else if (source?.localName === "fld") {
+				// Typed text must not become part of a cache that PowerPoint refreshes.
+				const cached = child(source, "t")?.textContent ?? "";
+				const at = cached ? text.indexOf(cached) : 0;
+				const literal = (value: string) => {
+					if (!value) return;
+					const run = doc.createElementNS(A_NS, "a:r");
+					const props = child(source, "rPr");
+					if (props) run.appendChild(props.cloneNode(true));
+					setRunText(run, value);
+					para.insertBefore(run, end);
+				};
+				if (at < 0) literal(text);
+				else {
+					literal(text.slice(0, at));
+					para.insertBefore(source.cloneNode(true), end);
+					literal(text.slice(at + cached.length));
+				}
 			} else if (text === "\n") {
 				para.insertBefore(source?.localName === "br" ? source.cloneNode(true) : doc.createElementNS(A_NS, "a:br"), end);
 			} else {
-				const style = source && ["r", "fld"].includes(source.localName) ? source : first;
+				const style = source?.localName === "r" ? source : first;
 				const run = style ? style.cloneNode(true) as Element : doc.createElementNS(A_NS, "a:r");
 				if (!style && end) {
 					const props = doc.createElementNS(A_NS, "a:rPr");
@@ -133,7 +151,9 @@ function collectParagraphs(box: HTMLElement, body: TextBody): EditedParagraph[] 
 			}
 			return current;
 		};
-		if (el?.classList.contains("pptx-math")) {
+		if (source?.localName === "fld" && !el?.childNodes.length && el?.dataset.run !== undefined && !child(source, "t")?.textContent) {
+			line().runs.push({ source, text: "" });
+		} else if (el?.classList.contains("pptx-math")) {
 			line().runs.push({ source: insertedMath.get(el) ?? source, text: "\uFFFC" });
 		} else if (el?.tagName === "BR") {
 			// The last BR is Chromium's caret placeholder.
@@ -190,6 +210,7 @@ function boundary(para: Element, offset: number): Element | null {
 		const text = child(run, "t")?.textContent ?? "";
 		if (offset <= 0) return run;
 		if (offset < text.length) {
+			if (run.localName === "fld") return run.nextElementSibling;
 			const tail = run.cloneNode(true) as Element;
 			setRunText(tail, text.slice(offset));
 			setRunText(run, text.slice(0, offset));
@@ -213,6 +234,18 @@ export function replaceText(body: TextBody, [a, b]: TextRange, insert: "paragrap
 	const first = body.paragraphs[a.paragraph].source!;
 	const last = body.paragraphs[b.paragraph].source!;
 	const doc = first.ownerDocument;
+	// boundary() snaps an insertion inside a generated field to its trailing edge.
+	if (first === last && a.offset === b.offset) {
+		let offset = 0;
+		for (const run of body.paragraphs[a.paragraph].runs) {
+			const end = offset + run.text.length;
+			if (run.source?.localName === "fld" && a.offset > offset && a.offset < end) {
+				a = b = { ...a, offset: end };
+				break;
+			}
+			offset = end;
+		}
+	}
 	const tail = boundary(last, b.offset);
 	let start = boundary(first, a.offset);
 	const previous = start ? start.previousElementSibling : first.lastElementChild;

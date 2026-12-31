@@ -1,17 +1,22 @@
+import { jsonText, repairState, stateFiles } from './stateFiles';
 import { objectParticle } from '../core/korean';
-import { lstat, open, readdir, rename } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants, existsSync } from 'node:fs';
+import { copyFile, lstat, mkdir, open, readdir, rename } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { App, TAbstractFile, TFile } from 'obsidian';
 import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from '../contract';
 import { draftPath } from './drafts';
-import { backupPath, BackupWindow } from './backup';
+import { archiveRoot, backupPath, BackupWindow } from './backup';
 import { inNoteTree } from '../core/noteTree';
 import { separateFrontmatter } from '../core/markdown/serialize';
 import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
+import { assertLinksUtf8, isUtf8 } from './encoding';
+
+class StaleMove extends Error {}
 
 type Change = { path: string; iconKeys?: string[]; before: string | null; after: string | null };
 type HistoryEntry = HistoryDetail & { sourcePath?: string; label: string; changes: Change[]; moves?: TreeMove[] };
@@ -42,6 +47,13 @@ function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistorySc
       path === undefined ? true : typeof path === 'string' ? paths.includes(path) || entry.sourcePath === path : 'list' in path ? entry.listAction :
       'open' in path && (tables.length ? tables.every(target => path.open.includes(target)) :
         !writing(entry) || paths.every(target => path.open.includes(target)));
+    // A reopened column editor has no local frames. Only replay a standalone
+    // body edit from the exact file version displayed, never creation or a move.
+    if (typeof path === 'object' && 'open' in path && 'noteBody' in path) {
+      const change = entry.changes[0];
+      matches = matches && paths.length === 1 && writing(entry) &&
+        (backwards ? change.after : change.before) === path.noteBody;
+    }
     if (typeof path === 'object' && 'text' in path && path.text !== undefined) {
       const joint = 'note' in path;
       const change = entry.changes.find(c => c.path === (joint ? path.note : path.path));
@@ -74,6 +86,7 @@ function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistorySc
   return -1;
 }
 // The adapter has no create-if-absent primitive. Serialize state creation across views of the same vault.
+const repairs = new WeakMap<App['vault']['adapter'],Map<string,Promise<string|null>>>();
 const stateWrites = new WeakMap<App['vault']['adapter'], Promise<void>>();
 export const SAMPLE_CLEANUP = '예시 데이터 치우기';
 export const HISTORY_LIMIT = 50;
@@ -96,11 +109,14 @@ export class Store {
   private readonly past: HistoryEntry[] = [];
   private readonly future: HistoryEntry[] = [];
 
+  private readonly reportedState = new Set<string>();
+
   constructor(
     private readonly app: App,
     private readonly changed: (path: string, text: string | null, iconKeys?: string[]) => void,
     private readonly yaml: Yaml,
     private readonly historyNotice?: HistoryNotice,
+    private readonly existingIds: () => Iterable<string> = () => [],
   ) {}
 
   enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -109,8 +125,57 @@ export class Store {
     return result;
   }
 
+  private async readState(path:string, settings?:(raw:Record<string,unknown>)=>object):Promise<string|null> {
+    const {adapter} = this.app.vault;
+    const before = await adapter.exists(path) ? await adapter.read(path) : null;
+    if (before === null) return null;
+    const repaired = repairState(path,before,this.existingIds,settings);
+    if (!repaired) return before;
+    const active = repairs.get(adapter) ?? new Map<string,Promise<string|null>>();
+    repairs.set(adapter,active);
+    const pending = active.get(path);
+    if (pending) return pending;
+    const job = (async () => {
+      const current = await adapter.read(path);
+      if (current !== before) return current;
+      const name = path.split('/').at(-1)!;
+      if ('getFullPath' in adapter && typeof adapter.getFullPath === 'function') {
+        // Preserve the original bytes even when a damaged file cannot decode as UTF-8.
+        const disk = adapter.getFullPath.bind(adapter);
+        const archive = disk(backupPath(name,folder=>existsSync(disk(folder))));
+        await mkdir(dirname(archive),{recursive:true});
+        await copyFile(disk(path),archive,constants.COPYFILE_EXCL);
+      } else await this.backup(name,before,randomUUID());
+      const next = jsonText(repaired,before,2);
+      await this.writeHidden(path,latest => {
+        assertExact(path,before,latest);
+        return next;
+      });
+      if (!this.reportedState.has(path)) {
+        this.reportedState.add(path);
+        this.historyNotice?.(name + ' 설정이 깨져 원본을 보관하고 복구했어요.');
+      }
+      return next;
+    })();
+    active.set(path,job);
+    try { return await job; }
+    finally { active.delete(path); }
+  }
+
+  readPreferences(path:string, normalize:(raw:Record<string,unknown>)=>object) {
+    return this.readState(path,normalize);
+  }
+
+  savePreferences(path:string, before:string|null, settings:object) {
+    return this.writeHidden(path,current=>{
+      assertExact(path,before,current);
+      return jsonText({...JSON.parse(current ?? '{}'),...settings},current,2);
+    });
+  }
+
   async read(path: string): Promise<string | null> {
     assertVaultPath(path);
+    if (stateFiles.has(path)) return this.readState(path);
     if (hidden(path)) {
       const { adapter } = this.app.vault;
       const text = await adapter.exists(path) ? await adapter.read(path) : null;
@@ -220,13 +285,19 @@ export class Store {
         await file.writeFile(update(before), 'utf8');
         await file.sync();
       } finally { await file.close(); }
-      if (await load() !== before && attempt < 5) continue;
+      const current = await load();
+      if (current !== before) {
+        if (attempt < 5) continue;
+        throw new Conflict(path,before,current);
+      }
       try { return await rename(copy, disk); }
       catch (error) {
         if (!busy(error)) throw error;
         // A sync client or virus scan holds the file for a moment.
         if (attempt < 5) { await new Promise(resolve => setTimeout(resolve, 50 << attempt)); continue; }
-        await adapter.process(path, update);
+        // process() needs an existing file, and a new archive has none.
+        if (before === null) await adapter.write(path, update(null));
+        else await adapter.process(path, update);
         return;
       }
     }
@@ -237,7 +308,7 @@ export class Store {
     await this.ensureParent(path);
     const text = JSON.stringify(value);
     if (hidden(path)) {
-      await this.writeHidden(path, () => text);
+      await this.writeHidden(path, current => stateFiles.has(path) ? jsonText(value,current) : text);
       return;
     }
     const file = this.app.vault.getFileByPath(path);
@@ -253,7 +324,12 @@ export class Store {
   async updateInternal(path: string, update: (current: unknown) => unknown): Promise<void> {
     assertVaultPath(path);
     await this.ensureParent(path);
-    await this.writeHidden(path, text => JSON.stringify(update(text === null || blank(text) ? {} : JSON.parse(text))));
+    const managed = stateFiles.has(path);
+    if (managed) await this.read(path);
+    await this.writeHidden(path, text => {
+      const next = update(text === null || blank(text) ? {} : JSON.parse(text));
+      return managed ? jsonText(next,text) : JSON.stringify(next);
+    });
   }
 
   enqueueState(work: () => Promise<void>): Promise<void> {
@@ -274,7 +350,7 @@ export class Store {
       if (before !== null) await this.backup(path, before, randomUUID());
       try {
         assertTarget();
-        await this.replace(path, before, JSON.stringify(current));
+        await this.replace(path, before, jsonText(current,before));
         return;
       } catch (error) {
         // Re-apply the key guard to fresh state if another writer won the file CAS.
@@ -334,7 +410,7 @@ export class Store {
   }
 
   private archivePath(path: string): string {
-    return backupPath(path, folder => !!this.app.vault.getAbstractFileByPath?.(folder) || !!this.app.vault.getFileByPath(folder + '/' + path + '.bak'));
+    return backupPath(path, () => false, Date.now(), randomUUID());
   }
 
   private async recordRecovery(id: string, entry: unknown): Promise<void> {
@@ -349,7 +425,7 @@ export class Store {
       if (!valid) {
         await this.backup(RECOVERY_PATH, saved, id);
         await this.replace(RECOVERY_PATH, saved, '{}');
-        this.historyNotice?.('저장 복구 기록이 깨져 보관에 복사하고 새로 시작했어요.');
+        this.historyNotice?.('저장 복구 기록이 깨져 MI/.mi/archive에 복사하고 새로 시작했어요.');
       }
     }
     await this.updateInternal(RECOVERY_PATH, records => {
@@ -361,12 +437,7 @@ export class Store {
   }
 
   /** An old Korean encoding reads as replacement characters. Writing them back would destroy the original text. */
-  private async isUtf8(file: TFile, text: string | null): Promise<boolean> {
-    if (!text?.includes('\uFFFD')) return true;
-    const bytes = await this.app.vault.readBinary(file);
-    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; }
-    catch { return false; }
-  }
+  private isUtf8(file: TFile, text: string | null): Promise<boolean> { return isUtf8(this.app,file,text); }
 
   private async assertUtf8(file: TFile, text: string | null): Promise<void> {
     if (!await this.isUtf8(file, text)) throw new Error('UTF-8이 아닌 파일이라 저장하지 않았어요. 메모장에서 UTF-8로 다시 저장한 뒤 여세요. (' + file.path + ')');
@@ -377,7 +448,8 @@ export class Store {
     if (await this.isUtf8(file, text)) return this.backup(file.path, text, id);
     const copy = this.archivePath(file.path);
     await this.ensureParent(copy);
-    await this.app.vault.copy(file, copy);
+    // The archive is hidden, so only the adapter reaches it.
+    await this.app.vault.adapter.copy(file.path, copy);
   }
 
   private async apply(write: Write, before: string | null): Promise<string | null> {
@@ -391,7 +463,12 @@ export class Store {
     await this.assertUtf8(file, before);
     return bare(await this.app.vault.process(file, current => {
       assertExact(write.path, bare(before), bare(current));
-      return this.withFields(current, write.fields);
+      try { return this.withFields(current, write.fields); }
+      catch (error) {
+        // An order change writes several notes. Say which one stopped it.
+        if (error instanceof Error && /머리말/.test(error.message)) error.message += ' (' + write.path + ')';
+        throw error;
+      }
     }));
   }
 
@@ -462,12 +539,12 @@ export class Store {
 
   /** Called by jobs already inside the store queue. */
   async commitQueued(label: string, writes: Write[], moves?: TreeMove[], trash?: () => Promise<void>,
-    detail?: HistoryDetail & { stepVersions?: string[] }): Promise<void> {
+    detail?: HistoryDetail & { stepVersions?: string[]; verify?: () => Promise<void> }): Promise<void> {
     if (!writes.length && !moves?.length && !trash) return;
     const paths = new Set<string>();
     for (const write of writes) {
       assertVaultPath(write.path);
-      if (write.path === draftPath || write.path === RECOVERY_PATH || write.path.startsWith('MI/보관/')) {
+      if (write.path === draftPath || write.path === RECOVERY_PATH || write.path.startsWith('MI/보관/') || write.path.startsWith(archiveRoot+'/')) {
         throw new Error(`내부 복구 경로에는 편집 내용을 저장할 수 없어요. (${write.path})`);
       }
       if (paths.has(write.path)) throw new Error(`한 작업에 같은 파일을 두 번 쓸 수 없어요. (${write.path})`);
@@ -480,6 +557,13 @@ export class Store {
     const bytesOnly = new Set<string>();
     const snapshots = await Promise.all(writes.map(async write => {
       const before = await this.read(write.path);
+      if (before && journalFile.test(write.path) && /^\uFEFF?---[ \t]*(?:\r|\n)/.test(before)) {
+        const {prefix,fields} = splitDocument(before,this.yaml);
+        if (!prefix || (fields.mi_type != null && fields.mi_type !== 'journal') ||
+            (fields.mi_id != null && fields.mi_id !== 'jr/'+write.path.slice(-13,-3))) {
+          throw new Conflict(write.path,null,before);
+        }
+      }
       if (write.expected !== undefined) {
         try { assertCurrent(write.path, write.expected, before); }
         catch (error) {
@@ -493,6 +577,12 @@ export class Store {
       else if (file && !await this.isUtf8(file, before)) bytesOnly.add(write.path);
       return before;
     }));
+    for (const [i,write] of writes.entries()) {
+      const before = snapshots[i];
+      if (before && stateFiles.has(write.path) && 'text' in write && /[\r\n]/.test(before)) {
+        write.text = jsonText(JSON.parse(write.text),before);
+      }
+    }
     const typing = writes.length === 1 && !trash && !moves && (label === '노트 편집' || label === '일지 편집')
       && 'text' in writes[0] && writes[0].expected !== null;
     let archived = false;
@@ -519,6 +609,7 @@ export class Store {
         if (before !== after) changes.push({ path: write.path, before, after,
           iconKeys: 'text' in write ? write.iconKeys : undefined });
       }
+      await detail?.verify?.();
       await trash?.();
     } catch (error) {
       await this.rollback(changes.filter(change => !bytesOnly.has(change.path)),error);
@@ -569,7 +660,7 @@ export class Store {
   }
 
   /** After a crash or a power cut in the middle of a save: put back a note that was left empty or cut short. */
-  async recoverInterrupted(): Promise<void> {
+  async recoverInterrupted(showMissing?: (path:string,text:string)=>void): Promise<void> {
     const text = await this.read(RECOVERY_PATH);
     if (text === null || text === '{}') return;
     let records: Record<string, { saving?: boolean; finish?: boolean; changes?: unknown; writes?: unknown; before?: unknown[] }>;
@@ -636,7 +727,11 @@ export class Store {
           } else if (typeof after === 'string') {
             await this.backup(path, after, id);
             // An undo of an older version was recorded without `saving`.
-            if (entry.saving || current !== null && current !== before && cut(path, current, full)) unsaved++;
+            if (current === null && entry.saving && showMissing && inNoteTree(path) && path.endsWith('.md')) {
+              this.historyNotice?.('원본이 없어 쓰던 글을 보관했어요. ' + path.split('/').pop(), {
+                label:'보관한 글 보기', run:async()=>{ showMissing(path,after); },
+              });
+            } else if (entry.saving || current !== null && current !== before && cut(path, current, full)) unsaved++;
           }
         }
       } catch (error) {
@@ -681,25 +776,14 @@ export class Store {
       }
     }
     if (errors.length) {
-      throw Object.assign(new Error('일부 변경을 복원하지 못했어요. 보관 파일과 복구 기록을 확인하세요.'), { cause, errors });
-    }
-  }
-
-  /** Obsidian updates links by writing the linking file again, which would destroy one in an old Korean encoding. */
-  private async assertLinksUtf8(path: string): Promise<void> {
-    const { vault, metadataCache } = this.app;
-    for (const [source, targets] of Object.entries(metadataCache?.resolvedLinks ?? {})) {
-      if (!Object.keys(targets).some(target => target === path || target.startsWith(path + '/'))) continue;
-      const file = vault.getFileByPath(source);
-      if (file && !await this.isUtf8(file, await vault.cachedRead(file)))
-        throw new Error('이 노트를 링크한 파일이 UTF-8이 아니라서 이름이나 위치를 바꾸면 그 파일의 한글이 깨져요. 메모장에서 UTF-8로 다시 저장한 뒤 시도하세요. (' + source + ')');
+      throw Object.assign(new Error('일부 변경을 복원하지 못했어요. MI/.mi/archive와 MI/보관, 복구 기록을 확인하세요.'), { cause, errors });
     }
   }
 
   /** Windows refuses to rename a folder while any program holds a file inside it. */
   async renameEntry(entry: TAbstractFile, to: string): Promise<void> {
     const {path} = entry;
-    await this.assertLinksUtf8(path);
+    await assertLinksUtf8(this.app,path,to);
     // A virus scan or a sync client lets go within a moment. PowerPoint does not.
     for (const wait of [100, 300, 600, 1000, 2000, 0]) {
       try { return await this.app.fileManager.renameFile(entry, to); }
@@ -743,7 +827,7 @@ export class Store {
       }
       await this.flushPresentations?.(src);
       const file = vault.getAbstractFileByPath(src);
-      if (!file || vault.getAbstractFileByPath(dst)) throw new Error('이동할 파일 또는 같은 이름의 항목을 확인하세요. (' + dst + ')');
+      if (!file || vault.getAbstractFileByPath(dst)) throw new StaleMove('이동할 파일 또는 같은 이름의 항목을 확인하세요. (' + dst + ')');
       const created = create && !reverse ? await vault.createFolder(create) : undefined;
       try { await this.renameEntry(file, dst); }
       catch (error) {
@@ -773,7 +857,7 @@ export class Store {
       for (const move of done.reverse()) {
         try { await step(move, !backwards); } catch (error) { errors.push(error); }
       }
-      if (errors.length) throw Object.assign(new Error('경로 복원에 실패했어요. 이동한 파일과 보관 내역을 확인하세요.'), {cause, errors});
+      if (errors.length) throw Object.assign(new Error('경로 복원에 실패했어요. 이동한 파일과 MI/.mi/archive, MI/보관을 확인하세요.'), {cause, errors});
       throw cause;
     } finally { this.relocating = false; }
   }
@@ -842,7 +926,10 @@ export class Store {
               state[key] = after[key];
             }
             change.before = current;
-            change.after = JSON.stringify(state);
+            change.after = jsonText(state,current);
+          } else if (!hidden(change.path) && change.before?.startsWith('\ufeff')) {
+            // A pack can supply the BOM explicitly. Vault.read omits it.
+            assertExact(change.path,bare(change.before),bare(current));
           } else assertExact(change.path, change.before, current);
         }
         await this.recordRecovery(id, { label: entry.label, changes: desired, saving: true, finish: !entry.moves?.length || undefined });
@@ -859,8 +946,20 @@ export class Store {
           throw error;
         }
       };
-      if (!backwards && entry.moves?.length) await this.relocate(entry.moves, false, replayWrites);
-      else await replayWrites();
+      try {
+        if (!backwards && entry.moves?.length) await this.relocate(entry.moves, false, replayWrites);
+        else await replayWrites();
+      } catch (error) {
+        // Editors own matching text frames and retry them after the user resolves a conflict.
+        if (entry.note !== undefined || (typeof path === 'object' && 'text' in path)) throw error;
+        if (!backwards || expected || !(error instanceof Conflict || error instanceof StaleMove)) throw error;
+        from.splice(index,1);
+        await this.clearRecovery(id);
+        const name = entry.moves?.at(-1)?.to ?? entry.listAction ?? entry.label;
+        if (!this.historyNotice) throw error;
+        this.historyNotice(name + ' 변경을 되돌릴 수 없어 건너뛰었어요. 파일을 확인하세요.');
+        return;
+      }
       from.splice(index, 1);
       to.push(entry);
       for (const change of applied) {

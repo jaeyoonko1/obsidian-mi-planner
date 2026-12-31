@@ -136,7 +136,9 @@ async function noteOrder(data:Data, note:Note, path:string, order:number, ranks:
   if (header === prefix || /^\s*\{/.test(prefix.slice(prefix.indexOf('\n')+1))) {
     // Only serialize a canonical mapping if the unedited round trip is byte-identical.
     if (replaceFrontmatter(text,fields,yaml) !== text) { ranks[path] = order; return; }
-    next = replaceFrontmatter(text,updated,yaml);
+    // The tree file holds the order of a note whose header is too unusual to edit safely.
+    try { next = replaceFrontmatter(text,updated,yaml); }
+    catch { ranks[path] = order; return; }
   }
   if (!isDeepStrictEqual(splitDocument(next,yaml).fields,updated)) { ranks[path] = order; return; }
   writes.push({path,text:next,expected:sha256(text)});
@@ -293,7 +295,7 @@ export async function childFolder(ctx:Context,path:string):Promise<string> {
   return path;
 }
 
-export async function renameEntry(ctx:Context,path:string,title:string):Promise<string> {
+export async function renameEntry(ctx:Context,path:string,title:string,expectedId?:string):Promise<string> {
   const data = ctx.data, tree = files(data);
   if (tree.kind(path) === 'file' && isBody(path)) path = dirname(path);
   const folder = tree.kind(path) === 'folder';
@@ -307,6 +309,7 @@ export async function renameEntry(ctx:Context,path:string,title:string):Promise<
   if (tree.kind(dest)) throw new Error('같은 이름이 있어요. 다른 이름을 입력하세요.');
   const {order,write,nodes} = await snapshot(data,path);
   const note = nodes.get(path)?.note;
+  if (expectedId && note?.id !== expectedId) throw Error('노트가 이동했어요. 제목을 다시 확인하세요.');
   if (note) await readNote(data,note);
   const moves:TreeMove[] = [];
   addMove(data,moves,path,dest);

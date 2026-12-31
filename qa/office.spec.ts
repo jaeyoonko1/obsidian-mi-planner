@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo } from '../tools/vault-fixtures.mjs';
@@ -170,9 +170,10 @@ test('WP-48 · 열기, 수정, 노트, 템플릿, 보호와 충돌', async ({},i
     await close();
     await open('basic.pptx');
     await expect(slide).toContainText('합성 편집 확인');
-    const backups = await page.evaluate(()=>window.app!.vault.getFiles().filter(f=>/^MI\/보관\/[^/]+\/[^/]+\/basic\.pptx\.bak$/.test(f.path)).map(f=>f.path));
+    const archive = join(root,'MI/.mi/archive');
+    const backups = (await readdir(archive,{recursive:true})).filter(f=>f.endsWith('basic.pptx.bak'));
     expect(backups).toHaveLength(1);
-    expect(await readFile(join(root,backups[0]))).toEqual(Buffer.from(basic));
+    expect(await readFile(join(archive,backups[0]))).toEqual(Buffer.from(basic));
     await edit('충돌 시 유지');
     await writeFile(join(root,'basic.pptx'),basic);
     await page.keyboard.press('Control+s');

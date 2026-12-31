@@ -24,7 +24,7 @@ function controls(p: Page, root: string) {
     const paths = (await readdir(join(root, 'MI'), { recursive: true, withFileTypes: true }))
       .filter(entry => entry.isFile())
       .map(entry => join(entry.parentPath, entry.name).slice(join(root, 'MI').length + 1).split(sep).join('/'))
-      .filter(path => !/^(보관\/|\.mi\/(cache\/|state\.json(\.tmp)?$|recovery\.json(\.tmp)?$))/.test(path));
+      .filter(path => !/^(보관\/|\.mi\/(archive\/|cache\/|state\.json(\.tmp)?$|recovery\.json(\.tmp)?$))/.test(path));
     return Object.fromEntries(await Promise.all(paths.map(async path => [path, await readFile(join(root, 'MI', path), 'base64')])));
   };
   return { p, root, tree, inspector, nav, row, ids, pick, tool, mode, read, snapshot,
@@ -237,10 +237,10 @@ test('S6 · 분류 머리로 상태 변경, 묶기 편집, 자유 배치 파일 
     const before = await snapshot();
     await mode('class');
     await drag(row(509), tree.locator('[data-group=todo]'));
-    await expect(row(509).locator('.stc')).toContainText('할 일');
+    await expect(row(509).locator('.mi-structure-status [data-inline-field=status]')).toContainText('할 일');
     expect(await read(issue(509))).toMatch(/status: ["']?todo/);
     await press('Control+z');
-    await expect(row(509).locator('.stc')).toContainText('진행');
+    await expect(row(509).locator('.mi-structure-status [data-inline-field=status]')).toContainText('진행');
     expect(await snapshot()).toEqual(before);
     await tool('definitions');
     await dialog.locator('select[name=group]').selectOption('priority');
@@ -499,7 +499,7 @@ test('S4 · 구조 상태 버튼과 토스트 복원, 상세와 일지 동기화
     const current = inspector.locator('[data-field=status][aria-pressed=true]');
     await toggle.click();
     await expect(current).toHaveAttribute('data-value', 'done');
-    await expect(row(501).locator('.stc .tnum')).toHaveText('1/5');
+    await expect(row(501).locator('.mi-structure-status > .tnum')).toHaveText('1/5');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => read(journal)).toContain('- [x] 설비사 간 검출력 비교 [[T-0509]]');
     await p.locator('.toast button').filter({ hasText: '되돌리기' }).click();

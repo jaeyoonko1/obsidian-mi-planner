@@ -43,7 +43,7 @@ export const shortcutHelp:Record<string,string[]> = {
     'Home / End · 처음 / 끝', 'Ctrl+클릭 · 링크 열기',
     'Ctrl+마우스 휠 · 화면 확대 / 축소', 'Ctrl+0 · 원래 크기',
     'Ctrl+Shift+. · 편집 밖에서 밀도 바꾸기', 'Enter · 열기 / 선택', 'Esc · 취소 / 닫기',
-    'Delete · 휴지통', 'Ctrl+Z · 되돌리기', 'Ctrl+Shift+Z / Ctrl+Y · 다시 실행',
+    'Delete · 휴지통으로 옮기기', 'Ctrl+Z · 되돌리기', 'Ctrl+Shift+Z / Ctrl+Y · 다시 실행',
     '[ / ] · 왼쪽 사이드바 / 오른쪽 상세', '? · 단축키 도움말',
     '고급 애니메이션 · 설정의 화면에서 켜거나 끌 수 있어요.',
   ],
@@ -111,13 +111,33 @@ export const shortcutHelp:Record<string,string[]> = {
   ],
 };
 
-export function renderHelp(root:HTMLElement) {
+const sections: Record<string,string> = {
+  today:'일지', day:'일지', week:'일지', month:'일지', tasks:'할 일과 이슈', issues:'할 일과 이슈',
+  inspector:'할 일과 이슈', structure:'구조', kanban:'칸반', plan:'Plan', nav:'노트 트리',
+  note:'노트와 일지 본문', 'html-file':'HTML', 'office-pptx':'PPT 편집기',
+};
+const advice = new Set(['설정 → 단축키','명령 정렬','고급 애니메이션']);
+
+export function renderHelp(root:HTMLElement, screen = '') {
   const input = root.createEl('input',{attr:{type:'search','aria-label':'단축키 찾기',placeholder:'키 또는 기능 찾기'}});
-  const groups = Object.entries(shortcutHelp).map(([section,rows])=>{
+  const first = sections[screen];
+  const entries = Object.entries(shortcutHelp);
+  entries.sort(([a],[b])=>Number(b===first)-Number(a===first));
+  const groups = entries.map(([section,rows])=>{
     const group = root.createEl('section');
     group.createEl('h3',{text:section});
     const list = group.createEl('ul');
-    const items = rows.map(text=>list.createEl('li',{text}));
+    const items = rows.map(text=>{
+      const item = list.createEl('li');
+      const split = text.indexOf(' · ');
+      const keys = text.slice(0,split);
+      if (advice.has(keys)) item.textContent = text;
+      else {
+        item.createEl('span',{text:text.slice(split+3)});
+        item.createEl('kbd',{text:keys});
+      }
+      return item;
+    });
     return {section,group,items};
   });
   const empty = root.createEl('p',{text:'맞는 단축키가 없어요. 다른 키나 기능을 입력하세요.',attr:{role:'status'}});
@@ -126,7 +146,7 @@ export function renderHelp(root:HTMLElement) {
   input.oninput = ()=>{
     const query = fold(input.value);
     for (const {group,section,items} of groups) {
-      for (const item of items) item.hidden = !fold(section+' '+item.textContent).includes(query);
+      items.forEach((item,i)=>item.hidden = !fold(section+' '+shortcutHelp[section][i]).includes(query));
       group.hidden = items.every(item=>item.hidden);
     }
     empty.hidden = groups.some(({group})=>!group.hidden);

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page, TestInfo } from '../plugin/node_modules/@playwright/test';
 import { repo } from '../tools/vault-fixtures.mjs';
@@ -1088,7 +1088,7 @@ test('WP25-6 전체 바꾸기 확인',async ({},info)=>{
     await expect.poll(()=>p.evaluate(()=>Array.from(CSS.highlights.get('mi-current')??[])[0]?.toString())).toBe('한글시료');
     await bar.getByLabel('바꿀 내용').fill('합성결과');
     const all=bar.getByText('모두 바꾸기',{exact:true});
-    const backups=async()=>readdir(join(root,'MI/보관'),{recursive:true}).catch((e)=>{if(e.code==='ENOENT')return [];throw e});
+    const backups=async()=>readdir(join(root,'MI/.mi/archive'),{recursive:true}).catch((e)=>{if(e.code==='ENOENT')return [];throw e});
     const initial=await backups();
     await all.click();
     await expect(bar).toContainText('노트 2개에서 3건을 바꿀까요?');
@@ -1235,10 +1235,10 @@ test('WP25-6 전체 바꾸기 · 도중 보관 실패와 후속 편집 보호',a
     await bar.getByText('모두 바꾸기').click();
     const initial=await readFile(join(root,secondNote),'utf8');
     await p.evaluate(path=>{
-      const vault=window.app!.vault,create=vault.create.bind(vault);
-      vault.create=async(file,...args)=>{
-        if(file.startsWith('MI/보관/')&&file.endsWith('/'+path+'.bak')) throw Error('합성 보관 실패');
-        return create(file,...args);
+      const adapter=window.app!.vault.adapter,exists=adapter.exists.bind(adapter);
+      adapter.exists=async(file,...args)=>{
+        if(file.startsWith('MI/.mi/archive/')&&file.endsWith('/'+path+'.bak')) throw Error('합성 보관 실패');
+        return exists(file,...args);
       };
     },secondNote);
     await bar.getByText('바꾸기 실행').click();
@@ -1391,9 +1391,9 @@ test('WP36 · 한글 조합 중 링크 추천 즉시 갱신', async ({}, info) =
     await expect(editor.locator('.le-t').first()).toHaveText('합성 기록[[평가');
   }, 'dark', async vault => {
     await linkFixture(vault);
-    // Keep other sample paths and aliases matching '평' outside the MI index.
-    await rename(join(vault, 'MI/노트/MI 공정업무/설비사 평가'), join(vault, '설비사 평가'));
-    await rename(join(vault, 'MI/이슈/T-0512.md'), join(vault, 'T-0512.md'));
+    // Notes outside MI are suggested too, so other samples matching '평' leave the vault.
+    await rm(join(vault, 'MI/노트/MI 공정업무/설비사 평가'), { recursive: true });
+    await rm(join(vault, 'MI/이슈/T-0512.md'));
   });
 });
 

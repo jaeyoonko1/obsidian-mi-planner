@@ -41,16 +41,9 @@ function splitCells(line: string): string[] {
   throw new Error('Plan table lines must end with an unescaped pipe.');
 }
 
-function encodeCell(cell: string): string {
-  return cell.replace(/\\|\||<br>|\r\n?|\n/g, match => {
-    if (match[0] === '\r' || match === '\n') return '<br>';
-    return '\\' + match;
-  });
-}
-
 function validateColumns(columns: readonly string[]): void {
   const unique = new Set(columns);
-  if (unique.size !== columns.length || columns.some(column => !column) ||
+  if (unique.size !== columns.length || columns.some(column => !column.trim()) ||
       !unique.has('id') || !unique.has('kind')) {
     throw new Error('Plan table requires unique, nonempty column keys including id and kind.');
   }
@@ -75,7 +68,15 @@ export function parsePlanTable(body: string): PlanTable {
   let index = start + 2;
   for (; index < lines.length; index++) {
     const line = lines[index].trim();
-    if (!line.startsWith('|')) break;
+    if (!line.startsWith('|')) {
+      if (line.endsWith('|') && /\b(?:mi|proc)\s*\|/.test(line)) {
+        const cells = splitCells('|' + line);
+        if (cells.length === columns.length && /^(mi|proc)$/.test(cells[columns.indexOf('kind')])) {
+          throw new Error('Step 행 앞에 구분자가 없어요. Plan 원문에서 세로줄을 확인하세요.');
+        }
+      }
+      break;
+    }
     input.push(splitCells(line));
   }
   const lineEnding = lines[start].endsWith('\r') ? '\r\n' : '\n';
@@ -98,7 +99,7 @@ export function parsePlanRows(columns: readonly string[], input: Iterable<readon
     const kind = get('kind');
     const rawStage = get('stage');
     const stage = rawStage === '' ? null : Number(rawStage);
-    if (!id || ids.has(id) || (kind !== 'mi' && kind !== 'proc') ||
+    if (!id.trim() || ids.has(id) || (kind !== 'mi' && kind !== 'proc') ||
         (stage !== null && (!/^[1-6]$/.test(rawStage) || !isStage(stage)))) {
       throw new Error(`Plan table row ${rows.length + 1} has an invalid or duplicate ID, kind, or stage.`);
     }
@@ -111,29 +112,6 @@ export function parsePlanRows(columns: readonly string[], input: Iterable<readon
     });
   }
   return rows;
-}
-
-export function serializePlanTable(table: PlanTable): string {
-  validateColumns(table.columns);
-  const columns = [
-    ...table.columns.filter(column => knownColumns.has(column)),
-    ...table.columns.filter(column => !knownColumns.has(column)),
-  ];
-  const line = (cells: readonly string[]): string => `| ${cells.map(encodeCell).join(' | ')} |`;
-  const lines = [line(columns), line(columns.map(() => '---'))];
-  const ids = new Set<string>();
-  for (const row of table.rows) {
-    if (!row.id || ids.has(row.id) || (row.kind !== 'mi' && row.kind !== 'proc') ||
-        (row.stage !== null && !isStage(row.stage))) {
-      throw new Error(`Plan table row ${lines.length - 1} has an invalid or duplicate ID, kind, or stage.`);
-    }
-    ids.add(row.id);
-    lines.push(line(columns.map(column => {
-      if (knownColumns.has(column)) return String(row[column as PlanColumn] ?? '');
-      return Object.prototype.hasOwnProperty.call(row.extra, column) ? row.extra[column] : '';
-    })));
-  }
-  return lines.join(table.lineEnding) + table.remainder;
 }
 
 export function withStepGuide(text:string, sidecar:string): string {

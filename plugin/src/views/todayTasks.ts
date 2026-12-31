@@ -5,7 +5,7 @@ import { listHistory } from '../ui/undoToast';
 import { fieldDraft } from '../data/plans';
 import { journalPath } from '../core/journal/link';
 import type { Context, Issue } from '../contract';
-import { addDays, dDay } from '../core/dates';
+import { addDays } from '../core/dates';
 import { taskPreview } from '../core/journal/promote';
 import { ISSUE_MARK_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { openLinkedNote } from './noteIssue';
@@ -13,9 +13,9 @@ import { todayBucket, todayCounts, todayGroups, todaySummary, type TodayBucket }
 import { ring } from '../ui/ring';
 import { issueTone } from '../ui/tones';
 import { M, motionOff, play } from '../ui/spring';
-import { addRow, bindInline, editCell, taskTitle, type InlineField } from './issueInline';
+import { addQueue, addRow, bindInline, editCell, issueDate, taskTitle, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
-import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, shortDate } from './today';
+import { escapeHTML as esc, eventTarget, icon, icons, inspect, shortDate } from './today';
 import { command, showMenu } from '../ui/menu';
 import { bindIssueMenu, issueMenu } from './issueMenu';
 
@@ -23,12 +23,9 @@ const titles = { late:'지남', today:'오늘', week:'이번 주', next:'다음 
 const buckets = Object.keys(titles) as TodayBucket[];
 const guide = '<b>~금</b> 납기  <b>@이름</b> 요청  <b>!</b> 긴급  <b>#라벨</b>  <b>제품:이름</b>';
 
-function when({due,planned}: Issue, bucket: TodayBucket, today: string): string {
-  const date = planned > today ? planned : due;
-  if (bucket === 'late') return `${dDay(today,due)}일 지남`;
-  if (!date || date === today) return '';
-  const label = (dDay(date,today) ?? 0) < 7 ? dateLabel(date,today) : shortDate(date);
-  return planned && planned <= today ? label + '까지' : label;
+function when({due,planned}: Issue, today: string): string {
+  if (due) return issueDate(due,today);
+  return planned > today ? issueDate(planned,today,'planned') : '';
 }
 
 function pop(row: HTMLElement) {
@@ -41,9 +38,10 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
   const meta = [!done && issue.status !== 'todo' && status, issue.assignee !== ctx.me && issue.assignee,
     issue.requester && issue.requester + ' 요청', step].filter(Boolean).join(' · ');
   const mark = issue.mark && ISSUE_MARK_LABELS[issue.mark];
-  const date = done ? '' : when(issue,bucket,ctx.today);
+  const date = done ? '' : when(issue,ctx.today);
   const carry = !done && issue.planned && issue.planned < ctx.today ? shortDate(issue.planned) : '';
-  row.title = issue.id + ' · ' + issue.title;
+  row.title = [issue.id, issue.title, issue.planned && '할 날 ' + shortDate(issue.planned),
+    issue.due && '납기 ' + shortDate(issue.due)].filter(Boolean).join(' · ');
   row.ariaLabel = [issue.title, status, mark, issue.assignee, issue.requester && issue.requester+' 요청', step,
     carry && '이월 '+carry, date || (!carry && titles[bucket])].filter(Boolean).join(', ');
   row.classList.toggle('done',done);
@@ -51,7 +49,7 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
   row.dataset.bucket = bucket;
   row.dataset.planned = issue.planned;
   row.draggable = true;
-  row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-tooltip-position="left" data-a="toggle" tabindex="-1" aria-label="${done?'완료 해제':'완료'}">${ring(done ? 'done' : issue.status, tone)}</button></span>
+  row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-tooltip-position="left" data-a="toggle" tabindex="-1" aria-label="${esc(issue.id)} ${done?'완료 해제':'완료'}">${ring(done ? 'done' : issue.status, tone)}</button></span>
     <span class="today-text" role="gridcell"><span class="today-name"><span class="today-title">${taskTitle(issue.title)}</span>
       ${mark ? `<span class="today-mark ${issue.mark}" role="img" aria-label="${mark}" title="${mark}">${issue.mark === 'star' ? '★' : '!'}</span>` : ''}</span>
       ${meta ? `<small>${esc(meta)}</small>` : ''}</span>
@@ -59,7 +57,7 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
       <button type="button" data-a="tomorrow" tabindex="-1" title="하루 미루기  T" aria-label="하루 미루기">${icon('move')}</button>
       <button type="button" data-a="menu" tabindex="-1" title="더 보기" aria-label="할 일 메뉴" aria-haspopup="menu">${icon('more')}</button></span>
       ${carry ? '<time data-carry class="today-when" datetime="'+esc(issue.planned)+'">'+esc(carry)+'</time>' : ''}
-      <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}">${esc(date)}</span></span>`;
+      <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}">${esc(date).replace(/ · D-\d+$/,'<span class="today-left">$&</span>')}</span></span>`;
   icons(row);
 }
 
@@ -93,7 +91,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     <input id="qa" placeholder="새 할 일" aria-label="새 할 일" autocomplete="off" aria-describedby="today-hint">
     <button type="button" data-a="details" aria-haspopup="menu" aria-label="추가 옵션" title="추가 옵션">${icon('more')}</button>
     <div id="today-hint" class="today-hint" role="status">${guide}</div></div>
-    <div class="today-compose" hidden>${addRow('할 일 추가', undefined, '할 일 제목')}<button type="button" data-a="close-add">접기</button></div>
+    <div class="today-compose" hidden>${addRow('이슈 추가', undefined, '할 일 제목')}<button type="button" data-a="close-add">접기</button></div>
     <div class="today-empty" hidden></div>`;
   list.innerHTML = buckets.map(key => `<section data-group="${key}">
     <div class="today-section"><span>${titles[key]}</span>
@@ -440,13 +438,22 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   input.addEventListener('compositionstart',()=>{ composing = true; },{signal});
   input.addEventListener('compositionend',()=>{ composing = false; },{signal});
   const draft = fieldDraft(doc,ctx,journalPath(ctx.today),ctx.today,'quick-add','');
-  if (draft.prior) { input.value = draft.prior.text; updateHint(); }
-  signal.addEventListener('abort',draft.retire,{once:true});
-  input.addEventListener('input',()=>{ draft.update(input.value); updateHint(); },{signal});
+  const quickQueue = addQueue(input,draft,signal,async ({text,values})=>{
+    await flush();
+    return quickAdd(ctx,text,values.mark === 'star' ? 'star' : '',values.planned);
+  },issue=>{
+    reveal(issue);
+    offerUndo(view,ctx,issue.id+' 추가 · 오늘 일지에 기록했어요');
+  },text=>{ hint.textContent = hint.title = text; },saving=>{
+    if (!saving && !quickQueue.pending()) updateHint();
+  });
+  if (draft.prior && !quickQueue.pending()) updateHint();
+  input.addEventListener('input',()=>{ quickQueue.checkpoint(); updateHint(); },{signal});
   guardFieldHistory(input,signal);
   input.addEventListener('keydown',event=>{
-    if (composing || keyboard(event,input)==='nothing' || input.readOnly) return;
+    if (composing || keyboard(event,input)==='nothing') return;
     if (event.key === 'Escape') {
+      if (quickQueue.pending()) return;
       const overlay = view.classList.contains('jr-overlay');
       if (overlay && !input.value) return;
       event.preventDefault();
@@ -467,17 +474,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     }
     if (event.key !== 'Enter' || !input.value.trim()) return;
     event.preventDefault();
-    const text = input.value;
-    input.readOnly = true;
-    const defaultMark = scope.marked ? 'star' : '';
-    void flush().then(()=>quickAdd(ctx,text,defaultMark)).then(issue=>{
-      if (signal.aborted) return;
-      input.value = '';
-      draft.update();
-      updateHint();
-      reveal(issue);
-      offerUndo(view,ctx,`${issue.id} 추가 · 오늘 일지에 기록했어요`);
-    },report).finally(()=>{input.readOnly = false;});
+    quickQueue.submit({mark:scope.marked ? 'star' : '',planned:ctx.today});
   },{signal});
   draw();
   return {draw, focus:()=>input.focus(),

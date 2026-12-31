@@ -116,7 +116,7 @@ async function verifyDesktop(page: Page, theme: string) {
   await expect(tree.locator('.str .clv')).toHaveText(['에픽', '유형', '프로젝트', '이슈', '이슈']);
   await expect(tree.locator('.str .stc .mi-status-ring')).toHaveClass(
     ['doing', 'hold', 'todo', 'doing', 'done'].map(status => 'mi-status-ring mi-status-' + status));
-  await expect(tree.locator('.str .stc .tnum')).toHaveText(['1/2', '1/2', '1/2']);
+  await expect(tree.locator('.str .mi-structure-status > .tnum')).toHaveText(['1/2', '1/2', '1/2']);
   expect(await tree.locator('.str').evaluateAll(rows => rows.map(row => (row as HTMLElement).style.getPropertyValue('--mi-lvl'))))
     .toEqual(['0', '1', '2', '3', '3']);
   await expect(tree.locator('.str .cpath')).toHaveText(['최상위', '관찰 기록 정비', '관찰 기록 정비 › 반복 관찰',

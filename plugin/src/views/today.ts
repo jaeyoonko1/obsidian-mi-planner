@@ -1,9 +1,12 @@
 import { issueDueDays } from '../core/today';
+import { ISSUE_STATUS_LABELS } from '../core/model';
 import type { Context, Issue, Plan, Step } from '../contract';
 import { dDay } from '../core/dates';
 import { setMiIcon, type MiIcon } from '../ui/icons';
 import { offerUndo } from './structure';
-import { editCell } from './issueInline';
+import { editCell, issueDate } from './issueInline';
+import { ring } from '../ui/ring';
+import { issueTone } from '../ui/tones';
 import { bindIssueMenu } from './issueMenu';
 import { editorFailure, JournalSaveFailure } from '../editor/conflictNotice';
 import { flushEditor } from '../editor/LineEditor';
@@ -58,26 +61,24 @@ export function markHTML(mark: Issue['mark']): string {
 function dueHTML(issue: Issue, today: string): string {
   const date = issue.due;
   const days = issueDueDays(issue, today);
-  if (issue.status === 'done' && date) return '<span class="due">' + escapeHTML(shortDate(date)) + '</span>';
-  if (days === null) return '<span class="due">—</span>';
-  if (days < 0) return `<span class="due over">${-days}일 지남</span>`;
-  if (days <= 1) return `<span class="due today">${days === 0 ? '오늘' : '내일'}</span>`;
-  return `<span class="due${days === 2 ? ' soon' : ''}">${shortDate(date)} · D-${days}</span>`;
+  const tone = days === null ? '' : days < 0 ? ' over' : days <= 1 ? ' today' : days === 2 ? ' soon' : '';
+  const label = issueDate(date, today, issue.status === 'done' ? 'done' : 'list');
+  return `<span class="due${tone}">${escapeHTML(label)}</span>`;
 }
 
-export function issueMeta(issue: Issue, planned?: boolean, stepName?: string): string {
+export function issueMeta(issue: Issue, planned?: boolean, stepName?: string, today?: string): string {
   return [issue.id, issue.requester && '@' + issue.requester, stepName || issue.step,
-    planned && issue.planned && '할 날 ' + shortDate(issue.planned)].filter(Boolean).join(' · ');
+    planned && issue.planned && '할 날 ' + issueDate(issue.planned, today ?? issue.planned, 'done')].filter(Boolean).join(' · ');
 }
 
 export function issueRow(ctx: Context, issue: Issue, options: { planned?: boolean; draggable?: boolean; stepName?: string } = {}): string {
   const done = issue.status === 'done';
-  const meta = issueMeta(issue, options.planned, options.stepName);
+  const meta = issueMeta(issue, options.planned, options.stepName, ctx.today);
   return `<div class="ir${done ? ' done' : ''}${ctx.selection.issue === issue.id ? ' sel' : ''}" data-iss="${escapeHTML(issue.id)}"${options.draggable ? ' draggable="true"' : ''}>
-    <button type="button" class="ck${done ? ' done' : ''}" data-a="toggle" aria-label="${done ? '완료 해제' : '완료'}"><span class="box">${done ? icon('ok') : ''}</span></button>
+    <button type="button" class="ck${done ? ' done' : ''}" data-a="toggle" aria-label="${escapeHTML(issue.id)} ${done ? '완료 해제' : '완료'}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
     <div class="ti">${markHTML(issue.mark)}${editCell(issue, 'title').replace('<button ', '<button data-inline-dblclick ')}
       <span class="mi-inline-meta"><span class="meta">${escapeHTML(meta)}</span>
-        <span class="mi-inline-fields">${editCell(issue, 'status')}${editCell(issue, 'assignee')}${editCell(issue, 'priority')}</span></span></div>
+        <span class="mi-inline-fields">${editCell(issue, 'status', ISSUE_STATUS_LABELS[issue.status])}${editCell(issue, 'assignee')}${editCell(issue, 'priority')}</span></span></div>
     ${editCell(issue, 'due').replace(/>[^<]*<\/button>$/, () => '>' + dueHTML(issue, ctx.today) + '</button>')}</div>`;
 }
 

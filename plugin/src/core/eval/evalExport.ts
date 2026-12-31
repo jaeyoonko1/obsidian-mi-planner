@@ -3,6 +3,7 @@ import type { boardData } from './evalData';
 
 type Value = string | number | null | undefined;
 const text = (v:Value) => String(v??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'')
+  .replace(/_(?=x[0-9a-fA-F]{4}_)/g,'_x005F_')
   .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 function column(n:number):string {
   return (n>26?column(Math.floor((n-1)/26)):'') + String.fromCharCode(65+(n-1)%26);

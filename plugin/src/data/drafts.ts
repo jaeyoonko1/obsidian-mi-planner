@@ -1,22 +1,29 @@
+import { separateFrontmatter } from '../core/markdown/serialize';
 import type { App } from 'obsidian';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import type { Draft, SaveStatus } from '../editor/save';
 import type { Store } from './store';
 import { assertVaultPath } from './conflict';
+import { flushLocalSoon } from './localFlush';
 
 export const draftPath = 'MI/.mi/drafts.json';
-type SavedDraft = Draft & { path: string };
+type SavedDraft = Draft & { path: string; noteId?: string };
 const localKey = 'mi-planner.pending-drafts';
 const maxLocalChars = 512 * 1024;
 type LocalStore = Pick<App,'loadLocalStorage'|'saveLocalStorage'>;
-type Entry = { id: string; path: string; draft?: Draft; durable: boolean; state: SaveStatus };
+type Entry = { id: string; noteId?:string; path: string; draft?: Draft; durable: boolean; state: SaveStatus };
+
+export function draftNoteId(text:string) {
+  const {header} = separateFrontmatter(text);
+  return /(?:^|[{,])[ \t]*["']?mi_id["']?[ \t]*:[ \t]*["']?(N-\d+)["']?(?=[ \t]*(?:#|[,}]|$))/m.exec(header)?.[1];
+}
 
 function decode(value: unknown): Map<string, SavedDraft> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('초안 목록 형식 오류');
   const result = new Map<string, SavedDraft>();
   for (const [id, item] of Object.entries(value)) {
-    if (!/^[\da-f-]{36}$/i.test(id) || !item || typeof item.path !== 'string' ||
+    if (!/^[\da-f-]{36}$/i.test(id) || !item || typeof item.path !== 'string' || (item.noteId !== undefined && typeof item.noteId !== 'string') ||
         !/^MI\/(?!보관\/|첨부\/).+\.md$/i.test(item.path) || item.path.includes('/.') || typeof item.text !== 'string' ||
         (item.before !== null && typeof item.before !== 'string')) throw Error('초안 내용 형식 오류');
     assertVaultPath(item.path);
@@ -51,7 +58,8 @@ export class Drafts {
     try {
       // Other windows may have checkpointed their own panes since load().
       const latest = decode(this.local.loadLocalStorage(localKey) ?? {});
-      if (!isDeepStrictEqual(latest.get(id),previous)) throw Error('Draft changed in another window');
+      // The previous plugin instance may have removed it after its save arrived.
+      if (latest.has(id) && !isDeepStrictEqual(latest.get(id),previous)) throw Error('Draft changed in another window');
       if (draft) {
         let size = draft.text.length + (draft.before?.length ?? 0);
         for (const [key,value] of latest)
@@ -60,6 +68,7 @@ export class Drafts {
         latest.set(id,draft);
       } else latest.delete(id);
       this.local.saveLocalStorage(localKey,latest.size ? Object.fromEntries(latest) : null);
+      flushLocalSoon();
       if (draft) this.localDrafts.set(id,draft);
       else this.localDrafts.delete(id);
       return true;
@@ -81,7 +90,7 @@ export class Drafts {
         try { saved = decode(JSON.parse(bytes)); }
         catch {
           await this.store.quarantineDrafts(bytes);
-          this.notice('초안 목록이 깨져 보관에 복사했어요. drafts.json을 확인하세요.');
+          this.notice('초안 목록이 깨졌어요. MI/.mi/archive에서 drafts.json.bak을 확인하세요.');
         }
       }
     } catch (error) {
@@ -96,8 +105,9 @@ export class Drafts {
     }
     this.diskDrafts = new Map(saved);
     for (const [id,item] of this.localDrafts) saved.set(id,item);
-    for (const [id,{path,...draft}] of saved) {
-      const entry: Entry = {id,path,draft,durable:this.diskDrafts.has(id),state:'conflict'};
+    for (const [id,{path,noteId,...draft}] of saved) {
+      const legacy = draftNoteId(draft.before ?? draft.text);
+      const entry: Entry = {id,path,noteId:noteId ?? legacy,draft,durable:this.diskDrafts.has(id),state:'conflict'};
       this.entries.set(id,entry);
       this.available.push(entry);
     }
@@ -105,6 +115,15 @@ export class Drafts {
 
   get paths() { return [...new Set(this.available.map(entry=>entry.path))]; }
   get states() { return this.entries.values(); }
+
+  /** The file already holds this text, for example because the previous window's save arrived late. */
+  settle(path: string, text: string) {
+    for (const entry of this.available.filter(item=>item.path===path && item.draft?.text===text)) {
+      const slot = this.claim(this.available.indexOf(entry),path);
+      slot.update(undefined,'saved');
+      slot.retire();
+    }
+  }
 
   pendingField(path: string) {
     const id = randomUUID();
@@ -115,11 +134,19 @@ export class Drafts {
     };
   }
 
-  open(path: string) {
+  open(path: string, noteId?: string) {
     let index = this.available.length - 1;
-    while (index >= 0 && this.available[index].path !== path) index--;
+    while (index >= 0) {
+      const item = this.available[index];
+      if (noteId ? item.noteId === noteId : item.path === path && !item.noteId) break;
+      index--;
+    }
+    return this.claim(index,path,noteId);
+  }
+
+  private claim(index: number, path: string, noteId?: string) {
     const prior = index < 0 ? undefined : this.available.splice(index,1)[0];
-    const entry: Entry = prior ? {...prior} : {id:randomUUID(),path,durable:false,state:'saved'};
+    const entry: Entry = prior ? {...prior,path} : {id:randomUUID(),path,noteId,durable:false,state:'saved'};
     if (prior) this.entries.set(entry.id, entry);
     let retired = false;
     const update = (draft?: Draft, state: SaveStatus = draft ? 'failed' : 'saved') => {
@@ -127,7 +154,8 @@ export class Drafts {
       const changed = entry.state !== state;
       entry.state = state;
       entry.draft = draft;
-      const local = this.checkpoint(entry.id,draft ? {path,...draft} : undefined);
+      const saved = draft && {path:entry.path,...(entry.noteId ? {noteId:entry.noteId} : {}),...draft};
+      const local = this.checkpoint(entry.id,saved);
       if (draft) this.entries.set(entry.id,entry);
       else {
         this.entries.delete(entry.id);
@@ -136,7 +164,7 @@ export class Drafts {
       }
       if (state === 'conflict' || state === 'failed' || (draft && !local)) entry.durable = true;
       if (entry.durable) {
-        this.pending.set(entry.id,draft ? {path,...draft} : null);
+        this.pending.set(entry.id,saved ?? null);
         entry.durable = !!draft;
         if (!draft || retired) void this.flush();
         else {
@@ -150,6 +178,14 @@ export class Drafts {
     };
     return {
       draft: prior?.draft, update,
+      move: (next:string) => {
+        if (entry.path === next || retired) return;
+        entry.path = next;
+        if (entry.draft) {
+          update(entry.draft,entry.state);
+          this.changed();
+        }
+      },
       retire: () => {
         retired = true;
         if (entry.draft) this.available.push(entry);

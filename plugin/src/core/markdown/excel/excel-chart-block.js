@@ -1,7 +1,6 @@
 // MI_Planner f04aa8c web/js/excel-chart-block.js L1-69 (local adapter).
-import { joinBlocks, segment } from "./mdblocks.js";
 import { isExcelTableId } from "./excel-table-block.js";
-import { isExcelChartSource, readExcelChartData } from "./excel-chart-data.js";
+import { isExcelChartSource } from "./excel-chart-data.js";
 
 const OPEN = /^(`{3,}|~{3,})mi-excel-chart[ \t]*$/;
 const CHART_KINDS = ["bar", "line", "scatter"];
@@ -34,37 +33,4 @@ export function serializeExcelChart(chart, eol = "\n") {
   const json = JSON.stringify(chart, null, 2).replaceAll("\n", eol);
   const block = ["```mi-excel-chart", json, "```"].join(eol);
   return block.length <= MAX_BLOCK_LENGTH ? block : null;
-}
-
-function findChart(document, id) {
-  let match = null;
-  for (const block of document.blocks) {
-    const definition = readPayload(block);
-    if (definition?.id !== id) continue;
-    if (match) return null;
-    match = { block, definition };
-  }
-  return match && validChart(match.definition) ? match : null;
-}
-
-/** A chart stores references only. Resolve its data anew against the whole note. */
-export function readExcelChart(markdown, id) {
-  if (!isExcelTableId(id)) return null;
-  const match = findChart(segment(markdown), id);
-  if (!match) return null;
-  const { definition } = match;
-  return { definition, data: readExcelChartData(markdown, definition.source) };
-}
-
-/** Replace one chart definition while retaining its ID and the rest of the note. */
-export function replaceExcelChart(markdown, id, replacement) {
-  if (!isExcelTableId(id) || replacement?.id !== id) return null;
-  const document = segment(markdown);
-  const match = findChart(document, id);
-  if (!match) return null;
-  const eol = match.block.src.match(/\r\n?|\n/)[0];
-  const source = serializeExcelChart(replacement, eol);
-  if (source === null) return null;
-  match.block.src = source;
-  return joinBlocks(document);
 }

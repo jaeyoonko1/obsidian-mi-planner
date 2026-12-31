@@ -16,7 +16,14 @@
 }
 .mi-root .mi-virtual-space {height:calc(var(--mi-virtual-rows) * var(--mi-row))}
 .mi-root .mi-task-preview {white-space:pre-line; pointer-events:none; overflow-wrap:anywhere}
-.mi-root .wk > .pane {border-left:var(--mi-px-1) solid var(--mi-line)}
-.mi-root .wk .hint,
 .mi-root #tl2 + .hint {white-space:normal; max-height:none}
-.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root :is(.wk,#tl2 + .hint) {margin-bottom:max(0px, calc(var(--mi-px-40) - var(--mi-status-inset, 0px)))}
+.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root #tl2 + .hint {margin-bottom:max(0px, calc(var(--mi-px-40) - var(--mi-status-inset, 0px)))}
+
+.mi-root #tl2 .ir { grid-template-columns: var(--mi-px-22) minmax(0,1fr) var(--mi-px-100); }
+.mi-root #tl2 .ir .mi-inline-fields {
+  display: grid;
+  flex: none;
+  grid-template-columns: var(--mi-px-54) var(--mi-px-80) var(--mi-px-54);
+}
+.mi-root #tl2 .ir .mi-inline-meta { min-inline-size: calc(2 * var(--mi-px-96)); }
+.mi-root #tl2 .ir > [data-inline-field=due] { text-align: right; }

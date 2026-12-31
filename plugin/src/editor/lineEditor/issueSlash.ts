@@ -1,7 +1,7 @@
 import { quickFields, type NoteDay } from '../../actions';
 import type { Context } from '../../contract';
 import { addDays } from '../../core/dates';
-import { nextSequentialId } from '../../core/ids';
+import { nextIssueId as nextId } from '../../data/stateFiles';
 import { issueChoices, issueIdsIn, type IssueChoice } from '../../core/noteIssue';
 
 export function issueSlash(ctx: Context, command: string, text: string) {
@@ -17,5 +17,5 @@ export function slashFields(ctx: Context, choice: IssueChoice, day: NoteDay) {
 
 export async function nextIssueId(ctx: Context) {
   const saved = await ctx.data.read('MI/.mi/ids.json');
-  return nextSequentialId('T',JSON.parse(saved ?? '{}').T ?? 0,ctx.data.issues.keys()).id;
+  return (await nextId(ctx.data,JSON.parse(saved ?? '{}').T ?? 0)).id;
 }

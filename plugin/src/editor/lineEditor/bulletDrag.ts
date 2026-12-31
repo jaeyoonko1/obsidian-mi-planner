@@ -1,9 +1,10 @@
 import type { Row } from '../../core/markdown/serialize';
-import { preserveListStart } from '../keys';
+import { manualNumbers, preserveListStart, renumber } from '../keys';
 import { childEnd } from '../fold';
 
 export function bindBulletDrag(root: HTMLElement, signal: AbortSignal, rows: () => Row[],
-  enabled: () => boolean, moved: (from: number, to: number) => void) {
+  enabled: () => boolean, moved: (from: number, to: number) => void,
+  allow: (from: number, to: number) => boolean) {
   const doc = root.ownerDocument;
   root.addEventListener('pointerdown', event => {
     const grip = (event.target as Element).closest<HTMLElement>('.le-m:has(> .bul, > .lnum)');
@@ -57,7 +58,8 @@ export function bindBulletDrag(root: HTMLElement, signal: AbortSignal, rows: () 
     grip.addEventListener('pointerup',e=>{
       const to = destination(e);
       stop();
-      if (to === undefined || childEnd(list,from) !== end) return;
+      if (to === undefined || childEnd(list,from) !== end || !allow(from,to)) return;
+      const restore = manualNumbers(list,from);
       const endings = list.map(row=>row.eol);
       const first = Math.min(from,to);
       const prior = list[first];
@@ -66,6 +68,8 @@ export function bindBulletDrag(root: HTMLElement, signal: AbortSignal, rows: () 
       list.splice(at,0,...branch);
       preserveListStart(prior,list[first]);
       list.forEach((row,i)=>{row.eol = endings[i];});
+      renumber(list,at);
+      restore();
       moved(from,at);
     },options);
   },{signal});

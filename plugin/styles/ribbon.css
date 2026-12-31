@@ -41,7 +41,7 @@
   border-bottom: var(--mi-px-1) solid var(--mi-line);
 }
 .mi-root .mi-ribbon [role=tablist] { margin-right: auto; }
-.mi-root .mi-ribbon .hint { color: var(--mi-meta-fg); font-size: var(--mi-t-sm); margin-right: var(--mi-px-6); }
+.mi-root .mi-ribbon .ribbon-hint { color: var(--mi-meta-fg); font-size: var(--mi-t-sm); margin-right: var(--mi-px-6); }
 .mi-root .mi-ribbon button {
   position: relative; display: inline-flex; justify-content: center; align-items: center;
   flex: none; gap: var(--mi-px-5); min-width: var(--mi-key); height: var(--mi-key);
@@ -139,7 +139,7 @@
 .mi-root .mi-ribbon-mini .grp { padding-inline: var(--mi-px-3); }
 
 @container mi-ribbon (width < 900px) {
-  .mi-root .mi-ribbon .hint, .mi-root .mi-ribbon .big .lbl, .mi-root .mi-ribbon .stylegrid { display: none; }
+  .mi-root .mi-ribbon .ribbon-hint, .mi-root .mi-ribbon .big .lbl, .mi-root .mi-ribbon .stylegrid { display: none; }
   .mi-root .mi-ribbon .rb.big { min-width: var(--mi-px-40); }
   .mi-root .mi-ribbon .rb.stylecmp { display: inline-flex; }
   .mi-root .mi-ribbon .grp { padding-inline: var(--mi-px-4); }

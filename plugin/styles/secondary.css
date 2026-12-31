@@ -7,7 +7,7 @@
     --mi-inset-link: color-mix(in srgb, var(--mi-link-fg) 82%, var(--mi-text));
   }
 
-  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> .wk, > [id="tl2"])) {
+  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> [id="tl2"])) {
     & .vh, & .seg { flex-wrap: wrap; }
     & .vh h1 { white-space: nowrap; }
     & .hint {
@@ -35,17 +35,16 @@
     & .ir .ti .meta, & .sub { color: var(--mi-muted); font-size: var(--mi-t-sm); }
   }
 
-  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk > .pane, .wk .day,
+  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum,
       [id="tl2"], .mi-eval-page .eval-row, .mi-eval-page .eb-summary, .mi-eval-page .eb-scroll) {
     background: var(--mi-inset-panel);
     border: var(--mi-inset-border);
     border-radius: var(--mi-r-surface);
     box-shadow: var(--shadow-1);
   }
-  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, .wk, [id="tl2"]) {
+  .mi-root :is(.mi-structure .st, .mi-plan .gr, .mi-plan .sum, [id="tl2"]) {
     margin-inline: var(--mi-pad);
   }
-  .mi-root .wk { margin-bottom: var(--mi-px-12); }
   .mi-root :is(.mi-plan .grh, .mi-structure .sth) {
     background: var(--mi-bg-input);
     color: var(--mi-muted);
@@ -146,47 +145,6 @@
     color: var(--mi-text-2);
   }
 
-  .mi-root .wk {
-    grid-template-columns: minmax(0, 1fr) minmax(var(--mi-px-300), 35%);
-    border: none;
-    gap: var(--mi-px-14);
-  }
-  .mi-root .wk > * { min-width: 0; }
-  .mi-root .wk .day { margin-bottom: var(--mi-px-10); }
-  .mi-root .wk .day.today { border-color: var(--mi-sel-bd); }
-  .mi-root .wk .dh {
-    padding: var(--mi-px-6) var(--mi-px-16);
-    border-radius: var(--mi-r-surface) var(--mi-r-surface) 0 0;
-    background: var(--seg-bg);
-    font-size: var(--mi-t-md);
-  }
-  .mi-root .wk .day.today .dh { background: var(--nav-on); }
-  .mi-root .wk .day.today .dh b { color: var(--mi-inset-link); }
-  .mi-root .wk .day.drop-in { background: var(--mi-sel); border-color: var(--mi-cyan); }
-  .mi-root .wk :is(.ph, .hint) {
-    padding: var(--mi-px-10);
-    height: auto;
-    background: var(--seg-bg);
-  }
-  .mi-root .wk .ir {
-    height: var(--mi-stacked-row);
-    padding: 0 var(--mi-px-12);
-  }
-  .mi-root .wk .ir .ck { align-self: start; margin-top: var(--mi-stacked-offset); }
-  .mi-root .wk .ir .ti { flex-wrap: wrap; gap: 0 var(--mi-px-5); }
-  .mi-root .wk .ir .ti button.tt { height: var(--mi-h-tag); padding-block: 0; }
-  .mi-root .wk .ir .ti .meta { line-height: var(--mi-meta-lh); flex-basis: var(--mi-pct-100); }
-  /* Keep both insertion commands beside the date when the day is wide enough. */
-  @container (min-width: 780px) {
-    .mi-root .wk .day { position: relative; }
-    .mi-root .wk .day .dh { padding-inline-end: var(--mi-px-220); }
-    .mi-root .wk .day .mi-editor > .excel-add {
-      position: absolute;
-      inset-block-start: var(--mi-px-3);
-      inset-inline-end: var(--mi-px-8);
-      padding: 0;
-    }
-  }
   .mi-root .mi-day [data-editor-host] .le {
     border: var(--mi-inset-border);
     border-radius: var(--mi-r-surface);
@@ -225,14 +183,6 @@
     background: var(--seg-bg);
     border: 0;
     border-radius: var(--mi-r-ctl);
-  }
-
-  @container (max-width: 560px) {
-    .mi-root .wk {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
-    }
-    .mi-root .wk .hint { padding-block: var(--mi-px-4); }
   }
 }
 

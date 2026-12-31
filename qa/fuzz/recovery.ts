@@ -8,6 +8,12 @@ import { until } from './driver';
 export const statePath='MI/.mi/state.json';
 export const recoveryPath='MI/.mi/recovery.json';
 export const draftPath='MI/.mi/drafts.json';
+export const backupRoots=['MI/.mi/archive','MI/보관','.trash'];
+export function copyOf(file:string,path:string) {
+  const relative=file.replaceAll('\\','/').replace(/\.bak$/,'');
+  if(relative.includes('/')) return relative.endsWith('/'+path) || relative===path;
+  return relative.replace(/^F84-\d+-/,'')===path.split('/').pop();
+}
 export const iconKey='noteIcon:N-84000';
 export type Entry={path:string;text:string;at:number;deadline?:number;aliases?:string[]};
 export type Check=Evidence & { detail?:unknown; allowed?:string[]; cleanup?:()=>Promise<void>; offline?:()=>Promise<void> };
@@ -57,12 +63,12 @@ export async function saved(p:Page,vault:string,entries:Entry[],killedAt?:number
   let status=await collect();
   if(!killedAt && !status.converged) await until(async()=> (status=await collect()).converged,Math.max(0,end-Date.now()));
   if(!status.same) {
-    for(const root of ['MI/보관','.trash']) {
+    for(const root of backupRoots) {
       const dir=join(vault,root);
       if(!existsSync(dir)) continue;
       for(const file of readdirSync(dir,{recursive:true,encoding:'utf8'})) {
         if(!/\.(md|tsv|json)(?:\.bak)?$/i.test(file)) continue;
-        const candidates=entries.filter(e=>file.includes(e.path.split('/').pop()!) || /(drafts|recovery)\.json/.test(file));
+        const candidates=entries.filter(e=>[e.path,...e.aliases??[]].some(path=>copyOf(file,path)) || /(drafts|recovery)\.json/.test(file));
         if(!candidates.length || !statSync(join(dir,file),{throwIfNoEntry:false})?.isFile()) continue;
         const body=read(dir,file);
         if(!body) continue;

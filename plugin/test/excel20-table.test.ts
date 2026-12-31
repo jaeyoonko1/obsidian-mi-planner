@@ -1,7 +1,7 @@
 // MI_Planner f04aa8c web/test/run_excel_table_block.mjs L1-482
 import assert from "node:assert/strict";
 import {
-  clearExcelRange, copyExcelRange, copyExcelTable, editExcelCell, excelTableFromPaste, fillExcelRange, pasteCopiedExcelRange,
+  clearExcelRange, copyExcelRange, editExcelCell, excelTableFromPaste, fillExcelRange, pasteCopiedExcelRange,
   pasteExcelRange, pasteExcelTextRange, readExcelTable, reorderExcelRows, replaceExcelTable, resizeExcelAxis, serializeExcelTable, sortExcelRows,
 } from "../src/core/markdown/excel/excel-table-block.js";
 import { readExcelChartData } from "../src/core/markdown/excel/excel-chart-data.js";
@@ -161,20 +161,7 @@ withMerge.rows[0].height = "24pt";
 withMerge.rows[0].cells[0].styles = { color: "#123456" };
 withMerge.rows[0].cells[0].richText = [[{ text: "검사", styles: { color: "#123456" } }]];
 withMerge.rows.push({ id: "blank", cells: [null, null] });
-const newIds = { id: "copied", rowIds: ["r1", "r2", "r3"], columnIds: ["c1", "c2"] };
-const copy = copyExcelTable(withMerge, markdown, newIds);
-assert.deepEqual(readExcelTable(serializeExcelTable(copy), newIds.id), copy);
-assert.deepEqual(copy.columnWidths, { c1: "64pt" });
-assert.deepEqual(copy.rows.map(row => row.id), newIds.rowIds);
-assert.deepEqual(copy.rows[0].cells, withMerge.rows[0].cells);
-assert.equal(copy.rows[0].height, "24pt");
-copy.rows[0].cells[0].styles.color = "black";
-assert.equal(withMerge.rows[0].cells[0].styles.color, "#123456");
-for (const invalidIds of [
-  { id: table.id }, { id: "future" }, { rowIds: ["r1", "sample", "r3"] },
-  { columnIds: ["lot", "c2"] }, { columnIds: ["c1", "c1"] }, { rowIds: ["r1", "r1", "r3"] },
-]) assert.equal(copyExcelTable(withMerge, markdown, { ...newIds, ...invalidIds }), null);
-assert.equal(copyExcelTable(withMerge, fenced({ id: newIds.id, version: 99 }), newIds), null);
+assert.deepEqual(readExcelTable(serializeExcelTable(withMerge), withMerge.id), withMerge);
 
 const moved = reorderExcelRows(withMerge, ["blank", "header", "sample"]);
 assert.deepEqual(moved.rows.map(row => row.id), ["blank", "header", "sample"]);

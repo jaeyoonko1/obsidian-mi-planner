@@ -20,6 +20,7 @@ function relsDocument(pkg: PptxPackage, partPath: string): { path: string; doc: 
 	const path = relsPathFor(partPath);
 	let doc = pkg.xml(path);
 	if (!doc?.documentElement) {
+		if (pkg.has(path)) throw new Error("기존 연결 정보를 읽지 못했어요. PowerPoint에서 원본을 확인하세요.");
 		pkg.replacePart(path, new TextEncoder().encode(EMPTY_RELS));
 		doc = pkg.xml(path);
 	}
@@ -56,11 +57,13 @@ export function ensureRelationship(
 	const root = doc.documentElement;
 
 	let maxId = 0;
+	const ids = new Set<string>();
 	for (const el of Array.from(root.getElementsByTagName("*"))) {
 		if (el.localName !== "Relationship") continue;
 		const id = attr(el, "Id") ?? "";
+		ids.add(id);
 		const n = Number(/^rId(\d+)$/.exec(id)?.[1] ?? 0);
-		if (n > maxId) maxId = n;
+		if (Number.isSafeInteger(n) && n > maxId) maxId = n;
 		if (
 			attr(el, "Type") === type &&
 			attr(el, "Target") === relative &&
@@ -70,7 +73,8 @@ export function ensureRelationship(
 		}
 	}
 
-	const id = `rId${maxId + 1}`;
+	let id = `rId${maxId + 1}`;
+	for (let n = 1; ids.has(id); n++) id = `rId${n}`;
 	const rel = doc.createElementNS(PACKAGE_REL_NS, "Relationship");
 	rel.setAttribute("Id", id);
 	rel.setAttribute("Type", type);
@@ -144,17 +148,7 @@ export function copyRelationships(
 	pkg.replacePart(relsPathFor(toPart), new TextEncoder().encode(DECL + body));
 }
 
-/** The rels parts that must be snapshotted when relationships may change. */
-export function relsParts(...partPaths: string[]): string[] {
-	return partPaths.map(relsPathFor);
-}
-
 /** Parse a standalone rels document, used when building brand new parts. */
 export function emptyRelsBytes(): Uint8Array {
 	return new TextEncoder().encode(EMPTY_RELS);
-}
-
-/** Guard against a malformed rels part silently swallowing edits. */
-export function assertRelsParsable(bytes: Uint8Array): void {
-	parseXml(bytes);
 }

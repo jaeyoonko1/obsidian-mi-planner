@@ -1,5 +1,6 @@
 import { DeckEditor } from '../../src/office/edit/DeckEditor';
 import "./dom";
+import "../bugs-office-edit.test";
 export { scatterPixels } from "./wp72e.test";
 import "./animation.test";
 import "./bullet.test";

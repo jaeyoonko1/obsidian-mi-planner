@@ -36,7 +36,7 @@ function validate(value: unknown): Result<BoardFile> {
       return invalid('열마다 상태를 하나 이상 지정하고 중복된 상태를 해제하세요.');
   }
   if (remaining.size) return invalid('네 가지 상태를 빠짐없이 열에 배정하세요.');
-  return { ok: true, value: { v: 1, columns, lane, rank } };
+  return { ok: true, value: { ...value, v: 1, columns, lane, rank } };
 }
 
 export function parseKanban(raw: string | null): Result<BoardFile> {

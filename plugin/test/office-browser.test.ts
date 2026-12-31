@@ -268,7 +268,7 @@ test('Chromium · 첫 장 지연 파싱, 단일 장 편집, 미지 XML 보존과
     assert.ok(inflateSync(pdf.subarray(imageOffset)).equals(rgb));
     const result = await page.evaluate(parts=>window.officeTest.run(parts),parts);
     assert.deepEqual(result.errors,[]);
-    assert.equal(result.count,237);
+    assert.equal(result.count,273);
     assert.deepEqual(errors,[]);
     console.log('PPT Chromium cases',result.count);
   } finally { await browser.close(); }
@@ -641,9 +641,13 @@ test('WP-54 · Chromium 편집과 닫기', async t => {
         view.loaded.save = async ()=>{ throw Error('denied'); };
         window.lastNotice = '';
         await view.onUnloadFile(view.file);
-        return {copies,message:window.lastNotice};
+        const kept = view.hasUnsavedChanges;
+        // The refused edit stays in memory; drop it so the next check starts clean.
+        view.teardown();
+        return {copies,kept,message:window.lastNotice};
       });
       assert.equal(result.copies,0);
+      assert.equal(result.kept,true);
       assert.match(result.message,/저장하지 못/);
     });
     await check('색 선택 직후 실행 취소하면 수정 전 상태이며 닫아도 쓰지 않는다',async ()=>{

@@ -127,13 +127,30 @@ export function excelTableFromPaste(block, { id, rowIds, columnIds }) {
 function readPayload(block) {
   if (block.kind !== "code" || block.src.length > MAX_SOURCE_LENGTH) return null;
   const lines = block.src.split(/\r\n?|\n/);
-  const open = OPEN.exec(lines[0]);
+  const open = OPEN.exec(lines[0].replace(/^ {1,3}/, ""));
   if (!open || lines.length < 3) return null;
   const [marker] = open[1];
   const close = new RegExp(`^ {0,3}\\${marker}{${open[1].length},}[ \\t]*$`);
   if (!close.test(lines.at(-1))) return null;
   try {
-    const table = JSON.parse(lines.slice(1, -1).join("\n"));
+    const json = lines.slice(1, -1).join("\n");
+    const table = JSON.parse(json);
+    // Indented fences may be nested in a list. Reserve their IDs without rewriting them.
+    if (lines[0].startsWith(" ")) return { id: table?.id };
+    // JSON.parse keeps only the last duplicate member. Reserve the ID but never
+    // offer a lossy rewrite of the original block, including nested cell data.
+    const keys = [];
+    // A large table is written compact. Text that serialises back unchanged has no duplicates, and skips the slow scan.
+    if (JSON.stringify(table) !== json) for (const [token] of json.matchAll(/[{}]|"(?:[^"\\]|\\.)*"\s*:?/g)) {
+      if (token === "{") keys.push(new Set());
+      else if (token === "}") keys.pop();
+      else if (token.endsWith(":")) {
+        const name = token.slice(0, -1).trimEnd();
+        const key = name.includes("\\") ? JSON.parse(name) : name.slice(1, -1);
+        if (keys.at(-1).has(key)) return { id: table.id };
+        keys.at(-1).add(key);
+      }
+    }
     // Legacy display-only blocks omit the raw value. Never infer numbers.
     if (Array.isArray(table?.rows)) for (const row of table.rows) {
       if (Array.isArray(row?.cells)) for (const cell of row.cells) {
@@ -169,28 +186,6 @@ function findBlock(document, id) {
     match = entry;
   }
   return match && isSupported(match.table) ? match : null;
-}
-
-/** Prepare an independent copy for insertion. Use the whole destination note to check the new ID. */
-export function copyExcelTable(table, destinationMarkdown, { id, rowIds, columnIds }) {
-  if (!isSupported(table) || !isExcelTableId(id) || id === table.id
-    || !Array.isArray(rowIds) || rowIds.length !== table.rows.length
-    || !Array.isArray(columnIds) || columnIds.length !== table.columns.length
-    || ![...rowIds].every(isExcelTableId) || ![...columnIds].every(isExcelTableId)) return null;
-  const originalRows = new Set(table.rows.map(row => row.id));
-  const originalColumns = new Set(table.columns);
-  if (rowIds.some(key => originalRows.has(key)) || columnIds.some(key => originalColumns.has(key))
-    || !tablesWithId(segment(destinationMarkdown), id).next().done) return null;
-
-  const copy = structuredClone(table);
-  copy.id = id;
-  copy.columns = [...columnIds];
-  for (const [index, row] of copy.rows.entries()) row.id = rowIds[index];
-  if (table.columnWidths !== undefined) {
-    copy.columnWidths = Object.fromEntries(table.columns.flatMap((key, index) =>
-      Object.hasOwn(table.columnWidths, key) ? [[columnIds[index], table.columnWidths[key]]] : []));
-  }
-  return serializeExcelTable(copy) === null ? null : copy;
 }
 
 /** Apply a row permutation while keeping the same ordered row IDs inside each vertical merge. */

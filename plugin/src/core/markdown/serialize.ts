@@ -40,8 +40,14 @@ export function separateFrontmatter(text: string): { header: string; body: strin
   return text.startsWith('\ufeff') ? { header: '\ufeff', body: text.slice(1) } : { header: '', body: text };
 }
 
-export function readDocument(text: string): DocumentModel {
-  const { header, body } = separateFrontmatter(text);
+export function readDocument(text: string, bodyOnly = false): DocumentModel {
+  let { header, body } = bodyOnly ? {header:'',body:text} : separateFrontmatter(text);
+  // Obsidian properties are mappings. A paragraph between two rules is body text.
+  if (header.length > 1 && !/[:{]/.test(header) &&
+      physicalLines(header).slice(1,-1).some(line=>/^(?!\s*#)\s*\S/.test(line.src))) {
+    header = '';
+    body = text;
+  }
   const { pre, blocks, rest, eol } = segment(body);
   const rows: Row[] = [];
   const addPhysical = (value: string) => {

@@ -6,7 +6,8 @@ import { LEVEL_COLORS } from "../../core/structure/definitions";
 import type { MiIcon } from "../../ui/icons";
 import { drawIcons, esc as escapeText, icon } from "../../util/dom";
 import { columns, type BoardView } from "../structureBoards";
-import { addRow } from "../issueInline";
+import { addRow, issueDate } from "../issueInline";
+import { ring } from "../../ui/ring";
 
 export function esc(value: unknown): string {
   return escapeText(String(value ?? ""));
@@ -29,8 +30,8 @@ export function levelIcon(level?: Level): string {
   const token = color && LEVEL_COLORS.includes(color) ? color : "accent";
   return '<span class="lvi mi-level-' + token + '" aria-hidden="true" data-mi-level-icon="' + esc(level?.icon || "diamond") + '"></span>';
 }
-export function statusRing(status: Issue["status"]): string {
-  return '<span aria-hidden="true" class="mi-status-ring mi-status-' + status + '">' + (status === "done" ? "✓" : status === "hold" ? "Ⅱ" : "") + '</span>';
+export function statusRing(status: Issue["status"], tone = 0): string {
+  return '<span class="mi-status-ring mi-status-' + status + '">' + ring(status, tone) + '</span>';
 }
 export function mark(issue: Issue): string {
   return issue.mark === "star" ? '<span class="mk star" aria-label="중요">★</span>'
@@ -41,8 +42,7 @@ export function dueLabel(issue: Issue, today: string): string {
   if (!date) return '<span class="meta">—</span>';
   const days = issueDueDays(issue, today);
   const tone = days === null ? "" : days < 0 ? " over" : days <= 1 ? " today" : "";
-  const label = days === null ? date.slice(5).replace("-", "/") : days < 0 ? -days + "일 지남" : days === 0 ? "오늘" : days === 1 ? "내일" :
-    date.slice(5).replace("-", "/") + " · D-" + days;
+  const label = issueDate(date, today, days === null ? "table" : "structure");
   return '<span class="due' + tone + '" title="' + esc(date) + '">' + esc(label) + '</span>';
 }
 
@@ -55,7 +55,7 @@ export const structureMarkup = '<div class="tb mi-board-bar"></div><div data-str
   addRow("이슈 추가") + '</div>' +
   '<div class="hint"><span><kbd>↑↓</kbd> 이동(상세가 따라옴)</span><span><kbd>Enter</kbd> 제목</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 같은 위치 추가</span>' +
   '<span><kbd>Shift</kbd>+<kbd>Enter</kbd> 하위 추가</span><span><kbd>Alt</kbd>+<kbd>←→</kbd> 안으로·밖으로</span>' +
-  '<span>끌어서 가운데=하위 · 가장자리=같은 수준</span><span><kbd>Del</kbd> 휴지통</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> 되돌리기</span></div>';
+  '<span>끌어서 가운데=하위 · 가장자리=같은 수준</span><span><kbd>Del</kbd> 휴지통으로 옮기기</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> 되돌리기</span></div>';
 
 export function syncBoardHeaders(header: HTMLElement, visible: number[]): void {
   for (const [key, name] of [[7, "mi-board-rank"], [8, "mi-board-code"]] as const) {
@@ -72,9 +72,9 @@ export function boardBarHtml(all: boolean, scope: BoardScope, view: Pick<BoardVi
       '" class="' + (key === scope ? "on" : "") + '" aria-pressed="' + (key === scope) + '">' +
       (key === "personal" ? "개인" : "부서") + '</button>').join("") + '</div>' +
     '<button type="button" class="btn ghost" data-board-new="' + scope + '">+ 구조 추가</button>' +
-    (all ? "" : '<button type="button" class="btn ghost" data-action="rename">이름 변경</button>' +
+    (all ? "" : '<button type="button" class="btn ghost" data-action="rename">이름 바꾸기</button>' +
       '<button type="button" class="btn" data-board-import data-action="import">이슈 불러오기</button>') +
-    '<span class="sp"></span><input type="search" data-board-search aria-label="보드에서 검색" placeholder="번호 · 제목 검색" value="' +
+    '<span class="sp"></span><input type="search" data-board-search aria-label="구조에서 검색" placeholder="번호 · 제목 검색" value="' +
     esc(view.query) + '"><button type="button" class="btn" data-action="incomplete" aria-pressed="' + view.incomplete + '">미완료</button>' +
     '<button type="button" class="btn" data-action="columns">열 · 정렬</button>';
 }

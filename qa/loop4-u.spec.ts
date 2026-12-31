@@ -13,7 +13,7 @@ test('U · Ctrl+K and slash share frequency and recent order across a restart',a
       await expect(search).toBeFocused();
     }
     async function checkPalette(recent:boolean) {
-      const names = ['MI: 칸반 열기','MI: 구조 열기'];
+      const names = ['칸반 열기','구조 열기'];
       if (recent) names.reverse();
       await expect(palette.locator('.pg-commands .seg .on[aria-pressed=true]')).toHaveText(recent?'최근 실행순':'자주 쓴 순');
       for (const [i,name] of names.entries()) await expect(palette.locator('.pi .tt').nth(i)).toHaveText(name);
@@ -30,7 +30,7 @@ test('U · Ctrl+K and slash share frequency and recent order across a restart',a
     for (const name of ['칸반','칸반','구조']) {
       await open();
       await p.keyboard.insertText(name);
-      await expect(palette.locator('.pi.on .tt')).toHaveText('MI: '+name+' 열기');
+      await expect(palette.locator('.pi.on .tt')).toHaveText(name+' 열기');
       await key('Enter');
       await expect(main(p).locator(name==='칸반'?'.mi-kanban':'.mi-structure')).toBeVisible();
     }

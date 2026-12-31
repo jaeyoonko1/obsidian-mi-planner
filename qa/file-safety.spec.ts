@@ -186,7 +186,7 @@ test('휴지통 확인 창이 숨은 노트까지 센다', async ({}, info) => {
     await node(p, '일반').focus(); await p.keyboard.press('Delete');
     const dialog = p.locator('dialog[open]'); await expect(dialog).toBeVisible();
     const text = await dialog.textContent();
-    await dialog.getByRole('button', { name: '휴지통으로 이동' }).click(); await wait(1500);
+    await dialog.getByRole('button', { name: '휴지통으로 옮기기' }).click(); await wait(1500);
     const lost = !Object.keys(await everything(v)).includes('일반/보관/중요.md');
     expect(!lost || !text!.includes('하위 1개')).toBe(true);
   }, 'light', async v => { await seed(v); await put(v, notes + '일반/보관/중요.md', head('N-0077', 1) + '중요 본문\n'); });
@@ -225,6 +225,67 @@ const archivedTexts = async (vault: string) => Promise.all((await readdir(join(v
   .filter(path => path.endsWith('.bak')).map(path => readFile(join(vault, 'MI', path))));
 // 이슈처럼 마저 쓸 수 있는 저장 기록이다.
 const finishing = interrupted.replace('"saving":true', '"saving":true,"finish":true');
+test('사라진 노트의 보관한 글을 알림에서 바로 연다',async ({},info)=>{
+  await desktop(info,async(p,v)=>{
+    await p.getByRole('button',{name:'보관한 글 보기'}).click();
+    await expect(p.getByRole('textbox',{name:'보관한 글'})).toHaveValue(cut);
+    expect(await paths(v)).not.toContain('A.md');
+  },'light',async v=>{
+    await seed(v);
+    await unlink(join(v,notes,'A.md'));
+    await put(v,recovery,finishing);
+  });
+});
+
+test('외부 이동 전후와 저장 대기 중에 입력한 글이 모두 새 경로에 남는다',async ({},info)=>{
+  await desktop(info,async(p,v)=>{
+    await open(p,'A.md');
+    await p.evaluate(()=>{
+      const data=(window.app as any).plugins.plugins['mi-planner'].host.context.data;
+      const original=data.commit;
+      const gate=new Promise<void>(resolve=>(window as any).resumeSave=resolve);
+      data.commit=async (...args:any[])=>{
+        if (args[0]==='노트 편집') {
+          data.commit=original;
+          (window as any).savingNote=true;
+          await gate;
+        }
+        return original(...args);
+      };
+    });
+    await typeEnd(p,' 전');
+    await p.waitForFunction(()=>(window as any).savingNote);
+    const moved='일반/바뀐이름.md';
+    try {
+      await Promise.all([renameDisk(join(v,notes,'A.md'),join(v,notes,moved)),p.keyboard.insertText(' 중')]);
+      await p.waitForFunction(path=>(window.app as any).plugins.plugins['mi-planner'].host.context.data.notes.get('N-0002')?.path===path,notes+moved);
+      await expect(p.locator('.mi-status').first()).not.toContainText('A.md');
+    } finally { await p.evaluate(()=>(window as any).resumeSave()); }
+    await expect.poll(()=>read(v,moved),{timeout:4000}).toContain('A 본문 전 중');
+    await open(p,moved);
+    await typeEnd(p,' 후');
+    await expect.poll(()=>read(v,moved),{timeout:4000}).toBe(head('N-0002',1)+'A 본문 전 중 후\n');
+    expect(await paths(v)).not.toContain('A.md');
+  });
+});
+
+test('노트를 닫고 다시 열어 한 번 되돌리면 원본 바이트가 돌아온다',async ({},info)=>{
+  await desktop(info,async(p,v)=>{
+    const path=join(v,notes,'A.md');
+    const original=await readFile(path);
+    await open(p,'A.md');
+    await typeEnd(p,'XYZ');
+    await expect.poll(()=>read(v,'A.md')).toContain('본문XYZ');
+    await p.keyboard.press('Control+w');
+    await expect.poll(()=>p.evaluate(()=>window.app!.workspace.getActiveFile()?.path)).not.toBe(notes+'A.md');
+    await open(p,'A.md');
+    await editor(p).locator('.le-t').last().click();
+    await p.keyboard.press('Control+z');
+    await expect.poll(()=>readFile(path)).toEqual(original);
+    await p.keyboard.press('Control+y');
+    await expect.poll(()=>read(v,'A.md')).toContain('본문XYZ');
+  });
+});
 for (const [name, text, record, later, full] of [
   ['한글 한 글자 중간에서 잘린 노트', Buffer.from(cut).subarray(0, -2), finishing, 0, true],
   ['끝이 잘린 노트', Buffer.from(cut.slice(0, -5)), interrupted, 0, true],

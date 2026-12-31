@@ -274,7 +274,7 @@ for (const mode of ['dark','light','compact']) test('WP-23 시각 '+mode,async({
 
 test('WP-23 빈 화면·선택·대기·엑셀',async({},info)=>desktop(info,'detail',async(p,read)=>{
   const root=board(p);
-  const click=(name:string)=>root.getByRole('button',{name,exact:true}).click();
+  const click=(name:string)=>root.getByRole('button',{name,exact:true}).first().click();
   const write=async(db:ReturnType<typeof fixture>)=>p.evaluate(async({path,content})=>{
     const vault=window.app!.vault;
     await vault.modify(vault.getFileByPath(path)!,content);

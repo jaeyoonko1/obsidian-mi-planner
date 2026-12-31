@@ -53,17 +53,19 @@ export function installOffice(plugin: Plugin, context: Context) {
   // first beforeunload cancellable while a deck is still being written.
   plugin.registerDomEvent(window, 'beforeunload', event => {
     for (const view of views) {
-      if (!view.hasUnsavedChanges) continue;
+      const state = view.saveStatus?.state;
+      if (state !== 'pending' && state !== 'saving') continue;
       event.preventDefault();
       event.returnValue = '';
       break;
     }
   });
   plugin.registerEvent(app.workspace.on('quit', tasks => {
-    for (const view of views) tasks.add(() => view.closeDeck());
+    // shortcut: Obsidian destroys the window 3 s after this, so a deck with no writable place left is lost.
+    for (const view of views) tasks.add(() => view.closeDeck().catch(() => { /* The view reports the failed save. */ }));
   }));
   plugin.register(() => {
-    for (const view of views) void view.closeDeck();
+    for (const view of views) void view.closeDeck().catch(() => { /* The view reports the failed save. */ });
   });
   plugin.registerView(type, leaf => {
     // Obsidian's view factory is synchronous. esbuild leaves this initializer lazy in main.js.
@@ -71,7 +73,11 @@ export function installOffice(plugin: Plugin, context: Context) {
     const view = new PptxView(leaf,event => navigateHistory(app,event) ||
       ((event.code==='KeyK' || event.key.toLowerCase()==='k') && routePaletteKey(event,context)));
     views.add(view);
-    view.register(() => { void view.closeDeck().finally(() => views.delete(view)); });
+    view.register(() => {
+      void view.closeDeck().then(() => {
+        if (!view.saveStatus) views.delete(view);
+      }, () => { /* Retain for quit retry. */ });
+    });
     return view;
   });
   for (const extension of ['pptx','potx']) {

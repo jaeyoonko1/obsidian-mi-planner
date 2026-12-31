@@ -188,7 +188,7 @@ test('WP55 구조 · 보드 안의 이동 경계, 정렬과 여러 건 제외 �
     await ui.pick(child);
     await ui.row(other).locator('.lvi').click({ modifiers: ['Control'] });
     await ui.open(child);
-    await ui.item('2건 이 보드에서 제외').click();
+    await ui.item('2건 이 구조에서 제외').click();
     await expect(ui.rows).toHaveCount(0);
     await expect.poll(async () => (await readBoard(vault, board)).issueIds).toEqual([]);
     await ui.undo();

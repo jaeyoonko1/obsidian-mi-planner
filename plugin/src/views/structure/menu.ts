@@ -70,7 +70,7 @@ export function rowMenu(anchor: HTMLElement, event: MouseEvent, actions: RowMenu
   });
   menu.addSeparator();
   item("목록 변경 되돌리기", actions.history);
-  if (board) item(prefix + "이 보드에서 제외", actions.exclude);
+  if (board) item(prefix + "이 구조에서 제외", actions.exclude);
   item(prefix + "휴지통으로 옮기기…", actions.remove);
   showMenu(menu, anchor, event);
 }

@@ -42,7 +42,7 @@ test('I7, I8 · global search and navigator commands work without a caret',async
       await expect(p.locator('.mi-page-rename:not(.mi-closing)')).toBeFocused();
       await p.keyboard.press('Escape');
       await row.press('Delete');
-      await expect(p.getByRole('dialog',{name:'휴지통으로 이동'})).toBeVisible();
+      await expect(p.getByRole('dialog',{name:'휴지통으로 옮기기'})).toBeVisible();
       await p.keyboard.press('Escape');
     }
   });

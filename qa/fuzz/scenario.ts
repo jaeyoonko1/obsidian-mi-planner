@@ -21,11 +21,11 @@ async function tree(d:Driver,a:Operation):Promise<Check> {
   const dest=a.op==='move'?note('inner'):folder+'/F84-newTree.md';
   await row.click({button:'right'});
   if(a.op==='rename') {
-    await menu('이름 변경').click();
+    await menu('이름 바꾸기').click();
     await p.locator('.mi-page-rename:visible').fill('F84-newTree');
     await p.keyboard.press('Enter');
   } else if(a.op==='trash') {
-    await menu('휴지통으로 이동').click();
+    await menu('휴지통으로 옮기기').click();
     await p.locator('dialog[open] [type=submit]').click();
   } else {
     await menu('이동').click();
@@ -54,6 +54,8 @@ async function evaluation(d:Driver,a:Operation,text:string):Promise<Check> {
   try {
     await d.nav('issues');
     restore(vault,{[EVAL_PATH]:JSON.stringify(db)});
+    // Store.read uses Obsidian's file index, which may not yet know a newly created fixture.
+    await p.waitForFunction(path=>!!(window as any).app.vault.getFileByPath(path),EVAL_PATH);
     await d.nav('evaluation');
     const board=p.locator('.mi-eval-page:visible');
     const cell=board.locator('td[data-id="1"]');
@@ -85,12 +87,14 @@ export async function scenario(d:Driver,a:Operation,marker:string):Promise<Check
   if(a.screen==='tasks') {
     await d.nav('tasks');
     const list=p.locator('#tl2:visible');
-    await p.locator('#fseg:visible [data-f=open]').click();
+    const open=p.locator('#fseg:visible [data-f=open]');
+    if(await open.getAttribute('aria-pressed')!=='true') await open.press('Enter');
+    await p.locator('#fseg:visible [data-f=open][aria-pressed=true]').waitFor();
     const search=p.locator('#tq:visible');
     await search.fill('T-9842');
     await list.locator('[data-iss=T-9842]').waitFor();
     if(a.op==='filter') {
-      await p.locator('#fseg:visible [data-f=done]').click();
+      await p.locator('#fseg:visible [data-f=done]').press('Enter');
       return {routed:await until(async()=>!await list.locator('[data-iss=T-9842]').count())};
     }
     const before=read(vault,task);
@@ -114,18 +118,33 @@ export async function scenario(d:Driver,a:Operation,marker:string):Promise<Check
     return {converged:changed,detail:{before,colour,after:colourOf(vault)}};
   }
   if(a.screen!=='recent') throw Error('Unknown scenario '+a.screen);
+  // The note DOM can mount before Obsidian publishes the file-open event used by Recents.
+  const opened=(name:string)=>p.waitForFunction(path=>(window as any).app.workspace.getActiveFile()?.path===path,note(name));
+  await opened('plain');
   await d.openNote('race');
+  await opened('race');
   await p.keyboard.press('Control+k');
   const palette=p.locator('.mi-palette:visible');
   if(a.op==='count') {
     const count=palette.getByRole('group',{name:'최근 노트 개수'}).getByRole('button',{name:a.target==='last'?'20':'10',exact:true});
-    await count.click();
+    await count.press('Enter');
     return {routed:await count.getAttribute('aria-pressed')==='true'};
   }
   const recent=palette.locator('[data-recent] .tt');
   await recent.first().waitFor();
+  await until(async()=>recent.allTextContents().then(items=>items.includes('F84-plain')&&!items.includes('F84-race')));
   const titles=await recent.allTextContents();
   if(!titles.includes('F84-plain')||titles.includes('F84-race')) return {routed:false,detail:titles};
-  await recent.getByText('F84-plain',{exact:true}).or(palette.getByText('F84-plain',{exact:true})).first().click();
+  const option=palette.locator('[data-recent]').filter({has:p.getByText('F84-plain',{exact:true})}).first();
+  // A palette can still be animating or rebuilding. Hit-test the current button before the real click.
+  const hit=()=>option.evaluate(el=>{
+    el.scrollIntoView({block:'nearest'});
+    const rect=el.getBoundingClientRect(), x=rect.x+rect.width/2, y=rect.y+rect.height/2;
+    return el.contains(document.elementFromPoint(x,y)) ? {x,y} : undefined;
+  });
+  let point=await hit();
+  if(!point) await until(async()=>!!(point=await hit()));
+  if(!point) throw Error('Recent note is obscured');
+  await p.mouse.click(point.x,point.y);
   return {routed:await until(async()=>await p.locator('.mi-note:visible [data-note-title]').first().inputValue()==='F84-plain')};
 }

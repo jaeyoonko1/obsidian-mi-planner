@@ -46,6 +46,10 @@ textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var
 .mi-root .mi-editor .le-f { transform: rotate(90deg); }
 .mi-root .mi-editor .le-f.closed { transform: none; }
 .mi-root .mi-editor :is(.le-ph,.mstar,.murg,.wl,.idl) { border: 0; padding-inline: 0; background: transparent; }
+/* The emoji keeps the caret geometry; the drawn icon follows the link colour. */
+.mi-root .le-t .mi-link-icon { position: relative; -webkit-text-fill-color: transparent; }
+.mi-root .le-t .mi-link-icon::before { content: ''; position: absolute; inset: 0; background: var(--mi-link-fg);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center / 1em no-repeat; }
 .mi-root .mi-editor :is(.wl,.idl) { text-align: start;
   display: inline-block; min-height: var(--mi-h-tag); height: auto; line-height: 1.3; white-space: inherit; padding-block: 0; box-shadow: none;
 }

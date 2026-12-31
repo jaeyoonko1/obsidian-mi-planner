@@ -1,3 +1,4 @@
+import { otherTitle, otherTitles } from '../data/vaultTitles';
 import type { Context, Note } from '../contract';
 import { matchQuality } from '../core/tocSlash';
 import { safeHref } from '../core/markdown/sanitize';
@@ -68,8 +69,11 @@ export function linkCandidates(ctx: Context, query: string, presentationsOnly = 
     target: target + (slide?.[0] ?? ''), presentation: true,
     label: slide ? '슬라이드 ' + slide[1] : '전체 · #번호로 슬라이드 선택',
   }));
-  return results.map(({ target, label, presentation, folder }) =>
+  const choices:LinkCandidate[] = results.map(({ target, label, presentation, folder }) =>
     presentation ? { target, label, presentation } : folder ? { target, label, folder } : { target, label });
+  for (const row of otherTitles(ctx.data,query,limit-choices.length,true))
+    choices.push({target:row.path,label:row.title,folder:row.folder});
+  return choices;
 }
 
 function journalDate(ctx: Context, target: string): string | undefined {
@@ -103,6 +107,7 @@ function linkedIssue(ctx:Context,target:string) {
 }
 
 export function followLink(ctx: Context, target: string): void {
+  if (otherTitle(ctx.data,target)) return ctx.source(target);
   const issue = linkedIssue(ctx,target);
   if (issue) {
     ctx.select({ issue: issue.id });
@@ -124,6 +129,8 @@ export function followLink(ctx: Context, target: string): void {
 }
 
 export function previewLink(ctx: Context, target: string): { title: string; detail: string } {
+  const outside = otherTitle(ctx.data,target);
+  if (outside) return {title:outside.title,detail:'노트 · '+outside.path};
   const issue = linkedIssue(ctx,target);
   if (issue) return { title: issue.title, detail: [target, issue.due && '납기 ' + issue.due].filter(Boolean).join(' · ') };
   if (/^MI\/첨부\/[^/\\]+$/.test(target)) return {title:target.split('/').pop()!,detail:'첨부 파일'};

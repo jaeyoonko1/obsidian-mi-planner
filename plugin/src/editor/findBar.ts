@@ -99,7 +99,19 @@ export class FindController {
       const capture = {capture:true, signal:abort.signal};
       let composing = false, release = false;
       const cleanup = () => { this.bars.get(doc)?.close(false); abort.abort(); };
-      plugin.register(cleanup);
+      if (doc === workspace.containerEl.ownerDocument) plugin.register(cleanup);
+      else {
+        // A pop-out can outlive any one leaf. Release its component on window unload.
+        const owner = plugin.addChild(new (require('obsidian') as typeof import('obsidian')).Component());
+        const detach = () => plugin.removeChild(owner);
+        owner.register(() => {
+          abort.signal.removeEventListener('abort',detach);
+          if (this.recent?.root.ownerDocument === doc) this.recent = undefined;
+          if (!abort.signal.aborted) cleanup();
+        });
+        abort.signal.addEventListener('abort',detach,{once:true});
+        win.addEventListener('pagehide',cleanup,{once:true,signal:abort.signal});
+      }
       win.addEventListener('unload',cleanup,{once:true});
       win.addEventListener('focusin',()=>{
         const editor = this.focused(doc);

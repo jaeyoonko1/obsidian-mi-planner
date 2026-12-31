@@ -1,4 +1,3 @@
-import { PT_TO_PX } from "../pptx/types";
 import { child, children } from "../pptx/xml";
 import { A_NS } from "./tree";
 
@@ -194,7 +193,7 @@ export function splitRun(runEl: Element, start: number, end: number): Element | 
 	const from = Math.max(0, Math.min(start, text.length));
 	const to = Math.max(from, Math.min(end, text.length));
 	if (to <= from) return null;
-	if (from === 0 && to === text.length) return runEl;
+	if (runEl.localName === "fld" || (from === 0 && to === text.length)) return runEl;
 
 	const parent = runEl.parentNode;
 	if (!parent) return null;
@@ -445,9 +444,4 @@ export function applyTextAnchor(source: Element, anchor: "t" | "ctr" | "b"): boo
 	if (!bodyPr) return false;
 	bodyPr.setAttribute("anchor", anchor);
 	return true;
-}
-
-/** Convert a run size in hundredths of a point to the pixels the model uses. */
-export function sizeToPx(hundredths: number): number {
-	return (hundredths / 100) * PT_TO_PX;
 }

@@ -60,7 +60,7 @@ async function desktop(info: TestInfo, theme: string, exercise: (page: Page, vau
 test('page menu · tree commands, protected roots, rename and trash undo', async ({},info) => {
   await desktop(info,'dark',async (p,vault) => {
     await right(p,'MI 공정업무');
-    await expect(command(p,'휴지통으로 이동')).toBeDisabled();
+    await expect(command(p,'휴지통으로 옮기기')).toBeDisabled();
     await command(p,'표시 이름 바꾸기').click();
     await p.getByLabel('표시 이름',{exact:true}).fill('고정 작업');
     await p.keyboard.press('Enter');
@@ -85,13 +85,13 @@ test('page menu · tree commands, protected roots, rename and trash undo', async
     await command(p,'한 단계 바깥으로').click();
     await expect(row(p,'메뉴/가.md')).toBeVisible();
     await right(p,'메뉴/나');
-    await command(p,'이름 변경').click();
+    await command(p,'이름 바꾸기').click();
     await p.getByLabel('페이지 이름').fill('바뀐 이름');
     await p.keyboard.press('Enter');
     await expect(row(p,'메뉴/바뀐 이름')).toBeVisible();
     // A name with a forbidden character says which one and stays open, in the tree and in the title.
     await right(p,'메뉴/다.md');
-    await command(p,'이름 변경').click();
+    await command(p,'이름 바꾸기').click();
     await p.getByLabel('페이지 이름').fill('[공유] 다');
     await p.keyboard.press('Enter');
     await expect(p.locator('.notice').filter({hasText:'이름에 [ ] 글자는 쓸 수 없어요'})).toBeVisible();
@@ -110,7 +110,7 @@ test('page menu · tree commands, protected roots, rename and trash undo', async
     await expect.poll(() => p.evaluate(() => !!window.app!.vault.getFileByPath('MI/노트/메뉴/바뀐 이름/바뀐 이름.md'))).toBe(true);
     expect(await readFile(join(vault,root,'메뉴/바뀐 이름/바뀐 이름.md'),'utf8')).toContain('나 본문');
     await right(p,'메뉴/가.md');
-    await command(p,'휴지통으로 이동').click();
+    await command(p,'휴지통으로 옮기기').click();
     await p.locator('dialog[open] [type=submit]').click();
     await expect(row(p,'메뉴/가.md')).toHaveCount(0);
     await p.locator('.toast.show button').click();
@@ -141,14 +141,14 @@ test('page dialog · preview, cancel, note, HTML and editable table', async ({},
     await nav(p).locator('[data-action=newpage]').click();
     await create('새 묶음','노트');
     await right(p,'새 묶음.md');
-    await command(p,'새 하위 페이지').click();
+    await command(p,'다른 형식으로 만들기…').click();
     await create('내부 화면','HTML');
     await right(p,'새 묶음/내부 화면.md');
     await command(p,'수정').click();
     await expect(note(p).getByLabel('HTML 원문')).toBeVisible();
     expect(await readFile(join(vault,root,'새 묶음/내부 화면.md'),'utf8')).toContain('mi_page: "html"');
     await right(p,'새 묶음');
-    await command(p,'새 하위 페이지').click();
+    await command(p,'다른 형식으로 만들기…').click();
     await create('기록표','표');
     await expect(note(p).locator('[data-excel-slot] td').first()).toBeVisible();
     await expect(row(p,'새 묶음/기록표.md').locator('.rt')).toHaveText('표');
@@ -184,8 +184,8 @@ test('page task · single commit, linked issue warning and relocation preserving
     await expect(note(p).locator('[data-note-action=detail]')).toContainText(issue);
     for (const path of ['연구 개발',file]) {
       await right(p,path);
-      await command(p,'휴지통으로 이동').click();
-      const confirm = p.getByRole('dialog',{name:'휴지통으로 이동'});
+      await command(p,'휴지통으로 옮기기').click();
+      const confirm = p.getByRole('dialog',{name:'휴지통으로 옮기기'});
       await expect(confirm).toContainText('연결된 이슈는 그대로 남아요.');
       await confirm.getByRole('button',{name:'취소'}).click();
       expect(await read(root + file)).toBe(bytes);
@@ -326,7 +326,7 @@ test('page rename · a file held by another program delays or names the folder r
     };
     const rename = async () => {
       await right(p,'l1 관리');
-      await command(p,'이름 변경').click();
+      await command(p,'이름 바꾸기').click();
       await p.getByLabel('페이지 이름').fill('l1 관리 이슈 이력');
       await p.keyboard.press('Enter');
     };

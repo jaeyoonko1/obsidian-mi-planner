@@ -56,13 +56,12 @@ export interface Span {
 /** Every non-overlapping occurrence, left to right. A literal search, not a regex. */
 export function findInText(text: string, query: string, matchCase: boolean): Span[] {
 	if (query === "") return [];
-	const haystack = matchCase ? text : text.toLowerCase();
-	const needle = matchCase ? query : query.toLowerCase();
+	// Lowercasing can expand one character into several, shifting every later XML offset.
+	const literal = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const pattern = new RegExp(literal, matchCase ? "gu" : "giu");
 	const out: Span[] = [];
-	let at = haystack.indexOf(needle);
-	while (at !== -1) {
-		out.push({ start: at, length: needle.length });
-		at = haystack.indexOf(needle, at + needle.length);
+	for (const match of text.matchAll(pattern)) {
+		out.push({ start: match.index!, length: match[0].length });
 	}
 	return out;
 }
@@ -210,6 +209,9 @@ function runsOf(paragraph: Element): { runs: RunText[]; elements: Element[] } {
 			elements.push(n);
 		} else if (n.localName === "br") {
 			runs.push({ text: "\n", editable: false });
+			elements.push(n);
+		} else if (n.localName === "m" || (n.localName === "AlternateContent" && n.getElementsByTagNameNS("*", "oMath").length)) {
+			runs.push({ text: "\uFFFC", editable: false });
 			elements.push(n);
 		}
 	}

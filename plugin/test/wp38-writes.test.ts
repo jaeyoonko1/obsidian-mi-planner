@@ -206,3 +206,15 @@ test('bulk planned date moves both journal subtrees once and undo restores the s
   assert.equal(files.get(dest),existing);
   for (const row of group) assert.equal(files.get(row.path),row.text);
 });
+
+test('saving a filter preserves other top-level values and CRLF',async t=>{
+  const raw='{\r\n  "v":1,"filters":[], "future":{"value":[1,"합성"]}\r\n}\r\n';
+  const {data,files}=await fixture(t,new Map([[filters,raw]]));
+  const base=await loadFilters(data);
+  const next=await saveFilters(data,base,first);
+  assert.deepEqual(JSON.parse(next.raw!).future,{value:[1,'합성']});
+  assert.doesNotMatch(next.raw!,/(?<!\r)\n/);
+  assert.equal(files.get(filters),next.raw);
+  await data.undo();
+  assert.equal(files.get(filters),raw);
+});

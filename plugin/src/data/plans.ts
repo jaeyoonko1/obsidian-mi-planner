@@ -1,3 +1,4 @@
+import { flushLocalSoon } from './localFlush';
 import type { App } from 'obsidian';
 import type { Context, Step as ViewStep } from '../contract';
 import { isStage, type Step } from '../core/model';
@@ -46,6 +47,7 @@ export function fieldDraft(doc:Document, ctx:Context, path:string, id:string, fi
         drafts[key]={path,id,field,before,text};
       }
       app.saveLocalStorage(draftKey,Object.keys(drafts).length ? drafts : null);
+      flushLocalSoon();
     } catch (error) {
       console.warn('MI Planner field checkpoint failed.',error);
       ctx.notify?.('초안을 저장하지 못했어요. 저장을 확인한 뒤 창을 닫으세요.');
@@ -111,7 +113,7 @@ function parseTsv(text: string): PlanTable {
   function* cells() {
     for (const line of lines) yield split(line);
   }
-  return { columns, rows: parsePlanRows(columns, cells()), lineEnding: '\n', remainder: '' };
+  return { columns, rows: parsePlanRows(columns, cells()), lineEnding: text.includes('\r\n') ? '\r\n' : '\n', remainder: '' };
 }
 
 function serializeTsv(table: PlanTable): string {
@@ -128,7 +130,7 @@ function serializeTsv(table: PlanTable): string {
     table.columns.map(encode).join('\t'),
     ...cellsAsRows(table.columns, table.rows).map(row => table.columns.map(key => encode(row[key] ?? '')).join('\t')),
   ];
-  return lines.join('\n') + '\n';
+  return lines.join(table.lineEnding) + table.lineEnding;
 }
 
 type Pending = {
@@ -276,7 +278,10 @@ export class Plans {
         await this.store.commitQueued('Plan 저장', [
           { path: base.writePath, text, expected: base.original },
           ...(document === base.document ? [] : [{ path: base.path, text: document, expected: base.document }]),
-        ], undefined, undefined, { stepVersions });
+        ], undefined, undefined, { stepVersions, verify: async () => {
+          const current = await this.store.read(base.path);
+          if (document !== current) throw new Conflict(base.path,document,current);
+        } });
         updated = { ...base, original: text, table, document };
       } else {
         const writePath = base.path.replace(/\.md$/i, '.steps.tsv');

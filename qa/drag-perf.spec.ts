@@ -82,7 +82,7 @@ for (const { n, gap } of cases) test(`drag perf n=${n} ${gap ? 'gap' : 'contiguo
     const per = (k: string) => Math.round((m1[k] - m0[k]) / 200 * (k.endsWith('Duration') ? 1e6 : 1000)) / 1000;
     console.log('DRAGOVER ' + JSON.stringify({ n, layoutMs: per('LayoutDuration'), styleMs: per('RecalcStyleDuration'), scriptMs: per('ScriptDuration'), layouts: per('LayoutCount'), styles: per('RecalcStyleCount'), nodes: m1.Nodes }));
     const b = (await dst.boundingBox())!;
-    const before = await count(join(vault, 'MI/보관'));
+    const before = await count(join(vault, 'MI/.mi/archive'));
     await p.evaluate(() => {
       const w = window as unknown as { miDrop: number; miDom: number };
       w.miDrop = 0; w.miDom = 0;
@@ -103,10 +103,10 @@ for (const { n, gap } of cases) test(`drag perf n=${n} ${gap ? 'gap' : 'contiguo
     await expect.poll(() => p.evaluate(() => (window.app!.plugins.plugins['mi-planner'] as unknown as { host: { context: { data: { tree?: { moving(): boolean } } } } }).host.context.data.tree?.moving() ?? false), { timeout: 120000, intervals: [20] }).toBe(false);
     // Wait for index/UI to settle: no long task for 1s.
     let last = -1;
-    for (let k = 0; k < 120; k++) { await p.waitForTimeout(500); const c = await count(join(vault, 'MI/보관')); if (c === last) break; last = c; }
+    for (let k = 0; k < 120; k++) { await p.waitForTimeout(500); const c = await count(join(vault, 'MI/.mi/archive')); if (c === last) break; last = c; }
     const settleMs = Date.now() - t0 - 500;
     const dropLong = await p.evaluate(() => (window as unknown as { miLong: number[] }).miLong.splice(0));
-    const backups = (await count(join(vault, 'MI/보관'))) - before;
+    const backups = (await count(join(vault, 'MI/.mi/archive'))) - before;
     const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
     const p95 = (xs: number[]) => xs.length ? [...xs].sort((x, y) => x - y)[Math.floor(xs.length * .95)] : 0;
     const result = { n, gap, background, overMs, hoverMs, dragoverEvents: overFrames.length, dragoverFrameP95: Math.round(p95(overFrames)), hoverLongTasks: hoverLong.length, hoverLongMax: Math.max(0, ...hoverLong),

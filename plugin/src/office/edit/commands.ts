@@ -1,3 +1,4 @@
+import { relsPathFor } from "../ooxml/rels";
 import type { PptxPackage } from "../pptx/package";
 import type { Deck, Frame, Shape, Slide } from "../pptx/types";
 import { child } from "../pptx/xml";
@@ -20,7 +21,8 @@ import { writeClipboard } from "../clipboard/system";
 import { importShapes } from "../clipboard/importShapes";
 import { deleteCurrentSlide } from "./slideCommands";
 import type { DeckEditor } from "./DeckEditor";
-import { writeFrame } from "./geometryWrite";
+import { writeFlip, writeFrame, writeRotation } from "./geometryWrite";
+import { removeAnimationsFor } from "../ooxml/animation";
 import type { Selection } from "./Selection";
 import { EMU_PER_PX } from "../pptx/types";
 import type { TableSelection } from "./tableCommands";
@@ -159,6 +161,10 @@ export interface CommandContext {
 	tableSelection?: TableSelection;
 }
 
+export function parts(ctx: CommandContext): string[] {
+	return [ctx.slide.partPath, relsPathFor(ctx.slide.partPath)];
+}
+
 /** The selected shapes, in z-order, with their resolved frames. */
 export function selectedShapes(ctx: CommandContext): Shape[] {
 	const own = ctx.slide.shapes.slice(ctx.slide.templateShapes);
@@ -181,7 +187,19 @@ export function deleteSelection(ctx: CommandContext): boolean {
 		targets.length > 1 ? `Delete ${targets.length} shapes` : "Delete shape",
 		[path],
 		() => {
-			for (const el of targets) removeShape(el);
+			const removed = new Set<string>();
+			for (const el of targets) {
+				for (const node of el.getElementsByTagNameNS("*", "cNvPr")) {
+					const id = node.getAttribute("id");
+					if (id) removed.add(id);
+				}
+				removeShape(el);
+			}
+			const slide = tree!.ownerDocument.documentElement;
+			for (const id of removed) removeAnimationsFor(slide, id);
+			for (const ref of slide.querySelectorAll("stCxn, endCxn")) {
+				if (removed.has(ref.getAttribute("id") ?? "")) ref.remove();
+			}
 			return true;
 		},
 	);
@@ -443,16 +461,23 @@ export function ungroupSelection(ctx: CommandContext): boolean {
 			const group = shape.source;
 			const sx = shape.childOffset.w > 0 ? shape.frame.w / shape.childOffset.w : 1;
 			const sy = shape.childOffset.h > 0 ? shape.frame.h / shape.childOffset.h : 1;
+			const { x, y, w, h, rot, flipH, flipV } = shape.frame;
+			const angle = rot * Math.PI / 180;
 
 			for (const kid of shape.children) {
 				if (!kid.source) continue;
 				// Map the child out of the group's coordinate space and back onto the slide.
+				const width = kid.frame.w * sx, height = kid.frame.h * sy;
+				const dx = ((kid.frame.x - shape.childOffset.x) * sx + (width - w) / 2) * (flipH ? -1 : 1);
+				const dy = ((kid.frame.y - shape.childOffset.y) * sy + (height - h) / 2) * (flipV ? -1 : 1);
 				writeFrame(kid.source, {
-					x: shape.frame.x + (kid.frame.x - shape.childOffset.x) * sx,
-					y: shape.frame.y + (kid.frame.y - shape.childOffset.y) * sy,
-					w: kid.frame.w * sx,
-					h: kid.frame.h * sy,
+					x: x + (w - width) / 2 + dx * Math.cos(angle) - dy * Math.sin(angle),
+					y: y + (h - height) / 2 + dx * Math.sin(angle) + dy * Math.cos(angle),
+					w: width, h: height,
 				});
+				if (rot || flipH !== flipV) writeRotation(kid.source, rot + (flipH !== flipV ? -kid.frame.rot : kid.frame.rot));
+				if (flipH) writeFlip(kid.source, "h", !kid.frame.flipH);
+				if (flipV) writeFlip(kid.source, "v", !kid.frame.flipV);
 				tree.insertBefore(kid.source, group);
 				const id = shapeIdOf(kid.source);
 				if (id) freed.push(id);

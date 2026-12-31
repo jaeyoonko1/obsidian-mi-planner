@@ -12,6 +12,7 @@ test('palette, journal navigation and in-editor find in the same window', async 
       export { watchWordCount,renderStatusbar } from './src/views/statusbar';
       export { renderHelp } from './src/ui/shortcutHelp';
       export { routePaletteKey } from './src/editor/keys';
+      export { trackTitles } from './src/data/vaultTitles';
       export { openPalette } from './src/views/palette';
       export { FindController } from './src/editor/findBar';
       export { registerFindEditor } from './src/editor/findDocuments';
@@ -207,6 +208,30 @@ test('palette, journal navigation and in-editor find in the same window', async 
     assert.equal(await p.locator('.le').innerText(),'변경 변경 변경');
     await p.keyboard.press('Escape');
   });
+  await t.test('31 both finder surfaces use 92 percent opacity in either theme',async()=>{
+    for (const theme of ['theme-light','theme-dark']) {
+      const alphas = await p.evaluate(theme=>{
+        document.body.className=theme;
+        return ['mi-find','mi-palette-panel'].map(cls=>{
+          const probe=document.body.appendChild(document.createElement('div'));
+          probe.className='mi-root '+cls;
+          const color=getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return Number(color.match(/[ /,]+([.\d]+)\)$/)?.[1]);
+        });
+      },theme);
+      await p.evaluate(()=>document.body.className='theme-light');
+      assert.deepEqual(alphas,[.92,.92]);
+    }
+  });
+  await t.test('31 command labels omit MI while the prefixed query still works',async()=>{
+    await p.evaluate(`mi.openPalette({},ctx,[{id:'help',title:'단축키 도움말',glyph:'help',run(){}}],'normal')`);
+    const panel=p.locator('.mi-palette-panel').last();
+    await panel.locator('input').first().fill('MI: 단축키');
+    const title=await panel.locator('.pi .tt').first().textContent();
+    await p.keyboard.press('Escape');
+    assert.equal(title,'단축키 도움말');
+  });
   await t.test('status tracks the selected day, edits and new notes without counting buttons',async()=>{
     await p.evaluate(`
       window.pane = document.body.appendChild(document.createElement('section'));
@@ -246,6 +271,43 @@ test('palette, journal navigation and in-editor find in the same window', async 
       assert.equal(labels.filter(text=>text.includes(label)).length,1);
       if (q==='ctrl+k') assert.ok(labels.some(text=>text.includes('찾기 팔레트')));
     }
+  });
+  await t.test('Ctrl+K · 5000 outside titles, first paint and key medians, source by full path',async t=>{
+    const result=await p.evaluate(async()=>{
+      const w=window as any;
+      const notes=new Map();
+      const index=w.mi.trackTitles(notes,(path:string)=>path.startsWith('제외/'));
+      index.indexTitle('제외/기록4999.md');
+      for(let i=0;i<5000;i++) index.indexTitle('폴더/기록'+i+'.md');
+      let opened='';
+      const data={notes,plans:new Map(),issues:new Map(),journals:new Map(),read:async()=>null,
+        recentFiles:()=>[],state:(_:string,v:unknown)=>v,subscribe:()=>()=>{}};
+      const ctx={data,source:(path:string)=>{opened=path}};
+      const samples:Record<string,number[]>={};
+      for (let i=0;i<15;i++) {
+        const time=performance.now();
+        w.mi.openPalette({},ctx,[],'normal');
+        const panel=document.querySelector<HTMLElement>('.mi-palette-panel:not(.mi-ghost)')!;
+        const input=panel.querySelector('input')!;
+        void panel.offsetHeight;
+        (samples.open??=[]).push(performance.now()-time);
+        for (const query of ['기','기록','기록4','기록49','기록499','기록4999']) {
+          const start=performance.now();
+          input.value=query;
+          input.dispatchEvent(new Event('input',{bubbles:true}));
+          await Promise.resolve();
+          void panel.offsetHeight;
+          (samples[query]??=[]).push(performance.now()-start);
+        }
+        const result=panel.querySelectorAll<HTMLButtonElement>('[data-result]');
+        if(result.length!==1) throw Error('Unexpected results: '+panel.innerText);
+        result[0].click();
+      }
+      return {opened,ms:Object.fromEntries(Object.entries(samples).map(([name,values])=>[name,values.sort((a,b)=>a-b)[7]]))};
+    });
+    t.diagnostic('median ms '+JSON.stringify(result.ms));
+    assert.equal(result.opened,'폴더/기록4999.md');
+    for (const [key,ms] of Object.entries(result.ms)) assert.ok(ms<10,key+' '+ms+' ms');
   });
   assert.deepEqual(errors,[]);
 });

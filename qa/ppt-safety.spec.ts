@@ -184,7 +184,7 @@ safety('탭 닫기, 원본 보관과 되돌리기, 외부 변경 보호', async 
   }
   await close(page);
   await expect(async () => expect(await xml(root,'합성.pptx')).toContain('닫기 직전')).toPass({timeout:5000});
-  const backups = (await readdir(join(root,'MI/보관'),{recursive:true,withFileTypes:true}))
+  const backups = (await readdir(join(root,'MI/.mi/archive'),{recursive:true,withFileTypes:true}))
     .filter(entry=>entry.isFile() && entry.name === '합성.pptx.bak');
   expect(backups).toHaveLength(1);
   expect(await readFile(join(backups[0].parentPath,backups[0].name))).toEqual(basic);
@@ -220,4 +220,18 @@ safety('두 탭 충돌은 수정본으로, 파일 전환과 플러그인 종료�
   await edit(page,'플러그인 종료 전');
   await page.evaluate(()=> (window.app as any).plugins.disablePlugin('mi-planner'));
   await expect(async () => expect(await xml(root,'합성.pptx')).toContain('플러그인 종료 전')).toPass({timeout:5000});
+});
+
+safety('같은 이름으로 다시 만든 파일을 예전 탭이 덮어쓰지 않는다',async (page,root)=>{
+  await edit(page,'예전 탭 편집');
+  await page.evaluate(async ()=>{
+    const app = window.app as any, file = app.vault.getFileByPath('합성.pptx');
+    const next = app.vault.getFileByPath('다음.pptx');
+    await app.vault.delete(file);
+    await app.fileManager.renameFile(next,'합성.pptx');
+  });
+  await expect.poll(async ()=>(await readdir(root)).some(name=>name.startsWith('합성 (수정본')),{timeout:15_000}).toBe(true);
+  expect(await readFile(join(root,'합성.pptx'))).toEqual(basic);
+  const copy = (await readdir(root)).find(name=>name.startsWith('합성 (수정본'))!;
+  expect(await xml(root,copy)).toContain('예전 탭 편집');
 });

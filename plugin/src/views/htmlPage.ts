@@ -8,6 +8,7 @@ export { documentFrame, htmlFrame } from './htmlFrame';
 
 type Action = 'edit'|'reload';
 type Draft = {value:string; expected:string};
+const historyLimit = 2_000_000;
 const commands = new WeakMap<Element,(action:Action)=>void>();
 const pending = new WeakMap<Element,{path:string;action:Action}>();
 
@@ -51,27 +52,65 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
   const status = bar.querySelector('span')!;
   const [store,done] = bar.querySelectorAll('button');
   const undo:string[]=[], redo:string[]=[];
-  let last=source.value;
-  source.oninput=()=>{if(last!==source.value){undo.push(last);redo.length=0;last=source.value;status.textContent='';}};
+  let last=source.value, historyChars=0;
+  function remember(stack:string[], value:string) {
+    stack.push(value);
+    historyChars+=value.length;
+    const other=stack===undo ? redo : undo;
+    // Keep the inverse of the latest edit, even for a file larger than the budget.
+    while(historyChars>historyLimit && undo.length+redo.length>1) {
+      const oldest=other.length ? other : stack;
+      historyChars-=oldest.shift()!.length;
+    }
+  }
+  source.oninput=()=>{
+    if(last===source.value)return;
+    for(const value of redo)historyChars-=value.length;
+    redo.length=0;
+    remember(undo,last);
+    last=source.value;
+    status.textContent='';
+    keepSoon();
+  };
   const dirty = () => !readOnly && source.value!==normalized();
   const sourceBody = () => dirty() ? encodeBody(source.value,body,header) : body;
+
+  // The text is only saved on request, so a crash must find it in the draft.
+  let keeping:number|undefined;
+  function keepSoon() {
+    win.clearTimeout(keeping);
+    keeping=win.setTimeout(()=>void (async()=>{ await saving; if (!abort.signal.aborted) await keepDraft(); })().catch(fail),2000);
+  }
+  let kept = previous;
+  async function keepDraft() {
+    if (dirty()) await data.remember(draftKey(),kept={value:source.value,expected});
+    // Another pane's draft is not ours to clear.
+    else if (kept!==null) {
+      const saved = data.state<Draft|string|null>(draftKey(),null);
+      if (saved === kept || (saved && typeof saved === 'object' && typeof kept === 'object' &&
+          Object.keys(saved).length === 2 && saved.value === kept.value && saved.expected === kept.expected)) {
+        await data.remember(draftKey(),null);
+        kept = null;
+      }
+    }
+  }
 
   function save():Promise<boolean> {
     if (saving) return saving;
     if (readOnly) return Promise.resolve(true);
     const next = sourceBody(), target = current();
-    source.readOnly = true;
     saving = (async()=>{
       if (next!==body) {
         const updated = header+next;
         await data.commit('HTML 원문 편집',[{path:target,text:updated,expected}]);
         text=updated; body=next; expected=sha256(text);
       }
-      if(data.state(draftKey(),null)!==null)await data.remember(draftKey(),null);
-      status.textContent='저장됨';
-      return true;
+      // Typing goes on during a save. That text stays a draft until the next one.
+      await keepDraft();
+      status.textContent=dirty()?'':'저장됨';
+      return !dirty();
     })().catch(e=>{fail(e);status.textContent='충돌 · 원본 유지';return false;})
-      .finally(()=>{source.readOnly=false;saving=undefined;});
+      .finally(()=>{saving=undefined;});
     return saving;
   }
   store.onclick=()=>void save();
@@ -116,7 +155,7 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
       ({text,header,body,readOnly}=latest);
       expected=sha256(text);
       source.value=body;last=source.value;
-      undo.length=redo.length=0;
+      undo.length=redo.length=historyChars=0;
     }
     show();
   }
@@ -149,10 +188,15 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
     if(!['s','z','y'].includes(k))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(k==='s'){void save();return;}
-    if(saving)return;
     const forward=k==='y'||e.shiftKey;
     const value=(forward ? redo : undo).pop();
-    if(value!==undefined){(forward ? undo : redo).push(source.value);source.value=last=value;status.textContent='';}
+    if(value!==undefined){
+      historyChars-=value.length;
+      remember(forward ? undo : redo,source.value);
+      source.value=last=value;
+      status.textContent='';
+      keepSoon();
+    }
   },{...opts,capture:true});
 
   let since=0, count=0, writing=false, lastWrite=-Infinity;
@@ -235,7 +279,7 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
     abort.abort();unsubscribe();frame?.remove();frame=undefined;
     flush();
     const keep=()=>{
-      if(dirty())void data.remember(draftKey(),{value:source.value,expected}).catch(fail);
+      void keepDraft().catch(fail);
     };
     if(saving)void saving.then(keep);else keep();
   };

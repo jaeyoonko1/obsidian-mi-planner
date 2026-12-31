@@ -455,3 +455,9 @@ body.mi-motion-off {
   font-weight: 800;
   line-height: 1;
 }
+
+.mi-settings .setting-group > .setting-item-heading {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}

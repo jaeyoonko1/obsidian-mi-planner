@@ -378,6 +378,9 @@ export function mountNoteExcel(block, host) {
 
     function finish(commit, focus, nextKey, reverse) {
       if (field !== input) return;
+      if (commit && pending && (block._source !== previous || !current())) {
+        return toast("표가 바뀌었어요. 입력한 글을 복사한 뒤 칸을 다시 선택하세요.", { error: true });
+      }
       field = null;
       // Transfer focus directly before removing the field. A transient focus on
       // the document body would invalidate focus styles across the whole pane.
@@ -389,8 +392,7 @@ export function mountNoteExcel(block, host) {
       }
       input.remove();
       if (!pending) return;
-      if (commit && block._source === previous && current()) remember(pending, false);
-      else if (commit) return toast("표가 바뀌어 저장하지 못했어요. 초안을 확인하세요.", { error: true });
+      if (commit) remember(pending, false);
       host.preview?.();
     }
 
@@ -408,7 +410,7 @@ export function mountNoteExcel(block, host) {
         if (event.altKey) { replaceField(input,"\n"); preview(); }
         else {
           finish(true, true, event.key, event.shiftKey);
-          if (event.key === "Tab") move(event.key, event.shiftKey);
+          if (!field && event.key === "Tab") move(event.key, event.shiftKey);
         }
       }
     });

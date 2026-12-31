@@ -17,7 +17,7 @@ export const isRichCell = (source) => RICH.test(cellText(source));
 /** Sanitized HTML of one cell (mdconv's reader: only <b> <i> <s> <u> <mark> <span style="color"> <code> and text). */
 export function cellHtml(source) {
   return cellText(source).split("\n").map(line => inlineToHtml(
-    line.replace(/^\\\\(?=[^\\|])/, () => "\\\\\\\\"), (file) => file)).join("<br>");
+    line.replace(/^\\\\(?=[^\\|<])/, () => "\\\\\\\\"), (file) => file)).join("<br>");
 }
 
 const ENTITIES = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&amp;": "&" };
@@ -32,7 +32,6 @@ export function cellPlain(source) {
 export const normalizeRange = (a, b) => ({
   r0: Math.min(a[0], b[0]), r1: Math.max(a[0], b[0]), c0: Math.min(a[1], b[1]), c1: Math.max(a[1], b[1]),
 });
-export const wholeTable = (table) => ({ r0: 0, r1: table.rows.length - 1, c0: 0, c1: table.width - 1 });
 const isSingleCell = (rc) => rc.r0 === rc.r1 && rc.c0 === rc.c1;
 
 function rangeSources(table, rc) {

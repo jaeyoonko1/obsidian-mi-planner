@@ -1,5 +1,5 @@
 import { EMU_PER_PX } from "../pptx/types";
-import { child, children } from "../pptx/xml";
+import { boolAttr, child, children } from "../pptx/xml";
 import { A_NS } from "./tree";
 
 /**
@@ -52,6 +52,42 @@ function blankCell(doc: Document, template: Element | null): Element {
 	return tc;
 }
 
+// Insertions already have their blank stripe. For deletions the old anchor
+// is still available to promote into the surviving rectangle.
+function adjustMerges(tbl: Element, index: number, column: boolean, insert: boolean): void {
+	const grid = tableRows(tbl).map(rowCells);
+	const span = column ? "gridSpan" : "rowSpan";
+	const flag = column ? "hMerge" : "vMerge";
+	for (const [r, row] of grid.entries()) {
+		for (const [c, tc] of row.entries()) {
+			const start = column ? c : r;
+			if (start > index || (insert && start === index)) continue;
+			if (boolAttr(tc, "hMerge") || boolAttr(tc, "vMerge")) continue;
+			const size = Number(tc.getAttribute(span) ?? 1);
+			if (size <= 1 || start + size <= index) continue;
+			const next = size + (insert ? 1 : -1);
+			const crossSpan = column ? "rowSpan" : "gridSpan";
+			const crossFlag = column ? "vMerge" : "hMerge";
+			const width = Number(tc.getAttribute(crossSpan) ?? 1);
+			for (let i = 0; i < width; i++) {
+				const first = column ? grid[r + i]?.[c] : row[c + i];
+				if (!first) break;
+				if (next === 1) first.removeAttribute(span);
+				else first.setAttribute(span, String(next));
+				const target = insert ? index : index + 1;
+				const covered = column ? grid[r + i]?.[target] : grid[target]?.[c + i];
+				if (!covered) continue;
+				if (!insert && start === index) covered.replaceWith(first.cloneNode(true));
+				if (insert) {
+					covered.setAttribute(flag, "1");
+					if (i) covered.setAttribute(crossFlag, "1");
+					else if (width > 1) covered.setAttribute(crossSpan, String(width));
+				}
+			}
+		}
+	}
+}
+
 export function insertRow(tbl: Element, at: number, copyFrom: number): boolean {
 	const rows = tableRows(tbl);
 	const template = rows[Math.max(0, Math.min(rows.length - 1, copyFrom))];
@@ -63,21 +99,22 @@ export function insertRow(tbl: Element, at: number, copyFrom: number): boolean {
 	if (height) tr.setAttribute("h", height);
 	for (const cell of rowCells(template)) {
 		const copy = blankCell(doc, cell);
-		// A new row cannot continue a vertical merge from above.
 		const span = cell.getAttribute("gridSpan");
 		if (span) copy.setAttribute("gridSpan", span);
-		if (cell.getAttribute("hMerge")) copy.setAttribute("hMerge", "1");
+		if (boolAttr(cell, "hMerge")) copy.setAttribute("hMerge", "1");
 		tr.appendChild(copy);
 	}
 
 	const anchor = rows[at] ?? null;
 	tbl.insertBefore(tr, anchor);
+	adjustMerges(tbl, at, false, true);
 	return true;
 }
 
 export function deleteRow(tbl: Element, index: number): boolean {
 	const rows = tableRows(tbl);
 	if (rows.length <= 1 || !rows[index]) return false;
+	adjustMerges(tbl, index, false, false);
 	tbl.removeChild(rows[index]);
 	return true;
 }
@@ -104,6 +141,7 @@ export function insertColumn(tbl: Element, at: number, copyFrom: number): boolea
 		const neighbour = cells[Math.max(0, Math.min(cells.length - 1, copyFrom))] ?? null;
 		tr.insertBefore(blankCell(doc, neighbour), cells[at] ?? null);
 	}
+	adjustMerges(tbl, at, true, true);
 	return true;
 }
 
@@ -118,6 +156,7 @@ export function deleteColumn(tbl: Element, index: number): boolean {
 	if (neighbour) {
 		neighbour.setAttribute("w", String(Number(neighbour.getAttribute("w") ?? 0) + removed));
 	}
+	adjustMerges(tbl, index, true, false);
 	grid.removeChild(columns[index]);
 
 	for (const tr of tableRows(tbl)) {
@@ -157,47 +196,59 @@ export function mergeCells(tbl: Element, range: CellRange): boolean {
 	const anchor = rowCells(rows[box.r0] ?? tbl)[box.c0];
 	if (!anchor) return false;
 
-	const collected: string[] = [];
+	const body = child(anchor, "txBody");
+	if (!body) return false;
+	// A partial overlap would leave the old anchor outside the new merge.
+	for (let r = box.r0; r <= box.r1; r++) {
+		const cells = rowCells(rows[r]);
+		for (let c = box.c0; c <= box.c1; c++) {
+			const tc = cells[c];
+			if (!tc || (c === box.c0 && boolAttr(tc, "hMerge")) || (r === box.r0 && boolAttr(tc, "vMerge")) ||
+				c + Number(tc.getAttribute("gridSpan") ?? 1) > box.c1 + 1 ||
+				r + Number(tc.getAttribute("rowSpan") ?? 1) > box.r1 + 1) return false;
+		}
+	}
+	splitCells(tbl, box);
 	for (let r = box.r0; r <= box.r1; r++) {
 		const cells = rowCells(rows[r] ?? tbl);
 		for (let c = box.c0; c <= box.c1; c++) {
 			const tc = cells[c];
 			if (!tc) continue;
 			if (tc !== anchor) {
-				const text = (child(tc, "txBody")?.textContent ?? "").trim();
-				if (text) collected.push(text);
-				clearCellText(tc);
+				const source = child(tc, "txBody");
+				if (source && source.querySelector("r, fld, br, m, AlternateContent")) {
+					for (const para of children(source, "p")) body.insertBefore(para, child(body, "extLst"));
+					source.insertBefore(tbl.ownerDocument.createElementNS(A_NS, "a:p"), child(source, "extLst"));
+				}
 			}
 			if (r > box.r0) tc.setAttribute("vMerge", "1");
+			else if (box.r1 > r) tc.setAttribute("rowSpan", String(box.r1 - r + 1));
 			if (c > box.c0) tc.setAttribute("hMerge", "1");
+			else if (box.c1 > c) tc.setAttribute("gridSpan", String(box.c1 - c + 1));
 		}
 	}
 
-	anchor.setAttribute("gridSpan", String(box.c1 - box.c0 + 1));
-	anchor.setAttribute("rowSpan", String(box.r1 - box.r0 + 1));
-	if (collected.length > 0) appendCellText(anchor, collected);
 	return true;
 }
 
 /** Undo a merge, leaving every covered position an ordinary empty cell. */
 export function splitCells(tbl: Element, range: CellRange): boolean {
 	const box = normaliseRange(range);
-	const rows = tableRows(tbl);
+	const grid = tableRows(tbl).map(rowCells);
 	let changed = false;
-	for (let r = box.r0; r <= box.r1; r++) {
-		const cells = rowCells(rows[r] ?? tbl);
-		for (let c = box.c0; c <= box.c1; c++) {
-			const tc = cells[c];
-			if (!tc) continue;
+	for (let r = 0; r <= box.r1 && r < grid.length; r++) {
+		for (let c = 0; c <= box.c1 && c < grid[r].length; c++) {
+			const tc = grid[r][c];
+			if (boolAttr(tc, "hMerge") || boolAttr(tc, "vMerge")) continue;
 			const span = Number(tc.getAttribute("gridSpan") ?? 1);
 			const rowSpan = Number(tc.getAttribute("rowSpan") ?? 1);
-			if (span > 1 || rowSpan > 1 || tc.getAttribute("hMerge") || tc.getAttribute("vMerge")) {
-				changed = true;
+			if ((span <= 1 && rowSpan <= 1) || r + rowSpan <= box.r0 || c + span <= box.c0) continue;
+			changed = true;
+			for (const row of grid.slice(r, r + rowSpan)) {
+				for (const cell of row.slice(c, c + span)) {
+					for (const attr of ["gridSpan", "rowSpan", "hMerge", "vMerge"]) cell.removeAttribute(attr);
+				}
 			}
-			tc.removeAttribute("gridSpan");
-			tc.removeAttribute("rowSpan");
-			tc.removeAttribute("hMerge");
-			tc.removeAttribute("vMerge");
 		}
 	}
 	return changed;
@@ -210,38 +261,6 @@ export function cellAt(tbl: Element, row: number, column: number): Element | nul
 	return rowCells(tr)[column] ?? null;
 }
 
-function clearCellText(tc: Element): void {
-	const txBody = child(tc, "txBody");
-	if (!txBody) return;
-	for (const para of children(txBody, "p")) {
-		for (const run of [...children(para, "r"), ...children(para, "fld"), ...children(para, "br")]) {
-			para.removeChild(run);
-		}
-	}
-}
-
-function appendCellText(tc: Element, lines: string[]): void {
-	const txBody = child(tc, "txBody");
-	if (!txBody) return;
-	const doc = tc.ownerDocument;
-	const template = children(txBody, "p")[0] ?? null;
-	for (const line of lines) {
-		const para = template
-			? (template.cloneNode(true) as Element)
-			: doc.createElementNS(A_NS, "a:p");
-		for (const run of [...children(para, "r"), ...children(para, "fld"), ...children(para, "br")]) {
-			para.removeChild(run);
-		}
-		const r = doc.createElementNS(A_NS, "a:r");
-		const t = doc.createElementNS(A_NS, "a:t");
-		t.textContent = line;
-		r.appendChild(t);
-		para.appendChild(r);
-		txBody.appendChild(para);
-	}
-}
-
-/** Round shared edges, not each cell, so the last edge is exactly the frame extent. */
 export function scaledSizes(values: number[], extent: number): number[] {
 	const total = values.reduce((sum, value) => sum + value, 0);
 	let offset = 0, previous = 0;

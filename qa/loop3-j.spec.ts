@@ -47,7 +47,7 @@ test('J5, J7, J8 · clear and add are adjacent, start is journal, rename has one
   await desktop(info,async p=>{
     const row=nav(p).getByText('TSV Reveal 설비사 간 검출력 비교',{exact:true}).first();
     await row.click({button:'right'});
-    await p.getByRole('menuitem',{name:'이름 변경',exact:true}).click();
+    await p.getByRole('menuitem',{name:'이름 바꾸기',exact:true}).click();
     const field=p.locator('.mi-page-rename');
     await expect(field).toBeFocused();
     await expect(field).toHaveCSS('border-top-style','none');

@@ -3,7 +3,7 @@ import { taskPreview } from '../core/journal/promote';
 import { bufferFirstInput, focusStart } from '../editor/newNoteFocus';
 import type { Context, Issue, Note, RecordFields } from '../contract';
 import { addDays } from '../core/dates';
-import { nextSequentialId } from '../core/ids';
+import { nextIssueId } from '../data/stateFiles';
 import { assertMove, dirname, logicalPath, nodePath, notesRoot, noteTree, treePath } from '../core/noteTree';
 import { DEFINITIONS_PATH, fieldList, type Definitions } from '../core/structure/definitions';
 import { ancestors, buildTree } from '../core/structure/tree';
@@ -144,7 +144,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   if (!host.isConnected || (pending ? !pending.open : doc.querySelector('dialog.mi-page-dialog[open]'))) return;
   const config: Definitions = JSON.parse(definitions ?? '{}');
   const automatic = new Set(data.state<string[]>('autoPageFolders', []));
-  const draftId = create ? nextSequentialId('T', JSON.parse(ids ?? '{}').T ?? 0, data.issues.keys()).id : '';
+  const draftId = create ? (await nextIssueId(data, JSON.parse(ids ?? '{}').T ?? 0)).id : '';
   const type = issue && ancestors(buildTree(data.issues.values()), issue.id).find(parent => parent.level === 'type')?.title;
   const plan = data.plans.get(steps.find(item => item.step === issue?.step)?.plan ?? '');
   const fields = create ? fieldList(config.fields).filter(f => f.options?.length) : [];

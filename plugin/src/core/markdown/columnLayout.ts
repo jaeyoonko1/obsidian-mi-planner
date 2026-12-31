@@ -176,5 +176,8 @@ export function moveLine(doc: Columns, from: number, line: number, to: number, b
   const parts = [...doc.parts];
   parts[from] = writeDocument(source);
   parts[to] = writeDocument(target);
+  // The final column has no separator to reveal an unterminated fence or comment.
+  const saved = readDocument(parts[to]).rows[before ?? target.rows.length - 1];
+  if (moved.src.trim() && (saved?.type !== 'line' || saved.src !== moved.src)) return null;
   return verified({ ...doc, parts });
 }

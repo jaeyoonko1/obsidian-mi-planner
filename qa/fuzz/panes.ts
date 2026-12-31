@@ -2,7 +2,8 @@ import type { Locator,Page } from '../../plugin/node_modules/@playwright/test/in
 import { type Driver,until } from './driver';
 import { issue,note,read } from './fixtures';
 import type { Operation } from './operations';
-import { saved,type Check,type Entry } from './recovery';
+import { draftPath,recoveryPath,saved,type Check,type Entry } from './recovery';
+import { paneMatches } from './model';
 
 async function insert(row:Locator,text:string,path:string) {
   const k=row.page().keyboard;
@@ -17,6 +18,7 @@ async function insert(row:Locator,text:string,path:string) {
 export async function editors(d:Driver,a:Operation,marker:string):Promise<Check> {
   const {p,vault}=d, linked=a.screen==='linked', path=note(linked?'plain':'split');
   await d.open(linked?'plain':'split');
+  const header=read(vault,path)?.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)?.[0]??'';
   let popup:Page|undefined;
   const entries:Entry[]=[];
   const errors:string[]=[];
@@ -63,9 +65,14 @@ export async function editors(d:Driver,a:Operation,marker:string):Promise<Check>
     if(!linked && evidence.converged) {
       const both=async()=> {
         for(const root of [left,right]) {
-          const body=await root.locator('.le').first().innerText();
-          const disk=read(vault,path)?.split('---\n').at(-1);
-          if(body.trim()!==disk?.trim() && !await root.locator('.le-conflict:visible').count()) return false;
+          // Each plain split fixture needs its own complete text, even when both panes report a conflict.
+          const pane=await root.evaluate(el=>({
+            body:Array.from(el.querySelectorAll('.le-l .le-t'),row=>row.textContent).join('\n'),
+            conflict:[...el.querySelectorAll('.le-conflict,.mi-save-state')].some(e=>e.getClientRects().length && /저장 안 됨|충돌|다른 곳/.test(e.textContent??'')),
+            drafts:Object.entries(localStorage).filter(([key])=>/draft|recover/i.test(key)).map(([,value])=>value),
+          }));
+          const raw=[...pane.drafts,read(vault,draftPath)??'',read(vault,recoveryPath)??''];
+          if(!paneMatches(path,header+pane.body,read(vault,path),pane.conflict,raw)) return false;
         }
         return true;
       };

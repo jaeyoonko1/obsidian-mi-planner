@@ -1,3 +1,4 @@
+import { otherTitle, otherTitles } from '../data/vaultTitles';
 import { IssueEdit } from '../actions';
 import { chooseIssueValue } from './issueConflict';
 import { tagList } from '../core/model';
@@ -26,7 +27,7 @@ export function groupPage<T>(rows: T[], visible: number) {
 }
 
 export interface PaletteCommand { id: string; title: string; glyph: MiIcon; hint?: string; run(): void }
-interface Entry { expand?: () => void; key: string; group: '명령' | '이슈' | 'Step' | '노트' | '기록'; glyph: MiIcon; title: string; hint: string; haystack: string; path?: string; hit?: BodyHit; run(): void }
+interface Entry { expand?: () => void; key: string; group: '명령' | '이슈' | 'Step' | '노트' | '기록'; outside?:boolean; glyph: MiIcon; title: string; hint: string; haystack: string; path?: string; hit?: BodyHit; run(): void }
 interface StepIndex { plan: string; step: string; stage: string; title: string; hint: string; haystack: string }
 const stepIndexes = new WeakMap<Data, Promise<StepIndex[]>>();
 const recent = new WeakMap<Data, string[]>();
@@ -241,6 +242,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   let active = 0;
   let current: Entry[] = [];
   let alive = true;
+  let outsideLimit = 8;
   let searchIndexed = false;
   const unsubscribe = ctx.data.subscribe(path=>{
     if (!alive) return;
@@ -306,7 +308,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   }
   if (!linkIssue) indexIssues();
   const commandEntries: Entry[] = commands.map(command => ({ key: command.id, group: '명령', glyph: command.glyph,
-    title: `MI: ${command.title}`, hint: command.hint ?? '', haystack: norm(`MI: ${command.title}`), run: command.run }));
+    title: command.title, hint: command.hint ?? '', haystack: norm(`MI: ${command.title}`), run: command.run }));
   let stepEntries: Entry[] = [];
 
   function loadBodies() {
@@ -323,6 +325,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   function reset() {
     win.cancelAnimationFrame(frame);
     frame = 0;
+    outsideLimit = 8;
     pages.clear();
     selected = undefined;
     active = 0;
@@ -405,6 +408,18 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         if (entry) current.push(entry);
       }
     }
+    if (!linkIssue && query) {
+      const matches = otherTitles(ctx.data,query,outsideLimit+1);
+      for (const row of matches.slice(0,outsideLimit)) current.push({
+        key:row.path, group:'노트', outside:true, glyph:'file', title:row.title, hint:row.folder, haystack:row.search,
+        run:()=>{
+          if (otherTitle(ctx.data,row.path)) ctx.source(row.path);
+          else ctx.notify('노트를 열 수 없어요. 위치와 제외 설정을 확인하세요.');
+        },
+      });
+      if (matches.length>outsideLimit) current.push({key:'more:볼트 노트', group:'노트', outside:true, glyph:'plus',
+        title:'볼트 노트 더 보기', hint:'', haystack:'', run:()=>{}, expand:()=>{ outsideLimit+=8; }});
+    }
     if (failed) current.push({ key:'retry', group:'Step', glyph:'search', title:'색인을 읽지 못했습니다. 다시 시도하세요.',
       hint:'재시도', haystack:'', run: () => {}, expand: loadIndex });
     if (preserve) {
@@ -416,20 +431,21 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       }
     }
     active = Math.max(0, Math.min(active, current.length - 1));
-    const headings = new Set<Entry['group']>();
+    const headings = new Set<string>();
     const recentHeader = recentStart<0 ? '' :
       switchHeading('최근 노트','최근 노트 개수','count',String(usage?.recentCount ?? 5),{5:'5',10:'10',20:'20'}) +
       (recentStart===recentEnd ? '<div class="empty">최근 노트가 없어요.</div>' : '');
     rows.innerHTML = current.map((entry, index) => {
       const isRecent = index>=recentStart && index<recentEnd;
-      const label = isRecent || headings.has(entry.group) ? '' : entry.group==='명령' && usage ?
+      const group = entry.outside ? '볼트 노트' : entry.group;
+      const label = isRecent || headings.has(group) ? '' : entry.group==='명령' && usage ?
         switchHeading('명령','명령 정렬','order',usage.mode,{frequency:'자주 쓴 순',recent:'최근 실행순'}) :
-        `<div class="pg">${entry.group}</div>`;
-      headings.add(entry.group);
+        `<div class="pg">${group}</div>`;
+      headings.add(group);
       const issue = entry.group==='이슈' && ctx.data.issues.get(entry.key);
       const glyph = issue ? ring(issue.status,issueTone(ctx.data,issue)) :
         isRecent ? (entry.group==='기록' ? icon('cal') : noteGlyph(entry.key,entry.glyph)) :
-        entry.group==='노트' && !entry.expand ? noteGlyph(entry.key) :
+        entry.group==='노트' && !entry.outside && !entry.expand ? noteGlyph(entry.key) :
         entry.group==='기록' && !entry.expand ? '<i class="dot" aria-hidden="true"></i>' : icon(entry.glyph);
       const record = entry.group==='기록' && entry.hit;
       const title = record ? snippet(record) : markedTitle(entry.title,query);

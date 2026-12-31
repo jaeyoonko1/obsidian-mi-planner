@@ -18,12 +18,14 @@ import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilter
 import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { eventTarget, icons, inspect, viewRoot } from './today';
 
-const columns: readonly { field: Sort['field'] | 'labels'; name: string }[] = [
-  { field: 'key', name: '키' }, { field: 'title', name: '제목' }, { field: 'status', name: '상태' }, { field: 'due', name: '납기' },
-  { field: 'assignee', name: '담당자' }, { field: 'requester', name: '요청자' },
-  { field: 'priority', name: '우선순위' }, { field: 'mark', name: '표시' }, { field: 'labels', name: '라벨' },
-  { field: 'project', name: '프로젝트' }, { field: 'product', name: '제품' },
-  { field: 'created', name: '생성' }, { field: 'updated', name: '수정' },
+const columns: readonly { field: Sort['field'] | 'labels'; name: string; width: number }[] = [
+  { field: 'key', name: '번호', width: 72 }, { field: 'title', name: '제목', width: 330 },
+  { field: 'status', name: '상태', width: 64 }, { field: 'due', name: '납기', width: 72 },
+  { field: 'assignee', name: '담당자', width: 60 }, { field: 'requester', name: '요청자', width: 60 },
+  { field: 'priority', name: '우선순위', width: 64 }, { field: 'mark', name: '표시', width: 48 },
+  { field: 'labels', name: '라벨', width: 48 }, { field: 'project', name: '프로젝트', width: 120 },
+  { field: 'product', name: '제품', width: 120 }, { field: 'created', name: '생성', width: 100 },
+  { field: 'updated', name: '수정', width: 100 },
 ];
 const overscan = 6;
 const filterPath = 'MI/.mi/issue-filters.json';
@@ -56,7 +58,7 @@ function optionalField(field: string, label: string, input: string): string {
 
 const quickFields = {
   status: '상태', priority: '우선순위', mark: '표시', assignee: '담당자',
-  planned: '할 날', due: '납기', labels: '라벨', trash: '휴지통으로',
+  planned: '할 날', due: '납기', labels: '라벨', trash: '휴지통으로 옮기기',
 } as const;
 type QuickField = keyof typeof quickFields;
 
@@ -141,6 +143,7 @@ export const renderIssues: Render = (host, owner, ref) => {
   let loadVersion = 0;
   let drawVersion = 0;
   let rendered = '';
+  let renderedRows: string | undefined;
   let renderFrame = 0;
   let loadFrame = 0;
   let focusId = '';
@@ -154,9 +157,11 @@ export const renderIssues: Render = (host, owner, ref) => {
   let createdId = '';
   let outside: string[] = [];
 
-  const dates = ['created', 'updated'] as const;
+  // Older preferences contain only the two opt-in dates. Other fields opt out.
   const saved = ctx.data.state<string[]>('issueColumns', []);
-  const shown = new Set(dates.filter(field => Array.isArray(saved) && saved.includes(field)));
+  const choices = new Set(Array.isArray(saved) ? saved : []);
+  const visible = (field: string) => field === 'created' || field === 'updated'
+    ? choices.has(field) : !choices.has('-' + field);
   view.classList.add('mi-issues');
   view.innerHTML = `
     <div class="vh"><h1>이슈 검색</h1><span class="sub" aria-live="polite" data-issue-count></span><span class="sp"></span>
@@ -186,7 +191,7 @@ export const renderIssues: Render = (host, owner, ref) => {
         <div class="empty mi-empty-action mi-issues-empty" hidden><span></span><button type="button" class="btn" data-issues="reset">조건 해제</button>
           <button type="button" class="btn" data-issues="add">이슈 추가</button></div>
       </div>
-      <div class="mi-issues-add">${addRow('이슈 만들기', {})}</div>
+      <div class="mi-issues-add">${addRow('이슈 추가', { openLabel: '이슈 추가' })}</div>
     </div>
     <dialog class="mi-bulk-dialog" aria-label="일괄 변경">${bulkForm}</dialog>`;
 
@@ -200,14 +205,28 @@ export const renderIssues: Render = (host, owner, ref) => {
   const scroll = inlineRoot.querySelector<HTMLElement>('.mi-issues-scroll')!;
   const measure = scroll.querySelector<HTMLElement>('.mi-issues-measure')!;
   const table = scroll.querySelector('table')!;
-  const columnCount = () => columns.length + 1 - dates.length + shown.size;
-  function showDates() {
-    for (const cell of table.querySelectorAll<HTMLTableCellElement>('.mi-issues-spacer td')) cell.colSpan = columnCount();
-    for (const field of dates) table.classList.toggle('mi-show-' + field, shown.has(field));
-  }
-  showDates();
   const head = table.tHead!;
   const body = table.tBodies[0];
+  const cols = table.querySelectorAll('col');
+  let columnCount = 1;
+  function showColumns() {
+    const widths = ['var(--mi-px-36)'];
+    columns.forEach(({ field, width }, i) => {
+      const col = cols[i + 1];
+      const hidden = !visible(field);
+      const narrow = (field === 'assignee' || field === 'requester') && !results.some(({issue}) => issue[field]);
+      const size = `var(--mi-px-${narrow ? 48 : width})`;
+      if (field !== 'title') col.style.width = size;
+      if (!hidden) widths.push(size);
+      if (col.hidden === hidden) return;
+      col.hidden = head.rows[0].cells[i + 1].hidden = hidden;
+      for (const row of body.rows) if (row.dataset.issue) row.cells[i + 1].hidden = hidden;
+    });
+    table.style.minWidth = 'calc(' + widths.join(' + ') + ')';
+    columnCount = widths.length;
+    for (const cell of body.querySelectorAll<HTMLTableCellElement>('.mi-issues-spacer td')) cell.colSpan = columnCount;
+  }
+  showColumns();
   const all = head.querySelector<HTMLInputElement>('[data-issue-all]')!;
   const errorBar = view.querySelector<HTMLElement>('.mi-issues-error')!;
   const retry = errorBar.querySelector<HTMLButtonElement>('button')!;
@@ -251,7 +270,7 @@ export const renderIssues: Render = (host, owner, ref) => {
       query = next;
       if (different) {
         selected.clear(); anchor = '';
-        focusId = '';
+        focusRow('');
         form.reset();
       }
       evaluate(true);
@@ -289,7 +308,7 @@ export const renderIssues: Render = (host, owner, ref) => {
 
   function renderRow(row: Row, index: number): string {
     const { issue, projectName, projectId, ref: step } = row;
-    return `<tr${fill.mark(issue.id)} data-issue="${esc(issue.id)}" aria-rowindex="${index + 2}"${issue.id === focusId ? ' aria-current="true"' : ''}>
+    return `<tr${fill.mark(issue.id)} data-issue="${esc(issue.id)}" aria-rowindex="${index + 2}">
       <td><input type="checkbox" data-issue-pick="${esc(issue.id)}" aria-label="${esc(issue.id)} 선택"></td>
       <td><button type="button" class="mi-issues-key" data-issue-detail="${esc(issue.id)}">${esc(issue.id)}</button></td>
       <td>${editCell(issue, 'title', undefined, true)}</td>
@@ -326,8 +345,16 @@ export const renderIssues: Render = (host, owner, ref) => {
     const focused = oldCell?.closest<HTMLTableRowElement>('tr[data-issue]')?.dataset.issue;
     const cellIndex = oldCell?.cellIndex ?? 1;
     const spacer = (length: number) => length <= 0 ? ''
-      : `<tr class="mi-issues-spacer" aria-hidden="true"><td colspan="${columnCount()}" style="--mi-virtual-rows:${length}"></td></tr>`;
-    body.innerHTML = spacer(first) + results.slice(first, end).map((row, index) => renderRow(row, first + index)).join('') + spacer(results.length - end);
+      : `<tr class="mi-issues-spacer" aria-hidden="true"><td colspan="${columnCount}" style="--mi-virtual-rows:${length}"></td></tr>`;
+    const markup = spacer(first) + results.slice(first, end).map((row, index) => renderRow(row, first + index)).join('') + spacer(results.length - end);
+    // Index notifications can arrive between pointerdown and click on an unchanged row.
+    if (markup === renderedRows && reveal < 0) return;
+    renderedRows = markup;
+    body.innerHTML = markup;
+    if (focusId) body.querySelector(`tr[data-issue="${CSS.escape(focusId)}"]`)?.setAttribute('aria-current', 'true');
+    for (const [i, { field }] of columns.entries()) {
+      if (!visible(field)) for (const cell of body.querySelectorAll<HTMLTableCellElement>(`tr[data-issue] td:nth-child(${i + 2})`)) cell.hidden = true;
+    }
     table.setAttribute('aria-rowcount', String(results.length + 1));
     icons(body);
     if (reveal >= 0) {
@@ -353,12 +380,7 @@ export const renderIssues: Render = (host, owner, ref) => {
   function evaluate(resetScroll = false) {
     const evaluable = ready && !refError && !missingUser(query, ctx.me);
     results = evaluable ? runQuery(rows, query, { me: ctx.me, nowMs: Date.now() }) : [];
-    for (const field of ['requester', 'assignee', 'mark', 'labels', 'project', 'product'] as const) {
-      const populated = results.some(({issue, projectId, projectName, ref}) =>
-        field === 'project' ? projectId || projectName : field === 'product' ? ref?.productId :
-        field === 'labels' ? issue.labels?.length : issue[field]);
-      table.querySelector(`col[data-field="${field}"]`)!.classList.toggle('mi-empty-col', !populated);
-    }
+    showColumns();
     const resultIds = new Set(results.map(row => row.issue.id));
     for (const id of selected) if (!resultIds.has(id)) selected.delete(id);
     if (evaluable && !readError && pendingSaved.size) {
@@ -448,7 +470,7 @@ export const renderIssues: Render = (host, owner, ref) => {
       const extra = branchIds(buildTree(ctx.data.issues.values()), chosen).filter(id => !chosen.has(id));
       const detail = extra.length ? '하위 이슈 ' + extra.length + '건을 포함해요. ' + esc(extra.join(', ')) + '. ' : '';
       quickValues.innerHTML = '<span>' + detail + '일지의 글은 남아요.</span>' +
-        button('trash', (chosen.size + extra.length) + '건 휴지통으로');
+        button('trash', (chosen.size + extra.length) + '건 휴지통으로 옮기기');
       session.children = undefined;
       void readTargets(session, extra, 'children');
     } else {
@@ -609,11 +631,17 @@ export const renderIssues: Render = (host, owner, ref) => {
     switch (action) {
       case 'columns': {
         const menu = new Menu();
-        for (const field of dates) command(menu, field === 'created' ? '생성' : '수정', () => {
-          if (!shown.delete(field)) shown.add(field);
-          showDates();
-          void ctx.data.remember('issueColumns', [...shown]).catch(error => ctx.notify(String(error)));
-        }, { checked: shown.has(field) });
+        for (const { field, name } of columns) command(menu, name, () => {
+          const editing = body.querySelector('[data-inline-editor]')?.closest('td');
+          if (editing && columns[editing.cellIndex - 1]?.field === field) {
+            ctx.notify('입력 중인 열이에요. 저장하거나 Esc로 취소한 뒤 숨기세요.');
+            return;
+          }
+          const key = field === 'created' || field === 'updated' ? field : '-' + field;
+          if (!choices.delete(key)) choices.add(key);
+          showColumns();
+          void ctx.data.remember('issueColumns', [...choices]).catch(error => ctx.notify(String(error)));
+        }, { checked: visible(field) });
         showMenu(menu, view.querySelector<HTMLElement>('[data-issues=columns]')!);
         return;
       }

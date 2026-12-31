@@ -18,7 +18,7 @@ import { parseChartPart } from "../../src/office/pptx/chart";
 import { DEFAULT_THEME, resolveColor } from "../../src/office/pptx/color";
 import { own } from "../../src/office/pptx/lookup";
 import type { PptxPackage } from "../../src/office/pptx/package";
-import { parseStroke } from "../../src/office/pptx/style";
+import { shapeStroke } from "../../src/office/pptx/style";
 import { parseSlideTransition, type SlideTransition } from "../../src/office/pptx/transition";
 import type { Deck, Slide } from "../../src/office/pptx/types";
 import { Presenter } from "../../src/office/render/Presenter";
@@ -148,7 +148,7 @@ describe("other names read from the file", () => {
 				`<p:spPr xmlns:p="${P}" xmlns:a="${A}"><a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill>` +
 					`<a:prstDash val="${name}"/></a:ln></p:spPr>`,
 			);
-			assert.equal(parseStroke(props, ctx)?.style, "solid", name);
+			assert.equal(shapeStroke(props, null, ctx)?.style, "solid", name);
 		}
 	});
 

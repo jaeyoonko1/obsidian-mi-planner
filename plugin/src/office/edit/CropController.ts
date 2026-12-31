@@ -3,7 +3,7 @@ import { relsPathFor } from "../ooxml/rels";
 import { A_NS } from "../ooxml/tree";
 import type { Crop, Frame, ImageShape, Shape } from "../pptx/types";
 import { child } from "../pptx/xml";
-import { shapeRegistry } from "../render/renderSlide";
+import { isHtmlElement, shapeRegistry } from "../render/renderSlide";
 import type { CommandContext } from "./commands";
 import { selectedShapes } from "./commands";
 import { writeFrame } from "./geometryWrite";
@@ -313,7 +313,7 @@ export function writeCrop(source: Element, crop: Crop): boolean {
 		return true;
 	}
 	const rect = doc.createElementNS(A_NS, "a:srcRect");
-	const pct = (value: number) => String(Math.round(clamp(value, 0, 1) * 100000));
+	const pct = (value: number) => String(Math.round(value * 100000));
 	if (crop.l) rect.setAttribute("l", pct(crop.l));
 	if (crop.t) rect.setAttribute("t", pct(crop.t));
 	if (crop.r) rect.setAttribute("r", pct(crop.r));
@@ -324,15 +324,6 @@ export function writeCrop(source: Element, crop: Crop): boolean {
 
 function clamp(value: number, min: number, max: number): number {
 	return Math.max(min, Math.min(max, value));
-}
-
-/** Exposed so the shape editor can leave cropping alone while it is on. */
-export function isCropTarget(el: HTMLElement): boolean {
-	return el.closest("[data-crop-handle]") !== null;
-}
-
-function isHtmlElement(value: EventTarget | null): value is HTMLElement {
-	return (value as Node | null)?.instanceOf(HTMLElement) === true;
 }
 
 export { shapeRegistry };

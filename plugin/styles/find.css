@@ -1,10 +1,10 @@
 .mi-root:is(.mi-find,.mi-palette-panel) {
-  --mi-find-glass:color-mix(in srgb,color-mix(in srgb,var(--mi-bg-input) 55%,var(--mi-bg)) 78%,transparent);
+  --mi-find-glass:color-mix(in srgb,color-mix(in srgb,var(--mi-bg-input) 55%,var(--mi-bg)) 92%,transparent);
   background:var(--mi-find-glass); box-shadow:var(--mi-shadow); border:0;
   font-size:calc(var(--jr-u) * 14); letter-spacing:-.006em; padding:0; height:auto; overflow:hidden;
 }
 .theme-dark .mi-root:is(.mi-find,.mi-palette-panel) {
-  --mi-find-glass:color-mix(in srgb,color-mix(in srgb,var(--mi-bg-input) 95%,var(--mi-text)) 76%,transparent);
+  --mi-find-glass:color-mix(in srgb,color-mix(in srgb,var(--mi-bg-input) 95%,var(--mi-text)) 92%,transparent);
 }
 .mi-root.mi-find {
   position:fixed; top:calc(var(--mi-find-top) + var(--jr-u) * 14);

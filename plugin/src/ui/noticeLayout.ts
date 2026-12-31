@@ -10,9 +10,10 @@ function arrange(doc:Document, stack:HTMLElement | null) {
   const bar = doc.querySelector('.status-bar')?.getBoundingClientRect();
   const gap = 'var(--mi-px-8)';
   let inset = bar?.height ? win.innerHeight - bar.top : 0;
-  for (const hint of doc.querySelectorAll('.mod-root .mi-root .hint')) {
-    const rect = hint.getBoundingClientRect();
-    if (rect.height && rect.top > win.innerHeight / 2) inset = Math.max(inset, win.innerHeight - rect.top);
+  const footers = '.mod-root .mi-root :is(.hint, [data-structure-inline], .mi-issues-add, .mi-month-edit > [data-inline-add], .view > [data-inline-add])';
+  for (const footer of doc.querySelectorAll(footers)) {
+    const rect = footer.getBoundingClientRect();
+    if (rect.height && rect.top > win.innerHeight / 2 && rect.top < win.innerHeight && footer.checkVisibility({visibilityProperty:true})) inset = Math.max(inset, win.innerHeight - rect.top);
   }
   while (stack && stack.childElementCount > (visible ? 1 : 2)) stack.firstElementChild!.remove();
   const spacing = parseFloat(win.getComputedStyle((visible ?? stack)!).getPropertyValue('--mi-px-8')) || 0;

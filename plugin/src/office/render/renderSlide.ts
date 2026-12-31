@@ -530,3 +530,7 @@ function renderLine(shape: LineShape): HTMLElement {
 	if (shape.stroke) el.appendChild(connectorSvg(shape, shape.stroke));
 	return el;
 }
+
+export function isHtmlElement(value: EventTarget | null): value is HTMLElement {
+	return (value as Node | null)?.instanceOf(HTMLElement) === true;
+}

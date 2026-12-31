@@ -198,7 +198,7 @@ test('C2, C3 · note marking, trash and undo without refocusing', async ({}, inf
     await p.keyboard.press('Alt+1');
     await expect(row).toHaveClass(/m-todo/);
     await note.click({ button: 'right' });
-    await p.getByRole('menuitem', { name: '휴지통으로 이동' }).click();
+    await p.getByRole('menuitem', { name: '휴지통으로 옮기기' }).click();
     await p.locator('dialog[open] [type=submit]').click();
     await expect(note).toHaveCount(0);
     await expect(p.locator('dialog[open]')).toHaveCount(0);

@@ -8,6 +8,75 @@ function deferred() {
   return { promise, resolve };
 }
 
+test('a return to the original bytes during a write stays in recovery until the second write',async()=>{
+  const started=deferred(), release=deferred();
+  const env=fixture({commit:async(_,after)=>{started.resolve();await release.promise;env.file=after;}});
+  env.save.edit('중간');
+  const saving=env.save.flush();
+  await started.promise;
+  env.save.edit('원본');
+  const kept=env.recovery;
+  release.resolve();
+  assert.ok(await saving);
+  assert.equal(kept?.text,'원본');
+  assert.equal(env.file,'원본');
+  assert.equal(env.recovery,undefined);
+});
+
+test('a queued edit from the save notification cannot get stuck in saving on close',async()=>{
+  let file='원본', once=true, closing:Promise<boolean>|undefined;
+  const save=new EditorSave({initial:file,read:async()=>file,commit:async(_,text)=>{file=text;},
+    recover:()=>{},apply:()=>{},status:state=>{
+      if (state==='saved' && once) {
+        once=false;
+        queueMicrotask(()=>{ save.edit('두 번째'); closing=save.close(); });
+      }
+    }});
+  save.edit('첫 번째');
+  const pending=save.flush();
+  await pending;
+  assert.ok(await closing);
+  assert.equal(file,'두 번째');
+  assert.equal(save.state,'saved');
+});
+
+test('a stale competing read rejection cannot mark a newer successful reload failed',async()=>{
+  const gate=deferred();
+  let first=true;
+  const save=new EditorSave({initial:'원본',read:async()=>{
+    if(first) {first=false;await gate.promise;throw Error('locked');}
+    return '외부';
+  },commit:async()=>{},recover:()=>{},apply:()=>{},status:()=>{}});
+  const stale=save.changedOutside();
+  save.edit('내 글');
+  await save.changedOutside();
+  gate.resolve();
+  await stale;
+  assert.equal(save.state,'conflict');
+  assert.equal(save.outside,'외부');
+  assert.equal(await save.flush(),false);
+});
+
+test('a failed queued save on close retains the latest long draft across midnight',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-31T23:59:59+09:00')});
+  const started=deferred(), release=deferred();
+  const env=fixture({commit:async(_,after)=>{
+    if(after.length>100) throw Object.assign(Error('disk full'),{code:'ENOSPC'});
+    started.resolve();await release.promise;env.file=after;
+  }});
+  env.save.edit('첫째');
+  const saving=env.save.flush();
+  await started.promise;
+  const last='한'.repeat(700000);
+  t.mock.timers.tick(2000);
+  env.save.edit(last);
+  const closed=env.save.close();
+  release.resolve();
+  assert.equal(await closed,false);
+  assert.equal(await saving,false);
+  assert.deepEqual(env.recovery,{before:'첫째',text:last});
+});
+
 function fixture(options: { initial?: string | null; delay?: number;
   commit?: (before: string | null, after: string) => Promise<void> } = {}) {
   const initial = options.initial === undefined ? '원본' : options.initial;

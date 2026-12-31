@@ -60,7 +60,7 @@ for (const theme of ['light','dark']) test('Ctrl+K · recent notes, tree visits,
     await p.screenshot({path:join(shots,theme+'-1366.png')});
     await p.keyboard.insertText('칸반');
     await expect(count).toBeHidden();
-    await expect(palette.locator('.pi.on .tt')).toHaveText('MI: 칸반 열기');
+    await expect(palette.locator('.pi.on .tt')).toHaveText('칸반 열기');
     await key('Escape');
     await p.reload();
     await expect(nav(p).locator('[data-nav=today]')).toBeVisible({timeout:30000});
@@ -72,8 +72,8 @@ for (const theme of ['light','dark']) test('Ctrl+K · recent notes, tree visits,
     await expect(notes.first()).toHaveText(title(1));
     await key('Escape');
     await row(1).click({button:'right'});
-    await p.getByRole('menuitem',{name:'휴지통으로 이동'}).click();
-    await p.getByRole('dialog',{name:'휴지통으로 이동'}).getByRole('button',{name:'휴지통으로 이동'}).click();
+    await p.getByRole('menuitem',{name:'휴지통으로 옮기기'}).click();
+    await p.getByRole('dialog',{name:'휴지통으로 옮기기'}).getByRole('button',{name:'휴지통으로 옮기기'}).click();
     await expect(row(1)).toHaveCount(0);
     await expect(p.locator('dialog, .modal-container')).toHaveCount(0);
     await open();

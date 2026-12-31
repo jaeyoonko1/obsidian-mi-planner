@@ -20,7 +20,15 @@ export function replaceCode(row: RawRow, block: NonNullable<ReturnType<typeof co
   };
   const insert = value.replace(/\r\n?/g,'\n');
   const body = block.raw.slice(0,rawOffset(from)) + insert.replace(/\n/g,block.eol) + block.raw.slice(rawOffset(to));
-  row.src = block.open + body + block.close;
+  if (body === block.raw) return from + insert.length;
+  // A pasted closing marker must not turn the remaining code into live Markdown.
+  const marker = /\x60{3,}|~{3,}/.exec(block.open)![0];
+  let width = marker.length;
+  for (const match of body.matchAll(/^ {0,3}(\x60{3,}|~{3,})[ \t]*$/gm)) {
+    if (match[1][0] === marker[0]) width = Math.max(width, match[1].length + 1);
+  }
+  const widen = (run: string) => run.length < width ? marker[0].repeat(width) : run;
+  row.src = block.open.replace(/\x60{3,}|~{3,}/, widen) + body + block.close.replace(/\x60{3,}|~{3,}/, widen);
   row.block = { ...row.block!, src:row.src };
   row.physical = physicalLines(row.src).length;
   return from + insert.length;

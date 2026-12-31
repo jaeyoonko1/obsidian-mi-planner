@@ -6,6 +6,8 @@ export interface Sheet {
   name: string;
   rows: string[][];
   display?: Record<number,string[]>;
+  errors?: Record<number,number[]>;
+  covered?: Record<number,Set<number>>;
   rowNumbers: number[];
   date1904?: boolean;
 }
@@ -26,7 +28,8 @@ function children(parent: Element, name: string): Element[] {
 function richText(node: Element): string {
   return Array.from(node.children).flatMap(item => item.localName === 't' ? [item]
     : item.localName === 'r' ? children(item, 't') : [])
-    .map(text => text.textContent ?? '').join('');
+    .map(text => (text.textContent ?? '').replace(/_x([0-9a-fA-F]{4})_/g,
+      (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))).join('');
 }
 
 function sheetPath(target: string): string {
@@ -37,9 +40,9 @@ function sheetPath(target: string): string {
   return path;
 }
 
-function columnIndex(reference: string): number {
-  const match = /^([A-Z]{1,3})[1-9]\d{0,6}$/.exec(reference);
-  if (!match) throw new Error('엑셀 셀 주소를 확인하세요.');
+function columnIndex(reference: string, rowNumber: number): number {
+  const match = /^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(reference);
+  if (!match || Number(match[2]) !== rowNumber) throw new Error('엑셀 셀 주소를 확인하세요.');
   let number = 0;
   for (const char of match[1]) number = number * 26 + char.charCodeAt(0) - 64;
   return number - 1;
@@ -57,6 +60,13 @@ function identifierMask(format: string) {
   const first = parts.findIndex(part => part.startsWith('0'));
   if (first < 0 || positive === '0') return;
   return (value:string) => {
+    const exponent = /^(\d+)(?:\.(\d+))?[Ee]\+?(\d{1,3})$/.exec(value);
+    if (exponent) {
+      const fraction = exponent[2] ?? '';
+      const shift = Number(exponent[3]);
+      if (shift > 308 || /[1-9]/.test(fraction.slice(shift))) return;
+      value = (exponent[1] + fraction.slice(0, shift).padEnd(shift, '0')).replace(/^0+(?=\d)/, '');
+    }
     if (!/^\d+(?:\.0+)?$/.test(value)) return;
     let digits = value.split('.')[0];
     const formatted = parts.slice();
@@ -105,26 +115,30 @@ export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMPa
     const sheet: Sheet = { name: item.getAttribute('name') ?? '', rows: [], rowNumbers: [], date1904 };
     let rowNumber = 0;
     for (const row of children(root, 'sheetData').flatMap(data => children(data, 'row'))) {
-      rowNumber = Number(row.getAttribute('r') ?? rowNumber + 1);
-      if (!Number.isInteger(rowNumber) || rowNumber < 1 || rowNumber > 1_048_576) throw new Error('엑셀 행 번호를 확인하세요.');
+      const previous = rowNumber;
+      rowNumber = Number(row.getAttribute('r') ?? previous + 1);
+      if (!Number.isInteger(rowNumber) || rowNumber <= previous || rowNumber > 1_048_576) throw new Error('엑셀 행 번호를 확인하세요.');
       if (/^(1|true)$/.test(row.getAttribute('hidden') ?? '')) continue;
       if (sheet.rows.length >= rowLimit) throw new Error('엑셀 범위가 너무 커요. 시트를 나누세요.');
       const cells: string[] = [];
       for (const cell of children(row, 'c')) {
         const reference = cell.getAttribute('r');
-        const col = reference ? columnIndex(reference) : cells.length;
+        const col = reference ? columnIndex(reference, rowNumber) : cells.length;
         if (col >= columnLimit || ++cellsRead > 2_000_000) throw new Error('엑셀 범위가 너무 커요. 필요한 열만 가져오세요.');
+        if (cells[col] !== undefined) throw new Error('엑셀 셀 주소가 겹쳐요. 원본 시트를 확인하세요.');
         const type = cell.getAttribute('t');
-        let value = children(cell, 'v')[0]?.textContent ?? '';
-        if (type === 'inlineStr') {
+        const cached = children(cell, 'v')[0];
+        let value = cached?.textContent ?? '';
+        if (type === 'e' || (children(cell, 'f').length && (!cached || (!value && type !== 'str')))) {
+          ((sheet.errors ??= {})[sheet.rows.length] ??= []).push(col);
+          value = '';
+        } else if (type === 'inlineStr') {
           value = children(cell, 'is').map(richText).join('');
         } else if (type === 's') {
           if (!/^\d+$/.test(value) || shared[Number(value)] === undefined) throw new Error('엑셀 공유 문자열의 번호를 확인하세요.');
           value = shared[Number(value)];
         } else if (type === 'b') {
-          value = value === '1' ? 'TRUE' : 'FALSE';
-        } else if (type === 'e') {
-          value = '';
+          value = /^(1|true)$/i.test(value) ? 'TRUE' : 'FALSE';
         } else if (!type || type === 'n') {
           const display = masks?.[Number(cell.getAttribute('s'))]?.(value);
           if (display !== undefined) ((sheet.display ??= {})[sheet.rows.length] ??= [])[col] = display;
@@ -133,6 +147,27 @@ export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMPa
       }
       sheet.rows.push(cells);
       sheet.rowNumbers.push(rowNumber);
+    }
+    // Covered cells are not explicit empty values. Do not clear them on re-import.
+    const merges = children(root, 'mergeCells').flatMap(list => children(list, 'mergeCell'));
+    if (merges.length) {
+      const visible = new Map(sheet.rowNumbers.map((number, index) => [number, index]));
+      let area = 0;
+      for (const merge of merges) {
+        const [start, end] = (merge.getAttribute('ref') ?? '').split(':');
+        const top = Number(start.match(/\d+$/)?.[0]), bottom = Number(end?.match(/\d+$/)?.[0]);
+        const left = columnIndex(start, top), right = columnIndex(end ?? start, bottom);
+        area += (bottom - top + 1) * (right - left + 1);
+        if (bottom < top || right < left || bottom > 1_048_576 || right >= columnLimit || area > 2_000_000) {
+          throw new Error('엑셀 병합 범위를 확인하세요. 필요한 셀만 복사하세요.');
+        }
+        for (let y = top; y <= bottom; y++) {
+          const index = visible.get(y);
+          if (index === undefined) continue;
+          const covered = (sheet.covered ??= {})[index] ??= new Set<number>();
+          for (let x = y === top ? left + 1 : left; x <= right; x++) covered.add(x);
+        }
+      }
     }
     results.push(sheet);
   }
@@ -149,7 +184,7 @@ export function excelDate(value: string, date1904 = false): string {
     const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, serial < 60 ? 31 : 30);
     date = new Date(epoch + serial * 86_400_000);
   } else {
-    const ymd = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ].*)?$/.exec(value);
+    const ymd = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ](?:(?:오전|오후|AM|PM) )?(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?: ?[AP]M|Z|[+-]\d{2}:?\d{2})?)?$/i.exec(value);
     if (!ymd) return '';
     const iso = ymd[1] + '-' + ymd[2].padStart(2, '0') + '-' + ymd[3].padStart(2, '0');
     date = new Date(iso + 'T00:00:00Z');

@@ -259,7 +259,7 @@ MI-팩_DEMO-HBM12_v13.zip
 
 - 내보내기는 `mi_pack.owner`가 설정의 "내 이름"과 같을 때만 할 수 있다. `ver`를 1 올려 파일 frontmatter에도 쓴다.
 - 가져오기는 `pack.json`의 `files`만 `MI/제품/<name>/`로 푼다. 경로에 `..`·절대경로·`.obsidian`이 있으면 거부한다. sha256을 검증한다.
-- 미리보기는 파일마다 새로·같음·바뀜·**내 쪽이 바뀜**(로컬 해시 ≠ `packs.json`의 마지막 가져온 해시)으로 나눈다. 반영 전 기존 파일은 `MI/보관/<날짜>/`로 복사한다.
+- 미리보기는 파일마다 새로·같음·바뀜·**내 쪽이 바뀜**(로컬 해시 ≠ `packs.json`의 마지막 가져온 해시)으로 나눈다. 반영 전 기존 파일은 `MI/.mi/archive/<날짜>/`로 복사한다.
 - 내가 담당자가 아니면 Plan 그리드는 읽기 전용이다. 이슈·노트의 `step` 연결은 내 파일이므로 언제나 쓸 수 있다.
 
 ## 4. Markdown 문법 (MI_Planner D-15 승계 + Obsidian 조정)
@@ -314,7 +314,7 @@ interface JournalRec { date; path }
 | 문서 본문(일지·노트·메모) | 파일별 큐, 400ms 디바운스, `vault.process(file, cur => …)` |
 | Plan 셀 | 메모리 모델만 바꾸고 500ms 동안 모아서 `vault.process(planFile, md => 헤더·메모 보존 + serializeTable(model))` 한 번(O-21). 외부 변경이 오면 다시 파싱 |
 | 이동·삭제 | `fileManager.renameFile`, `fileManager.trashFile`(사용자 설정의 휴지통) |
-| 보관 | 덮어쓰기 전 `MI/보관/<날짜>/<경로>`에 복사 |
+| 보관 | 덮어쓰기 전 `MI/.mi/archive/<날짜>/<경로>`에 복사 |
 
 **충돌**: 문서를 불러올 때의 해시를 기억한다. `vault.process` 콜백에서 현재 내용의 해시가 다르고 편집기에 저장 안 한 변경이 있으면 쓰지 않고 `Conflict`를 던진다. 뷰는 상단에 "다른 곳에서 바뀌었어요 · 비교 · 내 것으로 · 바깥 것으로" 띠를 띄운다. 비교 창에서는 두 판을 블록 단위로 나란히 보여 준다. 저장 안 한 변경이 없으면 조용히 다시 불러온다.
 

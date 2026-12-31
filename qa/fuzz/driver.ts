@@ -16,8 +16,9 @@ export async function until(check: () => boolean | Promise<boolean>, limit = 400
 export type Probe = {
   expected?: Files; file?: string; accepted?: string;
   external?: string; refused?: boolean; checkpoint?: string;
+  departed?: {path:string;text:string};
 };
-export const moved = [note('renamed'),dirname(folder)+'/F84-moved.md'];
+export const moved = [note('renamed'),dirname(folder)+'/F84-moved.md',note('inner'),note('newTree')];
 const modal = '.mi-peek:visible,.mi-palette:visible,.menu:visible,dialog[open],.modal:visible,[data-day-panel]:visible';
 const nav = '.workspace-leaf-content[data-type=mi-nav]:visible ';
 const root = '.mod-root .workspace-leaf-content:visible ';
@@ -123,7 +124,15 @@ export class Driver {
       if (s==='detail') await this.target('issues').click();
     } else if (s==='tree'||s==='class'||s==='free') {
       await this.nav('structure');
-      await p.locator(root+'[data-mode='+s+']').click();
+      const mode=p.locator(root+'[data-mode='+s+']');
+      // The indexing notice can cover the toolbar. Use the button's native keyboard activation.
+      if (await mode.getAttribute('aria-pressed')!=='true') await mode.press('Enter');
+      await p.locator(root+'[data-mode='+s+'][aria-pressed=true]').waitFor();
+      const search=p.locator(root+'[data-board-search]');
+      if (!await this.target(s).isVisible() || await p.locator(root+'.mi-structure .st').evaluate(el=>el.scrollTop>0)) {
+        await search.fill('T-9841');
+        if (!await this.target(s).isVisible()) await p.locator(root+'[data-action=expand]').press('Enter');
+      }
     } else {
       await this.openNote(s);
       if (s==='split') {
@@ -140,7 +149,8 @@ export class Driver {
     const target = this.target(s);
     await target.waitFor();
     if (await p.locator('.ftb:visible').count()) await k.press('ArrowRight');
-    if (s!=='issues') await target.click();
+    if (s==='tasks') await target.focus();
+    else if (s!=='issues') await target.click();
     else await p.locator('.mi-issues:visible .mi-filter-basic input').first().click();
     this.screen = s;
   }
@@ -225,7 +235,19 @@ export class Driver {
     else if (op==='compose'||op==='composeSwitch') {
       const text=op==='compose'?keys:'한';
       await this.cdp.send('Input.imeSetComposition',{text,selectionStart:text.length,selectionEnd:text.length});
-      if (op==='composeSwitch') { await this.nav(s==='plain'?'today':'issues'); this.screen=undefined; }
+      if (op==='composeSwitch') {
+        // compositionend commits in a microtask. Retain the departing model through blur.
+        const departure=await p.evaluateHandle(()=>{
+          const el=document.activeElement?.closest('.le');
+          return el && (window as any).app.plugins.plugins['mi-planner'].host.finder.focused(document,el);
+        });
+        try {
+          await this.nav(s==='plain'?'today':'issues'); this.screen=undefined;
+          await this.cdp.send('Input.insertText',{text});
+          const departed=await departure.evaluate(editor=>editor && {path:editor.path,text:editor.text()});
+          return {departed};
+        } finally { await departure.dispose(); }
+      }
       await this.cdp.send('Input.insertText',{text});
     } else if (op==='paste') {
       await p.evaluate(text=>{

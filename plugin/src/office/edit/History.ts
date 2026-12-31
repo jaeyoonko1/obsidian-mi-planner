@@ -79,6 +79,5 @@ export class History {
 function applyPatch(pkg: PptxPackage, patch: PartsPatch): void {
 	for (const [path, bytes] of Object.entries(patch)) {
 		pkg.replacePart(path, bytes);
-		if (bytes !== null) pkg.markDirty(path);
 	}
 }

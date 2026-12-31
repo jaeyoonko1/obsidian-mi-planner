@@ -7,7 +7,7 @@ import "./office/slideshow.test";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createUnique, fileRef, registerOfficeSource, resolveOfficeSource, vaultSource, openOffice, ProtectedDocument } from '../src/office/source';
+import { createUnique, fileRef, registerOfficeSource, resolveOfficeSource, openOffice, ProtectedDocument } from '../src/office/source';
 import { openZip, writeZip } from '../src/office/ooxml/zip';
 import { blankPresentation, fromTemplate } from '../src/office/source/create';
 import { PptxPackage } from '../src/office/pptx/package';
@@ -23,6 +23,12 @@ function vaultFixture(bytes = basic) {
     createFolder: async () => {},
     createBinary: async (path: string, data: ArrayBuffer) => { assert.ok(!files.has(path)); files.set(path,new Uint8Array(data)); },
     modifyBinary: async (_: unknown, data: ArrayBuffer) => { files.set(file.path,new Uint8Array(data)); },
+    adapter: {
+      exists: async (path: string) => files.has(path),
+      mkdir: async () => {},
+      writeBinary: async (path: string, data: ArrayBuffer) => { files.set(path,new Uint8Array(data)); },
+      readBinary: async (path: string) => files.get(path)!.slice().buffer,
+    },
   };
   return { vault, files };
 }
@@ -34,7 +40,7 @@ test('보호 문서와 누락 권한은 닫힌 상태로 유지한다', async ()
     open: async () => ({bytes:basic, policy:{}, revision:'A'}), save: async () => { throw Error('unexpected'); } };
   const dispose = registerOfficeSource(source);
   try {
-    assert.equal(resolveOfficeSource(file,files.get(file.path)!,vaultSource(vault)),source);
+    assert.equal(resolveOfficeSource(file,files.get(file.path)!,{...source, id:'fallback', matches:()=>true}),source);
     const opened = await openOffice(vault,file);
     assert.deepEqual(opened.policy,{edit:false,copy:false,cache:false,export:false});
     await assert.rejects(opened.save(basic), /읽기/);
@@ -52,8 +58,8 @@ test('기본 소스는 첫 저장만 보관하고 동일 크기·시각의 충�
   await assert.rejects(b.save(basic), /변경/);
   await a.save(basic);
   assert.equal(files.size,2);
-  const backup = [...files.keys()].find(x=>x.startsWith('MI/보관/'))!;
-  assert.match(backup,/보관\/\d{4}-\d{2}-\d{2}\//);
+  const backup = [...files.keys()].find(x=>x.startsWith('MI/.mi/archive/'))!;
+  assert.match(backup,/archive\/\d{4}-\d{2}-\d{2}\//);
   assert.ok(backup.endsWith('/'+file.path+'.bak'));
   assert.deepEqual(files.get(backup),basic);
   const outside = basic.slice();
@@ -157,7 +163,7 @@ test('원본 보관은 날짜와 작업 ID 아래에서 같은 이름의 하위 
   files.set(nested.path,basic);
   const opened = await openOffice(vault,nested);
   await opened.save(basic);
-  assert.ok([...files.keys()].some(path=>/^MI\/보관\/\d{4}-\d{2}-\d{2}\/[^/]+\/노트\/연습\.pptx\.bak$/.test(path)));
+  assert.ok([...files.keys()].some(path=>/^MI\/\.mi\/archive\/\d{4}-\d{2}-\d{2}\/[^/]+\/노트\/연습\.pptx\.bak$/.test(path)));
 });
 
 test('WP-57 · a live Office file follows rename and exact creation rejects duplicate names',async()=>{

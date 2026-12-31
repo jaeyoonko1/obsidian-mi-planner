@@ -8,6 +8,7 @@ import { taskTitle } from './core/markdown/lines';
 import { isDateKey } from './core/dates';
 import { Conflict } from './data/conflict';
 import { sha256 } from './core/hash';
+import { nextIssueId, usableIds } from './data/stateFiles';
 import { nextSequentialId } from './core/ids';
 import { parentId } from './core/noteIssue';
 import { appendLines, issueLine, joinDocument, journalDate, journalPath, linkedText, newJournal, splitDocument, taskLines, unlinkText, type Document } from './core/journal/link';
@@ -81,8 +82,8 @@ type IdWrite = Extract<Write, { text: string }>;
 async function allocate(data: Data, prefix: 'T' | 'N', pending?: IdWrite): Promise<{ id: string; write: IdWrite }> {
   const before = pending?.text ?? await data.read(IDS);
   const saved = before === null ? {} : JSON.parse(before) as Record<string, number>;
-  const existing = prefix === 'T' ? data.issues : data.notes;
-  const { id, sequence } = nextSequentialId(prefix, saved[prefix] ?? 0, existing.keys());
+  const { id, sequence } = prefix === 'T' ? await nextIssueId(data,saved.T ?? 0)
+    : nextSequentialId('N',saved.N ?? 0,usableIds(data.notes.keys()));
   const text = JSON.stringify({ ...saved, [prefix]: sequence }, null, 2) + '\n';
   return { id, write: { path: IDS, text, expected: pending ? pending.expected : before === null ? null : sha256(before) } };
 }
@@ -166,8 +167,21 @@ function journalEdit(path: string, before: string | null): JournalEdit {
   return { path, date, before, doc: splitDocument(before ?? newJournal(date)) };
 }
 
-async function journals(data: Data, ...dates: string[]): Promise<Map<string, JournalEdit>> {
-  const paths = new Set(data.journals.values());
+const warnedJournals = new WeakMap<Data['journals'],Set<string>>();
+
+async function journals(ctx: Context, ...dates: string[]): Promise<Map<string, JournalEdit>> {
+  const {data} = ctx;
+  const paths = new Set<string>();
+  for (const [date,path] of data.journals) {
+    if (isDateKey(date) && path === journalPath(date)) paths.add(path);
+    else {
+      const warned = warnedJournals.get(data.journals) ?? new Set<string>();
+      if (warned.has(path)) continue;
+      warned.add(path);
+      warnedJournals.set(data.journals,warned);
+      ctx.notify(path + ' 일지는 건너뛰었어요. 원래 자리로 옮기세요.');
+    }
+  }
   for (const date of dates) if (date) paths.add(journalPath(date));
   const entries = await Promise.all([...paths].map(async path => journalEdit(path, await data.read(path))));
   return new Map(entries.map(entry => [entry.path, entry]));
@@ -352,7 +366,7 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
   const writes = [await issueWrite(data, prev, next, change, source)];
   const planChanged = next.planned !== prev.planned;
   if (planChanged || next.title !== prev.title || next.status !== prev.status || next.mark !== prev.mark) {
-    const entries = await journals(data, prev.planned, next.planned);
+    const entries = await journals(ctx, prev.planned, next.planned);
     for (const entry of entries.values()) rewriteLinks(entry.doc, next, prev.title);
     if (planChanged) await movePlanned(data, entries, prev, next, writes);
     writes.push(...journalWrites(data,entries.values()));
@@ -434,7 +448,7 @@ export async function changeIssues(ctx: Context, targets: readonly Target[], cha
     }
     if (linked.size || moves.size) {
       const dates = new Set([...moves.values()].map(({prev}) => prev.planned));
-      const entries = await journals(data, ...dates, change.planned ?? '');
+      const entries = await journals(ctx, ...dates, change.planned ?? '');
       // Take parents first so reverse selection cannot detach a selected child from its block.
       const ordered = new Set<string>();
       for (const date of dates) {
@@ -575,7 +589,7 @@ export async function commitJournal(ctx: Context, path: string, before: string |
     const writes = [textWrite(path, before, joinDocument(doc))];
     let otherTitles = 0;
     if (changed.size) {
-      const entries = await journals(data);
+      const entries = await journals(ctx);
       entries.delete(path);
       for (const { prev, next, fields } of changed.values()) {
         writes.push(await issueWrite(data, prev, next, fields));
@@ -685,7 +699,7 @@ function issueActions(ctx: Context, origin?: ActionOrigin): Pick<Context, 'creat
       const bytes = await ctx.data.read(issue.path);
       if (bytes === null) throw new Conflict(issue.path,null,null);
       checkedIssue(ctx.data,issue,bytes);
-      const entries = await journals(ctx.data, issue.planned);
+      const entries = await journals(ctx, issue.planned);
       for (const entry of entries.values()) rewriteLinks(entry.doc, issue, issue.title, true);
       await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(ctx.data,entries.values())], origin === 'list' ? {listAction:'할 일 삭제'} : origin);
     }),

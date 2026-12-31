@@ -230,7 +230,7 @@ test('S9 · Step 카드 셋업·Lot·연결 이슈·노트·일지 한 번 클�
     await expect(panel.locator('.ititle')).toHaveText('300010 · 2D INSP');
     await expect(panel.locator('.mi-step-path')).toContainText('DEMO-HBM12 › R12A › 300000 TSV Reveal CMP');
     await expect(panel.locator('.stepper button')).toHaveCount(6);
-    for (const value of ['광학 검사','OP · OP-12','RVL_04','나','2026-12-17 · D-2','검증 (4/6)']) {
+    for (const value of ['광학 검사','OP · OP-12','RVL_04','나','12/17 · D-2','검증 (4/6)']) {
       await expect(panel.locator('.kv')).toContainText(value);
     }
     await expect(panel.locator('[data-action=issue]')).toHaveCount(4);
@@ -266,11 +266,11 @@ const imported = [
   ['','','','','코드 누락','광학 검사','SYN_03'],
 ];
 
-function workbook() {
+function workbook(rows = imported) {
   const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const names = ['R12B','R12A','숨김'];
   const sheet = (rows: string[][]) => '<worksheet><sheetData>' + rows.map((cells, r) =>
-    '<row r="' + (r+1) + '">' + cells.map(value =>
+    '<row r="' + (r+1) + '">' + cells.map(value => value === '#REF!' ? '<c t="e"><v>#REF!</v></c>' :
       '<c t="inlineStr"><is><t>' + value + '</t></is></c>').join('') + '</row>').join('') + '</sheetData></worksheet>';
   const files = {
     'xl/workbook.xml':'<workbook xmlns:r="' + rel + '"><sheets>' + names.map((name,i) =>
@@ -278,7 +278,7 @@ function workbook() {
     'xl/_rels/workbook.xml.rels':'<Relationships>' + names.map((_,i) =>
       '<Relationship Id="id' + i + '" Type="' + rel + '/worksheet" Target="worksheets/sheet' + i + '.xml"/>').join('') + '</Relationships>',
     'xl/worksheets/sheet0.xml':sheet([['OPER','DESC','TYPE'],['300010','2D INSP','광학 검사']]),
-    'xl/worksheets/sheet1.xml':sheet(imported),
+    'xl/worksheets/sheet1.xml':sheet(rows),
     'xl/worksheets/sheet2.xml':sheet([['숨김']]),
   };
   return Buffer.from(writeZip(new Map(Object.entries(files).map(([name,text]) => [name,Buffer.from(text)]))));
@@ -349,6 +349,31 @@ test('S10 · xlsx 시트·머리글·열 지정·5분류·보존·재가져오�
     await dialog.getByText('취소',{exact:true}).click();
     await view.locator('.gr').press('Control+z');
     await expect.poll(() => snapshot(root)).toEqual(before);
+  });
+});
+
+test('S10 · 오류 셀은 쓰는 열이면 그 행만 확인으로, 안 쓰는 열이면 그대로 가져온다', async ({},info) => {
+  await session(info, 'BrokenCell', async (p,root) => {
+    const view = gridView(p), dialog = modal(p);
+    const before = await snapshot(root);
+    const buffer = workbook([
+      ['STEP_ID','STEP_NAME','MI_TYPE','RECIPE','검사 위치'],
+      ['300010','2D INSP','광학 검사','RVL_06','#REF!'],
+      ['300020','Pad Height','형상 계측','#REF!','확인'],
+    ]);
+    await view.locator('[data-a=import]').click();
+    await dialog.locator('input[type=file]').setInputFiles({name:'오류셀_합성.xlsx',
+      mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer});
+    await expect(dialog.locator('[data-category=changed]')).toHaveText('바뀜 1');
+    await expect(dialog.locator('[data-category=review]')).toHaveText('확인 필요 1');
+    await dialog.locator('[data-category=review]').click();
+    await shot(p,'import-broken-cell');
+    await dialog.locator('[data-apply]').click();
+    await expect(view.locator(activeRow+' .c-ppid')).toHaveText('RVL_06');
+    const after = await snapshot(root);
+    const row = (files: Record<string,string>) => files[stepFile].split(/\r?\n/).find(line => line.includes('\t300020\t'))?.trimEnd();
+    expect(row(after)).toBe(row(before));
+    expect(after[stepFile]).not.toContain('#REF!');
   });
 });
 
@@ -441,7 +466,7 @@ test('S11 · 담당자 ZIP 내보내기 → 별도 수신자 미리보기·보�
     await expect(dialog).toHaveCount(0);
     await expect(view.locator('.mi-plan-banner')).toContainText('v13');
     const after = await snapshot(root);
-    const archive = join(root,'MI/보관');
+    const archive = join(root,'MI/.mi/archive');
     const backups = await readdir(archive,{recursive:true});
     for (const [file,bytes] of entries) {
       if (file === 'pack.json') continue;
@@ -502,7 +527,7 @@ test('S8 · 10행 연속 셋업 입력을 500ms 동안 모아 한 번 기록', a
       }
     }, ids);
     await expect.poll(() => readFile(join(root,stepFile),'utf8')).toBe(expected);
-    const archive = join(root,'MI/보관');
+    const archive = join(root,'MI/.mi/archive');
     const copies = (await readdir(archive,{recursive:true})).filter(path => path.replaceAll('\\','/').endsWith('/'+stepFile+'.bak'));
     expect(copies).toHaveLength(1);
     expect(await readFile(join(archive,copies[0]),'utf8')).toBe(before);

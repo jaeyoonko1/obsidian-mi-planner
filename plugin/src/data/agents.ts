@@ -48,8 +48,8 @@ export function agentPreview(name:Name, before:string|null):AgentPreview {
     return {...same,state:'연결 안 됨',add,connect:text+add};
   }
   const left = text.slice(0,match.index), right = text.slice(match.index+match[0].length);
-  const prefix = origin==='joined' && left.endsWith(eol) ? left.slice(0,-eol.length) : left;
   const suffix = right.startsWith(eol) ? right.slice(eol.length) : right;
+  const prefix = origin==='joined' && !suffix && left.endsWith(eol) ? left.slice(0,-eol.length) : left;
   const rest = prefix+suffix;
   const remove = text.slice(prefix.length,text.length-suffix.length);
   const disconnect = origin==='created' && !rest ? null : rest;

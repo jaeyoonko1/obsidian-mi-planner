@@ -13,7 +13,7 @@ const rendered = new WeakMap<HTMLElement, { ctx: Context; markup: string; proble
 
 export function renderStatusbar(host: HTMLElement, ctx: Context, density: Density, saving: string): void {
   const totals = counts(ctx);
-  const markup = `<span class="dot" data-saved="${saving==='저장됨'}" aria-hidden="true"></span><span>${esc(saving)}</span><span>·</span><span>${todaySummary(totals)}</span>${totals.overdue ? `<span class="red">지남 ${totals.overdue}</span>` : ''}<span>·</span><button type="button" class="btn ghost" aria-label="밀도 바꾸기">${DENSITIES[density]}</button><span data-words hidden></span>`;
+  const markup = `<span class="dot" data-saved="${saving==='저장됨'}" aria-hidden="true"></span><span>${esc(saving)}</span><span>·</span><span>${todaySummary(totals)}</span>${totals.overdue ? `<span class="red">지남 ${totals.overdue}</span>` : ''}<button type="button" class="btn ghost" aria-label="밀도 바꾸기">${DENSITIES[density]}</button><span data-words hidden></span>`;
   const previous = rendered.get(host);
   const problemCount = ctx.data.problems?.size ?? 0;
   if (previous?.ctx === ctx && previous.markup === markup && previous.problemCount === problemCount && host.childElementCount) return;

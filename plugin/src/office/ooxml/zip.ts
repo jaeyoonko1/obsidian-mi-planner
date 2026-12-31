@@ -23,7 +23,7 @@ const originals = new WeakMap<ZipArchive, Map<string, Entry>>();
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const local = 0x04034b50, central = 0x02014b50, end = 0x06054b50;
-const normalize = (name: string) => name.replace(/^\/+/, '');
+export const normalize = (name: string) => name.replace(/^\/+/, '');
 
 function invalid(reason: string): never {
   throw new Error('ZIP ' + reason + ' 원본 파일을 확인하세요.');

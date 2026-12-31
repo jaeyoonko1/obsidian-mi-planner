@@ -257,3 +257,197 @@ test('WP25-6 노트별 저장과 취소 · 두 단과 직전 입력', async () =
   await session.replay(false);
   assert.equal(file.text,after);
 });
+
+function movingNote() {
+  const id = 'N-0123', path = 'MI/노트/A.md', next = 'MI/노트/새/A.md';
+  const initial = '---\nmi_type: note\nmi_id: '+id+'\n---\n본문';
+  const files = new Map([[path,initial]]);
+  const notes = new Map([[id,{id,path}]]);
+  const data = {
+    notes, state: (_:string,fallback:unknown)=>fallback,
+    read: async (p:string)=>files.get(p) ?? null,
+    commit: async (_:string,[w]:{path:string;text:string;expected:string}[])=>{
+      assert.equal(files.get(w.path),w.expected);
+      files.set(w.path,w.text);
+    },
+  } as unknown as Data;
+  const session = new ColumnSession(data,path,initial,()=>{});
+  const edit = () => session.commit(0,'edit',[{path,expected:'본문',text:'본문 입력'}]);
+  return {data,session,edit,notes,files,id,path,next,initial};
+}
+
+import { EditorSave } from '../src/editor/save';
+import { Drafts } from '../src/data/drafts';
+
+test('a draft whose late save arrives after reopening is no longer a conflict', async () => {
+  const {data,files,path,initial} = movingNote();
+  const local = new Map<string,unknown>();
+  const drafts = data.drafts = new Drafts({enqueueState:async(run:()=>Promise<void>)=>run(),
+    updateInternal:async()=>{}} as never,assert.fail,{
+    loadLocalStorage:key=>local.get(key),saveLocalStorage:(key,value)=>local.set(key,value),
+  });
+  const typed = initial+' 늦게';
+  const slot = drafts.open(path,'N-0123');
+  slot.update({before:initial,text:typed},'pending');
+  slot.retire();
+  const session = new ColumnSession(data,path,initial,()=>{});
+  assert.equal(session.conflict,true);
+  assert.equal(await session.refresh(),false);
+  assert.equal(session.text,typed);
+  files.set(path,typed);
+  assert.equal(await session.refresh(),true);
+  assert.equal(session.conflict,false);
+  assert.equal(session.text,typed);
+  assert.equal([...drafts.states].filter(item=>item.draft).length,0);
+});
+
+test('rename during autosave follows the ID through a missing acknowledgement and more typing', async () => {
+  const {data,notes,files,id,path,initial} = movingNote();
+  const next = 'MI/노트/'+'새/이름.md'.normalize('NFD');
+  const local = new Map<string,unknown>();
+  const drafts = data.drafts = new Drafts({enqueueState:async(run:()=>Promise<void>)=>run(),
+    updateInternal:async()=>{}} as never,assert.fail,{
+    loadLocalStorage:key=>local.get(key),saveLocalStorage:(key,value)=>local.set(key,value),
+  });
+  const labels:string[] = [];
+  drafts.changed = () => labels.push([...drafts.states][0]?.path ?? '');
+  const session = new ColumnSession(data,path,initial,()=>{});
+  const commit = data.commit;
+  const save = new EditorSave({
+    initial:'본문',read:async()=>session.frame.columns.parts[0],
+    commit:(expected,text)=>session.commit(0,'노트 편집',[{path,expected,text}]),
+    recover:(draft,state)=>session.input(0,draft,state!),status:()=>{},apply:()=>assert.fail(),
+  });
+  data.commit = async (label,writes) => {
+    await commit(label,writes);
+    if (writes[0].path !== path) return;
+    files.set(next,files.get(path)!);
+    files.delete(path);
+    notes.delete(id);
+    save.edit('본문 전 중');
+    throw Error('moved before readback');
+  };
+  save.edit('본문 전');
+  assert.equal(await save.flush(),false);
+  notes.set(id,{id,path:next});
+  assert.equal(session.path,next);
+  const movedLabel = labels.at(-1);
+  save.edit('본문 전 중 후');
+  assert.ok(await save.close());
+  assert.equal(movedLabel,next);
+  assert.equal(files.get(next),initial+' 전 중 후');
+  assert.equal(files.has(path),false);
+  assert.deepEqual([...drafts.states],[]);
+});
+
+test('an outside edit during conflict resolution cannot discard newer input', async () => {
+  const {session,edit,data,files,path,initial} = movingNote();
+  files.set(path,initial+' 외부');
+  await assert.rejects(edit());
+  const read=data.read;
+  let reads=0;
+  data.read=async file=>{
+    if (++reads===2) session.input(0,{before:'본문',text:'본문 마지막'},'pending');
+    return read(file);
+  };
+  await assert.rejects(session.resolve('outside'));
+  assert.equal(session.text,initial+' 마지막');
+  assert.equal(files.get(path),initial+' 외부');
+});
+
+test('a second pane cannot undo text it has not seen after an outside edit',async()=>{
+  const {data,session,files,path,initial}=movingNote();
+  const second=new ColumnSession(data,path,initial,()=>{});
+  await session.commit(0,'노트 편집',[{path,expected:'본문',text:'첫 창'}]);
+  await assert.rejects(second.commit(0,'노트 편집',[{path,expected:'본문',text:'둘째 창'}]));
+  assert.equal(second.text,initial.replace('본문','둘째 창'));
+  files.set(path,initial+' 외부');
+  files.set(path,initial+' 새 외부');
+  await assert.rejects(session.replay(true));
+  assert.equal(files.get(path),initial+' 새 외부');
+  assert.equal(session.text,initial.replace('본문','첫 창'));
+  assert.equal(second.text,initial.replace('본문','둘째 창'));
+});
+
+test('queued retry after rename never writes another cell over unacknowledged text',async()=>{
+  const {data,id,path,notes,next,files,initial}=movingNote();
+  const before=initial+'\n<!-- column -->\n오른쪽';
+  files.set(path,before);
+  const session=new ColumnSession(data,path,before,()=>{});
+  const commit=data.commit;
+  data.commit=async(label,writes)=>{
+    await commit(label,writes);
+    if(writes[0].path===path) {
+      files.set(next,files.get(path)!);
+      files.delete(path);
+      notes.delete(id);
+      throw Error('moved');
+    }
+  };
+  await assert.rejects(session.commit(1,'노트 편집',[{path,expected:'오른쪽',text:'오른쪽 입력'}]));
+  notes.set(id,{id,path:next});
+  const left=session.commit(0,'노트 편집',[{path,expected:'본문\n',text:'왼쪽 입력\n'}]);
+  await assert.rejects(left,/이동한 노트/);
+  assert.ok(files.get(next)!.endsWith('오른쪽 입력'));
+  await session.commit(1,'노트 편집',[{path,expected:'오른쪽',text:'오른쪽 입력'}]);
+  await session.commit(0,'노트 편집',[{path,expected:'본문\n',text:'왼쪽 입력\n'}]);
+  assert.equal(files.get(next),before.replace('본문','왼쪽 입력')+' 입력');
+});
+
+test('queued column save follows a moved ID even if the old name was reused',async()=>{
+  const {edit,notes,files,id,path,next,initial}=movingNote();
+  const save=edit();
+  files.set(next,initial);
+  files.set(path,initial.replace(id,'N-0999'));
+  notes.set(id,{id,path:next});
+  await save;
+  assert.equal(files.get(next),initial+' 입력');
+  assert.equal(files.get(path),initial.replace(id,'N-0999'));
+});
+test('a delete/create gap keeps the live draft and resumes at the new path',async()=>{
+  const {session,edit,notes,files,id,path,next,initial}=movingNote();
+  files.delete(path); notes.delete(id);
+  await assert.rejects(edit());
+  assert.equal(session.text,initial+' 입력');
+  assert.equal(session.conflict,true);
+  files.set(next,initial); notes.set(id,{id,path:next});
+  await edit();
+  assert.equal(files.get(next),initial+' 입력');
+  assert.equal(files.has(path),false);
+});
+test('a moved note with different external content does not accept the local edit',async()=>{
+  const {session,edit,notes,files,id,path,next,initial}=movingNote();
+  files.delete(path);
+  files.set(next,initial+' 외부'); notes.set(id,{id,path:next});
+  await assert.rejects(edit());
+  assert.equal(session.outside,initial+' 외부');
+  assert.equal(files.get(next),initial+' 외부');
+  assert.equal(session.text,initial+' 입력');
+});
+
+test('a rename after entering the write queue retries only at the same ID',async()=>{
+  const {data,edit,notes,files,id,path,next,initial}=movingNote();
+  const commit=data.commit;
+  data.commit=async(label,writes)=>{
+    if (writes[0].path===path) {
+      notes.set(id,{id,path:next});
+      files.delete(path); files.set(next,initial);
+      throw Error('renamed');
+    }
+    await commit(label,writes);
+  };
+  await edit();
+  assert.equal(files.get(next),initial+' 입력');
+  assert.equal(files.has(path),false);
+});
+
+test('same body under a different ID cannot be adopted as a header update before indexing',async()=>{
+  const {session,edit,files,id,path,initial}=movingNote();
+  const replacement=initial.replace(id,'N-0999');
+  files.set(path,replacement);
+  await assert.rejects(edit());
+  assert.equal(files.get(path),replacement);
+  assert.equal(session.text,initial+' 입력');
+  await assert.rejects(session.resolve('mine'));
+  assert.equal(files.get(path),replacement);
+});

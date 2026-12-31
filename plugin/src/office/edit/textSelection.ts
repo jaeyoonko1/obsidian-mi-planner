@@ -63,10 +63,6 @@ export function saveTextRange(box: HTMLElement): TextRange | null {
 	return [point(range.startContainer, range.startOffset), point(range.endContainer, range.endOffset)];
 }
 
-export function caretParagraphIndex(box: HTMLElement): number | null {
-	return saveTextRange(box)?.[0].paragraph ?? null;
-}
-
 export function restoreTextRange(box: HTMLElement, saved: TextRange): void {
 	const paras = box.querySelectorAll<HTMLElement>(".pptx-para");
 	if (!paras.length) return;

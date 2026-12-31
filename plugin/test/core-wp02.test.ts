@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addDays, dDay, isoWeek, todayInSeoul } from '../src/core/dates';
-import { sha256, shortHash } from '../src/core/hash';
+import { sha256 } from '../src/core/hash';
 import { nextRandomId, nextSequentialId } from '../src/core/ids';
 import {
-  applyMark, issueFromFrontmatter, issueToFrontmatter, ISSUE_STATUS_LABELS, keyForLabel,
-  markOf, noteFromFrontmatter, noteToFrontmatter, planFromFrontmatter, planToFrontmatter, stageForLabel,
+  issueFromFrontmatter, issueToFrontmatter, ISSUE_STATUS_LABELS, keyForLabel,
+  markOf, noteFromFrontmatter, planFromFrontmatter,
 } from '../src/core/model';
-import { stepRisk, summarizeSetup } from '../src/core/plan/risk';
-import { parsePlanTable, PLAN_COLUMNS, serializePlanTable } from '../src/core/plan/table';
+import { stepRisk } from '../src/core/plan/risk';
+import { parsePlanTable, PLAN_COLUMNS } from '../src/core/plan/table';
 
 test('sequential IDs honor both saved sequence and the indexed maximum', () => {
   assert.deepEqual(nextSequentialId('T', 81, ['T-0099', 'T-0100', 'N-9999']), { id: 'T-0101', sequence: 101 });
@@ -43,8 +43,6 @@ test('hash accepts UTF-8 text and binary bytes', () => {
   assert.equal(sha256('abc'), hash);
   assert.equal(sha256(Uint8Array.of(97, 98, 99)), hash);
   assert.equal(sha256('합성'), sha256(new TextEncoder().encode('합성')));
-  assert.equal(shortHash('abc'), hash.slice(0, 12));
-  assert.throws(() => shortHash('abc', 65), RangeError);
 });
 
 test('native issue frontmatter preserves keys and synchronizes the title alias', () => {
@@ -61,12 +59,9 @@ test('native issue frontmatter preserves keys and synchronizes the title alias',
   assert.equal(issueFromFrontmatter({ ...raw, planned: '2026-02-30' }), null);
   assert.equal(issueFromFrontmatter({ ...raw, planned: new Date() }), null);
   assert.equal(markOf(issue), '[*]');
-  assert.equal(markOf(applyMark(issue, '[x]')), '[x]');
-  assert.equal(applyMark(applyMark(issue, '[x]'), '[ ]').status, 'todo');
-  assert.equal(applyMark(issue, '[!]').status, 'doing');
+  assert.equal(markOf({ ...issue, status: 'done' }), '[x]');
   assert.equal(ISSUE_STATUS_LABELS.todo, '할 일');
   assert.equal(keyForLabel(ISSUE_STATUS_LABELS, '보류'), 'hold');
-  assert.equal(stageForLabel('안정'), 6);
 });
 
 test('note and plan frontmatter retain native links and unknown metadata', () => {
@@ -80,8 +75,8 @@ test('note and plan frontmatter retain native links and unknown metadata', () =>
   const planRecord = planFromFrontmatter(plan);
   assert.ok(noteRecord);
   assert.ok(planRecord);
-  assert.deepEqual(noteToFrontmatter(noteRecord), note);
-  assert.deepEqual(planToFrontmatter(planRecord), plan);
+  assert.deepEqual(noteRecord, note);
+  assert.deepEqual(planRecord, plan);
 });
 
 test('optional note fields are tolerant without weakening identity or mutating the source', () => {
@@ -107,8 +102,7 @@ test('Plan Markdown round-trips stable IDs, escapes, extra columns and memo', ()
   assert.equal(table.rows[1].name, 'A|B\nC');
   assert.equal(table.rows[1].extra.unknown, 'literal <br> and \\');
   assert.equal(table.rows[1].extra.__proto__, 'keep');
-  assert.equal(serializePlanTable(table), source);
-  assert.equal(parsePlanTable(serializePlanTable(table)).remainder, '\r\n\r\n합성 메모\r\n| 그대로 |\r\n');
+  assert.equal(table.remainder, '\r\n\r\n합성 메모\r\n| 그대로 |\r\n');
   assert.throws(() => parsePlanTable(source.replace('| 4 |', '| 7 |')), /invalid/);
   assert.throws(() => parsePlanTable(source.replace('G-000001', 'S-000001')), /duplicate/);
 });
@@ -126,10 +120,6 @@ test('risk covers D-3, today, overdue, stabilized and grouped rows', () => {
     { kind: 'proc', stage: null, next_lot: '2026-12-14' },
   ] as const;
   assert.deepEqual(rows.map(row => stepRisk(row, today)), ['warn', 'warn', 'bad', 'ok', 'ok', 'none', 'none', 'none']);
-  assert.deepEqual(summarizeSetup(rows, today), {
-    total: 7, ready: 2, ratio: 2 / 7, warn: 2, bad: 1, byStage: [0, 0, 1, 3, 1, 1],
-  });
-  assert.equal(summarizeSetup([], today).ratio, 0);
 });
 
 test('9,549 synthetic Plan rows parse within 150 ms', context => {

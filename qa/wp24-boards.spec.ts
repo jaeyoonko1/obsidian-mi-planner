@@ -158,7 +158,7 @@ test('CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노
       await expect(ui.row(shared)).toContainText(newTitle);
       await expect(ui.row(shared).locator('[data-action=priority]')).toContainText('높음');
       await expect(ui.row(child)).toBeVisible();
-      await expect(ui.row(other).locator('[data-action=status]')).toContainText('완료');
+      await expect(ui.row(other).locator('.mi-structure-status')).toContainText('완료');
       await ui.row(personalParent).locator('[data-action=fold]').click();
       await expect(ui.row(child)).toBeHidden();
       const filter = ui.tree.getByRole('button', { name: /미완료/ });
@@ -181,7 +181,7 @@ test('CR-027 · 개인 A/B·부서 C에서 한 원본을 독립 배치하고 노
         structureBoards: { lastBoardId: c, lastByScope: { personal: a, department: c },
           byBoard: { [a]: { folded: { tree: [personalParent] } },
             [c]: { folded: { tree: [personalParent] }, incomplete: true, cursor: shared,
-              columns: [0, 2, 3, 4, 5, 6, 7], widths: [750, 50, 96, 130, 116, 54, 72, 64, 64], left: cScroll } } },
+              columns: [0, 2, 3, 4, 5, 6, 7], widths: [750, 50, 96, 130, 116, 54, 96, 64, 64], left: cScroll } } },
       });
     });
 
@@ -280,16 +280,17 @@ test('CR-027 · 보드 저장 직전의 외부 배치를 보존하고 불러오�
     // The selected file changes after the store's preflight but before its final compare-and-swap.
     const race = await page.evaluateHandle(({ path, external }) => {
       const adapter = window.app!.vault.adapter;
-      const process = adapter.process;
+      const read = adapter.read;
       let delivered = false;
-      adapter.process = async function (target, transform) {
+      adapter.read = async function (target) {
+        const text = await read.call(adapter, target);
         if (target === path && !delivered) {
           delivered = true;
           await adapter.write(path, external);
         }
-        return process.call(adapter, target, transform);
+        return text;
       };
-      return { get delivered() { return delivered; }, restore() { adapter.process = process; } };
+      return { get delivered() { return delivered; }, restore() { adapter.read = read; } };
     }, { path, external });
     try {
       await form.locator('button[type=submit]').click();

@@ -182,6 +182,13 @@ export async function changeJournalRows(ctx: Context, path: string, model: Docum
     while (from <= to) from = foldEnd(list,from);
     return from;
   };
+  function checkJournal(file:string,text:string) {
+    if (!text.startsWith('---') && !text.startsWith('\ufeff---')) return;
+    const fields = readIssueHeader(ctx.data,text);
+    if ((fields.mi_type != null || fields.mi_id != null) &&
+        (fields.mi_type !== 'journal' || fields.mi_id !== 'jr/'+journalDate(file))) throw Error(stale);
+  }
+  checkJournal(path,original);
   if (disk.header !== model.header) {
     const a = readIssueHeader(ctx.data,model.header);
     const b = readIssueHeader(ctx.data,disk.header);
@@ -193,7 +200,7 @@ export async function changeJournalRows(ctx: Context, path: string, model: Docum
     const row = rows[at+i];
     return row && row.type === model.rows[start+i].type && rowSource(row) === source;
   });
-  if (!matches(start)) {
+  if (!matches(start) || writeDocument(model) !== original) {
     // Only follow a shift when the original branch is unambiguous on both sides.
     const candidates = rows.flatMap((_,i)=>matches(i) ? [i] : []);
     if (candidates.length !== 1 || model.rows.filter(r=>rowSource(r)===expected[0]).length !== 1) throw Error(stale);
@@ -215,6 +222,7 @@ export async function changeJournalRows(ctx: Context, path: string, model: Docum
   const {data} = ctx;
   await afterActions(data,async () => {
     const before = await data.read(destination);
+    if (before !== null) checkJournal(destination,before);
     const dest = splitDocument(before ?? newJournal(planned,disk.eol));
     const lines = physicalLines(writeDocument({...disk,header:'',rows:block}));
     // A nested branch must not become a child of the destination's last entry.

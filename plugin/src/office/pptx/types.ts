@@ -8,10 +8,12 @@ export interface Deck {
 	width: number;
 	height: number;
 	slides: Slide[];
+	missingSlides?: boolean;
 	title: string;
 }
 
 export interface Slide {
+	readError?: boolean;
 	/** 1-based, matching what PowerPoint shows. */
 	index: number;
 	name: string;

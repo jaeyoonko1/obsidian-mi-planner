@@ -336,9 +336,14 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
     });
     const source = table && serializeExcelTable(table, eol);
     const asSource = (styled: boolean) => (styled && source) || tableBlockToSource(block, { format: styled, eol });
-    const before = host.model().rows.slice();
+    const anchor = host.model().rows[index];
+    const atEnd = index === host.model().rows.length-1;
     let row = place(asSource(format), index);
     if (!row) return true;
+    const rows = host.model().rows;
+    const replaced = rows[index] === row;
+    // insert() adds one empty writing row only when the table was last.
+    const placeholder = atEnd ? rows.at(-1) : undefined;
     const notes = pasteNotes(block, {preserveMerges: !!source});
     if (block.excel && !source) notes.push('서식을 저장할 수 없어 일반 표로 붙였어요.');
     let expected = row.src;
@@ -353,7 +358,11 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
       },
       onUndo: () => {
         if (!valid()) return toast('표가 바뀌었어요. Ctrl+Z로 되돌리세요.');
-        host.model().rows = before;
+        const current = host.model().rows;
+        const at = current.indexOf(row!);
+        const empty = placeholder?.type === 'line' && current[at+1] === placeholder && !placeholder.text &&
+          placeholder.kind === 'p' && !placeholder.depth && !placeholder.mark && !placeholder.link && !placeholder.eol;
+        current.splice(at,empty ? 2 : 1,...(replaced ? [anchor] : []));
         host.redraw();
       },
     };

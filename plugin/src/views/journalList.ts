@@ -2,7 +2,9 @@ import { isStage, STAGE_LABELS } from '../core/model';
 import { stepRisk } from '../core/plan/risk';
 import { mountStalled } from './eval/evalToday';
 import type { JournalList, JournalListOptions } from './journalContract';
-import { dateLabel, escapeHTML, eventTarget, icon, icons, loadSteps, stepNames } from './today';
+import { issueDate } from './issueInline';
+import { ring } from '../ui/ring';
+import { escapeHTML, eventTarget, icon, icons, loadSteps, stepNames } from './today';
 import { mountTodayTasks } from './todayTasks';
 
 const idOrder = new Intl.Collator('en', { numeric: true });
@@ -13,7 +15,7 @@ export function mountJournalList(options: JournalListOptions): JournalList {
   const { head, view, signal } = options;
   head.innerHTML = `<h2>할 일</h2>
     <button type="button" data-a="scope" aria-haspopup="menu"><span></span>${icon('chevd')}</button>
-    <button type="button" class="today-icon" data-a="add" title="할 일 추가  N" aria-label="할 일 추가 (N)">${icon('plus')}</button>`;
+    <button type="button" class="today-icon" data-a="add" title="이슈 추가  N" aria-label="이슈 추가 (N)">${icon('plus')}</button>`;
   icons(head);
   const win = view.ownerDocument.defaultView!;
   let list: JournalList | undefined;
@@ -73,7 +75,7 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
       const risk = stepRisk({kind:'mi',stage:isStage(stage) ? stage : null,next_lot:step.next_lot}, ctx.today);
       const label = isStage(stage) ? STAGE_LABELS[stage] : '셋업 미지정';
       const button = old.get(step.id) as HTMLButtonElement | undefined ?? list.ownerDocument.createElement('button');
-      const stamp = JSON.stringify([step.name,step.code,plan.id,plan.plan,plan.productName,stage,step.next_lot,risk]);
+      const stamp = JSON.stringify([step.name,step.code,plan.id,plan.plan,plan.productName,stage,step.next_lot,risk,ctx.today]);
       if (button.dataset.stamp !== stamp) {
         button.dataset.stamp = stamp;
         button.type = 'button';
@@ -82,10 +84,9 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
         button.dataset.plan = plan.id;
         button.dataset.code = step.code;
         button.title = `${plan.productName} · ${step.code} ${step.name} · ${step.next_lot || '다음 Lot 미정'}`;
-        button.innerHTML = `<svg class="today-ring" viewBox="0 0 18 18" role="img" aria-label="${label}">
-          <circle cx="9" cy="9" r="7"/><circle cx="9" cy="9" r="7" pathLength="6" stroke-dasharray="${isStage(stage) ? stage : 0} 6"/></svg>
+        button.innerHTML = `${ring(isStage(stage) ? stage : 0, 0)}
           <span class="today-text"><span>${escapeHTML(step.name)}</span><small>${escapeHTML(plan.plan)} · ${label}</small></span>
-          <span class="today-when ${risk}" aria-label="다음 Lot ${escapeHTML(step.next_lot)}">${dateLabel(step.next_lot,ctx.today)}</span>`;
+          <span class="today-when ${risk}" aria-label="다음 Lot ${escapeHTML(step.next_lot)}">${step.next_lot ? escapeHTML(issueDate(step.next_lot,ctx.today)) : '날짜 없음'}</span>`;
       }
       if (cursor !== button) stepList.insertBefore(button,cursor);
       cursor = button.nextElementSibling;
@@ -115,11 +116,30 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
       }).catch(report);
     }
   }, {signal});
+  let shown = false, tasksStale = false, stepsStale = false;
+  function refresh() {
+    if (!shown || signal.aborted || (!tasksStale && !stepsStale)) return;
+    if (!list.checkVisibility()) {
+      shown = false;
+      resize.unobserve(list);
+      resize.observe(list);
+      return;
+    }
+    if (tasksStale) tasks.draw();
+    if (stepsStale) void refreshSteps().catch(report);
+    tasksStale = stepsStale = false;
+  }
+  const resize = new ResizeObserver(([entry]) => {
+    shown = entry.contentRect.width > 0;
+    refresh();
+  });
+  resize.observe(list);
   const unsubscribe = ctx.data.subscribe(changed => {
-    if (!changed || changed.startsWith('MI/이슈/')) tasks.draw();
-    if (!changed || changed.startsWith('MI/제품/') || [...ctx.data.plans.values()].some(plan => plan.path === changed)) void refreshSteps().catch(report);
+    tasksStale ||= !changed || changed.startsWith('MI/이슈/');
+    stepsStale ||= !changed || changed.startsWith('MI/제품/') || [...ctx.data.plans.values()].some(plan => plan.path === changed);
+    refresh();
   });
   void refreshSteps().catch(report);
-  signal.addEventListener('abort',unsubscribe,{once:true});
-  return { refresh: tasks.draw, add: tasks.focus };
+  signal.addEventListener('abort',() => { resize.disconnect(); unsubscribe(); },{once:true});
+  return { refresh: () => { tasksStale = true; refresh(); }, add: tasks.focus };
 }

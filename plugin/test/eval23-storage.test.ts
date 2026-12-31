@@ -91,3 +91,13 @@ test('WP-23 값 검증 및 XLSX 세 시트, 텍스트 수식 방지, 필터·고
   assert.doesNotMatch(cells,/<f>/);
   assert.match(xml('worksheets/sheet3'),/LOT-01 · 02.*제외/);
 });
+
+test('K10 rejects two memos occupying the same evaluation cell',()=>{
+  const {db}=fixture();
+  const [a,b]=db.eval_cells;
+  a.field_values={memo:'하나'};
+  b.field_values={memo:'둘'};
+  b.equipment_id=a.equipment_id;
+  b.wafer_id=a.wafer_id;
+  assert.throws(()=>parseEvaluations(JSON.stringify(db)),/평가 파일/);
+});

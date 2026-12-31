@@ -1,5 +1,5 @@
 import type { PptxPackage } from "../pptx/package";
-import { attr, child, children } from "../pptx/xml";
+import { attr, child, children, relationshipId } from "../pptx/xml";
 import { CONTENT_TYPES_PART, CT, ensureOverride, removeOverride } from "./contentTypes";
 import {
 	REL_BASE,
@@ -9,7 +9,7 @@ import {
 	removeRelationship,
 	retargetRelationship,
 } from "./rels";
-import { P_NS, nonVisualProps, p as pEl, shapeElements, spTreeOf } from "./tree";
+import { P_NS, nonVisualProps, p as pEl, shapeElements } from "./tree";
 
 const PRESENTATION = "ppt/presentation.xml";
 const DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
@@ -39,13 +39,6 @@ export function slidePaths(pkg: PptxPackage): string[] {
 	return out;
 }
 
-function relationshipId(sldId: Element): string | null {
-	for (const a of Array.from(sldId.attributes)) {
-		if (a.localName === "id" && a.name !== "id") return a.value;
-	}
-	return null;
-}
-
 /** The part path the next created slide will take, known before it is created. */
 export function nextSlidePath(pkg: PptxPackage): string {
 	return `ppt/slides/slide${nextPartNumber(pkg, /^ppt\/slides\/slide(\d+)\.xml$/)}.xml`;
@@ -71,7 +64,23 @@ function nextSlideId(list: Element): number {
 		const value = Number(attr(sldId, "id") ?? 0);
 		if (Number.isFinite(value)) max = Math.max(max, value);
 	}
-	return max + 1;
+	if (max < 2147483647) return max + 1;
+	const used = new Set(children(list, "sldId").map(el => Number(attr(el, "id"))));
+	let id = 256;
+	while (used.has(id)) id++;
+	return id;
+}
+
+const SECTION_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+
+/** Keep section lists in presentation order without changing section boundaries. */
+export function reorderSectionIds(list: Element): void {
+	const refs = Array.from(list.ownerDocument.getElementsByTagNameNS(SECTION_NS, "sldId"));
+	if (!refs.length) return;
+	const order = children(list, "sldId").map(el => el.getAttribute("id")!);
+	const ids = new Set(order);
+	if (order.length !== refs.length || !refs.every(ref => ids.has(ref.getAttribute("id")!))) return;
+	refs.forEach((ref, i) => ref.setAttribute("id", order[i]));
 }
 
 /** Insert a slide reference into the presentation at a given position. */
@@ -89,6 +98,14 @@ export function registerSlide(pkg: PptxPackage, slidePath: string, position: num
 	const existing = children(list, "sldId");
 	const anchor = existing[position] ?? null;
 	list.insertBefore(sldId, anchor);
+	const neighbor = sldId.previousElementSibling ?? anchor;
+	const ref = Array.from(list.ownerDocument.getElementsByTagNameNS(SECTION_NS, "sldId"))
+		.find(el => el.getAttribute("id") === neighbor?.getAttribute("id"));
+	if (ref) {
+		const entry = ref.cloneNode(false) as Element;
+		entry.setAttribute("id", sldId.getAttribute("id")!);
+		ref.parentNode!.insertBefore(entry, neighbor === anchor ? ref : ref.nextSibling);
+	}
 	ensureOverride(pkg, slidePath, CT.slide);
 	pkg.markDirty(PRESENTATION);
 }
@@ -213,6 +230,9 @@ export function deleteSlide(pkg: PptxPackage, slidePath: string): boolean {
 		const relId = relationshipId(sldId);
 		if (!relId) continue;
 		if (pkg.relTarget(PRESENTATION, relId) !== slidePath) continue;
+		for (const ref of Array.from(list.ownerDocument.getElementsByTagNameNS(SECTION_NS, "sldId"))) {
+			if (ref.getAttribute("id") === sldId.getAttribute("id")) ref.remove();
+		}
 		list.removeChild(sldId);
 		removeRelationship(pkg, PRESENTATION, relId);
 		removed = true;
@@ -221,7 +241,7 @@ export function deleteSlide(pkg: PptxPackage, slidePath: string): boolean {
 	if (!removed) return false;
 
 	const notes = pkg.relByKind(slidePath, "notesSlide");
-	if (notes) {
+	if (notes && !notes.external) {
 		removeOverride(pkg, notes.target);
 		pkg.replacePart(relsPathFor(notes.target), null);
 		pkg.replacePart(notes.target, null);
@@ -230,23 +250,6 @@ export function deleteSlide(pkg: PptxPackage, slidePath: string): boolean {
 	pkg.replacePart(relsPathFor(slidePath), null);
 	pkg.replacePart(slidePath, null);
 	removeOverride(pkg, slidePath);
-	pkg.markDirty(PRESENTATION);
-	return true;
-}
-
-/** Move a slide to a new position in the deck. */
-export function moveSlide(pkg: PptxPackage, from: number, to: number): boolean {
-	const list = slideIdList(pkg);
-	if (!list) return false;
-	const entries = children(list, "sldId");
-	if (from < 0 || from >= entries.length) return false;
-	const clamped = Math.max(0, Math.min(entries.length - 1, to));
-	if (clamped === from) return false;
-
-	const moving = entries[from];
-	list.removeChild(moving);
-	const rest = children(list, "sldId");
-	list.insertBefore(moving, rest[clamped] ?? null);
 	pkg.markDirty(PRESENTATION);
 	return true;
 }
@@ -314,11 +317,6 @@ export function availableLayouts(pkg: PptxPackage): { path: string; name: string
 /** The layout a slide is built on, so a new slide can default to the same one. */
 export function layoutOf(pkg: PptxPackage, slidePath: string): string | null {
 	return pkg.relByKind(slidePath, "slideLayout")?.target ?? null;
-}
-
-/** True when the slide has any content of its own, used to warn before deleting. */
-export function slideHasContent(pkg: PptxPackage, slidePath: string): boolean {
-	return shapeElements(spTreeOf(pkg, slidePath)).length > 0;
 }
 
 function escapeXml(value: string): string {

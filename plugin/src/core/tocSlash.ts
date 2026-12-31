@@ -56,10 +56,6 @@ export type SlashCommand = ReturnType<typeof slashMatches>[number];
 export function commandHistory(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.filter(id => typeof id === 'string'))].slice(0,20) : [];
 }
-export function rememberCommand(id: SlashId, previous: unknown): string[] {
-  return commandHistory([id,...commandHistory(previous)]);
-}
-
 export function matchQuality(title: string, word: string): number {
   if (title.startsWith(word)) return 3;
   let quality = 0;

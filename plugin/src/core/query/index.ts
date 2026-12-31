@@ -1,8 +1,6 @@
 import type { Issue } from '../../contract';
 
 export type Status = Issue['status']
-export type Priority = Issue['priority']
-export type Mark = Issue['mark']
 export type DateField = 'due' | 'created' | 'updated'
 export type Facet = 'project' | 'product' | 'status' | 'assignee' | 'requester' | 'priority' | 'labels' | 'mark'
 export type Field = Facet | DateField | 'key' | 'title' | 'text'

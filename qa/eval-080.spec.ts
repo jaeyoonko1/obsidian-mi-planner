@@ -101,7 +101,7 @@ test('2 목록 완료와 다시 실행은 화면 밖 날짜의 글을 건드리�
   await p.keyboard.press('Control+z');
   const notice=p.locator('.mi-notices .notice').filter({hasText:'할 일 완료를 되돌렸어요'});
   await expect(notice).toBeVisible();
-  await expect(circle).toHaveAccessibleName('완료');
+  await expect(circle).toHaveAccessibleName('T-0509 완료');
   await row.focus();
   await p.keyboard.press('Control+z');
   await expect(p.locator('.mi-notices')).toContainText('여기서 되돌릴 변경이 없어요.');

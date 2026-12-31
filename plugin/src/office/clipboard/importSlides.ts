@@ -96,6 +96,27 @@ function destinationLayout(pkg: PptxPackage, source: Element, fallback: string):
 	return sameType ?? fallback;
 }
 
+// Author IDs belong to one deck. Kept as they are, a pasted comment would show another person's name.
+function remapAuthors(source: Element, target: Element, comments: Element[]): void {
+	const same = (a: Element, b: Element) => ["name", "initials"].every(key => a.getAttribute(key) === b.getAttribute(key));
+	for (const comment of comments) for (const cm of children(comment, "cm")) {
+		const author = children(source, "cmAuthor").find(el => el.getAttribute("id") === cm.getAttribute("authorId"));
+		if (!author) continue;
+		const list = children(target, "cmAuthor");
+		let own = list.find(el => same(el, author));
+		if (!own) {
+			own = target.ownerDocument.importNode(author, true);
+			own.setAttribute("id", String(Math.max(-1, ...list.map(el => Number(el.getAttribute("id")))) + 1));
+			own.setAttribute("lastIdx", "0");
+			target.append(own);
+		}
+		const index = String(Number(own.getAttribute("lastIdx")) + 1);
+		own.setAttribute("lastIdx", index);
+		cm.setAttribute("authorId", own.getAttribute("id")!);
+		cm.setAttribute("idx", index);
+	}
+}
+
 export function importSlides(ctx: CommandContext, bytes: Uint8Array, destination = false): number {
 	if (!ctx.policy?.edit) return -1;
 	const { pkg, slide } = ctx;
@@ -129,6 +150,10 @@ export function importSlides(ctx: CommandContext, bytes: Uint8Array, destination
 		registration.set(target, "tableStyles");
 		queue.add(target);
 	}
+	const authors = pkg.relByKind(PRESENTATION, "commentAuthors");
+	const authorLink = relationships(zip, clip.presentationPath).find(r => !r.external && r.type.endsWith("/commentAuthors"));
+	const clipAuthors = authorLink && targetPath(clip.presentationPath, authorLink.target);
+	const comments: string[] = [];
 	for (const source of queue) {
 		if (graph.targets.has(source)) continue;
 		const rels = relationships(zip, source);
@@ -153,6 +178,10 @@ export function importSlides(ctx: CommandContext, bytes: Uint8Array, destination
 		if (kind.endsWith(".notesMaster+xml") && notes) { graph.targets.set(source, notes.target); continue; }
 		if (kind.endsWith(".notesMaster+xml")) registration.set(source, "notesMaster");
 		if (kind.endsWith(".slideMaster+xml")) registration.set(source, "slideMaster");
+		if (clipAuthors && kind.endsWith(".comments+xml")) {
+			if (authors) comments.push(source);
+			else { registration.set(clipAuthors, "commentAuthors"); queue.add(clipAuthors); }
+		}
 		const dropped = new Set<string>();
 		const links = rels.filter(link => {
 			if (link.external) return true;
@@ -176,11 +205,17 @@ export function importSlides(ctx: CommandContext, bytes: Uint8Array, destination
 		graph.add({ path: source, bytes: data, contentType: kind, rels: links });
 	}
 
-	const done = ctx.editor.transact("슬라이드 붙여넣기", slideOpParts(pkg, graph.paths()), () => {
+	const done = ctx.editor.transact("슬라이드 붙여넣기", slideOpParts(pkg, [...graph.paths(), ...(comments.length ? [authors!.target] : [])]), () => {
 		graph.write();
+		if (comments.length) {
+			const paths = comments.map(source => graph.targets.get(source)!);
+			remapAuthors(parseXml(required(zip, clipAuthors!)).documentElement, pkg.xml(authors!.target)!.documentElement,
+				paths.map(path => pkg.xml(path)!.documentElement));
+			for (const path of [...paths, authors!.target]) pkg.markDirty(path);
+		}
 		for (const [source, kind] of registration) {
 			const id = ensureRelationship(pkg, PRESENTATION, documentRels + "/" + kind, graph.targets.get(source)!);
-			if (kind === "tableStyles") continue;
+			if (kind === "tableStyles" || kind === "commentAuthors") continue;
 			const tag = kind === "slideMaster" ? "sldMasterId" : "notesMasterId";
 			const entry = p(pres.ownerDocument, tag);
 			entry.setAttributeNS(REL_NS, "r:id", id);

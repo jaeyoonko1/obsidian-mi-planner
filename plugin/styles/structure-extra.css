@@ -42,29 +42,8 @@
 }
 .mi-root .mi-structure .mi-structure-window > * { flex: none; min-width: 0; }
 
-.mi-root .mi-status-ring {
-  width: var(--mi-px-14);
-  height: var(--mi-px-14);
-  border: var(--mi-px-1-5) solid currentColor;
-  border-radius: var(--mi-pct-50);
-  color: var(--mi-meta-fg);
-  font-size: var(--mi-t-xs);
-  line-height: 1;
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-}
-.mi-root .mi-status-doing {
-  color: var(--mi-link-fg);
-  background: linear-gradient(to right, transparent var(--mi-pct-50), currentColor var(--mi-pct-50));
-}
-.mi-root .mi-status-hold { color: var(--mi-warning-fg); }
-.mi-root .mi-status-todo { border-style: dotted; }
-.mi-root .mi-status-done {
-  background: var(--mi-green);
-  border-color: var(--mi-green);
-  color: var(--mi-on-success);
-}
+.mi-root .mi-status-ring { display: inline-flex; flex: none; }
+.mi-root .mi-status-ring .mi-ring { font-size: var(--mi-px-14); }
 
 .mi-root dialog.mi-structure-dialog:not([open]) { display: none; }
 .mi-root dialog.mi-structure-dialog:is([open], .mi-closing) {
@@ -142,8 +121,29 @@
 .mi-root .mi-structure .st { contain: strict; overflow-anchor: none; }
 .mi-root .mi-structure .str { contain: layout paint style; }
 
+.mi-root .mi-structure .str button.tw { position: relative; z-index: 2; }
+.mi-root .mi-structure .str button.tw::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: var(--mi-px-24);
+  height: var(--mi-px-24);
+}
+/* Put the larger target in the column gap, away from the status editor. */
+.mi-root .mi-structure .mi-structure-status { margin-inline-start: calc(-1 * var(--mi-px-10)); }
+.mi-root .mi-structure .mi-structure-status > .stc { padding-inline-start: var(--mi-px-10); border-radius: 0; }
+.mi-root .mi-structure .mi-structure-status > :is(.stc, .mi-inline-cell) { min-height: var(--mi-h-sm); }
 .mi-root .mi-structure [data-structure-help] { display: none; }
 .mi-root .mi-structure .str .mi-structure-inline-fields { flex-shrink: 0; }
+@container (max-width: 1060px) {
+  .mi-root .mi-structure [data-structure-help] { display: inline-flex; }
+  .mi-root .mi-structure:not(.mi-show-keys):has([data-structure-inline]:not([hidden])) > .hint { display: none; }
+  .mi-root .mi-structure .mi-board-bar, .mi-root .mi-structure [data-structure-toolbar] > :is(.tb,.vh) {
+    padding-block: var(--mi-px-3);
+    min-height: var(--mi-h-md);
+  }
+}
 @media (max-height: 720px), (max-width: 1060px) {
   .mi-root .mi-structure [data-structure-help] { display: inline-flex; }
   .mi-root .mi-structure:not(.mi-show-keys):has([data-structure-inline]:not([hidden])) > .hint { display: none; }

@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import test from 'node:test';
+
+test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
+  const load = createRequire(resolve('package.json'));
+  const { chromium } = load('playwright') as typeof import('playwright');
+  const { build } = load('esbuild') as typeof import('esbuild');
+  const bundle = await build({
+    stdin: { contents: `
+      export { renderKanban } from './src/views/kanban';
+      export { renderIssues } from './src/views/issues';
+      export { renderStructure } from './src/views/structure';
+      export { renderTasks } from './src/views/tasks';
+      export { renderEvaluation } from './src/views/evaluation';
+      export { mountTodayTasks } from './src/views/todayTasks';
+      export { DEFAULT_LEVELS } from './src/core/structure/definitions';
+      export { renderPlan } from './src/views/plan';
+    `, resolveDir: process.cwd() },
+    bundle: true, platform: 'browser', external: ['obsidian','node:*','electron','@codemirror/view','mi:sample'],
+    globalName: 'mi', write: false,
+  });
+  const browser = await chromium.launch({ channel: 'msedge' });
+  t.after(() => browser.close());
+  const p = await browser.newPage({ offline: true, viewport: { width: 1440, height: 900 } });
+  p.setDefaultTimeout(2500);
+  const errors: string[] = [];
+  p.on('pageerror', error => errors.push(error.stack ?? error.message));
+  await p.setContent('<body class="theme-light"><div class="mi-root" style="height:860px"><div id="host"></div></div></body>');
+  const styles = (await readdir('styles')).filter(f => f.endsWith('.css') && !['tokens.css','interaction.css'].includes(f)).sort();
+  const sources = await Promise.all(['tokens.css', ...styles, '../src/util/host.css', 'interaction.css'].map(f => readFile('styles/' + f, 'utf8')));
+  await p.addStyleTag({ content: sources.join('\n') });
+  await p.addScriptTag({ content: `
+    let sequence=0;
+    crypto.randomUUID ??= ()=>String(++sequence);
+    window.require = () => ({
+      realpath:{native(){}}, promisify:fn=>fn,
+      PluginSettingTab: class {}, Modal: class {}, Notice: class {}, setIcon() {}, getIconIds:()=>[],
+      Menu: class {
+        items = [];
+        addItem(build) {
+          const item = {setTitle(name){this.name=name;return this}, setDisabled(){return this},
+            setChecked(value){this.checked=value;return this}, onClick(run){this.run=run;return this}};
+          build(item); this.items.push(item);
+        }
+        onHide() {}
+        showAtPosition(){ window.items=this.items }
+      }
+    });
+    ${bundle.outputFiles[0].text}
+    const state = {issueColumns:['created']};
+    const today = '2026-12-31';
+    const data = {issues:new Map(), plans:new Map(), notes:new Map(), journals:new Map(), steps:async()=>[],
+      read:async()=>null, subscribe:()=>()=>{}, state:(key,fallback)=>state[key]??fallback,
+      remember:async(key,value)=>{state[key]=value}};
+    const ctx = {data, today, me:'', selection:{}, levels:()=>mi.DEFAULT_LEVELS,
+      select(){}, refresh(){}, notify(message){throw Error(message)}};
+    window.renameFirst = title => { data.issues.get('T-0001').title = title; };
+    let dispose;
+    window.show = async (name, count=6) => {
+      dispose?.();
+      document.querySelector('#host').style.maxWidth='';
+      const host = document.createElement('div');
+      host.className='view';
+      document.querySelector('#host').replaceChildren(host);
+      data.issues.clear();
+      for(let i=0;i<count;i++){
+        const id='T-'+String(i+1).padStart(4,'0');
+        data.issues.set(id,{id, title:'합성 '+id, level:mi.DEFAULT_LEVELS[Math.min(i,3)].key,
+          parent:i===1?'T-0001':'',status:i===5?'done':'todo',path:id+'.md',priority:'normal',
+          planned:today,due:i===3?'2028-01-03':i%2?'2027-01-03':'',assignee:'',requester:'',mark:'',step:'',labels:[],order:i});
+      }
+      data.plans.clear();
+      if(name==='Evaluation') data.plans.set('P',{id:'P',productName:'합성',productId:'A',plan:'계획'});
+      if(name==='Plan'){
+        data.plans.set('PL-000001',{id:'PL-000001',path:'MI/제품/합성/계획.md',productName:'합성',productId:'P-000001',plan:'계획'});
+        data.read=async path=>path.endsWith('계획.md')?'합성 계획':null;
+        data.steps=async()=>[{id:'S-1',code:'1',name:'합성 검사',kind:'mi',owner:'',stage:'2',next_lot:'2026-12-28',tool_group:'',tool:'',method:'',ppid:'',note:''}];
+        dispose=mi.renderPlan(host,ctx,'PL-000001');
+      } else if(name==='Today'){
+        host.innerHTML='<button data-a="scope"><span></span></button><div class="jr-list today-scroll" data-tasks></div>';
+        const controller=new AbortController();
+        mi.mountTodayTasks(host,ctx,controller.signal,async()=>{},e=>{throw e});
+        dispose=()=>controller.abort();
+      } else dispose=await mi['render'+name](host,ctx,'');
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    };
+  ` });
+  assert.deepEqual(errors,[]);
+  const show = (name: string, n = 6) => p.evaluate(([name,n]) => (window as any).show(name,n), [name,n]);
+  const el = (selector: string) => p.locator(selector).first();
+  const size = (selector: string) => el(selector).evaluate(e => ({ w:e.getBoundingClientRect().width, h:e.getBoundingClientRect().height }));
+  await t.test('index refresh keeps a focused issue button until rendered data changes', async () => {
+    await show('Issues');
+    const button = el('[data-issue-detail="T-0001"]');
+    await button.focus();
+    const refresh = (title?:string) => button.evaluate(async (node,title) => {
+      if (title) (window as any).renameFirst(title);
+      window.dispatchEvent(new Event('focus'));
+      for (let i=0;i<4;i++) await new Promise(requestAnimationFrame);
+      return node.isConnected && node === document.activeElement;
+    },title);
+    assert.equal(await refresh(),true);
+    await refresh('Changed title');
+    assert.match(await el('tr[data-issue="T-0001"]').innerText(),/Changed title/);
+  });
+  await t.test('17 cards omit a missing metadata row and mark higher levels', async () => {
+    await show('Kanban', 230);
+    const cards = p.locator('[data-kb-column=todo] .kb-card');
+    await cards.first().waitFor();
+    const full = (await size('.kb-card:has(.kb-meta)')).h;
+    const compact = (await size('.kb-card:not(:has(.kb-meta))')).h;
+    assert.ok(full > compact);
+    const total = await el('[data-kb-column=todo] .kb-list').evaluate(e=>e.scrollHeight);
+    assert.ok(Math.abs(total - 115 * compact - 114 * full) <= 1);
+    assert.deepEqual(await cards.locator('[data-mi-level-icon]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-mi-level-icon'))), ['layers','flag','user']);
+    assert.equal(await el('.kb-filters + .tb').evaluate(e=>getComputedStyle(e).paddingTop), '8px');
+    assert.equal(await el('[data-kb-lane]').evaluate(e=>getComputedStyle(e).cursor), 'pointer');
+    await el('[data-kb-column=todo] .kb-list').evaluate(e=>{e.scrollTop=e.scrollHeight});
+    await el('[data-kb-card=T-0230]').waitFor();
+    assert.ok(await cards.count()<40);
+    await el('[data-kb-card=T-0230] [data-kb-grip]').press('Home');
+    assert.equal(await p.evaluate(()=>document.activeElement?.closest('[data-kb-card]')?.getAttribute('data-kb-card')),'T-0001');
+    await el('[data-kb-card=T-0001] [data-kb-grip]').press('End');
+    assert.equal(await p.evaluate(()=>document.activeElement?.closest('[data-kb-card]')?.getAttribute('data-kb-card')),'T-0230');
+  });
+  await t.test('18 legacy dates, every column, restored choices and 120px fields', async () => {
+    await show('Issues');
+    const open = () => el('[data-issues=columns]').click();
+    await open();
+    const names = await p.evaluate(()=>(window as any).items.map((i:any)=>i.name));
+    assert.deepEqual(names,['번호','제목','상태','납기','담당자','요청자','우선순위','표시','라벨','프로젝트','제품','생성','수정']);
+    assert.equal(await el('th[data-issue-head=created]').isVisible(),true);
+    assert.equal(await el('th[data-issue-head=updated]').isVisible(),false);
+    for(const field of ['project','product']) assert.ok((await size('th[data-issue-head='+field+']')).w>=120);
+    await el('#host').evaluate(e=>{e.style.maxWidth='900px'});
+    assert.ok((await size('th[data-issue-head=title]')).w>=320);
+    await p.evaluate(()=>(window as any).items.find((item:any)=>item.name==='담당자').run());
+    await show('Issues',230);
+    assert.equal(await el('th[data-issue-head=assignee]').isVisible(),false);
+    assert.equal(await el('tbody [data-inline-field=assignee]').isVisible(),false);
+    assert.equal(await el('.mi-issues-spacer td').getAttribute('colspan'),'12');
+    assert.ok(await el('th[data-issue-head=created]').isVisible());
+    await open();
+    await p.evaluate(()=>(window as any).items.find((item:any)=>item.name==='담당자').run());
+    assert.ok(await el('tbody [data-inline-field=assignee]').isVisible());
+    assert.equal(await el('.mi-issues-spacer td').getAttribute('colspan'),'13');
+  });
+  await t.test('20 status labels have 6px inside and 16px between them', async () => {
+    await show('Kanban');
+    await el('[data-kb=settings]').click();
+    assert.deepEqual(await el('[data-kb-config] input[type=checkbox]').evaluate(e=>{
+      const label=e.parentElement!;
+      return [getComputedStyle(label).gap,getComputedStyle(label.parentElement!).columnGap];
+    }),['6px','16px']);
+  });
+  await t.test('21 width heading and first input share the other input positions', async () => {
+    await show('Structure');
+    await el('[data-action=columns]').click();
+    const left = await p.locator('[data-column] input[type=number]').evaluateAll(nodes=>nodes.map(e=>e.getBoundingClientRect().left));
+    assert.ok(left.length>2);
+    assert.equal(new Set(left).size,1);
+    assert.ok(await p.getByText('너비(px)',{exact:true}).isVisible());
+    assert.equal(await el('[name=descending]').evaluate(e=>getComputedStyle(e.parentElement!).alignItems),'center');
+    await el('[data-column="1"] [data-up]').click();
+    assert.equal(await el('[data-column]').getAttribute('data-column'),'0');
+    await el('[data-column="2"] [data-up]').click();
+    assert.deepEqual(await p.locator('[data-column]').evaluateAll(ns=>ns.slice(0,3).map(e=>e.getAttribute('data-column'))),['0','2','1']);
+  });
+  await t.test('13 issue actions and filter title', async () => {
+    await show('Issues');
+    assert.equal(await el('[data-inline-open]').textContent(),'+ 이슈 추가');
+    assert.equal(await el('[data-issue-sort=key]').textContent(),'번호');
+    await el('[data-if=new]').click();
+    assert.equal(await el('dialog[open] h2').textContent(),'필터 저장');
+  });
+  await t.test('29 empty evaluation can start the same wizard', async () => {
+    await show('Evaluation');
+    assert.equal(await p.getByRole('button',{name:'평가 만들기',exact:true}).count(),2);
+    await el('.estate button').click();
+    await el('.sheet').waitFor();
+  });
+  await t.test('32 open count and individual completion names', async () => {
+    await show('Tasks');
+    assert.match(await el('.vh .sub').innerText(),/열림 2개 · 전체 3개/);
+    assert.equal(await el('[data-iss=T-0004] [data-a=toggle]').getAttribute('aria-label'),'T-0004 완료');
+    await el('[data-f=done]').click();
+    assert.equal(await el('[data-iss=T-0006] [data-a=toggle]').getAttribute('aria-label'),'T-0006 완료 해제');
+    await el('[data-f=open]').click();
+  });
+  await t.test('32 journal controls identify their issue',async()=>{
+    await show('Today');
+    assert.equal(await el('[data-iss=T-0004] [data-a=toggle]').getAttribute('aria-label'),'T-0004 완료');
+  });
+  await t.test('32 fold target includes the 24px square',async()=>{
+    await show('Structure');
+    assert.ok(await el('button.tw').evaluate(e=>{
+      const r=e.getBoundingClientRect();
+      return [-11,11].every(dx=>[-11,11].every(dy=>document.elementFromPoint(r.x+r.width/2+dx,r.y+r.height/2+dy)?.closest('button')===e));
+    }));
+  });
+  await t.test('32 status controls have separate 24px targets',async()=>{
+    await show('Structure');
+    for(const selector of ['.stc','.mi-structure-status [data-inline-field=status]']){
+      const hit = await el(selector).evaluate(e=>{
+        const r=e.getBoundingClientRect();
+        const cx=r.x+r.width/2, cy=r.y+r.height/2;
+        return [-11,11].every(dx=>[-11,11].every(dy=>document.elementFromPoint(cx+dx,cy+dy)?.closest('button')===e));
+      });
+      assert.ok(hit,selector);
+    }
+  });
+  await t.test('14 evaluation title uses the list title size',async()=>{
+    await show('Tasks');
+    const title = await el('.vh h1').evaluate(e=>getComputedStyle(e).fontSize);
+    await show('Evaluation');
+    assert.equal(await el('.eval-hero h1').evaluate(e=>getComputedStyle(e).fontSize),title);
+  });
+  await t.test('22 narrow pane retains shortcut disclosure and controls',async()=>{
+    await show('Structure');
+    await el('#host').evaluate(e=>{e.style.maxWidth='650px'});
+    assert.ok(await el('.mi-structure > .hint').isHidden());
+    await el('[data-structure-help]').click();
+    assert.ok(await el('.mi-structure > .hint').isVisible());
+    assert.ok(await el('[data-action=delete]').isVisible());
+  });
+  await t.test('Task due dates retain the year when far away',async()=>{
+    await show('Tasks');
+    assert.equal(await el('[data-iss=T-0004] .due').textContent(),'2028/1/3 · D-368');
+  });
+  await t.test('Tasks use the shared completion ring', async()=>{
+    await show('Tasks');
+    assert.ok(await el('.ck .mi-ring[data-status=todo]').isVisible());
+    assert.equal(await p.locator('[data-iss=T-0004] .mi-ring').count(),1);
+  });
+  await t.test('Structure keeps padded table dates and the countdown',async()=>{
+    await show('Structure');
+    assert.equal(await el('[data-issue=T-0002] .due').textContent(),'01/03 · D-3');
+  });
+  await t.test('Structure uses the shared ring', async()=>{
+    await show('Structure');
+    assert.ok(await el('.stc .mi-ring[data-status=todo]').isVisible());
+    assert.ok(await el('.stc .mi-ring[data-status=done]').isVisible());
+  });
+  await t.test('Kanban uses the shared ring', async()=>{
+    await show('Kanban');
+    assert.equal(await p.locator('[data-kb-head] .mi-ring').count(),4);
+  });
+  await t.test('Plan uses the same overdue label as the inspector',async()=>{
+    await show('Plan');
+    assert.equal(await el('[data-step=S-1] .due').textContent(),'3일 지남');
+  });
+  assert.deepEqual(errors,[]);
+});

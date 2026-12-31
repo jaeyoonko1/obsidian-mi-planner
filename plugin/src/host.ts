@@ -2,7 +2,7 @@ import { showHistory } from './views/history';
 import { collectWeek } from './views/week';
 import { pageHost } from './views/pageDialog';
 import { filterEscape } from './views/filterEscape';
-import { bufferFirstInput, readyForFirstInput } from './editor/newNoteFocus';
+import { bufferFirstInput, collectEarlyKeys, readyForFirstInput } from './editor/newNoteFocus';
 import { navigateHistory, renderHelp } from './ui/shortcutHelp';
 import { inOwnerWindow, pushScope } from './util/keyScope';
 import { miNotice } from './ui/notice';
@@ -17,9 +17,10 @@ import { pageMotion } from './ui/pageMotion';
 import { actions, afterActions, assignNumber, noteTitle } from './actions';
 import { childFolder } from './data/folderNotes';
 import { FindController, findShortcut } from './editor/findBar';
-import type { Cleanup, Context, Data, Kind, Render, Selection } from './contract';
+import type { Cleanup, Context, Data, HistoryScope, Kind, Render, Selection } from './contract';
 import { isDateKey, todayInSeoul } from './core/dates';
 import { journalPath } from './core/journal/link';
+import { EVAL_PATH } from './core/eval/evalData';
 import { formatJournalRef, parseJournalRef } from './core/journal/view';
 import { openImport } from './import/importModal';
 import { openPack } from './pack/packModal';
@@ -39,7 +40,7 @@ import { openIssuePicker } from './views/issuePicker';
 import { renderNavigator, updateNavigator } from './views/navigator';
 import { mountHtml, htmlCommand } from './views/htmlPage';
 import { iconStatePath, inNoteTree, isPresentation, treePath } from './core/noteTree';
-import { fileGlyph, noteIcon, noteIconChanged, paintNoteIcon } from './ui/icons';
+import { fileGlyph, noteIcon, noteIconChanged, paintNoteIcon, registerRibbonIcons } from './ui/icons';
 import { renderNote } from './views/note';
 import { GUIDE, SCHEMA } from './core/vaultGuide';
 import { getStepIndex, invalidatePalette, openPalette, type PaletteCommand } from './views/palette';
@@ -206,7 +207,15 @@ class Mount {
     this.slot = root.createDiv({ attr: { id: this.kind === 'navigator' ? 'side' : this.kind === 'inspector' ? 'insp' : 'host' } });
     const unbindKeys = this.host.bindKeys(root, this.kind);
     const unwatch = watchStatusInset(root);
-    this.unbind = () => { unbindKeys(); unwatch(); };
+    // Menus, shortcuts and selection belong to one window. Build the view again in the window it moved to.
+    const unmove = this.container.onWindowMigrated(() => {
+      const position = this.position();
+      this.close();
+      this.attach();
+      this.draw(this.ref);
+      this.restore(position);
+    });
+    this.unbind = () => { unbindKeys(); unwatch(); unmove(); };
     this.host.mounts.add(this);
     return root;
   }
@@ -350,8 +359,9 @@ class Mount {
       page.dispatchEvent(new Event('mi-journal-refresh'));
       return;
     }
+    // An open menu or input stays. The detail view keeps its values current by itself.
     if ((this.kind === 'structure' || this.kind === 'inspector' && this.detailSelection === this.host.context.selection) &&
-        this.slot?.querySelector('[data-inline-held]')) return;
+        this.slot?.querySelector('[data-inline-held], .mi-native-inspector [data-panel-open][aria-expanded=true]')) return;
     // A location jump is a one-time request. Background redraws must not
     // reveal that issue again and undo a user's later collapse or selection.
     this.draw(this.kind === 'structure' ? this.ref.replace(/^(board:[^:]+):.+$/, '$1') : this.ref);
@@ -822,10 +832,11 @@ export class NativeHost {
       } });
       item.name = `MI: ${command.title}`;
     }
-    plugin.addRibbonIcon('layout-dashboard', 'MI 탐색', () => this.run(this.open('navigator')));
-    plugin.addRibbonIcon('search', 'MI 찾기', () => this.action('palette'));
-    plugin.addRibbonIcon('calendar', 'MI 일지', () => this.run(this.open('today')));
-    plugin.addRibbonIcon('circle-help', 'MI 단축키 도움말', () => this.action('help'));
+    registerRibbonIcons(plugin);
+    plugin.addRibbonIcon('mi-navigator', 'MI 탐색', () => this.run(this.open('navigator')));
+    plugin.addRibbonIcon('mi-finder', 'MI 찾기', () => this.action('palette'));
+    plugin.addRibbonIcon('mi-journal', 'MI 일지', () => this.run(this.open('today')));
+    plugin.addRibbonIcon('mi-shortcuts', 'MI 단축키 도움말', () => this.action('help'));
     plugin.registerEvent(app.workspace.on('layout-change', () => {
       refreshStatusInset(doc);
       this.checkPeek();
@@ -921,8 +932,8 @@ export class NativeHost {
         apply: (moves, writes, notice) => record(data.tree!.apply(moves,writes), '노트 트리 편집',
           notice ?? '하위 페이지를 만들었어요.') },
       commit: (label,writes,detail) => record(data.commit(label,writes,detail),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
-      undo: path => { dismissUndo(this.context); return this.track(data.undo(path ?? {open:this.openPaths()})); },
-      redo: path => { dismissUndo(this.context); return this.track(data.redo(path ?? {open:this.openPaths()})); },
+      undo: path => { dismissUndo(this.context); return this.track(data.undo(path)); },
+      redo: path => { dismissUndo(this.context); return this.track(data.redo(path)); },
     };
     Object.assign(this.context, actions(this.context));
     if (data.drafts) {
@@ -974,11 +985,18 @@ export class NativeHost {
 
   welcome?: HTMLElement;
 
-  // Files whose text the user can see now.
+  private historyLeaf() {
+    const workspace = this.app.workspace;
+    if (workspace.activeLeaf) return workspace.activeLeaf;
+    const recent = workspace.getMostRecentLeaf(workspace.rootSplit);
+    const root = recent?.view.containerEl;
+    return root?.contains(root.ownerDocument.activeElement) ? recent : null;
+  }
+
+  /** Files on screen. Undo never reaches text in a file that is not visible. */
   private openPaths(): string[] {
     const paths: string[] = [];
-    this.app.workspace.iterateAllLeaves(leaf => {
-      const view = leaf.view;
+    this.app.workspace.iterateAllLeaves(({view}) => {
       if (!view.containerEl.getClientRects().length) return;
       if (view instanceof FileView && view.file) paths.push(view.file.path);
       const table = view.containerEl.querySelector<HTMLElement>('.mi-plan[data-step-file]');
@@ -987,6 +1005,36 @@ export class NativeHost {
         if (day.getClientRects().length) paths.push(journalPath(day.dataset.day!));
     });
     return paths;
+  }
+
+  private historyTarget(leaf: WorkspaceLeaf): HistoryScope | undefined {
+    const root = leaf.view.containerEl;
+    if (root.closest('[inert],.mi-ghost')) return;
+    // A drop in the native explorer leaves nothing focused, so fall back to the pane last pressed.
+    const pane = root.ownerDocument.activeElement?.closest('.workspace-leaf') ?? this.pressedPane;
+    // The note tree or another dock: a moved note, an icon, or a change in a visible file.
+    if (pane && !pane.contains(root) || root.closest('.mod-left-split,.mod-right-split'))
+      return (pane ?? root).getClientRects().length ? {open:this.openPaths()} : undefined;
+    if (!root.getClientRects().length) return;
+    const {type,state} = leaf.getViewState();
+    const file = typeof state?.file === 'string' ? state.file : undefined;
+    const ref = readRef(state ?? {});
+    if (type === 'mi-tasks') return {list:true};
+    if (['mi-structure','mi-kanban','mi-issues','mi-evaluation','mi-plan'].includes(type)) return {open:this.openPaths()};
+    if (type === 'mi-note' && root.querySelector('.mi-note')?.getClientRects().length) {
+      const note = this.context.data.notes.get(ref);
+      if (note && file && note.path !== file) return;
+      return {open:this.openPaths(),note:note?.path ?? file};
+    }
+    if (type === 'mi-day' && root.querySelector('.mi-day')?.getClientRects().length) {
+      return file || (isDateKey(ref) ? journalPath(ref) : undefined);
+    }
+    if (!['mi-today','mi-week','mi-month'].includes(type)) return;
+    const page = root.querySelector<HTMLElement>('.mi-jr:not(.mi-ghost)');
+    if (!page?.getClientRects().length) return;
+    if (page.dataset.history === 'list') return {list:true};
+    const place = parseJournalRef(page.dataset.ref ?? '');
+    if (place) return this.context.data.journals.get(place.date) ?? journalPath(place.date);
   }
 
   rememberJournal(mount: Mount, ref: string): void {
@@ -1062,6 +1110,22 @@ export class NativeHost {
   }
 
   async open(kind: Kind, ref = '', newTab = false): Promise<void> {
+    const doc = kind === 'note' && this.ready && this.mainLeaf()?.view.containerEl.ownerDocument;
+    if (!doc) { await this.openNow(kind,ref,newTab); return; }
+    if (ref.endsWith('.md')) ref = this.refForPath('note',ref);
+    const early = collectEarlyKeys(doc,ref);
+    let leaf: WorkspaceLeaf | void = undefined;
+    try { leaf = await this.openNow(kind,ref,newTab); }
+    finally {
+      const keys = early();
+      const root = leaf?.view.containerEl.querySelector<HTMLElement>('.mi-root');
+      // A note that was already open mounts nothing, so it receives the keys as if they came now.
+      if (keys.length && root) for (const event of keys) root.dispatchEvent(new KeyboardEvent('keydown',event));
+      else if (keys.length) this.context.notify('노트가 열리기 전에 위치가 바뀌었어요. 입력한 글을 확인하세요.');
+    }
+  }
+
+  private async openNow(kind: Kind, ref: string, newTab: boolean): Promise<WorkspaceLeaf | void> {
     if (!this.ready) {
       if (kind==='note' && ref && !this.disposed) this.pendingNote = ref;
       return;
@@ -1151,6 +1215,7 @@ export class NativeHost {
       }
     }
     await data.remember('lastView',{kind,ref:isBoardRequest(kind, ref) ? '' : ref, journal: this.lastJournal});
+    return leaf;
   }
 
   private async htmlAction(path:string,action:'edit'|'reload') {
@@ -1183,8 +1248,25 @@ export class NativeHost {
   private async openFile(path:string, external=false) {
     const {vault,workspace,viewRegistry} = this.app;
     const file = vault.getFileByPath(path);
+    const reusable = /\.(?:html?|png|jpe?g|gif|bmp|svg|webp|avif|p[op]tx)$/i.test(path);
+    const existing = (type?:string) => {
+      if (!reusable) return;
+      let found:WorkspaceLeaf | undefined;
+      workspace.iterateAllLeaves(leaf => {
+        const state = leaf.getViewState(), root = leaf.getRoot?.();
+        // Side panels such as backlinks name the file they describe.
+        if (root && (root === workspace.leftSplit || root === workspace.rightSplit)) return;
+        if (state.state?.file === path && (!type || state.type === type) && (!found || leaf === workspace.activeLeaf)) found = leaf;
+      });
+      return found;
+    };
+    const reveal = async (leaf:WorkspaceLeaf) => {
+      await workspace.revealLeaf(leaf);
+      workspace.setActiveLeaf(leaf,{focus:true});
+    };
     if (file && !external && /^MI\/첨부\/[^/\\]+$/.test(path) && file.path === path) {
-      return workspace.getLeaf('tab').openFile(file,{active:true});
+      const leaf = existing();
+      return leaf ? reveal(leaf) : workspace.getLeaf('tab').openFile(file,{active:true});
     }
     if (!file || (!inNoteTree(path) && !this.data?.tree?.duplicates?.has(path))) throw Error('파일을 찾을 수 없어요. 트리에서 다시 선택하세요.');
     const ext = file.extension.toLowerCase();
@@ -1192,12 +1274,15 @@ export class NativeHost {
       if (ext === 'md') return this.source(path);
       if (isPresentation(path) && this.context.office && this.context.officeEnabled !== false) return this.context.office.open(path);
       if (/^html?$/.test(ext)) {
+        const open = existing(htmlFileType);
+        if (open) return reveal(open);
         const leaf = workspace.getLeaf('tab');
         await leaf.setViewState({type:htmlFileType,state:{file:path},active:true});
         return workspace.revealLeaf(leaf);
       }
       if (viewRegistry?.getTypeByExtension?.(ext) || /^(pdf|png|jpe?g|gif|bmp|svg|webp|avif|mp3|wav|mp4|webm|ogg|flac|canvas|base)$/.test(ext)) {
-        return workspace.getLeaf('tab').openFile(file,{active:true});
+        const leaf = existing();
+        return leaf ? reveal(leaf) : workspace.getLeaf('tab').openFile(file,{active:true});
       }
     }
     if (this.app.openWithDefaultApp) return this.app.openWithDefaultApp(path);
@@ -1213,6 +1298,8 @@ export class NativeHost {
     this.sourceLeaves.set(leaf, path);
     await leaf.setViewState({ type: 'markdown', state: { file: path, mode: 'source' } });
     await workspace.revealLeaf(leaf);
+    // Typing and Ctrl+F must reach the opened file, not the list it was opened from.
+    workspace.setActiveLeaf(leaf,{focus:true});
     this.banner(leaf);
   }
 
@@ -1457,7 +1544,7 @@ export class NativeHost {
       const doc = panel.ownerDocument;
       if (!scrim.contains(event.target as Node) && (isEditing(event.target) ||
           event.target !== doc.body && !container.contains(event.target as Node))) return;
-      if (doc.querySelector('.menu, .modal-container, .prompt, .popover, dialog[open], :popover-open:not(.toast), ' +
+      if (doc.querySelector('.menu, .modal-container, .prompt, .popover, dialog[open], :popover-open:not(.toast,.eval-toast), ' +
           '[role=dialog]:not(.mi-peek,dialog,[popover],[hidden]), [role=menu]:not([hidden],[popover]), [data-inline-editor], [data-inline-composing]')) return;
       event.preventDefault();
       event.stopPropagation();
@@ -1698,32 +1785,25 @@ export class NativeHost {
       }
       case 'undo':
       case 'redo': {
-        const workspace = this.app.workspace;
-        const leaf = workspace.getMostRecentLeaf(workspace.rootSplit);
-        // From the note tree or another dock, undo covers the whole workspace, such as a moved note.
-        // A drop in the native explorer leaves nothing focused, so fall back to the pane last pressed.
-        const pane = workspace.containerEl.ownerDocument.activeElement?.closest('.workspace-leaf') ?? this.pressedPane;
-        const inside = !pane || pane.contains(leaf?.view.containerEl ?? null);
-        // An offer on screen is always the latest change, even when it did not touch this day's journal.
-        const offer = name === 'undo' && inside && (leaf?.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button') ??
-          workspace.containerEl.querySelector<HTMLButtonElement>('.mi-root:has(> #side) > .toast.show button'));
-        if (offer) { offer.click(); break; }
-        const page = inside ? leaf?.view.containerEl.querySelector<HTMLElement>('.mi-jr:not(.mi-ghost)') : undefined;
-        const place = parseJournalRef(page?.dataset.ref ?? '');
-        const list = (inside && leaf?.getViewState().type === 'mi-tasks') || page?.dataset.history === 'list';
-        const note = inside && leaf?.view instanceof MiFileView && leaf.view.kind === 'note' &&
-          ctx.data.notes.get(readRef(leaf.view.getState()));
-        const scope = list ? {list:true} as const : place ? journalPath(place.date) :
-          note ? {open:this.openPaths(),note:note.path} : undefined;
-        const board = inside && leaf?.view.containerEl.querySelector('.mi-kanban');
+        const leaf = this.historyLeaf();
+        const target = leaf && this.historyTarget(leaf);
+        const refuse = () => ctx.notify('작업한 파일이나 목록을 열고 다시 시도하세요.');
+        if (!leaf || !target) { refuse(); break; }
+        const offer = name === 'undo' && leaf.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button');
+        if (offer && offer.getClientRects().length) { offer.click(); break; }
+        const board = leaf.view.containerEl.querySelector('.mi-kanban');
         this.run(afterActions(ctx.data, async () => {
+          // A queued move may have renamed the files on screen, but never another day or list.
+          const scope = this.historyLeaf()?.view.containerEl === leaf.view.containerEl && this.historyTarget(leaf);
+          if (!scope || typeof scope !== typeof target || (typeof scope === 'string' && scope !== target)) return refuse();
           let changed = false;
           const stop = board && name === 'undo' ? ctx.data.subscribe(path => {
             if (path.startsWith('MI/이슈/') || path === 'MI/.mi/kanban.json') changed = true;
           }) : undefined;
           try { await ctx.data[name](scope); } finally { stop?.(); }
           if (board && changed) board.dispatchEvent(new Event('mi-undo'));
-        }).then(() => ctx.refresh()));
+          ctx.refresh();
+        }));
         break;
       }
       case 'help': inOwnerWindow(this.viewDocument(),()=>this.help()); break;
@@ -1810,7 +1890,8 @@ export class NativeHost {
     modal.containerEl.classList.add('mi-overlay','mi-shortcut-help');
     modal.contentEl.tabIndex = -1;
     modal.setTitle('MI 단축키');
-    const input = renderHelp(modal.contentEl);
+    const screen = this.app.workspace.activeLeaf?.getViewState().type ?? '';
+    const input = renderHelp(modal.contentEl, screen.replace(/^mi-/,''));
     modal.open();
     input.focus();
   }

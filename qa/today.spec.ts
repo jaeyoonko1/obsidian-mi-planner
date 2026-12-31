@@ -64,7 +64,7 @@ test('WP51 목록 · 완료 복구, 미루기, 파일 갱신 중 F2, 연속 입�
     await expect(first).toHaveClass(/\bdone\b/);
     await p.keyboard.press('Control+z');
     await expect(view.locator('.toast')).toBeHidden();
-    await expect(first.locator('[data-a=toggle]')).toHaveAttribute('aria-label','완료');
+    await expect(first.locator('[data-a=toggle]')).toHaveAttribute('aria-label','T-0509 완료');
     await expect.poll(()=>read(issue('T-0509'))).toBe(before);
     const late = row('T-0520');
     await late.press('t');

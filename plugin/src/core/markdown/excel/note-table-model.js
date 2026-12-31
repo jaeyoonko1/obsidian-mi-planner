@@ -146,7 +146,7 @@ export function pasteTableCells(table, rowIndex, column, values) {
 // ---- structure edits (V-009). Pure functions on the parsed table; rows that change lose their `raw`
 // text (they are re-serialized), untouched rows keep it so unedited tables stay byte-identical.
 const blankRow = width => ({ raw: null, cells: Array(width).fill("") });
-const padCells = (cells, width) => Array.from({ length: width }, (_, index) => cells[index] ?? "");
+const padCells = (cells, width) => Array.from({ length: Math.max(width, cells.length) }, (_, index) => cells[index] ?? "");
 export const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 
 // A table with at most this many filled cells is deleted without a confirmation question.
@@ -178,7 +178,14 @@ export function deleteTableRows(table, from, to = from) {
   const last = clamp(Math.max(from, to), 0, table.rows.length - 1);
   const keep = table.rows.filter((_, index) => index < first || index > last);
   if (!keep.length) return { empty: true };
-  if (first === 0) keep[0] = { raw: null, cells: padCells(keep[0].cells, table.width) };
+  if (first === 0) {
+    if (keep[0].cells.length > table.width) {
+      table.width = keep[0].cells.length;
+      while (table.alignments.length < table.width) table.alignments.push("---");
+      table.delimiter = null;
+    }
+    keep[0] = { raw: null, cells: padCells(keep[0].cells, table.width) };
+  }
   table.rows = keep;
   return { empty: false, removed: last - first + 1 };
 }
@@ -227,8 +234,7 @@ export function toggleTableHeader(table) {
     return "off";
   }
   if (table.rows.length < 2) return null;
-  const next = table.rows[1];
-  table.rows.splice(0, 2, { raw: null, cells: padCells(next.cells, table.width) });
+  deleteTableRows(table, 0);
   return "on";
 }
 

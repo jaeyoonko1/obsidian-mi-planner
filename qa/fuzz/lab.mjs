@@ -43,7 +43,7 @@ export default async function lab({page,vault,log,host,folder}) {
   const largeMode=selection==='large'||selection.startsWith('large,');
   const mode=largeMode?selection.split(',').slice(1).join(',')||'all':selection;
   const available=host?[...screens,'crash']:[...screens];
-  const pool=['all','known'].includes(mode)?available:mode.split(',');
+  const pool=mode==='mixed'?screens:['all','known'].includes(mode)?available:mode.split(',');
   if(pool.some(name=>!available.includes(name))) throw Error('Unknown screen '+selection);
   if(largeMode) {
     if(!host) throw Error('Large mode requires ll');
@@ -54,6 +54,7 @@ export default async function lab({page,vault,log,host,folder}) {
     const seed=Number(first)+i;
     const trace=replay?JSON.parse(readFileSync(replay,'utf8')).shortest:mode==='known'?known[i]:undefined;
     const options={page,context:page.context(),vault,host,output,seed,trace,steps:Number(steps),screens:pool,
+      defer:process.env.FUZZ_DEFER==='1',
       log(line) {
         if(line.startsWith('{')) appendFileSync(join(output,'steps.jsonl'),JSON.stringify({seed,...JSON.parse(line)})+'\n');
         else log(line);
@@ -70,6 +71,7 @@ export default async function lab({page,vault,log,host,folder}) {
     const summary={seed,steps:result.steps,ms:result.ms,groups,
       status:seedStatus(trace?.length??Number(steps),result.steps,groups.length,false)};
     writeFileSync(join(output,'result.json'),JSON.stringify(summary));
+    appendFileSync(join(output,'seeds.jsonl'),JSON.stringify(summary)+'\n');
     log(JSON.stringify(summary));
   }
 }

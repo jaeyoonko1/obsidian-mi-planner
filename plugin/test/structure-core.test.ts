@@ -3,7 +3,7 @@ import test from "node:test";
 import type { Issue, Level } from "../src/contract";
 import { bucket, childLevel, fieldValue, groupOptions, groupPatch, noteFolder } from "../src/core/structure/definitions";
 import { dropZone, planMove } from "../src/core/structure/move";
-import { ancestors, branchIds, buildTree, rollups, visibleRows } from "../src/core/structure/tree";
+import { ancestors, branchIds, buildTree, visibleRows } from "../src/core/structure/tree";
 
 const issue = (id: string, parent = "", order = 0, fields: Partial<Issue> = {}): Issue => ({
   id, path: "MI/이슈/" + id + ".md", title: id, level: "issue", parent, order, status: "todo",
@@ -21,7 +21,6 @@ test("folding, focused branches, ancestors and descendant completion preserve or
   assert.deepEqual(ids(visibleRows(tree, new Set(), "T-0001")), ["T-0002", "T-0003"]);
   assert.deepEqual([...folds], ["T-0001"]);
   assert.deepEqual(ancestors(tree, "T-0003").map(item => item.id), ["T-0001", "T-0002"]);
-  assert.deepEqual(rollups(tree).get("T-0001"), { done: 1, total: 2 });
   assert.deepEqual(branchIds(tree, ["T-0001", "T-0003"]), ["T-0001", "T-0002", "T-0003"]);
 });
 
@@ -89,7 +88,6 @@ test("a 1,000-row index and projection compute without a depth limit", () => {
   const time = performance.now() - start;
   assert.equal(rows.length, 1000);
   assert.equal(rows[999].depth, 999);
-  assert.equal(rollups(tree).get("T-1000")?.total, 999);
   assert.ok(time < 150, "1,000-row projection took " + time + " ms");
 });
 

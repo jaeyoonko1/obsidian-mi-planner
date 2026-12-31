@@ -20,9 +20,9 @@
 }
 .mi-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .mi-ring > svg path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.mi-ring[data-status=doing]::before {
+.mi-ring[data-stage]::before, .mi-ring[data-status=doing]::before {
   content: ""; position: absolute; inset: .2em; border-radius: 50%;
-  background: conic-gradient(var(--mi-tone) 50%, transparent 0);
+  background: conic-gradient(var(--mi-tone) var(--mi-stage-progress, 50%), transparent 0);
 }
 .mi-ring[data-status=hold]::before {
   content: ""; position: absolute; inset: .31em .34em; border-inline: .1em solid var(--mi-tone);
@@ -33,3 +33,14 @@
 .mi-ring[data-status=done] > svg { opacity: 1; }
 button:hover > .mi-ring:not([data-status=done]) { background: color-mix(in srgb, var(--mi-tone) 18%, transparent); }
 .mi-ghost { pointer-events: none !important; }
+
+.mi-root .ir .ck { position: relative; }
+.mi-root .ir .ck::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: var(--mi-px-24);
+  height: var(--mi-px-24);
+}
+.mi-root .ir .ck .mi-ring { font-size: var(--mi-px-16); }

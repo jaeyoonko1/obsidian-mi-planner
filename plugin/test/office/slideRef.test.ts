@@ -9,7 +9,10 @@
  */
 import { assert, describe, it, beforeEach } from "./browserSuite";
 
-import { duplicateSlide, moveSlide } from "../../src/office/ooxml/slideOps";
+import { DeckEditor } from "../../src/office/edit/DeckEditor";
+import { Selection } from "../../src/office/edit/Selection";
+import { reorderSlide } from "../../src/office/edit/slideCommands";
+import { duplicateSlide } from "../../src/office/ooxml/slideOps";
 import { rebuildDeck, rebuildSlideAt } from "../../src/office/pptx/parse";
 import { parseSlideRef, resolveSlideRef, slideEmbedLink } from "../../src/office/view/slideRef";
 import { miniDeck } from "./miniDeck";
@@ -63,7 +66,8 @@ describe("resolveSlideRef", () => {
 		const before = rebuildDeck(pkg, "Deck");
 		const path = before.slides[resolveSlideRef(before, { kind: "id", id: 257 })! - 1].partPath;
 
-		assert.ok(moveSlide(pkg, 1, 0));
+		assert.ok(reorderSlide({ pkg, deck: before, slide: before.slides[1], editor: new DeckEditor(pkg, { onChanged() {} }),
+			selection: new Selection(), policy: { edit: true, copy: true, cache: false, export: false } }, 1, 0));
 		const after = rebuildDeck(pkg, "Deck");
 		const n = resolveSlideRef(after, { kind: "id", id: 257 });
 		assert.equal(n, 1);

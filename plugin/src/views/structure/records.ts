@@ -1,6 +1,6 @@
 import { stringifyYaml } from "obsidian";
 import type { Data, Issue, Plan, Step, Write } from "../../contract";
-import { nextSequentialId } from "../../core/ids";
+import { nextIssueId } from "../../data/stateFiles";
 import { joinDocument, splitDocument as splitJournal, taskLines, unlinkText } from "../../core/journal/link";
 import { issueFromFrontmatter, issueToFrontmatter } from "../../core/model";
 import { DEFINITIONS_PATH, type Definitions } from "../../core/structure/definitions";
@@ -40,7 +40,7 @@ export async function stepRefs(data: Data, planId?: string): Promise<Map<string,
 export async function snapshotIssue(data: Data, issue: Issue) {
   const text = await data.read(issue.path);
   const document = text === null ? null : splitDocument(text);
-  if (text === null || !document || document.fields.mi_id !== issue.id) {
+  if (text === null || !document || document.fields.mi_type !== "issue" || document.fields.mi_id !== issue.id) {
     throw new Error("이슈 파일이 바뀌었어요. 구조를 새로 열고 다시 시도하세요.");
   }
   return { text, ...document };
@@ -51,8 +51,13 @@ export async function copyIssues(data: Data, selected: Set<string>, tree: Return
   const idsPath = "MI/.mi/ids.json";
   const previous = await data.read(idsPath);
   const sequences = jsonObject<{ T?: number }>(previous, {});
-  let sequence = nextSequentialId("T", sequences.T ?? 0, data.issues.keys()).sequence - 1;
-  const copies = new Map(ids.map(id => [id, nextSequentialId("T", sequence++, []).id]));
+  let sequence = sequences.T ?? 0;
+  const copies = new Map<string,string>();
+  for (const id of ids) {
+    const next = await nextIssueId(data,sequence,copies.size ? [] : data.issues.keys());
+    copies.set(id,next.id);
+    sequence = next.sequence;
+  }
   const writes: Write[] = await Promise.all(ids.map(async id => {
     const issue = tree.nodes.get(id)!;
     const source = await snapshotIssue(data, issue);
@@ -83,6 +88,8 @@ export async function trashBranch(data: Data, selected: string[], confirmed: rea
     const target = expected.get(id);
     if (snapshots && (!target || target.path !== issue.path)) throw new Error("이슈가 옮겨졌어요. 목록을 다시 확인하세요.");
     const latest = await snapshotIssue(data, issue);
+    const parent = String(latest.fields.parent ?? "").replace(/^\[\[|\]\]$/g, "").split(/[|#]/)[0].split("/").pop()?.replace(/\.md$/i, "");
+    if (parent !== issue.parent) throw new Error(id + " 상위 이슈가 바뀌었어요. 목록을 다시 확인하세요.");
     if (target && target.text !== latest.text) throw new Error(id + " 원본이 바뀌었어요. 목록을 다시 확인하세요.");
     return { path: issue.path, trash: true as const, expected: latest.text };
   }));

@@ -12,6 +12,7 @@ import { ancestorColor, folderBody, logicalPath, nodePath, noteIconColors, noteI
 import { escapeHtml } from '../core/markdown/sanitize';
 import { mountEditor, flushEditor, resumeNote } from '../editor/LineEditor';
 import { isFindKey } from '../editor/keys';
+import { keyBlocker, takeEarlyKeys } from '../editor/newNoteFocus';
 import { findShortcut } from '../editor/findBar';
 import { undoToast } from '../ui/undoToast';
 import { renameEntry, setBranchColor, watchNote } from '../data/folderNotes';
@@ -57,17 +58,19 @@ export const renderNote: Render = async (host, ctx, ref) => {
   const editor = shell.querySelector<HTMLElement>('[data-editor-host]')!;
   const abort = new AbortController();
   const pane = shell.closest<HTMLElement>('.mi-root');
-  const pending:KeyboardEvent[] = [];
+  const pending = note ? takeEarlyKeys(shell.ownerDocument,ref) : [];
   let ready = false;
   // Until the first writing/navigation key the tree still owns F2 and Delete.
   // Obsidian can consume Ctrl+H before the event reaches the view element.
   shell.ownerDocument.defaultView?.addEventListener('keydown',event=>{
-    if (!note || event.target!==pane || !shell.isConnected || !shell.getClientRects().length || editor.inert ||
+    const doc = shell.ownerDocument;
+    const activeBody = event.target === doc.body && shell.closest('.workspace-leaf.mod-active');
+    if (!note || (event.target!==pane && !activeBody) || !shell.isConnected || !shell.getClientRects().length || editor.inert ||
         event.isComposing || event.keyCode===229 || (event.defaultPrevented && !isFindKey(event)) || event.altKey ||
-        !(isFindKey(event) || (!event.metaKey && !event.ctrlKey &&
+        !(isFindKey(event) || event.ctrlKey && ['Home','End'].includes(event.key) || (!event.metaKey && !event.ctrlKey &&
           (event.key.length===1 || ['Enter','Home','End'].includes(event.key) || event.key.startsWith('Arrow')))) ||
         shell.querySelector('[data-editor=raw][aria-pressed=true]') ||
-        shell.ownerDocument.querySelector('dialog:modal,.menu,.modal-container,.mi-palette,.mi-peek,:popover-open:not(.toast)')) return;
+        shell.ownerDocument.querySelector(keyBlocker)) return;
     if (!ready) {
       pending.push(event);
       event.preventDefault();
@@ -139,7 +142,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
       }
       else {
         const source = nodePath(savedPath);
-        const destination = await renameEntry(ctx, source, value);
+        const destination = await renameEntry(ctx, source, value, ref);
         savedPath = source === savedPath ? destination : folderBody(destination);
         if (abort.signal.aborted) return;
         cleanup();
@@ -165,7 +168,9 @@ export const renderNote: Render = async (host, ctx, ref) => {
       field.dispatchEvent(new InputEvent('input',{bubbles:true}));
       continue;
     }
-    if (!shell.isConnected || (doc.activeElement!==pane && !editor.contains(doc.activeElement))) {
+    // The row that opened this note may still hold the focus.
+    if (doc.activeElement === event.target) pane?.focus({preventScroll:true});
+    if (!shell.isConnected || (doc.activeElement!==pane && !(doc.activeElement===doc.body && shell.closest('.workspace-leaf.mod-active')) && !editor.contains(doc.activeElement))) {
       ctx.notify('노트가 열리기 전에 위치가 바뀌었어요. 입력한 글을 확인하세요.');
       break;
     }
@@ -175,9 +180,18 @@ export const renderNote: Render = async (host, ctx, ref) => {
   input.disabled = false;
   const observer = new MutationObserver(updateMeta);
   if (status) observer.observe(status, { childList: true });
-  const unsubscribe = ctx.data.subscribe(changed => { if (changed === savedPath && meta.isConnected) updateMeta(); });
+  const unsubscribe = ctx.data.subscribe(changed => {
+    const current = note && ctx.data.notes.get(ref);
+    if (current && current.path !== savedPath && !input.disabled) {
+      savedPath = current.path;
+      if (input.value === savedTitle && input.ownerDocument.activeElement !== input)
+        input.value = savedTitle = current.title;
+      input.readOnly = systemRoot(nodePath(savedPath));
+    }
+    if (changed === savedPath && meta.isConnected) updateMeta();
+  });
   updateMeta();
-  const unwatch = note && watchNote(ctx.data, {path:()=>savedPath, flush:()=>flush()});
+  const unwatch = note && watchNote(ctx.data, {path:()=>ctx.data.notes.get(ref)?.path ?? savedPath, flush:()=>flush()});
   return () => { unsubscribe(); observer.disconnect(); unwatch?.(); mentions?.close(); abort.abort(); cleanup(); };
 };
 

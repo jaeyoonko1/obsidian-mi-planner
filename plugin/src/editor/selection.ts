@@ -62,12 +62,22 @@ export function followRows(selection: EditorSelection, before: readonly string[]
   while (head < shared && before[head] === after[head]) head++;
   let tail = 0;
   while (tail < shared - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-  const move = (point: Point): Point => point.index < head ? point : {
-    ...point,
-    index: point.index >= before.length - tail ? point.index + after.length - before.length :
-      Math.max(0, Math.min(point.index, after.length - 1)),
+  const move = (point: Point): Point => {
+    if (point.index < head) return point;
+    if (point.index >= before.length - tail)
+      return {...point,index:point.index + after.length - before.length};
+    // A reorder has neither a common prefix nor a common suffix at the caret.
+    // Follow an unambiguous line rather than editing its replacement.
+    const line = before[point.index];
+    const match = after.indexOf(line);
+    const unique = match >= 0 && match === after.lastIndexOf(line) &&
+      before.indexOf(line) === before.lastIndexOf(line);
+    return {...point,index:unique ? match : Math.max(0,Math.min(point.index,after.length-1))};
   };
-  return { ...selection, start: move(selection.start), end: move(selection.end) };
+  const start = move(selection.start), end = move(selection.end);
+  if (start.index > end.index || start.index === end.index && start.offset > end.offset)
+    return {start:end,end:start,backward:!selection.backward};
+  return {...selection,start,end};
 }
 
 export function rowText(root: HTMLElement, rows: readonly Row[], index: number): HTMLElement | null {

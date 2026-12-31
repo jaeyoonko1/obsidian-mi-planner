@@ -1,4 +1,4 @@
-import { renderParagraph, textBodyRegistry } from "../render/renderSlide";
+import { isHtmlElement, renderParagraph, textBodyRegistry } from "../render/renderSlide";
 import { CaretPainter } from "./CaretPainter";
 import { restoreTextRange, samePoint, saveTextRange, type TextPoint, type TextRange } from "./textSelection";
 import type { DeckEditor } from "./DeckEditor";
@@ -638,8 +638,4 @@ type BrowserCaretPosition = {
 
 function ownerShapeId(box: HTMLElement): string | undefined {
 	return box.closest<HTMLElement>("[data-shape-id]")?.dataset.shapeId;
-}
-
-function isHtmlElement(value: EventTarget | null): value is HTMLElement {
-	return (value as Node | null)?.instanceOf(HTMLElement) === true;
 }

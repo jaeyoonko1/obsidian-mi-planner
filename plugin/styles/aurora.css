@@ -86,7 +86,7 @@
     color: inherit;
   }
 
-  body .mi-root :is(.vh h1, .vh input[data-note-title], .vhead .title) {
+  body .mi-root :is(.vh h1, .vh input[data-note-title]) {
     font: var(--mi-w-bold) var(--mi-t-xl)/1.25 var(--mi-font-d);
     font-variant-numeric: tabular-nums;
     letter-spacing: var(--mi-tracking-xl);

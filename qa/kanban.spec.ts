@@ -49,7 +49,7 @@ test('WP38 invalid drafts and missing current user block navigation', async ({},
     await expect(view.getByRole('button', { name: '칸반에서 보기' })).toBeDisabled();
     await expect(view.locator('[data-issue-all]')).toBeDisabled();
     await view.locator('[data-if=library]').click();
-    const library = p.getByRole('dialog', { name: '저장 필터' });
+    const library = p.getByRole('dialog', { name: '필터 저장' });
     await expect(library.locator('[data-saved=copy]')).toBeDisabled();
     await library.locator('[data-saved=close]').click();
     const changeName = (name: string) => p.evaluate(async name => {
@@ -86,7 +86,7 @@ test('WP38 lane draft survives an external assignee change', async ({}, info) =>
     const lane = board(p).locator('[data-kb-column][aria-label^="합성 담당"]').first();
     const input = lane.locator('[data-inline-input=title]');
     await expect(input).toBeHidden();
-    await lane.getByRole('button', { name: '+ 이슈 만들기', exact: true }).click();
+    await lane.getByRole('button', { name: '+ 이슈 추가', exact: true }).click();
     await expect(input).toBeFocused();
     await input.fill('보관할 초안');
     await input.dispatchEvent('compositionstart');
@@ -177,7 +177,7 @@ test('WP38 column mapping lanes WIP', async ({}, info) => {
     await expect(header.locator('.kb-count')).toHaveText('3개 표시 · 전체 3 / 2');
     await expect(header.locator('.kb-count .warn')).toHaveText('전체 3 / 2');
     await expect(header).toHaveAttribute('title', /표시 3건 · 전체 3건.*초과/);
-    await expect(column(p, 'doing').locator('[data-inline-open]')).toHaveText('+ 이슈 만들기');
+    await expect(column(p, 'doing').locator('[data-inline-open]')).toHaveText('+ 이슈 추가');
     for (const mode of ['assignee', 'product', 'priority', 'none']) {
       await board(p).getByLabel('스윔레인').selectOption(mode);
       await expect(board(p).locator('[data-kb-mode]')).toHaveAttribute('data-kb-mode', mode);
@@ -246,7 +246,7 @@ test('WP38 drag keyboard undo restart', async ({}, info) => {
     await board(p).getByRole('button', { name: '수동 순서' }).click();
     await expect(cards(p).first()).toHaveAttribute('data-kb-card', 'T-0509');
     const hold = column(p, 'hold');
-    await hold.getByRole('button', { name: '+ 이슈 만들기', exact: true }).click();
+    await hold.getByRole('button', { name: '+ 이슈 추가', exact: true }).click();
     const title = hold.locator('[data-inline-input=title]');
     await title.fill('합성 대기 항목');
     await title.press('Enter');

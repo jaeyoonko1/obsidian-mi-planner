@@ -26,6 +26,7 @@ export function setNoteIssue(text: string, id: string): string {
     const value = /^(?:([ \t]*)(?:"[^"]*"|'[^']*'|\[\[T-\d{4,}\]\]|T-\d{4,}))?([ \t]*(?:#.*)?)$/.exec(line.src.slice(prefix.length));
     if (!value) throw invalid();
     if (id) line.src = prefix + (value[1] || ' ') + '"' + id + '"' + value[2];
+    else if (value[2].includes('#')) line.src = value[2].trimStart();
     else lines.splice(at,1);
   }
   return lines.map(line => line.src + line.eol).join('') + body;

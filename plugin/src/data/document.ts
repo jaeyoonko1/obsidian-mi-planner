@@ -17,9 +17,9 @@ export function propertyLocation(text:string, field?:'mi_id', markedLine?:number
 export type Yaml = { parse(text: string): unknown; stringify(fields: RecordFields): string };
 
 export function splitDocument(text: string, yaml: Yaml): { prefix: string; body: string; fields: RecordFields } {
-  const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/m.exec(text);
+  const header = /^\uFEFF?---[ \t]*(?:\r\n?|\n)([\s\S]*?)^(?:---|\.\.\.)[ \t]*(?:\r\n?|\n|$)/m.exec(text);
   if (!header || header.index !== 0) return { prefix: '', body: text, fields: {} };
-  const value: unknown = yaml.parse(header[1]);
+  const value: unknown = yaml.parse(header[1].replace(/\r(?!\n)/g,'\n'));
   if (value != null && (typeof value !== 'object' || Array.isArray(value))) {
     throw new Error('파일 속성을 확인하세요.');
   }
@@ -110,8 +110,12 @@ function patchProperties(header: string, before: RecordFields, fields: RecordFie
 export function replaceFrontmatter(text: string, next: RecordFields, yaml: Yaml): string {
   const { prefix, body, fields: before } = splitDocument(text, yaml);
   const fields = Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined));
-  const newline = (prefix || text).includes('\r\n') ? '\r\n' : '\n';
-  if (!prefix && /^\uFEFF?---[ \t]*(?:\r?\n|$)/.test(text)) throw unsafeHeader();
+  const newline = (prefix || text).match(/\r\n?|\n/)?.[0] ?? '\n';
+  if (prefix && newline === '\r') {
+    const header = replaceFrontmatter(prefix.replace(/\r/g,'\n'),fields,yaml);
+    return header.replace(/\n/g,'\r') + body;
+  }
+  if (!prefix && /^\uFEFF?---[ \t]*(?:\r\n?|\n|$)/.test(text)) throw unsafeHeader();
   if (prefix && isDeepStrictEqual(before, fields)) return text;
   const lines = /^([^\n]*\n)([\s\S]*?)(^(?:---|\.\.\.)[ \t]*(?:\r?\n|$))/m.exec(prefix);
   const patched = lines && (lines[2].trimStart().startsWith('{') ? patchFlow(lines[2], before, fields, yaml) :

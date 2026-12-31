@@ -386,3 +386,21 @@ test('four rapid marker keys do not save intermediate status or urgency on a ret
   assert.deepEqual([issue.status,issue.mark,issue.planned],['todo','','']);
   assert.equal(files.get(path),'- 빠른 입력');
 });
+
+test('a surviving duplicate at the same offset is not the deleted branch', async t=>{
+  const source = '- A\n  - XX\n- B\n  - XX\n';
+  const {files,ctx}=await fixture(t,source);
+  files.set(path,'- B\n  - XX\n');
+  await assert.rejects(changeJournalRows(ctx,path,readDocument(source),1,1,'delete'),/바뀌/);
+  assert.equal(files.get(path),'- B\n  - XX\n');
+});
+for (const side of ['source','target']) test('journal move rejects a note at the '+side,async t=>{
+  const note = '---\nmi_type: "note"\nmi_id: "N-0001"\n---\n- A\n';
+  const source = side==='source' ? note : newJournal(today)+'- A\n';
+  const {files,ctx}=await fixture(t,source);
+  const next = journalPath('2026-12-24');
+  if (side==='target') files.set(next,note);
+  await assert.rejects(changeJournalRows(ctx,path,readDocument(source),0,0,'move'),/바뀌/);
+  assert.equal(files.get(path),source);
+  assert.equal(files.get(next),side==='target' ? note : undefined);
+});

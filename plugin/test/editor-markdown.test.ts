@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { joinBlocks, listTree, segment } from '../src/core/markdown/blocks';
+import { joinBlocks, segment } from '../src/core/markdown/blocks';
 import { findBody, replaceBody } from '../src/core/markdown/bodyFind';
 import { joinColumns, rowsOf, splitColumns } from '../src/core/markdown/columns';
 import { parseExcelTable, readExcelBlock } from '../src/core/markdown/excelBlock';
@@ -60,9 +60,6 @@ test('parses numbered lists, headings and four journal marks with links', () => 
   assert.equal(parseLine('## 시험').kind, 'h2');
   assert.equal(parseLine('17) 순번').number, 17);
   assert.equal(parseLine('문장 [[T-0018]]').link, '');
-  const [item] = listTree('- [*] 먼저\n  2. 나중');
-  assert.equal(item.mark, '*');
-  assert.equal(item.kids[0].type, 'ol');
 });
 
 test('counts physical body lines through blanks, fenced blocks and frontmatter', () => {

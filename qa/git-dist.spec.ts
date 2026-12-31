@@ -30,7 +30,7 @@ test('Git 설치 시 새 테마와 구버전 테마를 복사하고 선택을 �
         }, { message: name + '/' + file, timeout: 15_000 }).toBe(true);
       }
     }
-    const archive = join(config, '../MI/보관');
+    const archive = join(config, '../MI/.mi/archive');
     const backup = (await readdir(archive, { recursive: true })).find(path => path.endsWith('theme.css'));
     expect(await readFile(join(archive, backup!), 'utf8')).toBe('/* old */');
 

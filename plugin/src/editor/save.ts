@@ -62,7 +62,9 @@ export class EditorSave {
   // Slow writes and unconfirmed edits need durable recovery until read-back or cancellation.
   protectDraft(durable = true) {
     const state = this.state, text = this.draft;
-    const draft = text !== this.before || state === 'conflict' ? { before: this.before, text: text! } : undefined;
+    // Returning to the old bytes still needs a write if an earlier edit is in flight.
+    const draft = text !== this.before || state === 'conflict' || state === 'saving' && text !== null && !!this.running
+      ? { before: this.before, text: text! } : undefined;
     this.options.recover(draft, draft && durable && state !== 'conflict' ? 'failed' : state);
   }
 
@@ -144,7 +146,8 @@ export class EditorSave {
       } else if (!this.dirty || this.text === actual) this.adopt(actual);
       else this.conflict(actual);
     } catch {
-      if (this.dirty && !this.running) this.setState('failed');
+      if (!this.closed && check === this.checkVersion && this.dirty && !this.running && this.state !== 'conflict')
+        this.setState('failed');
     }
   }
 
@@ -154,13 +157,13 @@ export class EditorSave {
     this.setState('saving');
     const write = Promise.resolve().then(commit);
     // Hold ordinary flushes until the link is merged into any newer typing.
-    this.running = write.then(() => {
+    this.running = this.trackDrain(write.then(() => {
       this.before = after;
       this.text = merge();
       this.checkpoints.length = 0;
       this.version++;
     }, () => { /* The caller receives the rejection while newer edits still drain. */ })
-      .then(() => this.drain()).finally(() => { this.running = undefined; });
+      .then(() => this.drain()));
     await this.running;
     await write;
   }
@@ -180,12 +183,17 @@ export class EditorSave {
     this.checkVersion++;
     // Start on a microtask so synchronous change notifications see the in-flight promise.
     if (periodic) this.periodicThrough = this.version;
-    this.running = Promise.resolve().then(() => this.drain()).finally(() => {
+    this.running = this.trackDrain(Promise.resolve().then(() => this.drain()));
+    return this.running;
+  }
+
+  private trackDrain(result: Promise<boolean>): Promise<boolean> {
+    // A status listener can queue input between the final read and this cleanup.
+    return result.finally(() => {
       this.running = undefined;
       this.periodicThrough = undefined;
       if (this.state==='pending') this.schedule();
-    });
-    return this.running;
+    }).then(ok => ok && this.dirty && this.state === 'saving' ? this.flush() : ok);
   }
 
   private async drain(): Promise<boolean> {
@@ -272,14 +280,16 @@ export async function closedSave(scope: object, path: string): Promise<void> {
 interface RecoveryEntry { draft?: Draft; claimed: boolean }
 const recovered = new WeakMap<object, Map<string, RecoveryEntry[]>>();
 
-export function recoverEditorDraft(scope: object, path: string) {
+export function recoverEditorDraft(scope: object, path: string, noteId?: string): {
+  draft?: Draft; update(draft?:Draft,state?:SaveStatus):void; retire():void; move?(path:string):void;
+} {
   const {drafts:registry,columnInput} = scope as Partial<EditorData>;
   if (columnInput) return {draft:undefined,update:(draft?:Draft,state:SaveStatus='saved')=>columnInput(draft,state),retire() {}};
-  if (registry) return registry.open(path);
+  if (registry) return registry.open(path,noteId);
   const paths = recovered.get(scope) ?? new Map<string,RecoveryEntry[]>();
   recovered.set(scope, paths);
-  const queue = paths.get(path) ?? [];
-  paths.set(path,queue);
+  const queue = paths.get(noteId ?? path) ?? [];
+  paths.set(noteId ?? path,queue);
   const prior = queue.pop();
   if (prior) prior.claimed = true;
   const entry = {draft:prior?.draft,claimed:false};

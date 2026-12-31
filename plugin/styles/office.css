@@ -342,18 +342,6 @@
 	cursor: default;
 }
 
-/* ------------------------------------------------------------- printing */
-
-/* The frame a deck is printed from: in the document, but taking up no room. */
-.pptx-print-frame {
-	position: fixed;
-	right: 0;
-	bottom: 0;
-	width: 0;
-	height: 0;
-	border: 0;
-}
-
 /* ------------------------------------------------------------- messages */
 
 .pptx-message {
@@ -372,21 +360,6 @@
 .pptx-error-title {
 	font-weight: var(--mi-w-bold);
 	color: var(--mi-text);
-}
-
-.pptx-error-detail {
-	font-size: var(--mi-t-sm);
-	max-width: 42em;
-}
-
-/* --------------------------------------------------------------- embeds */
-
-.pptx-embed {
-	display: block;
-	margin: var(--mi-px-12) 0;
-	resize: vertical;
-	overflow: hidden;
-	min-height: calc(var(--mi-px-1) * 120);
 }
 
 /* --------------------------------------------------------------- ribbon */
@@ -605,11 +578,6 @@
 	border-top: var(--mi-px-1) solid var(--mi-line);
 	background: var(--mi-bg);
 	flex: 0 0 auto;
-}
-
-.pptx-suggest-note {
-	font-size: var(--mi-t-xs);
-	color: var(--mi-dim);
 }
 
 /* Find and replace results. */

@@ -92,7 +92,7 @@ test('WP38 saved filters reload', async ({}, info) => {
     const view = await openIssues(page);
     await advanced(view, mixed);
     await view.getByRole('button', { name: '필터 저장', exact: true }).click();
-    const manager = page.getByRole('dialog', { name: '저장 필터' });
+    const manager = page.getByRole('dialog', { name: '필터 저장' });
     await manager.getByRole('textbox', { name: '필터 이름' }).fill(name);
     await manager.getByRole('button', { name: '저장', exact: true }).click();
     await expect(manager).toBeHidden();
@@ -106,7 +106,7 @@ test('WP38 saved filters reload', async ({}, info) => {
     await manager.getByRole('button', { name: '삭제 취소' }).click();
     expect(await read(vault, filterPath)).toBe(saved);
 
-    await manager.getByRole('button', { name: '이름 변경' }).click();
+    await manager.getByRole('button', { name: '이름 바꾸기' }).click();
     const draft = manager.getByRole('textbox', { name: '필터 이름' });
     await draft.fill('수정 초안');
     const external = JSON.parse(saved);
@@ -130,7 +130,7 @@ test('WP38 saved filters reload', async ({}, info) => {
     await restartBoards(page, vault, info, async restarted => {
       const reopened = await openIssues(restarted);
       await reopened.getByRole('button', { name: '필터 불러오기' }).click();
-      const picker = restarted.getByRole('dialog', { name: '저장 필터' });
+      const picker = restarted.getByRole('dialog', { name: '필터 저장' });
       await picker.getByLabel('저장한 필터').selectOption({ label: '수정 초안' });
       await picker.getByRole('button', { name: '불러오기', exact: true }).click();
       await expect.poll(() => ids(reopened)).toEqual(['T-0509', 'T-0510']);
@@ -246,7 +246,7 @@ test('WP38 virtual selection and outside add', async ({}, info) => {
     await expect(view.locator('[data-issue-selected]')).toBeHidden();
     const title = '검색 결과 밖 합성 이슈';
     const footer = view.locator('.mi-issues-add');
-    const open = footer.getByRole('button', { name: '+ 이슈 만들기', exact: true });
+    const open = footer.getByRole('button', { name: '+ 이슈 추가', exact: true });
     const add = footer.getByRole('textbox', { name: '이슈 제목' });
     await expect(footer.locator('input:visible, select:visible')).toHaveCount(0);
     await view.locator('.mi-issues-scroll').press('n');

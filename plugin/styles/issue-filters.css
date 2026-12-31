@@ -204,3 +204,9 @@
 .mi-root .mi-issues input[type=checkbox] {
   margin: 0;
 }
+
+.mi-root :is(.mi-issue-filters,.mi-issues,.mi-structure,.mi-kanban) input[type=checkbox] {
+  border-radius: var(--mi-px-3);
+}
+.mi-root .mi-filter-facets button[aria-expanded]::after { content: ' ▾'; }
+.mi-root .mi-filter-facets button[aria-expanded=true]::after { content: ' ▴'; }

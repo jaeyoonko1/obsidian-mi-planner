@@ -99,6 +99,7 @@ test('tokens use valid Seoul calendar keys and preserve literal title words', ()
   assert.deepEqual(parseTaskTokens('샘플 기록 @사용자 ~12/31 ! 제품:합성P 에픽:T-0501', today), {
     title: '샘플 기록', requester: '사용자', due: '2026-12-31', urgent: true, product: '합성P', epic: 'T-0501',
   });
+  assert.deepEqual(parseTaskTokens('확인 @가 @나 제품:A 제품:B', today), { title: '확인 @가 제품:A', requester: '나', product: 'B' });
   assert.equal(parseTaskTokens('합성 ~오늘', today).due, today);
   assert.equal(parseTaskTokens('합성 ~내일', today).due, tomorrow);
   assert.equal(parseTaskTokens('합성 ~모레', '2026-12-31').due, '2027-01-02');
@@ -393,4 +394,50 @@ test('list commands tag transactions without tagging edits from other surfaces',
   await ctx.patchIssue(item.id,{title:'별도'});
   await list.trashIssue(item.id);
   assert.deepEqual(labels,['할 일 추가','할 일 완료','할 일 날짜 변경','할 일 순서 변경','할 일 제목 변경',undefined,'할 일 삭제']);
+});
+
+test('K1 and K7 reject a different issue at the indexed path', async () => {
+  const { ctx, files } = fixture();
+  const issue = await ctx.createIssue({ title:'합성' });
+  const replacement = files.get(issue.path)!.replace(issue.id,'T-0002');
+  files.set(issue.path,replacement);
+  await assert.rejects(ctx.trashIssue(issue.id), { name:'Conflict' });
+  await assert.rejects(ctx.patchIssue(issue.id,{status:'done'}), { name:'Conflict' });
+  assert.equal(files.get(issue.path),replacement);
+});
+
+test('K6 keeps an outside title when editing a linked journal task', async () => {
+  const { ctx, files } = fixture();
+  const issue = await ctx.createIssue({ title:'합성', planned:today });
+  const before = files.get(firstPath)!;
+  const outside = files.get(issue.path)!.replace('합성','외부');
+  files.set(issue.path,outside);
+  await assert.rejects(commitJournal(ctx,firstPath,before,before.replace('합성','일지')), {name:'Conflict'});
+  assert.equal(files.get(issue.path),outside);
+  assert.equal(files.get(firstPath),before);
+});
+
+test('K4 replan refuses a note replacing the linked journal', async () => {
+  const {ctx,files} = fixture();
+  const issue = await ctx.createIssue({ title:'합성', planned:today });
+  const note = frontmatter({mi_type:'note',mi_id:'N-0001'}) + '- [ ] 합성 [['+issue.id+']]\n';
+  files.set(firstPath,note);
+  await assert.rejects(ctx.patchIssue(issue.id,{planned:tomorrow}),{name:'Conflict'});
+  assert.equal(files.get(firstPath),note);
+  assert.equal(files.has(nextPath),false);
+});
+
+test('UX3 skip a misplaced journal once without blocking other task changes',async()=>{
+  const {ctx,files,set}=fixture();
+  const path='MI/일지/다른 폴더/'+today+'.md';
+  const original=newJournal(today)+'다른 글';
+  set(path,original);
+  const notices:string[]=[];
+  ctx.notify=message=>notices.push(message);
+  const issue=await ctx.createIssue({title:'합성'});
+  await ctx.patchIssue(issue.id,{status:'done'});
+  assert.equal(ctx.data.issues.get(issue.id)?.status,'done');
+  await ctx.patchIssue(issue.id,{status:'todo'});
+  assert.equal(files.get(path),original);
+  assert.equal(notices.filter(message=>message.includes(path)).length,1);
 });

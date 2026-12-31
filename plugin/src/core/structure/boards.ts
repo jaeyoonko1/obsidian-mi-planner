@@ -67,13 +67,13 @@ export function parseBoard(text: string | null, id: string): Board {
   for (const [key, raw] of Object.entries(value.placements)) {
     if (!key.trim() || !record(raw) || typeof raw.parent !== "string" ||
         typeof raw.order !== "number" || !Number.isFinite(raw.order)) throw invalid();
-    entries.push([key, { parent: raw.parent, order: raw.order }]);
+    entries.push([key, { ...raw, parent: raw.parent, order: raw.order }]);
   }
   const placements = Object.fromEntries(entries);
   if (id === "default") {
     if (value.issueIds !== undefined || value.scope !== undefined) throw invalid();
     checkCycles(placements, undefined);
-    return { name: value.name, placements };
+    return { ...value, name: value.name, placements };
   }
   const { scope, issueIds } = value;
   if (!value.name.trim() || scope !== "personal" && scope !== "department" || !Array.isArray(issueIds) ||
@@ -82,7 +82,7 @@ export function parseBoard(text: string | null, id: string): Board {
     throw new Error("보드에 중복된 이슈 ID가 있어요. 멤버 목록을 확인하세요.");
   }
   checkCycles(placements, new Set(issueIds));
-  return { name: value.name, scope, issueIds, placements };
+  return { ...value, name: value.name, scope, issueIds, placements };
 }
 
 export function excludeFromBoard(board: Board, ids: string[]): Board {

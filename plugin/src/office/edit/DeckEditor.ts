@@ -42,10 +42,14 @@ export class DeckEditor {
 	): boolean {
 		const unique = [...new Set(parts)];
 		const before: PartsPatch = Object.create(null);
+		const comparable: PartsPatch = Object.create(null);
+		const dirty = new Set(this.pkg.dirtyPartPaths);
 		for (const path of unique) {
 			// Compare like with like even when the command first opens a relationship part.
 			if (/\.(xml|rels)$/i.test(path)) this.pkg.xml(path);
-			before[path] = this.pkg.serializePart(path);
+			comparable[path] = this.pkg.serializePart(path);
+			// A parsed but unedited part may have different whitespace and XML declaration.
+			before[path] = dirty.has(path) ? comparable[path] : this.pkg.bytes(path);
 		}
 
 		let ok = false;
@@ -60,7 +64,7 @@ export class DeckEditor {
 
 		const after: PartsPatch = Object.create(null);
 		for (const path of unique) {
-			const old = before[path];
+			const old = comparable[path];
 			const current = this.pkg.serializePart(path);
 			if (old === current || (old && current && old.length === current.length &&
 				old.every((byte, index) => byte === current[index]))) {
@@ -95,7 +99,8 @@ export class DeckEditor {
 	/** Capture the current bytes of parts, for use with recordApplied. */
 	capture(parts: string[]): PartsPatch {
 		const patch: PartsPatch = {};
-		for (const path of [...new Set(parts)]) patch[path] = this.pkg.serializePart(path);
+		const dirty = new Set(this.pkg.dirtyPartPaths);
+		for (const path of new Set(parts)) patch[path] = dirty.has(path) ? this.pkg.serializePart(path) : this.pkg.bytes(path);
 		return patch;
 	}
 

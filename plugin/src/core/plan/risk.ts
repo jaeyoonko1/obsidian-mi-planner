@@ -12,21 +12,3 @@ export function stepRisk(step: SetupStep, today: string = todayInSeoul()): StepR
   if (days < 0) return 'bad';
   return days <= 3 ? 'warn' : 'none';
 }
-
-export function summarizeSetup(rows: Iterable<SetupStep>, today: string = todayInSeoul()) {
-  let total = 0;
-  let ready = 0;
-  let warn = 0;
-  let bad = 0;
-  const byStage: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
-  for (const row of rows) {
-    if (row.kind !== 'mi') continue;
-    total++;
-    if (row.stage !== null) byStage[row.stage - 1]++;
-    const risk = stepRisk(row, today);
-    if (risk === 'ok') ready++;
-    if (risk === 'warn') warn++;
-    if (risk === 'bad') bad++;
-  }
-  return { total, ready, ratio: total ? ready / total : 0, byStage, warn, bad };
-}

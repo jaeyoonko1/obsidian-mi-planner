@@ -180,7 +180,7 @@ test('21-03 노트 이름을 바꿔도 그 노트를 링크한 CP949 파일의 �
 test('21-04 CP949 노트를 휴지통에 넣고 되돌리면 원문이 돌아오거나 되돌리지 않는다', async ({}, info) => {
   await desktop(info, async (p, v) => {
     await node(p, '옛.md').focus(); await p.keyboard.press('Delete');
-    await p.locator('dialog[open]').getByRole('button', { name: '휴지통으로 이동' }).click(); await wait(1500);
+    await p.locator('dialog[open]').getByRole('button', { name: '휴지통으로 옮기기' }).click(); await wait(1500);
     await undoAll(p); await wait(1000);
     const back = await readFile(join(v, notes, '옛.md')).catch(() => null);
     expect(back === null || back.includes(ko)).toBe(true);
@@ -190,7 +190,7 @@ test('21-05 꺼진 뒤 바깥에서 줄인 글을 복구가 덮어쓰면 줄인 
   const before = head('N-0002', 1) + '첫 줄\n둘째 줄\n', after = before + '더 쓴 줄\n', now = head('N-0002', 1) + '첫 줄\n';
   await desktop(info, async (p, v) => {
     await wait(1500);
-    const archived = (await grepVault(v, '첫 줄')).filter(path => path.startsWith('MI/보관/'));
+    const archived = (await grepVault(v, '첫 줄')).filter(path => path.startsWith('MI/.mi/archive/'));
     expect(await read(v, 'A.md') === now || archived.length > 0).toBe(true);
   }, 'light', async v => {
     await seed(v); await put(v, notes + 'A.md', now);

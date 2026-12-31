@@ -7,7 +7,7 @@ import { listContext } from '../actions';
 import { bodyShortcut } from '../editor/keys';
 import { replay } from '../ui/undoToast';
 import { keyboard, restoreFocus, type Data, type Issue, type Plan, type Render, type Step, type Write } from "../contract";
-import { nextSequentialId } from "../core/ids";
+import { nextIssueId } from "../data/stateFiles";
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueToFrontmatter } from "../core/model";
 import {
   DEFINITIONS_PATH, bucket, childLevel, fieldList,
@@ -17,6 +17,7 @@ import { dropZone, planMove, type DropZone } from "../core/structure/move";
 import { ancestors, branchIds, buildTree, visibleRows, type Board, type Row } from "../core/structure/tree";
 import { boardPath, excludeFromBoard, issuesForBoard, newBoardId, parseBoard, validateBoardName, type BoardScope } from "../core/structure/boards";
 import { icon } from "../util/dom";
+import { issueTone } from "../ui/tones";
 import { editLevels, notifyError, offerUndo, showDialog } from "./structure/dialogs";
 import { groupMenu, rowMenu, type AddPosition } from "./structure/menu";
 import { copyIssues, jsonObject, readDefinitions, snapshotIssue, stepRefs, trashBranch } from "./structure/records";
@@ -35,6 +36,8 @@ interface ViewState extends Omit<BoardView, "selected" | "branchFolds"> {
 type BoardEdit = { label: string; apply: (current: Board) => Board; writes: Write[] };
 const drafts = new WeakMap<Data, Map<string, BoardEdit>>();
 const states = new WeakMap<HTMLElement, ViewState>();
+const dueColumn = 6;
+const dueWidth = 96;
 
 export const newChildEdit = new WeakMap<Data, Issue>();
 
@@ -85,6 +88,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   let windowStart = 0;
   let windowSize = 0;
   let measured = false;
+  let stale = false;
   const slots: HTMLElement[] = [];
   let detail: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
@@ -98,6 +102,8 @@ export const renderStructure: Render = (host, owner, ref) => {
   const bar = host.querySelector<HTMLElement>(".mi-board-bar")!;
   const toolbar = host.querySelector<HTMLElement>("[data-structure-toolbar]")!;
   const scroller = host.querySelector<HTMLElement>(".st")!;
+  // Both responsive factory grids use this track for the due column.
+  scroller.style.setProperty("--mi-px-72", "var(--mi-px-96)");
   const body = host.querySelector<HTMLElement>("[data-structure-rows]")!;
   const header = scroller.querySelector<HTMLElement>(".sth")!;
   const inlineArea = host.querySelector<HTMLElement>("[data-structure-inline]")!;
@@ -170,6 +176,9 @@ export const renderStructure: Render = (host, owner, ref) => {
     const summary = stats.get(issue.id);
     const linked = links.get(issue.step);
     const selected = view.selected.has(issue.id);
+    const due = dueLabel(issue, ctx.today);
+    const compactDue = view.widths[dueColumn] < dueWidth ||
+      (view.widths[dueColumn] === dueWidth && /D-\d{3,}</.test(due));
     return '<div class="str lv' + (level ? levels.indexOf(level) : 3) + (selected ? " sel" : "") +
       (view.cursor === issue.id ? " cur" : "") + (issue.status === "done" ? " done" : "") +
       '"' + fill.mark(issue.id) + ' data-issue="' + esc(issue.id) + '" draggable="true" style="--mi-lvl:' + depth + '">' +
@@ -181,15 +190,16 @@ export const renderStructure: Render = (host, owner, ref) => {
       mark(issue) + (parentLevel && level && parentLevel.rank >= level.rank ?
         '<span class="inv" title="상위보다 수준이 높거나 같아요" aria-label="역순 수준">⤴</span>' : "") +
       '<span class="mi-inline-fields mi-structure-inline-fields">' + editCell(issue, "assignee") + editCell(issue, "priority") + '</span></div>' +
-      '<div class="meta clv">' + esc(level?.name ?? issue.level) + '</div><div class="mi-structure-status"><button type="button" class="stc" data-action="status" aria-label="' +
-      esc(issue.id) + (issue.status === "done" ? ' 완료 해제' : ' 완료') + '" aria-pressed="' + (issue.status === "done") + '">' + statusRing(issue.status) +
-      ISSUE_STATUS_LABELS[issue.status] + (summary ? '<span class="meta tnum">' + summary.done + '/' + summary.total + '</span>' : "") +
-      '</button>' + editCell(issue, "status").replace(/>[^<]*<\/button>$/, '>▾</button>') +
+      '<div class="meta clv">' + esc(level?.name ?? issue.level) + '</div><div class="mi-structure-status"><button type="button" class="stc" style="width:auto;flex:none" data-action="status" aria-label="' +
+      esc(issue.id) + (issue.status === "done" ? ' 완료 해제' : ' 완료') + '" aria-pressed="' + (issue.status === "done") + '">' + statusRing(issue.status, issueTone(data, issue)) +
+      '</button>' + editCell(issue, "status", ISSUE_STATUS_LABELS[issue.status] + " ▾") +
+      (summary ? '<span class="meta tnum">' + summary.done + '/' + summary.total + '</span>' : "") +
       '</div><div class="path cpath">' + esc(actualPath.map(item => item.title).join(" › ") || "최상위") + '</div>' +
       '<div>' + (issue.step ? '<button type="button" class="pslink" data-action="step" title="' + esc(issue.step) + '">' +
         icon("box") + esc(linked ? linked.plan.plan + " · " + linked.step.code : issue.step) + '</button>' : '<span class="meta">—</span>') +
       '</div><div>' + esc(issue.requester || "—") + '</div><div class="mi-structure-due">' +
-      editCell(issue, "due").replace(/>[^<]*<\/button>$/, () => '>' + dueLabel(issue, ctx.today) + '</button>') + '</div>' +
+      editCell(issue, "due").replace(/>[^<]*<\/button>$/, () => '>' +
+        (compactDue ? due.replace(/>\d\d\/\d\d · D-/, ">D-") : due) + '</button>') + '</div>' +
       (view.columns.includes(7) ? '<div class="mi-board-rank"><button type="button" data-action="priority" aria-label="' +
         esc(issue.id) + ' 중요도 ' + ISSUE_PRIORITY_LABELS[issue.priority] + '" data-priority="' + issue.priority + '">' +
         ISSUE_PRIORITY_LABELS[issue.priority] + '</button></div>' : "") +
@@ -248,11 +258,11 @@ export const renderStructure: Render = (host, owner, ref) => {
     groupController?.abort();
     body.innerHTML = entries.length ? spacer(first) + rowsHtml(first, last) + spacer(entries.length - last)
       : loadError || ((!all || view.mode === "free") && !boardReady)
-        ? '<div class="empty">' + esc(loadError || "보드를 불러오는 중이에요.") + '</div>'
+        ? '<div class="empty">' + esc(loadError || "구조를 불러오는 중이에요.") + '</div>'
         : view.query || view.incomplete ? emptyAction('검색 조건에 맞는 이슈가 없어요.', '조건 해제', 'data-action="clear-filter"')
         : view.focus ? emptyAction('하위 이슈가 없어요.', '필터 해제', 'data-action="focus"')
         : !all && data.issues.size ? emptyAction('이 구조에 연결할 이슈를 고르세요.', '이슈 불러오기', 'data-action="import"')
-        : emptyAction('첫 이슈를 추가해 구조를 만드세요.', '첫 이슈 추가', 'data-action="add"');
+        : emptyAction('첫 이슈를 추가해 구조를 만드세요.', '이슈 추가', 'data-action="add"');
     bindIcons(body);
     if (view.mode === "class") {
       groupController = new AbortController();
@@ -284,8 +294,9 @@ export const renderStructure: Render = (host, owner, ref) => {
       bar.innerHTML = boardBarHtml(all, scope, view);
       bindFilterEscape(bar.querySelector<HTMLInputElement>("[data-board-search]")!, scroller);
     }
+    if (view.widths[dueColumn] === widths[dueColumn]) view.widths[dueColumn] = dueWidth;
     const matchesLayout = (defaults: number[]) => view.columns.length === defaults.length &&
-      view.columns.every((key, i) => key === defaults[i] && view.widths[key] === widths[key]);
+      view.columns.every((key, i) => key === defaults[i] && view.widths[key] === (key === dueColumn ? dueWidth : widths[key]));
     const custom = !matchesLayout(allIssueColumns);
     scroller.classList.toggle("mi-board-grid", custom);
     scroller.classList.toggle("mi-board-auto", matchesLayout(boardColumns));
@@ -308,10 +319,10 @@ export const renderStructure: Render = (host, owner, ref) => {
   function requestColumns(): void {
     const order = [...view.columns, ...columns.map((_, i) => i).filter(i => !view.columns.includes(i))];
     const dialog = showDialog(host, "열 · 정렬",
-      '<label>정렬 <select name="sort">' + [["", "직접 배치"], ["title", "제목"], ["due", "납기"], ["priority", "중요도"]]
+      '<div class="mi-board-sort"><label>정렬 <select name="sort">' + [["", "직접 배치"], ["title", "제목"], ["due", "납기"], ["priority", "중요도"]]
         .map(([key, name]) => '<option value="' + key + '"' + (view.sort === key ? " selected" : "") + '>' + name + '</option>').join("") +
-      '</select></label><label><input type="checkbox" name="descending"' + (view.descending ? " checked" : "") + '>역순</label>' +
-      '<div class="mi-board-choices">' + order.map(i =>
+      '</select></label><label><input type="checkbox" name="descending"' + (view.descending ? " checked" : "") + '>역순</label></div>' +
+      '<div class="mi-board-choices"><div class="mi-width-heading"><span>너비(px)</span></div>' + order.map(i =>
         '<div data-column="' + i + '"><label><input type="checkbox"' + (i ? "" : " disabled") +
         (view.columns.includes(i) ? " checked" : "") + '>' + columns[i] + '</label>' +
         '<input type="number" aria-label="' + columns[i] + ' 너비" min="48" max="800" required value="' + view.widths[i] + '">' +
@@ -335,13 +346,14 @@ export const renderStructure: Render = (host, owner, ref) => {
       const row = button?.closest("[data-column]");
       if (!row) return;
       if (button!.hasAttribute("data-up")) {
-        if (row.previousElementSibling?.previousElementSibling) row.previousElementSibling.before(row);
+        if (row.previousElementSibling?.matches('[data-column]:not([data-column="0"])')) row.previousElementSibling.before(row);
       } else row.nextElementSibling?.after(row);
     });
   }
 
   function redraw(): void {
     if (!active()) return;
+    stale = false;
     tree = buildTree(all ? data.issues.values() : issuesForBoard(data.issues.values(), board), !all || view.mode === "free" ? board : undefined);
     const query = view.query.trim().toLocaleLowerCase();
     const matches = (issue: Issue) => (!view.incomplete || issue.status !== "done") &&
@@ -376,7 +388,7 @@ export const renderStructure: Render = (host, owner, ref) => {
         else view.folded[view.mode] = [...saved];
         if (!query) folds = saved;
         if (!matches(issue)) boardMessage = "검색 또는 미완료 필터에 가려진 이슈예요. 필터를 해제하세요.";
-      } else boardMessage = "이 보드에서 이슈를 찾을 수 없어요. 전체 이슈를 확인하세요.";
+      } else boardMessage = "이 구조에서 이슈를 찾을 수 없어요. 전체 이슈를 확인하세요.";
     }
     // Count work items, excluding their intermediate grouping levels, even when folded.
     stats.clear();
@@ -428,10 +440,10 @@ export const renderStructure: Render = (host, owner, ref) => {
       tool("expand", "모두 펼치기", "expand") + tool("collapse", "모두 접기", "collapse") +
       tool("focus", view.focus ? "필터 해제" : "하위 이슈만", "sub", view.focus ? "on" : "") +
       '<span class="vsep"></span>' + tool("copy", "복사", "copy") +
-      tool("move", "이동…", "move") + (all ? "" : '<button type="button" class="btn" data-board-exclude data-action="exclude">이 보드에서 제외</button>') +
-      tool("delete", all ? "삭제" : "원본 휴지통으로", "trash", "danger") +
+      tool("move", "이동…", "move") + (all ? "" : '<button type="button" class="btn" data-board-exclude data-action="exclude">이 구조에서 제외</button>') +
+      tool("delete", all ? "휴지통으로 옮기기" : "원본 휴지통으로 옮기기", "trash", "danger") +
       tool("undo", "되돌리기", "undo") + '<button class="btn" type="button" data-action="redo">다시 실행</button><span class="sp"></span><span class="meta" data-selected-count></span></div>' +
-      (view.mode === "free" ? '<div class="banner">' + icon("tree") + '<span><b>' + esc(board?.name ?? "내 보드") +
+      (view.mode === "free" ? '<div class="banner">' + icon("tree") + '<span><b>' + esc(board?.name ?? "내 구조") +
         '</b> · 배치만 바뀌고 원본은 그대로예요.</span></div>' : "") +
       (missing.length ? '<div class="banner" role="alert">원본을 찾지 못했어요. 휴지통을 확인하세요. ' + esc(missing.slice(0, 5).join(", ")) + ' · ' + missing.length + '건</div>' : "") +
       (boardMessage ? '<div class="banner" role="status">' + esc(boardMessage) + '</div>' : "") +
@@ -576,7 +588,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (!ids.length) return;
     const local = !all || view.mode === "free";
     if (local) {
-      await changeBoard({ label: "보드 배치 변경", writes: [], apply: current => moveBoard(current, data.issues, ids, target, zone) });
+      await changeBoard({ label: "구조 배치 변경", writes: [], apply: current => moveBoard(current, data.issues, ids, target, zone) });
       if (!active()) return;
       if (view.sort) { view.sort = ""; persist(); }
       if (zone === "inside" && folds.has(target)) setFolded(new Set([...folds].filter(id => id !== target)));
@@ -624,7 +636,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (!active() || ticket !== loading) return;
     if (!all && text === null) {
       session.lastBoardId = "default";
-      ctx.notify("마지막 보드 파일이 없어요. 전체 이슈로 돌아갑니다.");
+      ctx.notify("마지막 구조 파일이 없어요. 전체 이슈로 돌아갑니다.");
       ctx.open("structure", "board:default");
       return;
     }
@@ -639,7 +651,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   }
 
   async function changeBoard(edit: BoardEdit, retry = false, retainConflict = true): Promise<void> {
-    if (!boardReady || !active()) throw new Error("보드를 다시 연 다음 시도하세요.");
+    if (!boardReady || !active()) throw new Error("구조를 다시 연 다음 시도하세요.");
     if (!retry && pending.has(boardId)) throw new Error("저장하지 못한 초안을 먼저 확인하세요.");
     const next = edit.apply(board);
     const text = JSON.stringify(next, null, 2);
@@ -687,7 +699,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   }
 
   function requestName(scope: BoardScope, rename = false): void {
-    const title = rename ? "구조 이름 변경" : (scope === "department" ? "부서" : "개인") + " 구조 만들기";
+    const title = rename ? "구조 이름 바꾸기" : (scope === "department" ? "부서" : "개인") + " 구조 만들기";
     let created = false;
     const dialog = showDialog(host, title, '<label class="mi-dialog-label">이름<input name="boardName" value="' +
       esc(rename ? board.name : "") + '" autocomplete="off"></label>' +
@@ -697,7 +709,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       const name = validateBoardName(String(new FormData(form).get("boardName") ?? ""), scope, others.map(entry => entry.value));
       if (!active()) return;
       if (rename) {
-        await changeBoard({ label: "보드 이름 변경", writes: [], apply: current => ({ ...current, name }) });
+        await changeBoard({ label: "구조 이름 바꾸기", writes: [], apply: current => ({ ...current, name }) });
       } else {
         const id = newBoardId();
         const value: Board = { name, scope, issueIds: [], placements: {} };
@@ -766,7 +778,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     const path = "MI/.mi/ids.json";
     const expected = await data.read(path);
     const ids = jsonObject<{ T?: number }>(expected, {});
-    const { id, sequence } = nextSequentialId("T", ids.T ?? 0, data.issues.keys());
+    const { id, sequence } = await nextIssueId(data, ids.T ?? 0);
     const issue: Issue = { title: "새 이슈", level: "issue", status: "todo", mark: "", priority: "normal", planned: "",
       due: "", requester: "", step: "", fields: {}, ...values, parent: all ? values.parent ?? "" : "",
       order: all && values.order !== undefined ? values.order : data.issues.size, id, path: "MI/이슈/" + id + ".md" };
@@ -878,7 +890,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   function exclude(ids = visibleSelection()): void {
     if (!ids.length) return ctx.notify("먼저 보이는 행을 고르세요.");
     void run(async () => {
-      await changeBoard({ label: "보드에서 제외", writes: [], apply: current => excludeFromBoard(current, ids) });
+      await changeBoard({ label: "구조에서 제외", writes: [], apply: current => excludeFromBoard(current, ids) });
       view.cursor = "";
       view.selected.clear();
       persist();
@@ -889,7 +901,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     if (!ids.length) return ctx.notify("먼저 보이는 행을 고르세요.");
     const affected = branchIds(buildTree(data.issues.values()), ids);
     const count = affected.length;
-    const dialog = showDialog(host, "이슈 휴지통", '<p>' + esc(affected.join(", ")) + ' 원본이 모든 보드와 오늘 목록에서 사라져요. 하위 이슈를 포함해 ' + count + '개를 휴지통으로 옮겨요. 일지 글은 남아요.</p>', async () => {
+    const dialog = showDialog(host, "휴지통으로 옮기기", '<p>' + esc(affected.join(", ")) + ' 원본이 모든 구조와 오늘 목록에서 사라져요. 하위 이슈를 포함해 ' + count + '개를 휴지통으로 옮겨요. 일지 글은 남아요.</p>', async () => {
       const removed = await trashBranch(data, ids, affected);
       clearTimeout(detail);
       view.selected.clear();
@@ -902,7 +914,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       ctx.select({});
       redraw();
       ctx.refresh();
-    }, "휴지통");
+    }, "휴지통으로 옮기기");
   }
 
   function requestMove(ids = visibleSelection()): void {
@@ -1204,9 +1216,10 @@ export const renderStructure: Render = (host, owner, ref) => {
   }, options);
   scroller.addEventListener("scroll", () => { view.scroll = scroller.scrollTop; view.left = scroller.scrollLeft; persist(); drawRows(); }, options);
   const resize = new ResizeObserver(([entry]) => {
-    if (!entry.contentRect.height) return;
-    measured = true;
-    drawRows();
+    measured = entry.contentRect.height > 0;
+    if (!measured) return;
+    if (stale && !busy && !inline.busy()) redraw();
+    else drawRows();
   });
   resize.observe(scroller);
   let redrawQueued = false;
@@ -1216,7 +1229,16 @@ export const renderStructure: Render = (host, owner, ref) => {
     redrawQueued = true;
     queueMicrotask(() => {
       redrawQueued = false;
-      if (active() && !busy && !inline.busy()) redraw();
+      if (!active()) return;
+      stale = true;
+      if (!measured || busy || inline.busy()) return;
+      // A save can precede the resize notification in the frame that hides the tab.
+      if (scroller.checkVisibility()) redraw();
+      else {
+        measured = false;
+        resize.unobserve(scroller);
+        resize.observe(scroller);
+      }
     });
   });
 

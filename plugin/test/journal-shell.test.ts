@@ -92,8 +92,35 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
   await page.locator('.jr-fmt').evaluateAll(nodes => nodes.forEach(n => n.removeAttribute('hidden')));
   assert.equal(await x(), initial);
   assert.ok(await page.locator('.jr-day:not(.selected)').evaluateAll(cols => cols.length === 6 && cols.every(c => c.clientWidth >= 110)));
+  await t.test('24 five equal weekdays fit beside the open pane whatever is written',async()=>{
+    const ends = await page.locator('.jr-days:not(.mi-ghost)').evaluate(el=>{
+      const cols=[...el.querySelectorAll<HTMLElement>('.jr-day')];
+      cols.forEach((col,i)=>col.classList.toggle('empty-day',i%2>0));
+      const box=el.getBoundingClientRect(), rects=cols.map(col=>col.getBoundingClientRect());
+      return {right:box.right, friday:rects[4].right, widths:rects.map(r=>r.width)};
+    });
+    assert.ok(ends.friday<=ends.right+1,JSON.stringify(ends));
+    assert.ok(Math.max(...ends.widths)/Math.min(...ends.widths)<=1.15,JSON.stringify(ends));
+  });
   await select('month');
   assert.equal(await x(), initial);
+  await t.test('23 short month uses the height above the measured status inset',async()=>{
+    await page.setViewportSize({width:1366,height:768});
+    await page.evaluate(()=>{
+      // The real workspace has a collapsed right dock.
+      const root=document.querySelector('.mi-root')!;
+      const shell=document.body.appendChild(document.createElement('div'));
+      shell.className='mod-root';
+      root.before(shell);
+      shell.append(root);
+      const dock=document.body.appendChild(document.createElement('div'));
+      dock.className='mod-right-split is-sidedock-collapsed';
+    });
+    const last = page.locator('.jr-month:not(.mi-ghost) .mog .c').last();
+    const gap=await last.evaluate(el=>el.closest('.jr-month')!.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom);
+    await page.setViewportSize({width:1366,height:900});
+    assert.ok(gap>=0 && gap<=14, String(gap));
+  });
   assert.equal(await view.getAttribute('data-ref'), 'month:2026-12-28');
   await select('week');
   await page.locator('.jr-days:not(.mi-ghost) [data-day="2027-01-01"] .le-t').click();
@@ -106,6 +133,14 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
     const panel = page.locator('[data-day-panel]');
     await panel.waitFor();
     await page.evaluate(() => document.getAnimations().forEach(a => a.finish()));
+    if (day==='2026-12-31') await t.test('month keeps the shared ring and formats deadlines without changing editable dates',async()=>{
+      const task=panel.locator('[data-iss="T-0001"]');
+      assert.equal(await task.locator('.mi-ring').getAttribute('data-status'),'todo');
+      const due=task.locator('[data-inline-field=due]');
+      assert.equal(await due.getAttribute('data-inline-value'),'2027-01-01');
+      assert.equal(await due.textContent(),'2일 지남');
+      assert.equal(await panel.locator('[data-iss="T-0002"] [data-inline-field=due]').textContent(),'1/2');
+    });
     const a = (await cell.boundingBox())!, b = (await panel.boundingBox())!;
     assert.ok(b.width >= 280 && b.width <= a.width * 3 + 2);
     assert.ok(Math.abs(b.width - Math.round(b.width / a.width) * a.width) < 2);

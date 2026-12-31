@@ -80,10 +80,15 @@ for (const theme of ['dark', 'light'] as const) {
     await run(info, async page => {
       const view = screen(page, 'today');
       const rows = view.locator('.today-step');
-      await expect(rows.locator('.today-when')).toHaveText(['어제', '목요일', ...Array(4).fill('12월 22일'), '12월 29일']);
-      await expect(rows.locator('.today-ring circle[pathLength="6"]')).toHaveCount(7);
-      expect(await rows.locator('.today-ring circle + circle').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('stroke-dasharray')))).toEqual(
-        Array(7).fill(expect.stringMatching(/^[0-5] 6$/)));
+      await expect(rows.locator('.today-when')).toHaveText(['1일 지남', '12/17 · D-2', ...Array(4).fill('12/22 · D-7'), '12/29 · D-14']);
+      const stages = rows.locator('.mi-ring[data-stage]');
+      await expect(stages).toHaveCount(7);
+      expect(await stages.evaluateAll(nodes=>nodes.map(node=>{
+        const fraction = parseFloat(getComputedStyle(node).getPropertyValue('--mi-stage-progress'));
+        return /^[0-5]$/.test(node.getAttribute('data-stage')!) &&
+          Math.abs(fraction - Number(node.getAttribute('data-stage')) / 6 * 100) < .001 &&
+          getComputedStyle(node,'::before').backgroundImage.includes('conic-gradient');
+      }))).toEqual(Array(7).fill(true));
       expect(await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-code')))).toEqual(['300020', '300010', '400010', '300010', '300020', '400010', '600010']);
       const root = page.locator('.mod-root [data-type=mi-today]:visible .mi-root');
       for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
@@ -92,7 +97,7 @@ for (const theme of ['dark', 'light'] as const) {
           await expect(root).toHaveAttribute('data-density', density);
           await showTasks(view);
           await expect.poll(() => rows.evaluateAll(nodes => nodes.flatMap(row => {
-            const parts = [...row.querySelectorAll('.today-text,.today-ring,.today-when')];
+            const parts = [...row.querySelectorAll('.today-text,.mi-ring,.today-when')];
             return parts.filter(part => part.scrollWidth > part.clientWidth || part.getBoundingClientRect().right > row.getBoundingClientRect().right).map(el => el.textContent);
           }))).toEqual([]);
           await expect.poll(() => view.locator('.jr-list').evaluate(el => {
@@ -161,10 +166,10 @@ test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·�
     await expect(row.locator('.edit-in')).toBeFocused();
     await row.locator('.edit-in').press('Escape');
     await row.locator('.today-check').click();
-    await expect(row.locator('.today-check[aria-label="완료 해제"]')).toBeVisible();
+    await expect(row.locator('.today-check[aria-label="T-0511 완료 해제"]')).toBeVisible();
     await expect(view.locator('.le-l:has([data-issue=T-0511]) .jr-check .mi-ring[data-status=done]')).toBeVisible();
     await view.locator('.toast button').click();
-    await expect(row.locator('.today-check')).toHaveAttribute('aria-label', '완료');
+    await expect(row.locator('.today-check')).toHaveAttribute('aria-label', 'T-0511 완료');
     await view.locator('[data-jr-more]').click();
     await page.locator('.menu:visible').getByText('원문 보기',{exact:true}).click();
     await expect(view.locator('pre.jr-raw:visible')).toContainText('[[T-0511]]');
@@ -215,7 +220,7 @@ test('B9 S4 · 오늘·상세·일지·구조 각각에서 제목과 상태를 �
       if (!await view.isVisible()) await open(page, 'today');
       await showTasks(view);
       await expect(list.locator('.today-title')).toHaveText(title);
-      await expect(list.locator('.today-check')).toHaveAttribute('aria-label', done ? '완료 해제' : '완료');
+      await expect(list.locator('.today-check')).toHaveAttribute('aria-label', id + (done ? ' 완료 해제' : ' 완료'));
       if (done) {
         await expect(list).toHaveClass(/\bdone\b/);
         await expect(view.locator('[data-iss=T-0509] ~ [data-bucket=today]:not(.done)')).toHaveCount(0);
@@ -360,7 +365,7 @@ test('B10 주간 · 월~일 가로·세로 편집, 계획·납기·날짜 없음
     const planned = list.locator('.today-task:not(.done):not([data-planned=""])');
     expect((await ids(planned)).sort()).toEqual(['T-0509','T-0510','T-0511','T-0512','T-0513','T-0520']);
     for (const [id, date] of [['T-0509','17'],['T-0510','16'],['T-0511','18'],['T-0512','19']]) {
-      await expect(list.locator('[data-iss=' + id + '] .today-when').last()).toHaveText(/까지$/);
+      await expect(list.locator('[data-iss=' + id + '] .today-when').last()).toHaveText(date === '16' ? '내일' : '12/' + date + ' · D-' + (Number(date) - 15));
       expect(await read(issue(id))).toContain('due: "2026-12-' + date + '"');
     }
     const weekend = week.locator('[data-jr-weekend]');

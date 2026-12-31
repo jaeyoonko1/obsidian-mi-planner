@@ -51,6 +51,7 @@ export async function renderSlideToPng(
 	pkg: PptxPackage,
 	scale: number,
 ): Promise<ArrayBuffer> {
+	if (slide.readError) throw new Error("슬라이드를 읽지 못했어요. 원본을 확인하세요.");
 	const canvas = await rasteriseSlide(deck, slide, pkg, scale);
 	const blob = await new Promise<Blob | null>((resolve) =>
 		canvas.toBlob((b) => resolve(b), "image/png"),

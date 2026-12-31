@@ -74,7 +74,7 @@ export interface Data {
  writeSteps(planId:string,rows:Step[],previous?:readonly Step[]):Promise<void>;
  commit(label:string,writes:Write[],detail?:HistoryDetail):Promise<void>;
  // The workspace host explicitly resolves undefined to its visible paths. Screens use replay.
- undo(path:HistoryScope | undefined):Promise<void>; redo(path:HistoryScope | undefined):Promise<void>;
+ undo(path:HistoryScope):Promise<void>; redo(path:HistoryScope):Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
  attach(file:Blob,name:string,ppt?:{folder:string; powerPointSource?:string}):Promise<string>; resource(path:string):string;
  trashEmptySampleFolder(path:string):Promise<boolean>;
@@ -118,7 +118,7 @@ export interface Context {
  newNote(title:string,issue?:string,folder?:string,page?:'html'):Promise<Note>;
 }
 type Owner = 'dialog' | 'menu' | 'detail' | 'editor' | 'list' | 'nothing';
-const layers = 'dialog[open],.modal,.mi-palette-panel,.menu,:popover-open:not(.toast),.mi-peek';
+const layers = 'dialog[open],.modal,.mi-palette-panel,.menu,:popover-open:not(.toast,.eval-toast),.mi-peek';
 function layer(doc: Document) {
   return [...doc.querySelectorAll<HTMLElement>(layers)].reverse().find(el =>
     !el.closest('[inert],.mi-closing,[hidden]') && el.getClientRects().length);

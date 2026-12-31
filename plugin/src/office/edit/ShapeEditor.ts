@@ -2,7 +2,7 @@ import { EMU_PER_PX, type Frame, type Shape, type TableShape } from "../pptx/typ
 import { resizeBoundary, tableOf, writeTableSizes } from "../ooxml/table";
 import { connectorSvg } from "../render/connector";
 import { child } from "../pptx/xml";
-import { shapeRegistry } from "../render/renderSlide";
+import { isHtmlElement, shapeRegistry } from "../render/renderSlide";
 import type { CommandContext } from "./commands";
 import { deleteSelection } from "./commands";
 import { duplicateAt, fitSavedTextBox, placeDrawing, startTextBox, type DrawingTool } from "./insertCommands";
@@ -1248,10 +1248,4 @@ export class ShapeEditor {
 		void slideEl;
 		this.options.selection.set(this.slideIndex, this.shapeIds());
 	}
-}
-
-// ------------------------------------------------------------- helpers
-
-function isHtmlElement(value: EventTarget | null): value is HTMLElement {
-	return (value as Node | null)?.instanceOf(HTMLElement) === true;
 }

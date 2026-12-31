@@ -67,8 +67,10 @@ test('2·6 · 연속 추가와 일지 빈 곳', async ({}, info) => {
       await quick.press('Enter');
       await expect(quick).toHaveValue('');
     }
-    const files = (await readdir(folder)).filter(name => !old.has(name)).sort();
-    expect(files).toHaveLength(2);
+    const added = async () => (await readdir(folder)).filter(name => !old.has(name)).sort();
+    // The field clears at once and keeps its text as a draft until each file is written.
+    await expect.poll(added).toHaveLength(2);
+    const files = await added();
     const issue = join(folder, files[1]);
     const original = await read(issue);
     expect(original).not.toMatch(/합성인|합성P/);

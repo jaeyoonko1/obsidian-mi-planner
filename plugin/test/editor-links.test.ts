@@ -288,3 +288,52 @@ test('Link completion stays capped on a 6000-document index without reading file
   samples.sort((a, b) => a - b);
   t.diagnostic('6000 docs / 60 queries (ms): p95=' + samples[56].toFixed(2) + ', max=' + samples[59].toFixed(2));
 });
+
+test('outside titles · MI first, folder disambiguation, exclusions and native source only',async t=>{
+  const files=[note('기록',1),...['A/기록.md','B/기록.md','기록.md','기록/제목.md','비공개/기록.md',
+    '.trash/기록.md','MI/보관/기록.md','A/.숨김/기록.md','휴지통/기록.md','A/test.txt']
+    .map(path=>({path,stat:{mtime:1},frontmatter:{}}))];
+  const {ctx,cache,opened,vault}=await fixture(t,files);
+  Object.assign(cache,{isUserIgnored:(path:string)=>path.startsWith('비공개/')});
+  ctx.source=path=>{opened.push(['source',path])};
+  ctx.notify=text=>{opened.push(['notice',text])};
+  const choices=linkCandidates(ctx,'기록');
+  assert.deepEqual(choices.map(c=>c.target),['기록','A/기록.md','B/기록.md','기록.md']);
+  assert.deepEqual(choices.slice(1).map(c=>c.folder),['A','B','볼트 최상위']);
+  assert.equal(ctx.data.notes.size,1);
+  assert.equal(linkCandidates(ctx,'기록',true).length,0);
+  for (const item of choices.slice(1)) {
+    const link=completeLink('[[기록',0,4,item);
+    assert.equal(link.text,'[['+item.target+']]');
+    assert.equal(previewLink(ctx,item.target).title,'기록');
+    followLink(ctx,item.target);
+    assert.deepEqual(opened.pop(),['source',item.target]);
+  }
+  followLink(ctx,'기록');
+  assert.deepEqual(opened.pop(),['note','N-1001']);
+  vault.emit('delete',files[1]);
+  assert.ok(!linkCandidates(ctx,'기록').some(c=>c.target==='A/기록.md'));
+  const added={path:'D/새글.md',stat:{mtime:2},frontmatter:{}};
+  files.push(added);vault.emit('create',added);
+  assert.equal(linkCandidates(ctx,'새글')[0]?.target,added.path);
+  const old=added.path;added.path='D/바꿈.md';vault.emit('rename',added,old);
+  assert.deepEqual(linkCandidates(ctx,'새글'),[]);
+  assert.equal(linkCandidates(ctx,'바꿈')[0]?.target,added.path);
+});
+
+test('outside titles · 5000 files, bounded first page and per-key medians',async t=>{
+  const files=Array.from({length:5000},(_,i)=>({path:'합성/기록'+i+'.md',stat:{mtime:i},frontmatter:{}}));
+  const {ctx}=await fixture(t,files);
+  for(const query of ['', '기','기록','기록4','기록49','기록4999','없음']) {
+    const samples=[];
+    for(let i=0;i<31;i++) {
+      const start=performance.now();
+      const items=linkCandidates(ctx,query);
+      samples.push(performance.now()-start);
+      assert.equal(items.length,query==='없음'?0:query==='기록4999'?1:8);
+    }
+    const median=samples.sort((a,b)=>a-b)[15];
+    t.diagnostic(JSON.stringify({query,median}));
+    assert.ok(median<10);
+  }
+});

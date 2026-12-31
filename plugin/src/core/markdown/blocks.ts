@@ -24,14 +24,14 @@ const quote = /^ {0,3}>/;
 const listPrefix = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 const isList = (line: string) => listPrefix.test(line) && !numberedDate.test(line.trimStart());
 const tableStart = /^\s*\|/;
-const htmlStart = /^ {0,3}<(?:\/?(?:script|style|iframe|object|table|div|details|section|pre|svg|form|ul|ol|video|audio|picture)\b|[!?])/i;
+const htmlStart = /^ {0,3}<(?:\/?(?:script|style|textarea|iframe|object|table|div|details|section|pre|svg|form|ul|ol|video|audio|picture)\b|[!?])/i;
 const pipe = (value: string) => /(^|[^\\])(?:\\\\)*\|/.test(value.replace(/\x60+[^\x60]*\x60+/g, ''));
 const delimiter = (value: string) => /^(?:\s*\|)?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(value);
 const startsOther = (value: string) =>
   fence.test(value) || quote.test(value) || heading.test(value) || deep.test(value) ||
   isList(value) || value.trimStart().startsWith('<!--') || htmlStart.test(value);
 
-function blockEnd(lines: PhysicalLine[], i: number): { end: number; kind: BlockKind } {
+export function blockEnd(lines: PhysicalLine[], i: number): { end: number; kind: BlockKind } {
   const line = lines[i].src;
   const opening = fence.exec(line);
   let end = i;
@@ -40,11 +40,23 @@ function blockEnd(lines: PhysicalLine[], i: number): { end: number; kind: BlockK
     while (++end < lines.length && !close.test(lines[end].src)) { /* scan fenced source */ }
     return { end: Math.min(end, lines.length - 1), kind: 'code' };
   }
+  const comment = line.indexOf('<!--');
   if (line.trimStart().startsWith('<!--')) {
-    while (end < lines.length - 1 && !lines[end].src.includes('-->')) end++;
+    while (end < lines.length - 1 && !lines[end].src.includes('-->', end === i ? comment + 4 : 0)) end++;
     return { end, kind: 'comment' };
   }
+  if (comment >= 0 && !startsOther(line) && !line.includes('-->', comment + 4) && !/[\x60\\]/.test(line.slice(0, comment))) {
+    // Inside a paragraph a comment must close before a blank line, or the marker is plain text.
+    while (lines[end + 1]?.src.trim()) if (lines[++end].src.includes('-->')) return { end, kind: 'comment' };
+    end = i;
+  }
   if (htmlStart.test(line)) {
+    const raw = /^ {0,3}<(pre|script|style|textarea)(?=[\t >]|$)/i.exec(line);
+    if (raw) {
+      const close = new RegExp('</' + raw[1] + '[ \\t]*>', 'i');
+      while (end < lines.length - 1 && !close.test(lines[end].src)) end++;
+      return { end, kind: 'html' };
+    }
     while (lines[end + 1]?.src.trim()) end++;
     return { end, kind: 'html' };
   }
@@ -88,6 +100,11 @@ export function segment(md: string): Segments {
       continue;
     }
     const { end, kind } = blockEnd(lines, i);
+    if (kind === 'comment' && !line.src.trimStart().startsWith('<!--')) {
+      // Keep prose before an inline opening marker editable.
+      blocks.push({kind:'p', src:line.src, gap:line.eol});
+      if (++i > end) continue;
+    }
     const src = lines.slice(i, end).map(part => part.src + part.eol).join('') + lines[end].src;
     blocks.push({ kind, src, gap: lines[end].eol });
     i = end + 1;
@@ -98,27 +115,3 @@ export function segment(md: string): Segments {
 
 export const joinBlocks = ({ pre, blocks, rest }: Segments): string =>
   pre + blocks.map(block => block.src + block.gap).join('') + rest;
-
-interface ListItem { type: 'ol' | 'ul'; mark: string | null; text: string; kids: ListItem[] }
-function parseListLine(raw: string) {
-  if (!isList(raw)) return null;
-  const line = parseLine(raw);
-  return { ind: /^[ \t]*/.exec(raw)![0].replace(/\t/g, '  ').length,
-    type: (line.kind === 'n' ? 'ol' : 'ul') as ListItem['type'],
-    mark: line.mark || null, text: line.text + (line.link ? ' [[' + line.link + ']]' : '') };
-}
-
-export function listTree(src: string): ListItem[] {
-  const kids: ListItem[] = [];
-  const stack: { ind: number; kids: ListItem[] }[] = [{ ind: -1, kids }];
-  for (const { src: raw } of physicalLines(src)) {
-    const parsed = parseListLine(raw);
-    if (!parsed) continue;
-    while (stack[stack.length - 1].ind >= parsed.ind) stack.pop();
-    const { ind, ...item } = parsed;
-    const node = { ...item, kids: [] as ListItem[] };
-    stack[stack.length - 1].kids.push(node);
-    stack.push({ ind, kids: node.kids });
-  }
-  return kids;
-}

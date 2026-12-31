@@ -109,14 +109,15 @@ test('K3, K6 · first input, find, replace and literal undo',async({},info)=>{
     await nav(p).locator('[data-node="'+file+'"]').click();
     await p.keyboard.type('abc');
     const editor=main(p).locator('.mi-note .le').first();
-    await expect(editor).toHaveText('abcseed');
+    // A note opened for the first time starts at its end, so typing never lands above old text.
+    await expect(editor).toHaveText('seedabc');
     await openJournal(p,'week');
     await nav(p).locator('[data-node="'+file+'"]').click();
     await p.keyboard.press('Control+h');
     await p.keyboard.type('seed');
     await expect(p.locator('.mi-find input').first()).toHaveValue('seed');
     await p.keyboard.press('Escape');
-    await expect(editor).toHaveText('abcseed');
+    await expect(editor).toHaveText('seedabc');
     await main(p).locator('[data-note-title]').click();
     await p.keyboard.press('Control+h');
     await expect(p.locator('.mi-find [data-find=all]')).toBeVisible();
@@ -178,5 +179,41 @@ test('K8 · existing weekly report accepts typing immediately',async({},info)=>{
         await expect(editor).toContainText('review');
       }
     }
+  });
+});
+
+test('주소 뒤 스페이스와 Enter로 링크가 되고, 우클릭으로 아이콘이 됐다가 돌아온다',async({},info)=>{
+  await desktop(info,async (p,vault)=>{
+    const disk=async()=>(await readFile(join(vault,file),'utf8')).slice(header.length);
+    await writeFile(join(vault,file),header+'시작');
+    await nav(p).locator('[data-node="'+file+'"]').click();
+    const editor=main(p).locator('.mi-note .le').first();
+    await editor.locator('.le-t').click();
+    await p.keyboard.press('End');
+    await p.keyboard.type(' https://example.com/a?b=1 뒤');
+    const link=editor.locator('.md-link');
+    await expect(link).toHaveText('https://example.com/a?b=1');
+    await expect.poll(disk).toBe('시작 [https://example.com/a?b=1](https://example.com/a?b=1) 뒤');
+    await p.keyboard.press('Enter');
+    await p.keyboard.type('www.example.com');
+    await p.keyboard.press('Enter');
+    await p.keyboard.type('다음');
+    await expect(link).toHaveCount(2);
+    await expect.poll(disk).toContain('[www.example.com](https://www.example.com)');
+    await p.keyboard.type(' https://example.com/undo ');
+    await expect(link).toHaveCount(3);
+    await p.keyboard.press('Control+z');
+    await expect(link).toHaveCount(2);
+    await expect(editor).toContainText('https://example.com/undo');
+    for (const icon of [true,false]) {
+      await link.first().click({button:'right'});
+      await p.locator('.menu:visible').getByText('아이콘으로 표시',{exact:true}).click();
+      await expect(editor.locator('.mi-link-icon')).toHaveCount(icon ? 1 : 0);
+      if (icon) {
+        await expect.poll(disk).toContain('시작 [🔗](https://example.com/a?b=1) 뒤');
+        await editor.screenshot({path:info.outputPath('link-icon.png')});
+      }
+    }
+    await expect.poll(disk).toContain('시작 [https://example.com/a?b=1](https://example.com/a?b=1) 뒤');
   });
 });

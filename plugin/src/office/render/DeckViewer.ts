@@ -814,7 +814,9 @@ export class DeckViewer {
 	commitNotes(): void {
 		const input = this.notesInput;
 		if (!input || !this.hasNotesInput) return;
-		if (this.options.onNotesCommit?.(input.value)) input.defaultValue = input.value;
+		// A commit that had nothing to change is not a failure.
+		if (this.options.onNotesCommit?.(input.value) ||
+			speakerNotes(this.options.pkg, this.deck.slides[this.index].partPath).text === input.value) input.defaultValue = input.value;
 	}
 
 	private toggleNotes(): void {

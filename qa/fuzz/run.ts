@@ -3,12 +3,12 @@ import { join, resolve } from 'node:path';
 import type { BrowserContext, ConsoleMessage, Page } from '../../plugin/node_modules/@playwright/test/index.js';
 import { fixtures, read, restore, source, trash, type Files } from './fixtures';
 import { generate, type Screen, type Operation } from './operations';
-import { matches, observe, range, warned } from './observe';
-import { draftBodies, evidenceFailures, failureGroup, minimize, violations, type Observation, type Rule } from './model';
+import { contentChanged, matches, matchesSource, observe, range, routedInput, shownSource, warned } from './observe';
+import { armLate, consumeLate, draftBodies, evidenceFailures, failureGroup, minimize, violations, type Observation, type Rule } from './model';
 import { visits } from './visits';
 import { scenario } from './scenario';
 import { killDuringSave,type Restart } from './crash';
-import type { Check } from './recovery';
+import { backupRoots, copyOf, type Check } from './recovery';
 import { Driver, moved, until, type Probe } from './driver';
 
 export type Options = {
@@ -19,12 +19,12 @@ export type Options = {
 export type Failure = { seed:number; step:number; rule:Rule; group:string; path:string; shortest:Operation[]; replays:number };
 export type Result = { seed:number; steps:number; ms:number; failures:Failure[] };
 
-function backups(vault:string,start:number) {
+function backups(vault:string,start:number,paths:string[]) {
   const files:string[]=[];
-  for (const dir of ['.trash','MI/보관']) {
+  for (const dir of backupRoots) {
     const root=join(vault,dir);
     if (existsSync(root)) for (const f of readdirSync(root,{recursive:true,encoding:'utf8'})) {
-      if (!/F84.*\.(md|tsv)(?:\.bak)?$/i.test(f)) continue;
+      if (!paths.some(path=>copyOf(f,path))) continue;
       const info=statSync(join(root,f),{throwIfNoEntry:false});
       if (info?.isFile() && info.birthtimeMs>=start) files.push(read(root,f)??'');
     }
@@ -80,6 +80,19 @@ export async function runFuzz(options: Options): Promise<Result> {
     await driver.dismiss();
     if (!await p.locator('.mi-issues:visible').count()) await driver.nav('issues');
     await p.locator('.mi-issues:visible').first().waitFor();
+    const archived=await p.evaluate(paths=>{
+      const app=(window as any).app;
+      const archive:Record<string,unknown>={};
+      for(const key of ['mi-planner.pending-drafts','mi-planner.field-drafts']) {
+        const entries=Object.entries<{path:string}>(app.loadLocalStorage(key)??{});
+        const kept=entries.filter(([,d])=>!paths.includes(d.path));
+        if(kept.length===entries.length) continue;
+        archive[key]=Object.fromEntries(entries.filter(([,d])=>paths.includes(d.path)));
+        app.saveLocalStorage(key,kept.length ? Object.fromEntries(kept) : null);
+      }
+      return archive;
+    },[...Object.keys(base),...moved]);
+    if(Object.keys(archived).length) writeFileSync(join(out,seed+'-'+Date.now()+'-drafts.json'),JSON.stringify(archived));
     for(const file of moved) trash(vault,file);
     restore(vault,base);
     for (const path of Object.keys(base)) driver.fresh.add(path);
@@ -104,6 +117,8 @@ export async function runFuzz(options: Options): Promise<Result> {
     for (const file of [...Object.keys(base),...moved]) touched.add(file);
     let previous=snapshot(), view=await observe(p);
     const pending=new Map<string,{value:string;at:number}>();
+    const late:Files={};
+    let edited:string|undefined;
     for (const [i,a] of sequence.entries()) {
       const step=i+1, file=source(a.screen,journal);
       const started=Date.now();
@@ -113,7 +128,7 @@ export async function runFuzz(options: Options): Promise<Result> {
         const entering=driver.screen!==a.screen;
 
         const marker='F'+seed+'Q'+(trace.indexOf(a)+1);
-        const special=a.screen in visits;
+        const special=a.screen in visits && (visits[a.screen as keyof typeof visits] as readonly string[]).includes(a.op);
         if(special) {
           const id=marker+'X'+nonce+'Z'+(++attempt)+'Z';
           if(a.screen==='crash') {
@@ -122,34 +137,36 @@ export async function runFuzz(options: Options): Promise<Result> {
           } else check=await scenario(driver,a,id);
           driver.screen=undefined;
         }
+        const typed=['letter','korean','compose','paste','burst'].includes(a.op);
+        if(typed && entering) await driver.open(a.screen);
+        const owner=typed && entering ? await observe(p) : prior;
         const probe:Probe=special?{checkpoint:a.op}:await driver.perform(a,marker);
         if (a.wait) await new Promise(r=>setTimeout(r,a.wait));
         view=await observe(p);
         const path=probe.file??file;
-        const allowed=special?[...check?.allowed??[]]:[path,...(probe.file && file?[file]:[]),...(a.screen==='plan'?[path.replace('.steps.tsv','.md')]:[]),...(probe.file?moved:[])];
-        // A click on a new screen also blurs the previous editor. Only attribute
-        // that write to the old editor when it contains exactly what was shown.
-        const old=sequence[i-1];
-        if (old && (a.op==='open'||special) && !(old.screen in visits)) {
-          const last=source(old.screen,journal);
-          if (last && (prior.lines.length || prior.values.length || prior.issue) && (matches(prior,read(vault,last),old) || /Control\+(Shift\+)?[zy]/.test(old.keys)))
-            allowed.push(last);
-        }
-        const changed=prior.lines.join('\n')!==view.lines.join('\n') || prior.values.join('|')!==view.values.join('|') ||
-          prior.issue!==view.issue || prior.plan.join()!==view.plan.join();
+        const aliases=a.op==='rename'?[moved[0]]:a.op==='move'?[moved[1]]:[];
+        const allowed=special?[...check?.allowed??[]]:[path,...aliases,...(a.screen==='plan'?[path.replace('.steps.tsv','.md')]:[])];
+        const changed=contentChanged(prior,view);
         const editable=path && a.op!=='open' && (!view.day || view.day===date) && (view.lines.length||view.values.length||view.plan.length||view.issue!==undefined);
-        if (editable && changed && !probe.checkpoint && !probe.refused) {
+        if (editable && (changed || view.saving || /Control\+(?:Shift\+)?[zy]/.test(a.keys)) && !probe.checkpoint && !probe.refused) {
           pending.set(path,{value:view.lines.join('\n'),at:Date.now()});
         }
         const boundary=!sequence[i+1] || sequence[i+1].screen in visits || sequence[i+1].op==='open' || sequence[i+1].screen!==a.screen;
         let same=true,settled=false;
         const item=pending.get(path);
         if (item && !probe.checkpoint) {
-          const saved=()=>matches(view,read(vault,path),a);
-          if (saved()) pending.delete(path);
+          const saved=()=>{
+            const disk=read(vault,path);
+            return matchesSource(view,path,disk) && matches(view,disk,a);
+          };
+          if (saved() && !view.saving && !boundary) pending.delete(path);
           else if (boundary || Date.now()-item.at>=4000 || a.op==='convert') {
             settled=true;
-            same=await until(saved,Math.max(0,4000-(Date.now()-item.at)));
+            // Undo and the keys queued behind it can finish while a write is in flight.
+            await until(async()=>{
+              view=await observe(p);
+              return !view.saving && saved();
+            },Math.max(0,4000-(Date.now()-item.at)));
             view=await observe(p);same=saved();
             pending.delete(path);
           }
@@ -157,21 +174,25 @@ export async function runFuzz(options: Options): Promise<Result> {
         if (probe.checkpoint) pending.delete(path);
         if (probe.accepted && probe.checkpoint) {
           same=await until(async()=>{
-            if ([path,...moved].some(f=>read(vault,f)?.includes(probe.accepted!))) return true;
+            if ([path,...aliases].some(f=>read(vault,f)?.includes(probe.accepted!))) return true;
             view=await observe(p);
             return warned(view,path) && [...await drafts(p),read(vault,'MI/.mi/drafts.json')??'',read(vault,'MI/.mi/recovery.json')??'']
-              .some(raw=>draftBodies(raw,path,probe.file ? moved : []).some(body=>body.includes(probe.accepted!)));
+              .some(raw=>draftBodies(raw,path,aliases).some(body=>body.includes(probe.accepted!)));
           });
           view=await observe(p);
           settled=true;
-          same=[path,...moved].some(f=>read(vault,f)?.includes(probe.accepted!));
+          same=[path,...aliases].some(f=>read(vault,f)?.includes(probe.accepted!));
         }
-        for (const file of allowed) if (file) touched.add(file);
+        const last=probe.departed??shownSource(prior);
+        for(const name of allowed) delete late[name];
+        if(last && last.path!==view.source?.path) {
+          armLate(late,last,probe.departed?.path??edited,before);
+          edited=undefined;
+        }
+        if(!special && a.op!=='open' && !probe.checkpoint && view.source?.path===path &&
+           owner.source?.path===path && shownSource(owner)?.text!==shownSource(view)?.text) edited=path;
+        for (const file of [...allowed,...Object.keys(late)]) if (file) touched.add(file);
         const after=snapshot();
-        for (const [name] of pending) {
-          if(name!==path && after[name]!==before[name]) {allowed.push(name);pending.delete(name);}
-        }
-        const typed=['letter','korean','compose','paste','burst'].includes(a.op);
         const recovery=(!same||probe.accepted)?[...await drafts(p),read(vault,'MI/.mi/drafts.json')??'',read(vault,'MI/.mi/recovery.json')??'']:[];
         const wanted=probe.checkpoint ? probe.accepted : item?.value;
         // A cell checkpoint holds the edited field, not a serialized note or a whole table.
@@ -188,18 +209,21 @@ export async function runFuzz(options: Options): Promise<Result> {
               drafts.some(d=>d.path===path && d.id===id && d.field==='ppid' && d.text===text));
           });
         },{path,disk:read(vault,path)});
-        const savedDraft=cellDraft || !!wanted && recovery.some(raw=>draftBodies(raw,path,probe.file ? moved : []).some(body=>
-          probe.checkpoint && probe.accepted ? body.includes(probe.accepted) : matches(view,body,a)));
+        const savedDraft=cellDraft || !!wanted && recovery.some(raw=>draftBodies(raw,path,aliases).some(body=>
+          probe.checkpoint && probe.accepted ? body.includes(probe.accepted) :
+            matchesSource(view,path,body) && matches(view,body,a)));
         const warning=warned(view,path);
         const state:Observation={
-          before,after,allowed,lines:prior.lines,rendered:view.lines,selection:entering?undefined:range(prior,view,a),
+          before,after,allowed,late:{...late},lines:prior.lines,rendered:view.lines,selection:entering?undefined:range(prior,view,a),
+          edgeBefore:prior.edge,edgeAfter:view.edge,
           expected:probe.expected,settled,same,warning,
           draft:savedDraft,
           errors:errors.splice(0),refused:probe.refused,focus:view.focus,
-          routed:!typed || entering || (prior.owned && (prior.editing||!changed||prior.field||view.editing && !prior.modal)),
-          accepted:probe.accepted,checkpoint:probe.checkpoint,recovery:[...recovery.flatMap(raw=>draftBodies(raw,path,probe.file ? moved : [])),...(probe.checkpoint&&!same?backups(vault,start):[])],
+          routed:!typed || routedInput(owner,view,before[path]),
+          accepted:probe.accepted,checkpoint:probe.checkpoint,recovery:[...recovery.flatMap(raw=>draftBodies(raw,path,aliases)),...(probe.accepted&&probe.checkpoint&&!same?backups(vault,started,[path,...aliases]):[])],
         };
         const rules=[...new Set([...violations(state),...evidenceFailures(check??{})])];
+        consumeLate(late,state);
 
         if (probe.external && !after[path]?.includes(probe.external)) rules.push('R2');
         for (const rule of rules) {
@@ -227,6 +251,8 @@ export async function runFuzz(options: Options): Promise<Result> {
               try {await reconnect(await options.host.restart(check.offline));}
               finally {await check.offline();}
             } else await check.cleanup();
+            // Folder restore while ll is offline cannot emit watcher events on the old directory handle.
+            for (const file of check.allowed??[]) touched.add(file);
             previous=snapshot();
             view=await observe(p);
             if(errors.length) throw Error('Console during fixture restore: '+errors.splice(0).join('\n'));

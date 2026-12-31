@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readDocument, writeDocument } from '../src/core/markdown/serialize';
-import { headingsOf, isToc, tocSource, slashQuery, slashMatches, rememberCommand } from '../src/core/tocSlash';
+import { headingsOf, isToc, tocSource, slashQuery, slashMatches } from '../src/core/tocSlash';
 
 test('outline uses visible heading text and stable row ids, skipping fences, empty and deep headings', () => {
   const doc = readDocument('---\ntitle: X\n---\n# **첫째**\n~~~\n## 숨김\n~~~\n## 둘째\n#### 깊음\n### 둘째\n# \n```ts\n# hidden\n```');
@@ -45,10 +45,4 @@ test('slash matches Korean and English by quality, then recency and default orde
   assert.deepEqual(ids('링크',['issue','note']), ['link','issue','note']);
   assert.deepEqual(ids('없는명령'), []);
   assert.deepEqual(ids('목',['bullet','number']).slice(0,3), ['toc','bullet','number']);
-});
-
-test('command history is unique, bounded, and tolerates malformed settings', () => {
-  assert.deepEqual(rememberCommand('table',['h2','table','h2',null]), ['table','h2']);
-  assert.deepEqual(rememberCommand('table',false), ['table']);
-  assert.equal(rememberCommand('table',Array.from({length:25},(_,i)=>String(i))).length,20);
 });

@@ -27,8 +27,11 @@
   overflow: auto;
   scroll-padding-top: calc(var(--jr-u) * 31);
 }
-.mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root .mo {
-  margin-bottom: max(0px, calc(var(--jr-u) * 40 - var(--mi-status-inset, 0px)));
+/* Short windows already reserve the measured status bar in the view root. */
+@media (height > 800px) {
+  .mod-root:has(~ .mod-right-split.is-sidedock-collapsed) .mi-root .mo {
+    margin-bottom: max(0px, calc(var(--jr-u) * 40 - var(--mi-status-inset, 0px)));
+  }
 }
 .mi-root .mog {
   position: relative;

@@ -1,4 +1,6 @@
-import { ArchiveIndex, archiveVersions, migrateBackups } from './backup';
+import { issueFileExists } from './stateFiles';
+import { trackTitles } from './vaultTitles';
+import { ArchiveIndex, archiveVersions, hiddenArchives, migrateBackups } from './backup';
 import { isDeepStrictEqual } from 'node:util';
 import { coldIndex, readPool, startupRead } from './coldIndex';
 import type { App, FileSystemAdapter, Plugin, TFile } from 'obsidian';
@@ -51,7 +53,8 @@ function snapshotEntry(value: unknown): value is SnapshotEntry {
   return object(value) && Number.isFinite(value.mtime) && Number.isFinite(value.size) && object(value.fields);
 }
 
-export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, historyNotice?: HistoryNotice): Promise<Data> {
+export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, historyNotice?: HistoryNotice,
+  showMissing?: (path:string,text:string)=>void): Promise<Data> {
   const problems = new Map<string,string>();
   const tables = new Set<string>();
   const missingHeaders = new Set<string>();
@@ -104,6 +107,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     id: string; kind: string; file: TFile; title: string; search: string; stat?: IndexStat;
   }>();
   const duplicates = new Map<string,string>();
+  const cache = app.metadataCache as App['metadataCache'] & {isUserIgnored?(path:string):boolean};
+  const {indexTitle,forgetTitle} = trackTitles(notes,path=>
+    !!cache.isUserIgnored?.(path) || indexed.has(path) || duplicates.has(path));
   const waiting = new Map<string,Map<string,number>>();
   const noteTitles = new Map<string, number>();
   const opened = new WeakMap<TFile, number>();
@@ -147,7 +153,13 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     } else if (text === null) forget(path);
     if (indexable(path) && !disposed) scheduleSnapshot();
     notify(path);
-  }, yaml, historyNotice);
+  }, yaml, historyNotice, function* () {
+    yield* issues.keys();
+    yield* notes.keys();
+    for (const file of app.vault.getMarkdownFiles()) {
+      if (/^MI\/이슈\/T-\d+\.md$/i.test(file.path)) yield titleOf(file.path).toUpperCase();
+    }
+  });
   const drafts = new Drafts(store,message=>historyNotice?.(message),app);
   const html = new HtmlStorage(store,historyNotice,(from,to)=>store.enqueueState(async()=>{
     const prefixes=['html.draft.','html.state.'];
@@ -178,7 +190,13 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
   const main = app.workspace?.containerEl?.ownerDocument.defaultView ?? undefined;
 
+  // A reload can see the previous pane's checkpoint before or after its file save finished.
+  async function settleDraft(path: string) {
+    const current = await store.read(path).catch(() => null); // An unavailable file still needs its recovery prompt.
+    if (current !== null) drafts.settle(path,current);
+  }
   function notify(path: string): void {
+    if (drafts.paths.includes(path)) void settleDraft(path);
     planStore.invalidate(path);
     if (disposed) return;
     for (const listener of listeners) {
@@ -241,6 +259,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     for (const [key,time] of queue) {
       const candidate = indexed.get(key)!;
       if (!indexable(candidate.file.path)) continue;
+      if (record.kind === 'issue' && titleOf(key) === record.id) { next = key; break; }
       if (!next || time < earliest || (time === earliest && time !== Infinity && key < next)) {
         next = key;
         earliest = time;
@@ -322,7 +341,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       const current = indexed.get(holder.path)!;
       const time = file.stat?.ctime ?? 0, other = current.file.stat?.ctime ?? 0;
       // During startup keep the minimum in a single pass, including asynchronous cache misses.
-      if (startupReads && (time < other || (time === other && path < holder.path))) {
+      const named = issue && titleOf(path) === id;
+      const holderNamed = issue && titleOf(holder.path) === id;
+      if (named !== holderNamed ? named : startupReads && (time < other || (time === other && path < holder.path))) {
         const original = metadata.get(holder.path)!;
         forget(holder.path,id);
         waitForId(holder.path,id,current.file,original,current.stat);
@@ -472,15 +493,32 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   const [state, snapshot] = await Promise.all([loadCache(STATE), loadCache(INDEX), drafts.load()]);
   const archives = new ArchiveIndex(Object.fromEntries(Object.entries(
     object(state.archivePaths) ? state.archivePaths : {}).filter(([,value])=>typeof value==='string')) as Record<string,string>);
+  const relocated = new Map<string,string>();
+  let movingArchives = Promise.resolve();
+  async function archiveFiles() {
+    const visible = (app.vault.getFiles?.() ?? []).filter(file=>file.path.startsWith('MI/보관/'));
+    return [...visible, ...await hiddenArchives(app.vault)];
+  }
   function moveArchives(from:string,to:string) {
-    if (!inNoteTree(from) || !archives.move(app.vault.getFiles?.() ?? [],from,to)) return;
-    void store.enqueueState(()=>store.updateInternal(STATE,latest=>{
-      if (!object(latest)) throw Error('저장된 설정의 형식을 확인하세요.');
-      return {...latest,archivePaths:archives.paths};
-    })).catch(error=>{
+    if (!inNoteTree(from)) return;
+    // Reading the archive can take seconds. Notes must keep saving meanwhile.
+    movingArchives = movingArchives.then(async()=>{
+      if (!archives.move(await archiveFiles(),from,to)) return;
+      await store.enqueueState(()=>store.updateInternal(STATE,latest=>{
+        if (!object(latest)) throw Error('저장된 설정의 형식을 확인하세요.');
+        return {...latest,archivePaths:archives.paths};
+      }));
+    }).catch(error=>{
       console.error('MI Planner could not record archive locations.',error);
-      historyNotice?.('이전 글의 이동 기록을 저장하지 못했어요. 보관 폴더에서 확인하세요.');
+      historyNotice?.('이전 글의 이동 기록을 저장하지 못했어요. MI/.mi/archive와 MI/보관을 확인하세요.');
     });
+  }
+  async function readArchive(path:string) {
+    const text = await store.read(relocated.get(path) ?? path);
+    if (text !== null) return text;
+    const moved = relocated.get(path);
+    if (moved) return store.read(moved);
+    return path.endsWith('.bak') ? null : store.read(path+'.bak');
   }
   const savedFiles = snapshot.v === 2 && object(snapshot.files) ? snapshot.files : undefined;
   let savedBoardState = structuredClone(state.structureBoards);
@@ -489,6 +527,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   let scanned = 0, missing = 0;
   indexTree();
   for (const file of app.vault.getMarkdownFiles()) {
+    indexTitle(file.path);
     if (!indexable(file.path)) continue;
     scanned++;
     indexFromMetadata(file);
@@ -550,7 +589,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('create', file => {
-    if ('stat' in file) indexDeck(file as TFile);
+    if ('stat' in file) { indexDeck(file as TFile); indexTitle(file.path); }
     const inTree = inNoteTree(file.path);
     if (inTree) {
       ('children' in file ? folders : files).add(file.path);
@@ -570,6 +609,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('delete', file => {
+    forgetTitle(file.path,'children' in file);
     moveArchives(file.path,'');
     if ('children' in file) {
       for (const path of decks.keys()) if (path.startsWith(file.path + '/')) decks.delete(path);
@@ -589,7 +629,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
-    if (oldPath.startsWith('MI/보관/') && file.path.startsWith('MI/보관/')) return;
+    // Moving old copies to the hidden archive renames thousands of folders. None of them is in the index.
+    if (oldPath.startsWith('MI/보관/') && /^MI\/(?:보관|\.mi\/archive)\//.test(file.path)) return;
     moveArchives(oldPath,file.path);
     const folder = 'children' in file;
     problems.delete(oldPath);
@@ -597,8 +638,12 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     if (isTable(file.path)) void checkTable(file.path);
     // Obsidian can also emit a child event after reindexing the renamed folder.
     if (folder || files.has(oldPath)) void html.rename(oldPath,file.path,folder ? files : undefined);
-    if (folder) indexTree();
-    else {
+    forgetTitle(oldPath,folder);
+    if (folder) {
+      indexTree();
+      for (const child of app.vault.getMarkdownFiles()) if (child.path.startsWith(file.path+'/')) indexTitle(child.path);
+    } else {
+      indexTitle(file.path);
       decks.delete(oldPath);
       indexDeck(file as TFile);
       files.delete(oldPath);
@@ -719,13 +764,22 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   scheduleSnapshot();
 
   app.workspace?.onLayoutReady?.(() => {
-    if (!disposed) migrateBackups(app.vault,()=>disposed);
+    if (!disposed) migrateBackups(app.vault,()=>disposed,historyNotice,(from,to)=>relocated.set(from,to));
   });
 
   // Staged promotions clone the issue map but share the workspace journal map.
+  issueFileExists.set(journals,async path => {
+    const {vault} = app;
+    if (vault.getAbstractFileByPath?.(path) || vault.getFileByPath(path)) return true;
+    if ('getFullPath' in vault.adapter || !vault.adapter.list) return vault.adapter.exists(path);
+    if (vault.getFiles?.().some(file=>file.path===path)) return true;
+    return !!vault.getFolderByPath('MI/이슈') && (await vault.adapter.list('MI/이슈')).files.includes(path);
+  });
   workspaceYaml.set(issues, yaml);
   workspaceYaml.set(journals, yaml);
-  await store.recoverInterrupted().catch(error => console.error('MI Planner could not check the last save.', error));
+  await store.recoverInterrupted(showMissing).catch(error => console.error('MI Planner could not check the last save.', error));
+  await Promise.all(drafts.paths.map(settleDraft));
+  await drafts.flush();
   const pendingCopies = new Set<string>();
   return {
     issues, notes, plans, journals, html, problems, drafts,
@@ -830,14 +884,18 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         if (folder && !folder.children.length) await app.fileManager.trashFile(folder);
       }),
     },
-    archives: async (path,id) => !path.endsWith('.md') ? archiveVersions(path,app.vault.getFiles()) :
-      archives.versions(app.vault.getFiles(),path,id,async name=>{
-      const text = await store.read(name) ?? (name.endsWith('.bak') ? null : await store.read(name+'.bak'));
-      if (text === null) return 'missing';
-      try { return string(splitDocument(text,yaml).fields.mi_id); }
-      catch { return 'invalid'; } // An unreadable ID must never match an unnumbered note.
-    }),
-    read: path => store.read(path),
+    archives: async (path,id) => {
+      await movingArchives;
+      const files = await archiveFiles();
+      if (!path.endsWith('.md')) return archiveVersions(path,files);
+      return archives.versions(files,path,id,async name=>{
+        const text = await readArchive(name);
+        if (text === null) return 'missing';
+        try { return string(splitDocument(text,yaml).fields.mi_id); }
+        catch { return 'invalid'; }
+      });
+    },
+    read: path => path.startsWith('MI/보관/') ? readArchive(path) : store.read(path),
     steps: id => planStore.steps(id),
     writeSteps: (id, rows, previous) => planStore.write(id, rows, previous),
     commit: (label, writes, detail) => {

@@ -169,7 +169,8 @@ export class PptxView extends FileView {
 		performance.mark("mi-office:open-start");
 		if (this.loaded || this.closing) await this.closeDeck();
 		else this.teardown();
-		const generation = this.generation;
+		if (this.loaded) throw new Error("이전 문서를 저장하지 못했어요. 권한을 확인한 뒤 다시 여세요.");
+		const generation = ++this.generation;
 		this.contentEl.empty();
 		this.contentEl.addClass("pptx-view", "mi-office");
 		this.showThumbnails = this.settings.showThumbnails;
@@ -290,7 +291,7 @@ export class PptxView extends FileView {
 	}
 
 	onunload(): void {
-		void this.closeDeck();
+		void this.closeDeck().catch(() => { /* The registered quit task can retry. */ });
 	}
 
 	// --------------------------------------------------------------- build
@@ -1492,11 +1493,16 @@ export class PptxView extends FileView {
 	private async saveAs(loaded: LoadedDeck, path: string): Promise<void> {
 		if (this.saving && !await this.saving) return;
 		if (this.loaded !== loaded || this.closing) return;
+		this.viewer?.commitNotes();
+		if (this.viewer?.hasNotesInput) {
+			miNotice("발표자 노트를 반영하지 못했어요. 내용을 복사해 두고 원본을 확인하세요.");
+			return;
+		}
 		const position = this.deckEditor?.history.position;
 		const version = loaded.pkg.version;
 		try {
 			const copy = await createUnique(this.app.vault, path, loaded.pkg.toZip(), true);
-			if (this.loaded !== loaded || this.closing || version !== loaded.pkg.version || this.editController?.hasInput) {
+			if (this.loaded !== loaded || this.closing || version !== loaded.pkg.version || this.editController?.hasInput || this.viewer?.hasNotesInput) {
 				miNotice("새 파일을 저장했어요. 이후 편집 내용은 현재 탭에서 확인하세요.");
 				return;
 			}
@@ -1535,7 +1541,7 @@ export class PptxView extends FileView {
 		this.editController?.commit();
 		if (this.saving && !await this.saving) return false;
 		if (this.hasUnsavedChanges) await this.save();
-		return !this.closing && !this.hasUnsavedChanges && !this.editController?.isEditing;
+		return !this.closing && !this.hasUnsavedChanges && !this.editController?.isEditing && !this.viewer?.hasNotesInput;
 	}
 
 	async save(): Promise<void> {
@@ -1574,12 +1580,42 @@ export class PptxView extends FileView {
 	}
 
 	private async finishClose(): Promise<void> {
-		this.viewer?.commitNotes();
-		this.editController?.commit();
 		const loaded = this.loaded;
-		// A rejected in-flight write already saved the latest edit as a conflict copy.
-		const canContinue = !this.saving || await this.saving;
-		if (canContinue && loaded && this.hasUnsavedChanges) await this.writeDeck(loaded, true);
+		let canWrite = true;
+		while (loaded) {
+			this.viewer?.commitNotes();
+			this.editController?.commit();
+			if (this.saving) {
+				canWrite = await this.saving;
+				continue;
+			}
+			if (this.viewer?.hasNotesInput) {
+				const message = "발표자 노트를 반영하지 못했어요. 내용을 복사해 두고 원본을 확인하세요.";
+				miNotice(message, 10000);
+				throw new Error(message);
+			}
+			if (!this.hasUnsavedChanges) break;
+			if (canWrite && await this.writeDeck(loaded, true)) continue;
+			canWrite = false;
+			if (loaded.protected || !loaded.policy.export || !loaded.policy.edit) {
+				miNotice("저장하지 못했어요. 문서 권한과 원본을 확인하세요.", 10000);
+				return;
+			}
+			const version = loaded.pkg.version;
+			try {
+				const now = new Date();
+				const pad = (n: number) => String(n).padStart(2, "0");
+				const stamp = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate())
+					+ " " + pad(now.getHours()) + pad(now.getMinutes());
+				const path = loaded.path.replace(/\.pptx$/i, "") + " (수정본 " + stamp + ").pptx";
+				const copy = await createUnique(this.app.vault, path, loaded.pkg.toZip());
+				miNotice(copy.name + " 파일로 저장했어요.", 10000);
+			} catch (error) {
+				miNotice("수정본을 저장하지 못했어요. 폴더 권한과 공간을 확인하세요.", 10000);
+				throw error;
+			}
+			if (version === loaded.pkg.version && !this.editController?.hasInput && !this.viewer?.hasNotesInput) break;
+		}
 		this.teardown();
 		this.contentEl.empty();
 	}
@@ -1587,9 +1623,8 @@ export class PptxView extends FileView {
 	private async writeDeck(loaded: LoadedDeck, closing: boolean): Promise<boolean> {
 		const position = this.deckEditor?.history.position;
 		const version = loaded.pkg.version;
-		let bytes: Uint8Array | undefined;
 		try {
-			bytes = loaded.pkg.toZip();
+			const bytes = loaded.pkg.toZip();
 			const undo = await loaded.save(bytes);
 			this.savedPosition = position;
 			if (version === loaded.pkg.version) loaded.pkg.clearDirty();
@@ -1599,25 +1634,7 @@ export class PptxView extends FileView {
 			else if (closing) miNotice(t("notice.saved"));
 			return true;
 		} catch (error) {
-			if (closing || this.closing) {
-				if (!loaded.protected && loaded.policy.export && loaded.policy.edit && bytes) {
-					try {
-						const now = new Date();
-						const pad = (n: number) => String(n).padStart(2, "0");
-						const stamp = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate())
-							+ " " + pad(now.getHours()) + pad(now.getMinutes());
-						const path = loaded.path.replace(/\.pptx$/i, " (수정본 " + stamp + ").pptx");
-						const copy = await createUnique(this.app.vault, path, version === loaded.pkg.version ? bytes : loaded.pkg.toZip());
-						miNotice(copy.name + " 파일로 저장했어요.", 10000);
-						return false;
-					} catch {
-						miNotice("수정본을 저장하지 못했어요. 폴더 권한과 공간을 확인하세요.", 10000);
-						return false;
-					}
-				}
-				miNotice("저장하지 못했어요. 문서 권한과 원본을 확인하세요.", 10000);
-				return false;
-			}
+			if (closing || this.closing) return false;
 			const message = !loaded.protected && error instanceof Error && error.message.includes("변경되었어요")
 				? error.message : "권한과 원본 변경 여부를 확인한 뒤 다시 시도하세요.";
 			miNotice(t("notice.saveFailed", { message }), 8000);

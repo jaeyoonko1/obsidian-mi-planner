@@ -98,10 +98,10 @@ test('N2 · six views share the journal scale at each width',async ({},info)=>{
         if (name==='structure') {
           const hints=main(p).locator('.mi-structure > .hint > span');
           expect(await hints.evaluateAll(items=>new Set(items.map(el=>el.getBoundingClientRect().top)).size)).toBe(1);
-          const counts=main(p).locator('.mi-structure-status .stc .tnum:visible');
+          const counts=main(p).locator('.mi-structure-status > .tnum:visible');
           await expect(counts.first()).toBeVisible();
           expect(await counts.evaluateAll(items=>items.every(el=>
-            el.getBoundingClientRect().right <= el.closest('.stc')!.getBoundingClientRect().right))).toBe(true);
+            el.getBoundingClientRect().right <= el.closest('.mi-structure-status')!.getBoundingClientRect().right))).toBe(true);
         }
       }
       await openNote(p);
@@ -148,7 +148,7 @@ test('N3 · rename and move name the page and preserve the original on undo',asy
     const action=(name:string)=>p.getByRole('menuitem',{name,exact:true}).click();
     const toast=p.locator('.mi-undo-toast:visible');
     await b.click({button:'right'});
-    await action('이름 변경');
+    await action('이름 바꾸기');
     await p.keyboard.type('N-Z');
     await p.keyboard.press('Enter');
     await expect(toast).toContainText('이름을 바꿨어요 · N-Z');

@@ -209,7 +209,7 @@ body.theme-light .mi-root :is(.jr-list .today-mark.star, .mi-jr .jr-day-tasks .j
   box-shadow: none !important;
   border-color: transparent !important;
 }
-.mi-root :is(.srch, .cell.act, .find-head, .pq):has(input:focus) {
+.mi-root :is(.srch, .cell.act, .find-head):has(input:focus) {
   border-color: transparent;
   box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent);
   border-radius: var(--mi-r-ctl);
@@ -365,7 +365,18 @@ body .mi-overlay form input[type=text], body .mi-root dialog :is(input[type=text
 .mi-shortcut-help input[type=search] { position: sticky; top: 0; z-index: 1; }
 .mi-shortcut-help h3 { font-size: var(--mi-t-md); margin-block: var(--mi-px-14) var(--mi-px-4); }
 .mi-shortcut-help ul { list-style: none; padding: 0; margin: 0; }
-.mi-shortcut-help li { padding-block: var(--mi-px-5); border-bottom: var(--mi-px-1) solid var(--mi-line); }
+.mi-shortcut-help li {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 44%); align-items: center;
+  gap: var(--mi-px-8); padding-block: var(--mi-px-5); border-bottom: var(--mi-px-1) solid var(--mi-line);
+  overflow-wrap: anywhere;
+}
+.mi-shortcut-help li:not(:has(kbd)) { display: block; color: var(--mi-meta-fg); }
+.mi-shortcut-help kbd {
+  justify-self: end; text-align: right; white-space: normal;
+  background: var(--mi-bg-elev); color: var(--mi-text); font: var(--mi-w-medium) var(--mi-t-sm)/1.5 var(--mi-mono);
+  padding: var(--mi-px-2) var(--mi-px-6); border: var(--mi-px-1) solid var(--mi-line-2);
+  border-bottom-width: var(--mi-px-2); border-radius: var(--mi-r-ctl);
+}
 .mi-shortcut-help [hidden] { display: none !important; }
 body .mi-root .toast, body .mi-notices > .notice, body .mi-root .eval-toast[role=status] {
   padding: var(--mi-px-9) var(--mi-px-14);
@@ -392,7 +403,7 @@ body .mi-root :is(.toast, .eval-toast, .notice) button {
   max-width: calc(var(--mi-px-780) * 2);
   margin-inline: auto;
 }
-/* Keep every shortcut visible in the narrow desktop layout. */
+/* Keep the expanded shortcut list compact in a narrow pane. */
 @container (max-width: 1120px) {
   .mi-root .mi-structure > .hint { column-gap: var(--mi-px-6); }
   .mi-root .mi-structure > .hint kbd { padding-inline: var(--mi-px-3); margin-right: var(--mi-px-2); }
@@ -445,9 +456,7 @@ body .mi-root :is(.toast, .eval-toast, .notice) button {
 .mi-root .mi-kanban .kb-grid {
   --mi-lh: 1.25;
   --mi-kb-key: calc(var(--jr-u) * 18);
-  --mi-kb-height: calc(var(--mi-kb-key) + var(--mi-h-tag) * 2 + var(--mi-px-14));
 }
-.mi-root .mi-kanban .kb-card { grid-template-rows: var(--mi-kb-key) var(--mi-h-tag) var(--mi-h-tag); }
 .mi-root :is(.mi-structure, .mi-plan, .mi-issues, #tl2) :is(.mi-inline-cell, .cell, .stc, .tt) {
   line-height: 1.25;
 }

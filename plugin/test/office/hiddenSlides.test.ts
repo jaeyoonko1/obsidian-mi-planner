@@ -10,7 +10,7 @@
  */
 import { assert, describe, it, afterEach } from "./browserSuite";
 
-import { deckToPdf, printedSlides, printDeck } from "../../src/office/export/deckPdf";
+import { deckToPdf, printedSlides } from "../../src/office/export/deckPdf";
 import type { PptxPackage } from "../../src/office/pptx/package";
 import { DeckViewer } from "../../src/office/render/DeckViewer";
 import type { Deck, Slide } from "../../src/office/pptx/types";
@@ -45,7 +45,6 @@ describe("printed output", () => {
 	it("says so, rather than writing an empty PDF, when every slide is hidden", async () => {
 		const pkg = null as unknown as PptxPackage;
 		await assert.rejects(deckToPdf(deckOf([true, true]), pkg, 1), /숨/);
-		await assert.rejects(printDeck(deckOf([true]), pkg, 1), /숨/);
 	});
 });
 

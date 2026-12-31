@@ -1,4 +1,8 @@
 // Adapted from MI_Planner f04aa8c, web/js/note-columns.js:69-664.
+import { draftNoteId } from '../data/drafts';
+import { createIssuePage } from '../actions';
+import { separateFrontmatter } from '../core/markdown/serialize';
+import { miNotice } from '../ui/notice';
 import { collapseAt, focusedRow } from './selection';
 import { readyForFirstInput } from './newNoteFocus';
 import { lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
@@ -11,7 +15,7 @@ import { closedSave, closingSave, type EditorData } from './save';
 import { MAX_COLUMNS, MAX_ROWS, rowsOf } from '../core/markdown/columns';
 import { addRowBelow, deleteColumn, insertColumn, mergeTarget, moveLine, rowIndexOf,
   widthsAfterDelete, widthsAfterInsert, type Layout } from '../core/markdown/columnLayout';
-import { flushEditor, mountEditor } from './LineEditor';
+import { columnLine, flushEditor, mountEditor } from './LineEditor';
 import { createNoteToc } from './noteToc';
 import { bindEditorScope, bodyShortcut, routePaletteKey } from './keys';
 import { boundaryError, ColumnSession, type Frame } from './columnSession';
@@ -34,18 +38,14 @@ export function flushColumnEditor(host: HTMLElement): Promise<boolean> {
 const table = '[data-excel-slot], table, [role="grid"], [data-excel-id], .mi-excel, textarea, input';
 let helpNumber = 0;
 
-function lineIndex(row: Element): number {
-  if (row.parentElement?.matches('.le > [contenteditable=false]')) row = row.parentElement;
-  let index = 0;
-  for (let prev = row.previousElementSibling; prev; prev = prev.previousElementSibling) {
-    index += 1 + Number(prev.querySelector(':scope > .fcnt')?.textContent || 0);
-  }
-  return index;
-}
-
 export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: string): Promise<() => void> {
-  await closedSave(ctx.data, path);
+  const noteId = ctx.data.noteIdAt?.(path) ?? [...ctx.data.notes.values()].find(note=>note.path===path)?.id;
+  await closedSave(ctx.data, noteId ?? path);
+  if (noteId) path = ctx.data.notes.get(noteId)?.path ?? path;
   const original = await ctx.data.read(path);
+  const actualId = original && draftNoteId(original);
+  if (noteId && (ctx.data.notes.get(noteId)?.path !== path || actualId && actualId !== noteId))
+    throw Error('노트가 이동했어요. 다시 여세요.');
   if (original === null) return mountEditor(host, ctx, path);
   const doc = host.ownerDocument;
   const win = doc.defaultView!;
@@ -90,17 +90,44 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let syncTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const saveCopy = doc.createElement('button');
+  saveCopy.type = 'button';
+  saveCopy.className = 'btn';
+  saveCopy.textContent = '새 노트로 저장';
+  conflict.querySelector('.le-conflict')!.append(saveCopy);
+  const missing = () => session.conflict && session.outside === null;
+  async function restore(text:string) {
+    const title = '복구한 노트 ' + Date.now();
+    return createIssuePage(ctx,title,'','',undefined,separateFrontmatter(text).body);
+  }
+  saveCopy.onclick = () => void run(async()=>{
+    if (!missing() || session.isCopied) return;
+    stack.inert = true;
+    try {
+      await flush();
+      const text = session.text;
+      const note = await restore(text);
+      if (session.text !== text) throw Error('초안이 바뀌었어요. 새 노트와 비교하세요.');
+      session.copied();
+      conflict.hidden = true;
+      status.textContent = '새 노트에 저장했어요.';
+      await ctx.open('note',note.id);
+    } finally { stack.inert = session.isCopied; }
+  },true);
+
   function message(text: string) {
     if (closed()) return;
     conflict.hidden = !session.failed;
     if (!conflict.hidden) {
+      saveCopy.hidden = !missing();
+      for (const button of conflict.querySelectorAll<HTMLButtonElement>('[data-column-action]')) button.hidden = missing();
       const versions = conflict.querySelectorAll('pre');
       versions[0].textContent = session.text;
       versions[1].textContent = session.outside ?? '파일이 없어요.';
     }
-    status.textContent = session.conflict ? '다른 곳에서 바뀌었어요. 두 글을 비교하세요.' :
+    status.textContent = missing() ? '노트가 없어졌어요. 초안을 새 노트로 저장하세요.' : session.conflict ? '다른 곳에서 바뀌었어요. 두 글을 비교하세요.' :
       session.layoutFailed ? '배치를 저장하지 못했어요. 다시 저장하세요.' : text;
-    retry.hidden = !session.failed && !session.layoutFailed;
+    retry.hidden = missing() || !session.failed && !session.layoutFailed;
     retry.textContent = session.conflict ? '초안 복사 후 최신 본문 열기' : '다시 저장';
   }
 
@@ -111,7 +138,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const ok = await saveAll() || !session.failed && await saveAll();
     if (!ok) {
       message('본문을 저장하지 못했어요. 다시 저장하세요.');
-      retry.hidden = false;
+      retry.hidden = missing();
     }
     return ok;
   }
@@ -296,14 +323,19 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     }
   }
 
+  async function arrangeAndFocus(index: number) {
+    const here = doc.activeElement;
+    // The pane around the editor takes the focus when the focused cell leaves the page.
+    const owned = root.contains(here) || !!here?.contains(root);
+    await arrange();
+    if (owned && (doc.activeElement?.contains(root) || doc.activeElement === here)) focus(index);
+  }
+
   async function update(next: Frame, label: string, layoutOnly = false) {
     await session.apply(next, label);
     toast.hidden = true;
     if (layoutOnly) paint(next.layout);
-    else {
-      await arrange();
-      focus(next.focus);
-    }
+    else await arrangeAndFocus(next.focus);
     await session.persist();
   }
 
@@ -337,8 +369,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         const focused = cellIndex(doc.activeElement);
         activate(focused >= 0 ? focused : active());
       } else if (!closed()) {
-        await arrange();
-        focus(active());
+        await arrangeAndFocus(active());
       }
       await session.persist();
       if (!session.layoutFailed) message('');
@@ -400,13 +431,21 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     if (!session.layoutFailed) message(label + ' Ctrl+Z로 되돌리기');
   }
 
-  function move(from: number, line: number, to: number, before?: number) {
+  function move(from: number, row: Element, to: number, before?: Element) {
+    const source = cells[from], target = cells[to];
     void run(async () => {
+      if (cells[from] !== source || cells[to] !== target || !source || !target ||
+          !source.node.contains(row) || before && !target.node.contains(before))
+        return message('줄 위치가 바뀌었어요. 다시 옮기세요.');
+      const line = columnLine(source.surface,row);
+      if (line === undefined) return;
+      const gap = columnLine(target.surface,before);
+      if (gap === undefined) return;
       const frame = session.frame;
-      const columns = moveLine(frame.columns, from, line, to, before);
+      const columns = moveLine(frame.columns, from, line, to, before ? gap : undefined);
       if (!columns) return message('옮길 줄과 대상 단의 구분선을 확인하세요.');
       await update({ ...frame, columns, focus: to }, '단 사이 줄 이동');
-      if (before === undefined) focus(to, true);
+      if (before === undefined && (root.contains(doc.activeElement) || doc.activeElement?.contains(root))) focus(to, true);
     });
   }
 
@@ -461,16 +500,27 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       void run(async () => {
         // A notification for our own periodic save must not force another flush of newer typing.
         await session.drain();
-        if (await ctx.data.read(path)===session.savedText || composing || !await flush()) return;
+        const actual = await session.readCurrent();
+        if (composing) return;
+        if (session.conflict && actual === session.text) {
+          if (await session.refresh()) { for (const cell of cells) cell.refresh(); message(''); }
+          return;
+        }
+        if ((actual === session.savedText && !missing()) || !await flush()) return;
         const here = doc.activeElement;
         const owner = cellIndex(here);
         const selected = here?.closest('td,th');
         const excel = selected?.closest<HTMLElement>('[data-excel-id]');
+        const plain = selected?.closest<HTMLElement>('[data-excel-slot]');
+        const field = here instanceof win.HTMLTextAreaElement ? here : undefined;
         const address = selected && {
           row: selected.getAttribute('data-excel-row'),
           col: selected.getAttribute('data-excel-column'),
           id: excel?.dataset.excelId,
-          index: Array.from(cells[owner]?.node.querySelectorAll('td,th') ?? []).indexOf(selected),
+          source: plain?.dataset.src,
+          index: Array.from(plain?.querySelectorAll('td,th') ?? []).indexOf(selected),
+          editing: field && (field.closest('[data-editing]') || field.matches('.note-excel-field'))
+            ? [field.selectionStart,field.selectionEnd] as const : undefined,
         };
         const before = shapeKey();
         if (!await session.refresh()) return;
@@ -480,24 +530,43 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
           toc?.refresh();
           return;
         }
+        const restore = owner >= 0 && doc.activeElement === here;
         session.frame.focus = Math.max(0, Math.min(owner, session.frame.ids.length - 1));
         await arrange();
+        if (closed()) return;
         if (raw) setMode(true);
-        else if (owner >= 0) {
+        else if (restore && (doc.activeElement?.contains(root) || doc.activeElement === here)) {
           const node = cells[active()].node;
-          const grid = address?.id && [...node.querySelectorAll<HTMLElement>('[data-excel-id]')]
-            .find(el => el.dataset.excelId === address.id);
+          const grids = [...node.querySelectorAll<HTMLElement>('[data-excel-id]')]
+            .filter(el => el.dataset.excelId === address?.id);
+          const grid = grids.length === 1 ? grids[0] : undefined;
+          const matches = address?.source && [...node.querySelectorAll<HTMLElement>('[data-excel-slot]')]
+            .filter(el=>el.dataset.src === address.source);
           const target = address && (grid ? [...grid.querySelectorAll<HTMLElement>('td[data-excel-row]')].find(el =>
             el.dataset.excelRow === address.row && el.dataset.excelColumn === address.col) :
-            !address.id && node.querySelectorAll<HTMLElement>('td,th')[address.index]?.querySelector('textarea'));
-          if (target) target.focus({ preventScroll: true });
+            !address.id && matches && matches.length === 1 && matches[0].querySelectorAll('td,th')[address.index]?.querySelector('textarea'));
+          if (target) {
+            target.focus({ preventScroll: true });
+            if (address?.editing) {
+              target.dispatchEvent(new win.KeyboardEvent('keydown',{key:'F2',bubbles:true,cancelable:true}));
+              const input = doc.activeElement;
+              if (input instanceof win.HTMLTextAreaElement) input.setSelectionRange(...address.editing);
+            }
+          } else if (address) ctx.notify('표가 바뀌었어요. 칸을 다시 선택하세요.');
           else focus(active());
         }
       },true);
     }, 0);
   }
 
-  const unsubscribe = ctx.data.subscribe(file => { if (file === path) scheduleSync(); });
+  let watched = path;
+  const unsubscribe = ctx.data.subscribe(file => {
+    const next = session.path;
+    if (file === watched || watched.startsWith(file+'/') || next !== watched) {
+      watched = next;
+      scheduleSync();
+    }
+  });
   root.addEventListener('compositionstart', () => { composing = true; }, capture);
   const endComposition = () => { composing = false; if (changed) scheduleSync(); };
   root.addEventListener('compositionend', endComposition, capture);
@@ -520,7 +589,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     if (id === 'help') {
       help.hidden = !help.hidden;
       el.setAttribute('aria-expanded', String(!help.hidden));
-    } else if (id === 'native') ctx.source(path);
+    } else if (id === 'native') ctx.source(session.path);
     else if (id === 'undo') void history(true);
     else if (id === 'merge' || id === 'drop') {
       panel?.querySelectorAll<HTMLElement>('[aria-pressed]').forEach(choice => choice.setAttribute('aria-pressed', String(el === choice)));
@@ -529,7 +598,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       stack.inert = true;
       try {
         await flush();
-        const feedback = conflictFeedback(ctx,path,id);
+        const feedback = conflictFeedback(ctx,session.path,id);
         await session.resolve(id,feedback.copy);
         feedback.done();
         for (const cell of cells.splice(0)) cell.close();
@@ -624,7 +693,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         if (!cells[to]) return message('이 방향에는 단이 없어요.');
         if (!ctrl) return focus(to);
         const row = focusedRow(cells[index].node);
-        if (row) move(index, lineIndex(row), to);
+        if (row) move(index, row, to);
       };
     }
     if (task) {
@@ -641,7 +710,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   handle.title = '다른 단으로 줄 끌기';
   handle.setAttribute('aria-label', handle.title);
   handle.textContent = '⠿';
-  let drag: { from: number; line: number } | null = null;
+  let drag: { from: number; line: Element } | null = null;
   let hovered: Element | null = null;
   root.addEventListener('pointerover', event => {
     if (drag || cells.length < 2 || event.target === handle) return;
@@ -660,7 +729,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   handle.addEventListener('pointerdown', event => {
     if (!hovered?.isConnected || composing || event.button !== 0) return;
     event.preventDefault();
-    drag = { from: cellIndex(hovered), line: lineIndex(hovered) };
+    drag = { from: cellIndex(hovered), line: hovered };
     handle.setPointerCapture(event.pointerId);
   }, bind);
   function finishDrag() {
@@ -679,7 +748,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       cells.forEach((cell, i) => cell.node.toggleAttribute('data-over', valid && i === to));
     } else {
       const row = target?.closest('.le-l');
-      if (valid) move(drag.from, drag.line, to, row ? lineIndex(row) : undefined);
+      if (valid) move(drag.from, drag.line, to, row ?? undefined);
       finishDrag();
     }
   }, bind);
@@ -689,7 +758,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   await arrange();
   const child = (index: number) => lineEditors.get(cells[index]?.surface);
   const finder: FindEditor = {
-    root, path, flush: () => flushColumnEditor(host),
+    root, get path() { return session.path; }, flush: () => flushColumnEditor(host),
     text: () => columnText(session.prefix, { ...session.frame.columns,
       parts: cells.map((_,i)=>child(i)!.text()) }),
     async replace(before,after) {
@@ -728,10 +797,42 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     clearTimeout(syncTimer);
     clearTimeout(toastTimer);
     flushes.delete(host);
+    root.querySelector<HTMLTextAreaElement>('[data-excel-slot] textarea:focus')?.blur();
     root.remove();
     // Keep adapters alive until pending images and debounced text have entered the parent queue.
-    closingSave(ctx.data, path, work.then(flush).then(ok=>{
-      if (!ok) editorFailure(ctx,path);
+    closingSave(ctx.data, session.noteId ?? path, work.then(flush).then(async ok=>{
+      if (ok || session.isCopied) return;
+      if (!missing() || !session.noteId) return editorFailure(ctx,session.path);
+      // Obsidian can close the leaf before the create half of a folder rename arrives.
+      const id = session.noteId;
+      if (!ctx.data.notes.has(id)) await new Promise<void>(resolve=>{
+        const finish = () => { clearTimeout(timer); stop(); resolve(); };
+        const timer = setTimeout(finish,1000);
+        const stop = ctx.data.subscribe(()=>{ if (ctx.data.notes.has(id)) finish(); });
+      });
+      if (ctx.data.notes.has(id) && await flush()) return;
+      const text = session.text;
+      const fragment = doc.createDocumentFragment();
+      const body = fragment.createDiv();
+      body.createSpan({text:'저장하지 못한 초안이에요.'});
+      const copy = body.createEl('textarea',{attr:{readonly:'','aria-label':'복구할 초안'}});
+      copy.value = text;
+      copy.onclick = e=>e.stopPropagation();
+      const button = body.createEl('button',{text:'새 노트로 저장',attr:{type:'button'}});
+      const notice = miNotice(fragment,0);
+      button.onclick = async e=>{
+        e.stopPropagation();
+        button.disabled = true;
+        try {
+          const note = await restore(text);
+          session.copied();
+          notice.hide();
+          await ctx.open('note',note.id);
+        } catch (error) {
+          button.disabled = false;
+          ctx.notify(error instanceof Error ? error.message : '저장하지 못했어요. 초안을 복사하세요.');
+        }
+      };
     }).finally(() => {
       session.close();
       for (const cell of cells) cell.close();

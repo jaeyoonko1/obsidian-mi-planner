@@ -43,7 +43,7 @@ test('P1 · scoped Plan undo survives navigation and reveals a filtered cell wit
     const outside = before.replace('\tEDGE_03\t','\tOUTSIDE\t');
     await writeFile(file,outside);
     await p.keyboard.press('Control+z');
-    await expect(p.locator('.notice').filter({hasText:/다른 곳에서 파일을 바꿨어요/}).last()).toBeVisible();
+    await expect(p.locator('.notice').filter({hasText:/변경을 되돌릴 수 없어 건너뛰었어요/}).last()).toBeVisible();
     expect(await disk()).toBe(outside);
   });
 });

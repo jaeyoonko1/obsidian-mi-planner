@@ -1,6 +1,6 @@
 // MI_Planner f04aa8c web/test/run_excel_chart_data.mjs L1-110
 import assert from "node:assert/strict";
-import { readExcelChart, replaceExcelChart, serializeExcelChart } from "../src/core/markdown/excel/excel-chart-block.js";
+import { readPayload, validChart, serializeExcelChart } from "../src/core/markdown/excel/excel-chart-block.js";
 import { joinBlocks, segment } from "../src/core/markdown/excel/mdblocks.js";
 import { readExcelChartData } from "../src/core/markdown/excel/excel-chart-data.js";
 import { editExcelCell, reorderExcelRows, replaceExcelTable, serializeExcelTable } from "../src/core/markdown/excel/excel-table-block.js";
@@ -81,31 +81,14 @@ assert.ok(!chartBlock.replaceAll("\r\n", "").includes("\n"));
 const chartTail = "\r\n\r\n<!-- column -->\r\n\r\n" + chartBlock + "\r\n\r\n메모";
 const withChart = original + chartTail;
 assert.equal(joinBlocks(segment(withChart)), withChart);
-assert.deepEqual(readExcelChart(withChart, "chart1"), { definition, data: result });
-assert.deepEqual(readExcelChart(editedSource + chartTail, "chart1").data.rows.at(-1).y, [0, null]);
-assert.deepEqual(readExcelChart(chartTail, "chart1").data, { status: "unavailable-table" });
-assert.equal(readExcelChart(withChart, "missing"), null);
+assert.deepEqual(readPayload(segment(withChart).blocks.find(block => block.src === chartBlock)), definition);
+assert.deepEqual(readExcelChartData(withChart, ref), result);
+assert.deepEqual(readExcelChartData(editedSource + chartTail, ref).rows.at(-1).y, [0, null]);
+assert.deepEqual(readExcelChartData(chartTail, ref), { status: "unavailable-table" });
 assert.equal(serializeExcelChart({ ...definition, kind: "scatter" }), null);
 assert.ok(serializeExcelChart({ ...definition, kind: "scatter", source: { ...ref, xAxis: "number" } }));
 assert.equal(serializeExcelChart({ ...definition, values: result }), null);
 const futureChart = chartBlock.replace('"version": 1', '"version": 2');
-const replacement = {
-  ...definition, kind: "scatter", source: { ...ref, xAxis: "number", yColumnIds: ["count"] },
-};
-const otherChart = serializeExcelChart({ ...definition, id: "chart2" });
-const mixedDocument = withChart + "\n\n" + otherChart + "\n";
-const replaced = replaceExcelChart(mixedDocument, "chart1", replacement);
-assert.equal(replaced, mixedDocument.replace(chartBlock, serializeExcelChart(replacement, "\r\n")));
-assert.deepEqual(readExcelChart(replaced, "chart1"), {
-  definition: replacement, data: readExcelChartData(original, replacement.source),
-});
-assert.deepEqual(readExcelChart(replaced, "chart2"), readExcelChart(mixedDocument, "chart2"));
-assert.equal(replaceExcelChart(mixedDocument, "chart1", { ...replacement, id: "chart2" }), null);
-assert.equal(replaceExcelChart(mixedDocument, "chart1", { ...replacement, version: 2 }), null);
-assert.equal(replaceExcelChart(mixedDocument, "absent", { ...replacement, id: "absent" }), null);
-for (const ignored of [futureChart, withChart + "\n\n" + futureChart,
-  withChart + "\n\n" + chartBlock, chartBlock.slice(0, -3), "<!--\n" + chartBlock + "\n-->"]) {
-  assert.equal(readExcelChart(ignored, "chart1"), null);
-  assert.equal(replaceExcelChart(ignored, "chart1", replacement), null);
-}
+assert.equal(validChart(readPayload(segment(futureChart).blocks[0])), false);
+assert.equal(readPayload(segment(chartBlock.slice(0, -3)).blocks[0]), null);
 console.log("Excel chart references, typed data and Markdown storage verified");

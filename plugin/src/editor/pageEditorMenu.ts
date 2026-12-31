@@ -4,13 +4,13 @@ import { bindTopLayerMotion } from '../ui/motion';
 import type { Context, Issue } from '../contract';
 import { dateChoices } from '../core/dates';
 import { COLORS, HIGHLIGHTS, SIZES } from '../core/markdown/sanitize';
-import { plainText, styledChars, type Style } from '../core/markdown/inline';
+import { linkIcon, plainText, styledChars, type Style } from '../core/markdown/inline';
 import type { Row } from '../core/markdown/serialize';
 import { lineIssue, type LineKind } from '../core/markdown/lines';
 import { editable, samePoint, type EditorSelection } from './keys';
 import { contentRange, selectAll, placeSelection, readSelection } from './selection';
 import { followLink } from './links';
-import { pageBlock, pageLink, pageStyle } from './pageFormat';
+import { pageBlock, pageLink, pageLinkIcon, pageStyle } from './pageFormat';
 import type { JournalRowAction } from './lineEditor/rows';
 
 export function pageLinkDialog(root: HTMLElement, prepare: (url:string) => () => void) {
@@ -260,16 +260,27 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     action(menu,'링크 열기', () => followLink(ctx,target));
     action(menu,'링크 주소 복사', () => void doc.defaultView!.navigator.clipboard.writeText(target)
       .catch(() => ctx.notify('주소를 복사하지 못했어요. 클립보드 권한을 확인하세요.')));
-    action(menu,'링크 해제', () => {
+    const edit = (change: (text: string, from: number, to: number) => string) => () => {
       if (!link.isConnected) throw Error('링크가 바뀌었어요. 다시 선택하세요.');
       const text = link.closest('.le-t')!;
       const offset = contentRange(text,link).toString().length;
-      const row = rows.find(item => item.id === Number(link.closest<HTMLElement>('[data-row]')?.dataset.row));
+      const index = rows.findIndex(item => item.id === Number(link.closest<HTMLElement>('[data-row]')?.dataset.row));
+      const row = rows[index];
       if (!editable(row)) throw Error('링크를 다시 선택하세요.');
+      const next = change(row.text, offset, offset + (link.textContent?.length ?? 0));
+      if (plainText(next) === plainText(row.text)) {
+        actions.checkpoint();
+        row.text = next;
+        return actions.changed(selection);
+      }
+      // The words changed length, so an old selection would point at other letters.
       actions.checkpoint();
-      row.text = pageLink(row.text, offset, offset + (link.textContent?.length ?? 0), null);
-      actions.changed(selection);
-    });
+      row.text = next;
+      actions.changed({ start: { index, offset }, end: { index, offset } });
+    };
+    if (link.matches('.md-link')) action(menu,'아이콘으로 표시',
+      edit((text,from,to) => pageLinkIcon(text,from,to).text),false,link.textContent === linkIcon);
+    action(menu,'링크 해제',edit((text,from,to) => pageLink(text,from,to,null)));
   } else {
     action(menu,'링크 걸기…', () => {
       const first = rows[start.index];

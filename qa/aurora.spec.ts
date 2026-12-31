@@ -85,7 +85,10 @@ for(const theme of ['dark','light'])for(const density of ['compact','normal','co
             const list = main(p).locator('[data-jr-todo][aria-expanded=false]');
             if (await list.isVisible()) await list.click();
             await main(p).locator('.today-task[data-iss="T-0509"]').click();
-            await expect(main(p).locator('.today-step .today-ring circle + circle').first()).toHaveAttribute('pathLength','6');
+            const stage = main(p).locator('.today-step .mi-ring[data-stage]').first();
+          await expect(stage).toHaveAttribute('data-stage',/^[0-5]$/);
+          expect(await stage.evaluate(el=>parseFloat(getComputedStyle(el).getPropertyValue('--mi-stage-progress'))))
+            .toBeCloseTo(Number(await stage.getAttribute('data-stage')) / 6 * 100, 3);
           }
           await record(key);
         }
@@ -471,7 +474,9 @@ test('CR-028 · 계획 전체와 미완료, 취소와 날짜 변경', async ({},
     await day.locator('.toast button').click();
     await verify(5,4);
     for (let count=3; count>=0; count--){
-      await planned.locator('[data-a=toggle][aria-label="완료"]').first().click();
+      const row = planned.and(day.locator('.today-task:not(.done)')).first();
+      const id = await row.getAttribute('data-iss');
+      await row.getByRole('button',{name:id+' 완료',exact:true}).click();
       await verify(5,count);
     }
     await p.clock.setFixedTime(new Date('2027-02-01T00:00:01+09:00'));

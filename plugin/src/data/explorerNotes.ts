@@ -2,6 +2,7 @@ import { TFile, TFolder, type Plugin, type TAbstractFile } from 'obsidian';
 import type { Context } from '../contract';
 import { basename, dirname, folderBody, join, notesRoot } from '../core/noteTree';
 import type { MiSettings } from '../settings';
+import { assertLinksUtf8 } from './encoding';
 import { ensureFolderNote, isTreeMoving, moveEntry, newChild } from './folderNotes';
 
 export function explorerNotes(plugin: Plugin, ctx: Context, settings: () => MiSettings, refresh: () => void) {
@@ -98,6 +99,8 @@ export function explorerNotes(plugin: Plugin, ctx: Context, settings: () => MiSe
       target = join(dirname(dirname(path)), entry.basename);
     } else return;
     if (!other || !inScope(target)) return;
+    // Leave the name different rather than let Obsidian rewrite a file in another encoding.
+    await assertLinksUtf8(plugin.app,other.path,target);
     syncing.add(other);
     try {
       if (vault.getAbstractFileByPath(target)) throw new Error('같은 이름이 있어 동기화하지 못했어요. 다른 이름을 선택하세요.');
@@ -106,7 +109,7 @@ export function explorerNotes(plugin: Plugin, ctx: Context, settings: () => MiSe
       // Keep a conflicting sibling from becoming the apparent body of the renamed folder.
       if (entry.path === path && !vault.getAbstractFileByPath(oldPath)) {
         syncing.add(entry);
-        try { await fileManager.renameFile(entry, oldPath); }
+        try { await assertLinksUtf8(plugin.app,entry.path,oldPath); await fileManager.renameFile(entry, oldPath); }
         catch (restore) { throw Object.assign(new Error('원래 이름을 복원하지 못했어요. 폴더와 본문을 확인하세요.'), {error,restore}); }
         finally { syncing.delete(entry); }
       }

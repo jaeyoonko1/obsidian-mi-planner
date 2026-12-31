@@ -51,10 +51,10 @@ export const renderTasks: Render = (host, owner) => {
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverRow: HTMLElement | null = null;
   let preview: HTMLElement | null = null;
-  view.innerHTML = `<div class="vh"><h1>할 일</h1><span class="sub"></span><button type="button" class="btn" data-task-scope aria-haspopup="menu">범위${icon('chevd')}</button><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할 일<kbd>N</kbd></button></div>
+  view.innerHTML = `<div class="vh"><h1>할 일</h1><span class="sub"></span><button type="button" class="btn" data-task-scope aria-haspopup="menu">범위${icon('chevd')}</button><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}이슈 추가<kbd>N</kbd></button></div>
     <div class="tb"><div class="seg" id="fseg"></div><span class="sp"></span><label class="srch">${icon('search')}<input id="tq" type="search" placeholder="제목·번호·요청자·Step" aria-label="할 일 찾기"></label></div>
-    ${addRow('할 일 추가', undefined, '할 일 제목')}
-    <div class="pscroll" id="tl2" tabindex="0" aria-label="할 일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>`;
+    ${addRow('이슈 추가', undefined, '할 일 제목')}
+    <div class="pscroll" id="tl2" tabindex="0" aria-label="할 일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세 열기</span><span><kbd>N</kbd>이슈 추가</span><span><kbd>/</kbd>찾기</span></div>`;
   icons(view);
   const box = view.querySelector<HTMLElement>('#tl2')!;
   const fill = newIssueFill(box, signal);
@@ -79,7 +79,7 @@ export const renderTasks: Render = (host, owner) => {
     preview = null;
   };
   const renderRows = () => {
-    if (signal.aborted || box.querySelector('.edit-in')) return;
+    if (signal.aborted || box.querySelector('.edit-in,[data-inline-editor]')) return;
     let first = 0, end = list.length;
     if (list.length > 200) {
       const viewport = box.clientHeight;
@@ -110,7 +110,7 @@ export const renderTasks: Render = (host, owner) => {
     box.innerHTML = list.length ? spacer(first) + markup(first, split) + spacer(list.length - split) :
       query.value.trim() || filter!=='open'
         ? emptyAction('조건에 맞는 할 일이 없어요.','조건 해제','data-clear-tasks')
-        : emptyAction('할 일이 없어요. 첫 할 일을 적어 보세요.','할 일 추가','data-start-task');
+        : emptyAction('할 일이 없어요. 첫 할 일을 적어 보세요.','이슈 추가','data-start-task');
     decorate(box);
     if (previous) restoreFocus(box);
     if (split < end) {
@@ -158,7 +158,7 @@ export const renderTasks: Render = (host, owner) => {
     const focused = seg.querySelector<HTMLElement>(':focus')?.dataset.f;
     const label = (!ctx.me || scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
     const totals = counts(ctx);
-    view.querySelector('.vh .sub')!.textContent = all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
+    view.querySelector('.vh .sub')!.textContent = '열림 '+buckets.open.length+'개 · 전체 '+all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
     if (focused) restoreFocus(seg.querySelector<HTMLElement>(`[data-f="${CSS.escape(focused)}"]`));
     list = (buckets[filter] ?? buckets.open).filter(issue => !term || [issue.title, issue.id, issue.requester, issue.step, names.get(issue.step) ?? ''].join(' ').toLocaleLowerCase('ko').includes(term)).sort(dueOrder);
@@ -325,11 +325,26 @@ export const renderTasks: Render = (host, owner) => {
   box.addEventListener('pointerout', event => {
     if (!hoverRow?.contains(event.relatedTarget as Node | null)) dismissPreview();
   }, { signal });
-  const observer = new ResizeObserver(() => renderRows());
+  let shown = false, stale = false;
+  const observer = new ResizeObserver(([entry]) => {
+    shown = entry.contentRect.height > 0;
+    if (!shown) return;
+    if (stale) { stale = false; draw(); }
+    else renderRows();
+  });
   observer.observe(box);
   const density = new MutationObserver(renderRows);
   density.observe(root, { attributeFilter: ['data-density', 'data-line-spacing'] });
-  const unsubscribe = ctx.data.subscribe(path => { if (!path || path.startsWith('MI/이슈/')) draw(); });
+  const unsubscribe = ctx.data.subscribe(path => {
+    if (path && !path.startsWith('MI/이슈/')) return;
+    if (shown && box.checkVisibility()) return draw();
+    stale = true;
+    if (shown) {
+      shown = false;
+      observer.unobserve(box);
+      observer.observe(box);
+    }
+  });
   if (ctx.data.plans.size) void loadSteps(ctx).then(steps => {
     if (signal.aborted) return;
     names = stepNames(steps);
@@ -337,7 +352,7 @@ export const renderTasks: Render = (host, owner) => {
     for (const row of box.querySelectorAll<HTMLElement>('[data-iss]')) {
       const issue = ctx.data.issues.get(row.dataset.iss!);
       const meta = row.querySelector('.mi-inline-meta .meta');
-      if (issue && meta && names.has(issue.step)) meta.textContent = issueMeta(issue, true, names.get(issue.step));
+      if (issue && meta && names.has(issue.step)) meta.textContent = issueMeta(issue, true, names.get(issue.step), ctx.today);
     }
   }, report);
   draw();

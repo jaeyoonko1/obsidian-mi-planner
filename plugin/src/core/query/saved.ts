@@ -26,9 +26,9 @@ function validate(file: unknown): Result<FilterFile> {
     if (query.length > 4096) return invalid('저장할 조건식이 길어요. 조건을 줄여 다시 저장하세요.');
     ids.add(entry.id);
     names.add(key);
-    filters.push({ id: entry.id, name, query });
+    filters.push({ ...entry, id: entry.id, name, query });
   }
-  return { ok: true, value: { v: 1, filters } };
+  return { ok: true, value: { ...file, v: 1, filters } };
 }
 
 export function parseFilters(raw: string | null): Result<FilterFile> {

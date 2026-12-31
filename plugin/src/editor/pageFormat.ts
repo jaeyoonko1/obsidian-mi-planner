@@ -1,9 +1,42 @@
-import { serializeInline, styledChars, type Style } from '../core/markdown/inline';
+import { linkIcon, linkTitle, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
 import type { EditableRow } from '../core/markdown/serialize';
 import { safeHref } from '../core/markdown/sanitize';
 import type { LineKind } from '../core/markdown/lines';
 
 // MI_Planner f04aa8c web/js/note-menu.js:8–67, note-format.js:315–350.
+const address = /(?:^|[\s(])((?:https?:\/\/|www\.)[^\s<>"\[\]]+)$/i;
+
+/** Turn the address that ends at offset into a link. The visible text and the caret stay where they are. */
+export function linkAddress(chars: StyledChar[], offset: number): boolean {
+  const found = address.exec(chars.slice(0,offset).map(char => char.ch).join(''));
+  if (!found) return false;
+  let label = found[1].replace(/[.,;:!?'"*_~]+$/,'');
+  while (label.endsWith(')') && label.split(')').length > label.split('(').length) label = label.slice(0,-1).replace(/[.,;:!?'"*_~]+$/,'');
+  if (!/^(?:https?:\/\/|www\.)[^/?#.]+(?:\.[^/?#.]|[:/?#]|$)/i.test(label)) return false;
+  const start = offset - found[1].length;
+  const selected = chars.slice(start,start + label.length);
+  if (selected.some(char => char.atom)) return false;
+  const target = (/^www\./i.test(label) ? 'https://' : '') + label.replace(/[()\\]/g, c => '%' + c.charCodeAt(0).toString(16));
+  if (!safeHref(target)) return false;
+  const atom = { kind: 'link' as const, label, target, raw: '[' + label + '](' + target + ')' };
+  selected.forEach(char => { char.atom = atom; char.style = selected[0].style; });
+  return true;
+}
+
+/** Show a web link as an icon, or bring its words back. */
+export function pageLinkIcon(text: string, start: number, end: number): { text: string; end: number } {
+  const chars = styledChars(text);
+  const old = chars[start]?.atom;
+  if (old?.kind !== 'link' || chars.slice(start,end).some(char => char.atom !== old) || chars[end]?.atom === old) throw Error('링크를 다시 선택하세요.');
+  const on = old.label !== linkIcon;
+  const words = linkTitle(old.raw) || old.target;
+  const label = on ? linkIcon : /[\[\]\n]/.test(words) ? old.target : words;
+  const title = on && old.label !== old.target ? ' "' + old.label.replace(/&/g,'&amp;').replace(/"/g,'&quot;') + '"' : '';
+  const atom = { ...old, label, raw: '[' + label + '](' + old.target + title + ')' };
+  chars.splice(start,end - start,...label.split('').map(ch => ({ ch, style: chars[start].style, atom })));
+  return { text: serializeInline(chars), end: start + label.length };
+}
+
 export function pageLink(text: string, start: number, end: number, url: string | null) {
   const chars = styledChars(text);
   const selected = chars.slice(start,end);
@@ -12,6 +45,10 @@ export function pageLink(text: string, start: number, end: number, url: string |
   if (url === null) {
     const atom = selected[0].atom;
     if (!atom || atom.label !== label || selected.some(char => char.atom !== atom)) throw Error('링크를 다시 선택하세요.');
+    if (label === linkIcon) {
+      const shown = pageLinkIcon(text,start,end);
+      return pageLink(shown.text,start,shown.end,null);
+    }
     selected.forEach(char => { delete char.atom; });
   } else {
     if (!safeHref(url) || !/^(https?:\/\/|mailto:|onenote:)/i.test(url)) {

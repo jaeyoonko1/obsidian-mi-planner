@@ -1,4 +1,5 @@
 // Document and layout queues adapted from MI_Planner f04aa8c, web/js/note-columns.js:13-18,69-225,598-664.
+import { draftNoteId } from '../data/drafts';
 import type { Data, HistoryDetail, Write } from '../contract';
 import { separateFrontmatter } from '../core/markdown/serialize';
 import { rowsOf } from '../core/markdown/columns';
@@ -19,6 +20,7 @@ export const boundaryError = '열린 코드 블록이나 주석을 닫고 단 �
 export class ColumnSession {
   private header = '';
   private expected: string;
+  private unconfirmed?: {id:number;text:string};
   private readonly key: string;
   private readonly recovery;
   private readonly live = new Map<number,string>();
@@ -35,10 +37,23 @@ export class ColumnSession {
   layoutFailed = false;
   frame: Frame;
 
-  constructor(private readonly data: Data, readonly path: string, text: string,
+  readonly noteId?: string;
+  private currentPath: string;
+  get path() {
+    const next = this.noteId && this.data.notes.get(this.noteId)?.path;
+    if (next && next !== this.currentPath) {
+      this.currentPath = next;
+      this.recovery.move?.(next);
+    }
+    return this.currentPath;
+  }
+
+  constructor(private readonly data: Data, readonly origin: string, text: string,
     private readonly status: (message: string) => void) {
-    this.key = 'column-layout:' + ([...data.notes.values()].find(note => note.path === path)?.id ?? path);
-    this.recovery = recoverEditorDraft(data, path);
+    this.currentPath = origin;
+    this.noteId = data.noteIdAt?.(origin) ?? [...data.notes.values()].find(note => note.path === origin)?.id;
+    this.key = 'column-layout:' + (this.noteId ?? origin);
+    this.recovery = recoverEditorDraft(data, origin, this.noteId);
     const draft = this.recovery.draft;
     this.conflict = !!draft && draft.text !== text;
     this.expected = this.conflict ? draft?.before ?? text : text;
@@ -85,6 +100,7 @@ export class ColumnSession {
   }
 
   private recover(state: SaveStatus = 'pending') {
+    if (this.retired) return;
     const pending = this.failed || this.live.size > 0;
     this.recovery.update(pending ? {before:this.expected,text:this.text} : undefined,
       this.conflict ? 'conflict' : this.failed ? 'failed' : !pending ? 'saved' : state === 'saved' ? 'pending' : state);
@@ -95,8 +111,9 @@ export class ColumnSession {
     if (!this.failed) return;
     const mine = this.text;
     const observed = this.conflict ? this.outside : this.expected;
-    const actual = await this.data.read(this.path);
-    if (actual !== observed) {
+    if (this.noteId && !this.data.notes.has(this.noteId)) throw Error('노트가 없어졌어요. 새 노트로 저장하세요.');
+    const actual = await this.readCurrent();
+    if (actual !== observed || actual === null && this.noteId) {
       this.outside = actual;
       this.conflict = true;
       this.recover();
@@ -106,10 +123,19 @@ export class ColumnSession {
     if (choice === 'mine') await this.data.commit('노트 초안 저장',[{path:this.path,expected:actual,text:mine}]);
     if (choice === 'both') await copy!(mine,actual);
     if (this.text !== mine) throw Error('초안이 바뀌었어요. 다시 확인하세요.');
-    if (!await this.refresh(true)) throw Error('원문이 없어요. 초안을 확인하고 내 글로 저장하세요.');
+    if (!await this.refresh(true,mine)) throw Error('원문이 없어요. 초안을 확인하고 내 글로 저장하세요.');
+  }
+
+  isCopied = false;
+
+  copied() {
+    this.isCopied = true;
+    this.recovery.update(undefined,'saved');
+    this.retired = true;
   }
 
   close() {
+    if (this.retired) return;
     this.retired = true;
     this.recovery.retire();
   }
@@ -132,13 +158,17 @@ export class ColumnSession {
   commit(id: number, label: string, writes: Write[], replay?: TableReplay, detail?: HistoryDetail) {
     const write = writes[0];
     const joint = writes.length > 1;
-    if (!write || !('text' in write) || write.path !== this.path || (joint && (replay || writes.slice(1).some(w=>w.path === this.path)))) {
+    if (!write || !('text' in write) || (write.path !== this.origin && write.path !== this.path) || (joint && (replay || writes.slice(1).some(w=>w.path === this.path)))) {
       return Promise.reject(new Error('단 편집의 저장 대상을 확인하세요.'));
     }
     const run = this.queue.then(async () => {
       const index = this.frame.ids.indexOf(id);
       const { columns } = this.frame;
       if (index < 0) throw new Error('편집할 단이 바뀌었어요. 다시 여세요.');
+      // Other columns still contain the old bytes of the interrupted cell.
+      // Let that cell reconcile first, then flush the remaining live edits.
+      if (this.unconfirmed && this.unconfirmed.id !== id)
+        throw Error('이동한 노트의 저장을 확인하고 있어요. 잠시 뒤 다시 저장하세요.');
       if (columns.parts[index] !== write.expected) {
         if (joint) throw Error('단의 내용이 바뀌었어요. 올릴 줄을 다시 선택하세요.');
         if (columns.parts[index] === write.text) return;
@@ -151,7 +181,7 @@ export class ColumnSession {
       parts[index] = write.text;
       try {
         if (!replay || !await this.replay(replay === 'undo', { index, text: write.text })) {
-          await this.apply({ ...this.frame, columns: { ...columns, parts } }, label, true, writes.slice(1), detail);
+          await this.apply({ ...this.frame, columns: { ...columns, parts } }, label, true, writes.slice(1), detail, id);
         }
         this.drafts.delete(id);
         this.status('');
@@ -166,24 +196,44 @@ export class ColumnSession {
     return run;
   }
 
-  async apply(next: Frame, label: string, history = true, extra: Write[] = [], detail?: HistoryDetail): Promise<void> {
+  async apply(next: Frame, label: string, history = true, extra: Write[] = [], detail?: HistoryDetail, cell?:number): Promise<void> {
+    if (this.retired) throw Error('편집기를 닫았어요. 노트를 다시 여세요.');
+    if (this.conflict && this.outside === null && this.noteId && this.data.notes.has(this.noteId)) {
+      const restored = await this.readCurrent();
+      if (restored !== null) {
+        this.outside = restored;
+        // The write may have reached the renamed file before its readback failed.
+        if (restored === this.unconfirmed?.text && this.unconfirmed.id === cell) this.expected = restored;
+        this.unconfirmed = undefined;
+        this.conflict = restored !== this.expected && !this.acceptHeader(restored);
+      }
+    }
     if (this.conflict) throw new Error('다른 곳에서 바뀌었어요. 초안을 복사하고 최신 본문을 여세요.');
     if (!verified(next.columns)) throw new Error(boundaryError);
     let text = columnText(this.header, next.columns);
     const joint = extra.length > 0;
     if (joint && text === this.expected) throw Error('넣을 줄이 바뀌었어요. 다시 선택하세요.');
     if (text !== this.expected) {
-      const commit = () => this.data.commit(label, [{path:this.path,text,expected:this.expected},...extra],
-        joint ? {...detail,note:this.path} : detail);
+      let attempted = this.path;
+      let submitted = false;
+      const commit = async () => {
+        if (this.noteId && !this.data.notes.has(this.noteId)) throw Error('노트가 없어졌어요. 초안을 확인하세요.');
+        attempted = this.path;
+        submitted = true;
+        await this.data.commit(label, [{path:attempted,text,expected:this.expected},...extra],
+          joint ? {...detail,note:attempted} : detail);
+      };
       try {
         await commit();
       } catch (error) {
         if (joint) throw error;
-        const actual = await this.data.read(this.path);
-        if (actual !== null && actual !== this.expected && this.acceptHeader(actual)) {
+        const actual = await this.readCurrent();
+        if (actual === this.expected && attempted !== this.path) await commit();
+        else if (actual !== null && actual !== this.expected && this.acceptHeader(actual)) {
           text = columnText(this.header,next.columns);
           await commit();
         } else if (actual !== text) {
+          this.unconfirmed = actual === null && submitted && cell !== undefined ? {id:cell,text} : undefined;
           this.outside = actual;
           this.conflict = actual !== this.expected;
           throw error;
@@ -222,7 +272,12 @@ export class ColumnSession {
         if (frame.columns.parts[grid.index] === grid.text) break;
       }
     }
-    if (i < 0) return false;
+    if (i < 0) {
+      if (grid || to.length || this.failed || this.live.size || !this.noteId) return false;
+      const scope = {open:[this.path],noteBody:this.expected};
+      if (undo) await this.data.undo(scope); else await this.data.redo(scope);
+      return this.refresh();
+    }
     const target = from[i];
     const wanted = columnText(this.header,target.columns);
     // A fresh text commit would clear the Store redo stack or fence off the joint undo.
@@ -250,6 +305,17 @@ export class ColumnSession {
     this.expected = text;
   }
 
+  async readCurrent(): Promise<string|null> {
+    if (this.noteId && !this.data.notes.has(this.noteId)) return null;
+    const path = this.path;
+    let text = await this.data.read(path);
+    if (path !== this.path) text = await this.data.read(this.path);
+    // The index may still point at an old name now occupied by another note.
+    if (this.noteId && text !== null && text !== this.expected && draftNoteId(this.expected) === this.noteId &&
+        draftNoteId(text) !== this.noteId) return null;
+    return text;
+  }
+
   private acceptHeader(text: string) {
     const {header,body} = separateFrontmatter(text);
     if (body !== separateFrontmatter(this.expected).body) return false;
@@ -268,13 +334,15 @@ export class ColumnSession {
     } while (pending !== this.queue);
   }
 
-  async refresh(force = false) {
+  async refresh(force = false, confirmed = force ? this.text : undefined) {
     await this.drain();
     const pending = this.queue;
-    const text = await this.data.read(this.path);
+    const text = await this.readCurrent();
     // Never adopt bytes from a read that overlapped a local write.
     if (pending !== this.queue || text === null || this.retired) return false;
-    if (!force) {
+    if (force && this.text !== confirmed) throw Error('초안이 바뀌었어요. 다시 확인하세요.');
+    // The save of the previous pane can arrive after this one restored its draft. Then nothing is in conflict.
+    if (!force && !(this.conflict && text === this.text)) {
       if (text === this.expected || this.acceptHeader(text) || this.failed || this.live.size) return false;
       for (const [from,to] of [[this.past,this.future],[this.future,this.past]]) {
         const target = from.at(-1);
@@ -286,6 +354,7 @@ export class ColumnSession {
       }
     }
     this.expected = text;
+    this.unconfirmed = undefined;
     this.frame = this.parse(text);
     this.lastLayout = JSON.stringify(this.meta());
     this.past.length = this.future.length = 0;

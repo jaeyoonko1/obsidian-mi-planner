@@ -243,10 +243,10 @@ test('WP79 · tree linking, note chooser and trash preserve the issue',async ({}
     await chooser.locator('[value=N-7901]').click();
     await expect(main(p).locator('[data-note-title]')).toHaveValue('다른 기록');
     await row(p,path).click({button:'right'});
-    await p.getByRole('menuitem',{name:'휴지통으로 이동'}).click();
-    const confirm = p.getByRole('dialog',{name:'휴지통으로 이동'});
+    await p.getByRole('menuitem',{name:'휴지통으로 옮기기'}).click();
+    const confirm = p.getByRole('dialog',{name:'휴지통으로 옮기기'});
     await expect(confirm).toContainText('연결된 이슈는 그대로 남아요.');
-    await confirm.getByRole('button',{name:'휴지통으로 이동'}).click();
+    await confirm.getByRole('button',{name:'휴지통으로 옮기기'}).click();
     await expect.poll(() => read(vault,path)).toBeNull();
     expect(await read(vault,issue)).toBe(original);
   });

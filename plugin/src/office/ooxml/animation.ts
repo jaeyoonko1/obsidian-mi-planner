@@ -349,27 +349,39 @@ function ensureTiming(slide: Element): Element {
 	]);
 
 	const old = child(slide, "timing");
-	if (old) slide.replaceChild(timing, old);
-	else slide.appendChild(timing);
+	if (old) {
+		const root = child(child(child(old, "tnLst"), "par"), "cTn");
+		const list = child(root, "childTnLst");
+		if (!list) throw Error("기존 애니메이션을 읽지 못했어요. PowerPoint에서 확인하세요.");
+		child(seq, "cTn")!.removeAttribute("id");
+		list.prepend(seq);
+	} else slide.appendChild(timing);
 	return seqList;
 }
 
 /**
  * Give every time node a fresh id.
  *
- * Ids only have to be unique within the slide, and nothing refers to them from
- * outside the tree, so renumbering in document order after each change is both
- * safe and the only version of this that cannot drift.
+ * Conditions inside the timing tree can reference another node by its old id.
  */
 function renumber(slide: Element): void {
 	const timing = child(slide, "timing");
 	if (!timing) return;
 	let next = 1;
+	const ids = new Map<string, string>();
 	const walk = (node: Element): void => {
-		if (node.localName === "cTn") node.setAttribute("id", String(next++));
+		if (node.localName === "cTn") {
+			const old = node.getAttribute("id");
+			if (old) ids.set(old, String(next));
+			node.setAttribute("id", String(next++));
+		}
 		for (let n = node.firstElementChild; n; n = n.nextElementSibling) walk(n);
 	};
 	walk(timing);
+	for (const ref of timing.querySelectorAll("tn[val]")) {
+		const target = ids.get(ref.getAttribute("val")!);
+		if (target) ref.setAttribute("val", target);
+	}
 }
 
 export function addAnimation(
@@ -434,14 +446,6 @@ export function removeAnimationsFor(slide: Element, shapeId: string): number {
 	return targets.length;
 }
 
-export function removeAnimationAt(slide: Element, index: number): boolean {
-	const par = effectPars(slide)[index];
-	if (!par) return false;
-	pruneUpwards(par);
-	tidy(slide);
-	return true;
-}
-
 export function clearAnimations(slide: Element): boolean {
 	const timing = child(slide, "timing");
 	if (!timing) return false;
@@ -452,6 +456,11 @@ export function clearAnimations(slide: Element): boolean {
 /** Drop a main sequence that has been emptied, then renumber what is left. */
 function tidy(slide: Element): void {
 	if (effectPars(slide).length === 0) {
+		const seq = mainSeqList(slide)?.parentElement?.parentElement;
+		if (seq && seq.parentElement && seq.parentElement.childElementCount > 1) {
+			seq.remove();
+			return;
+		}
 		clearAnimations(slide);
 		return;
 	}
@@ -461,9 +470,7 @@ function tidy(slide: Element): void {
 /**
  * Move an effect to another position in the sequence.
  *
- * The effect is rebuilt at its destination rather than moved, because where it
- * lands decides how it is wrapped: an effect that becomes the first of a click
- * group needs the group around it that its old position already had.
+ * The destination determines the click wrappers. Keep the original effect XML.
  */
 export function moveAnimation(slide: Element, from: number, to: number): boolean {
 	const entries = readAnimations(slide);
@@ -481,10 +488,22 @@ function rewrite(slide: Element, entries: AnimationEntry[]): boolean {
 	// Anything this code cannot express would be lost by a rebuild, so a slide
 	// carrying one is left exactly as it is.
 	if (entries.some((entry) => entry.effect === "other")) return false;
-	clearAnimations(slide);
+	const list = mainSeqList(slide);
+	const effects = effectPars(slide);
+	if (!list || effects.length !== entries.length) return false;
+	const temp = pEl(slide.ownerDocument, "sld");
 	for (const entry of entries) {
-		addAnimation(slide, entry.shapeId, entry.effect as EffectKind, entry.trigger);
+		addAnimation(temp, entry.shapeId, entry.effect as EffectKind, entry.trigger);
 	}
+	const rebuilt = mainSeqList(temp)!;
+	for (const node of rebuilt.querySelectorAll("cTn")) node.removeAttribute("id");
+	effectPars(temp).forEach((slot, i) => {
+		const original = effects[entries[i].index];
+		child(original, "cTn")!.setAttribute("nodeType", child(slot, "cTn")!.getAttribute("nodeType")!);
+		slot.replaceWith(original);
+	});
+	list.replaceChildren(...rebuilt.children);
+	renumber(slide);
 	return true;
 }
 

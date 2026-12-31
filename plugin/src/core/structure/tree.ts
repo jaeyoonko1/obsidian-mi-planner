@@ -110,20 +110,3 @@ export function confirmedBranch(tree: Tree, selected: Iterable<string>, confirme
   }
   return current;
 }
-
-export function rollups(tree: Tree): Map<string, { done: number; total: number }> {
-  const result = new Map<string, { done: number; total: number }>();
-  const rows = visibleRows(tree, new Set());
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const { issue, depth } = rows[i];
-    // A rootless component can be rendered, but its back-edge does not count twice.
-    if (!depth) continue;
-    const parent = tree.placement.get(issue.id)!.parent;
-    const child = result.get(issue.id) ?? { done: 0, total: 0 };
-    const total = result.get(parent) ?? { done: 0, total: 0 };
-    total.total += child.total + 1;
-    total.done += child.done + Number(issue.status === "done");
-    result.set(parent, total);
-  }
-  return result;
-}

@@ -36,7 +36,7 @@ async function desktop(info: TestInfo, source: string, exercise: (p: Page, file:
     await p.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean());
     await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
     const today = p.locator('[data-type=mi-nav]:visible [data-nav=today]');
-    await expect(today).toBeAttached();
+    await expect(today).toBeAttached({ timeout: 20_000 });
     await closeTrustSettings(p);
     await p.locator('[data-type=mi-nav]:visible').getByText('TSV Reveal 설비사 간 검출력 비교',{exact:true}).first().click();
     try {

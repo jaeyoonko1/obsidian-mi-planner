@@ -127,6 +127,10 @@ The interface is in Korean.
 
 ## Edit notes
 
+Existing Markdown notes stay where they are. MI-Planner searches their titles with **Ctrl+K** and **[[** and opens them in Obsidian’s editor without changing them. The MI note tree shows only `MI/노트/`. Move a note there yourself to see it in the tree.
+
+**Previous versions.** Right-click a note and choose **이전 글 보기**. MI-Planner keeps every copy in `MI/.mi/archive/<date>/`. It moves recognized older copies from `MI/보관/` in the background after checking their bytes. If interrupted, it resumes next time. Older versions of the plugin can only see the old folder. Before syncing or downgrading, check that your backup and sync tools include hidden folders and `.bak` files on every device.
+
 1. In the note tree, click **하위 페이지 추가** (Add child page) beside a note to create a note under it.
 2. Type `/` to insert an image, a table of contents, or an equation. Use **Ctrl+B** for bold text. **이 노트를 언급한 곳** (Mentions of this note) lists incoming links below the note.
 3. Drag a bullet to move the line and its nested lines together.
@@ -150,7 +154,7 @@ Drag from anywhere on a card to move it between status columns. Press **Esc** to
 
 - Focus the card handle or issue key. Press **Space** to start moving, use the arrow keys to choose a position, then press **Enter** to confirm or **Esc** to cancel. To reorder cards within a column, choose **수동 순서** (Manual order).
 - WIP warnings count the whole column before quick filters are applied. You can still add cards after exceeding a limit.
-- Saved filters live in `MI/.mi/issue-filters.json`. Board settings and card order live in `MI/.mi/kanban.json`. To recover either file, compare the original in `MI/보관/<date>/` with the current file.
+- Saved filters live in `MI/.mi/issue-filters.json`. Board settings and card order live in `MI/.mi/kanban.json`. To recover either file, compare the original in `MI/.mi/archive/<date>/` or `MI/보관/<date>/` with the current file.
 
 </details>
 

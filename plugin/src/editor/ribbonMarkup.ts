@@ -89,7 +89,7 @@ export function barMarkup() {
 export function ribbonMarkup(mini:boolean) {
   const tabs = mini ? '' : '<div class="rtabs"><div role="tablist" aria-label="서식 리본">'+
     ids.map(id => '<button type="button" class="rtab" role="tab" data-rp="'+id+'" '+(id==='table'?'hidden':'')+'>'+labels[id]+'</button>').join('')+
-    '</div><span class="hint">B · I · U는 다음 입력부터 적용</span>'+
+    '</div><span class="ribbon-hint">B · I · U는 다음 입력부터 적용</span>'+
     button('tools','단·표 ▾','legacy')+
     button('shortcuts','<span class="knob"></span><span>단축키</span>','sw-toggle','role="switch"')+
     small('collapse','min')+'</div>';

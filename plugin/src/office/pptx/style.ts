@@ -103,10 +103,6 @@ function lineEnd(el: Element | null): LineEnd | undefined {
 	return { type, width: scale(attr(el, "w")), length: scale(attr(el, "len")) };
 }
 
-export function parseStroke(props: Element | null, ctx: ParseContext, phClr?: string): Stroke | null {
-	return readLine(child(props, "ln"), ctx, null, phClr);
-}
-
 /** A direct line may override just the weight or ends of a themed line. */
 export function readLine(ln: Element | null, ctx: ParseContext, base: Stroke | null, phClr?: string): Stroke | null {
 	if (!ln) return base;
@@ -198,15 +194,6 @@ function parseFillElement(el: Element, ctx: ParseContext, phClr?: string): Fill 
 		default:
 			return null;
 	}
-}
-
-/** Resolve the colour used by a run's a:solidFill, honouring theme colours. */
-export function textColor(rPr: Element | null, ctx: ParseContext, phClr?: string): string | null {
-	const solid = child(rPr, "solidFill");
-	if (solid) return resolveFillColor(solid, colorContext(ctx, phClr));
-	const highlight = child(rPr, "highlight");
-	if (highlight && !solid) return null;
-	return null;
 }
 
 /** a:highlight, rendered as a background behind the run. */

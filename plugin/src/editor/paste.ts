@@ -1,4 +1,4 @@
-import { physicalLines } from '../core/markdown/blocks';
+import { physicalLines, segment, joinBlocks } from '../core/markdown/blocks';
 import { emptyStyle, escapePlain, serializeInline, styledChars, type Style, type StyledChar } from '../core/markdown/inline';
 import { buildLine, parseLine } from '../core/markdown/lines';
 import { mathBlocks } from '../core/markdown/math';
@@ -123,7 +123,15 @@ export function withoutCopiedIssueLinks(text: string): string {
 
 export function clipboardMarkdown(doc: Document, data: DataTransfer, formatting: boolean): string {
   const own = data.getData('application/x-mi-lines');
-  if (own) return withoutCopiedIssueLinks(own);
+  if (own) {
+    const parts = segment(own);
+    for (const block of parts.blocks) {
+      if (block.kind === 'code') continue;
+      if (block.kind === 'comment' && /^<!-- (column|row) -->$/.test(block.src)) block.src = '\\'+block.src;
+      else block.src = withoutCopiedIssueLinks(block.src);
+    }
+    return joinBlocks(parts);
+  }
   const html = data.getData('text/html');
   if (html && html.length <= 2_000_000) {
     const formatted = htmlToMarkdown(doc, html, formatting);

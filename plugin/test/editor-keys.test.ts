@@ -10,6 +10,19 @@ function run(source: string, action: KeyAction, selection: EditorSelection, fold
   return { range, text: writeDocument(doc) };
 }
 
+test('manual numbers survive indent and move, sequential numbers follow Enter', () => {
+  const manual = '101. 가\n205. 나\n310. 다';
+  assert.equal(run(manual,'indent',caret(1)).text,'101. 가\n\t205. 나\n310. 다');
+  assert.equal(run(manual,'down',caret(0)).text,'205. 나\n101. 가\n310. 다');
+  assert.equal(run('4. 가\n5. 나','enter',caret(0,1)).text,'4. 가\n5. \n6. 나');
+});
+
+test('Tab leaves quotes editable on reopen', () => {
+  const text = run('앞\n> 인용','indent',caret(1)).text;
+  assert.equal(readDocument(text).rows[1].type,'line');
+  assert.equal(text,'앞\n> 인용');
+});
+
 test('Tab shifts the complete subtree and preserves the selection', () => {
   const source = '- 먼저\r\n- 다음\n  - 하위\r\n- 끝';
   const selection = caret(1, 2);

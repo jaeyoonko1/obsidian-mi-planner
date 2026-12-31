@@ -64,19 +64,36 @@ export const stageMapText = (map) => Object.entries(map || {}).map(([from, to]) 
 
 // ---- table text ----------------------------------------------------------------------------------------------
 
-function splitQuoted(line, delimiter) {
-  const cells = [];
+function splitQuoted(text, delimiter) {
+  const rows = [];
+  let cells = [];
+  let line = 1, start = 1;
   let cur = "";
   let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
+  for (let i = 0; i <= text.length; i++) {
+    const ch = text[i];
+    if (ch === "\r" || ch === "\n" || ch === undefined) {
+      const eol = ch === "\r" && text[i + 1] === "\n" ? "\r\n" : ch;
+      if (eol === "\r\n") i++;
+      line++;
+      if (quoted) {
+        if (!eol) return null;
+        cur += eol;
+        continue;
+      }
+      cells.push(cur.trim());
+      if (cells.some(Boolean)) rows.push({ line: start, cells });
+      start = line;
+      cells = [];
+      cur = "";
+      continue;
+    }
     if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') quoted = false; else cur += ch;
+      if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') quoted = false; else cur += ch;
     } else if (ch === '"' && cur === "") quoted = true;
-    else if (ch === delimiter) { cells.push(cur); cur = ""; } else cur += ch;
+    else if (ch === delimiter) { cells.push(cur.trim()); cur = ""; } else cur += ch;
   }
-  cells.push(cur);
-  return cells.map((cell) => cell.trim());
+  return rows;
 }
 
 function detectDelimiter(lines) {
@@ -94,11 +111,16 @@ export function parseTable(text) {
   const lines = [];
   all.forEach((raw, i) => { if (raw.trim()) lines.push({ line: i + 1, raw }); });
   if (!lines.length) return { headers: [], rows: [], delimiter: "\t", error: "붙여넣은 내용이 비어 있어요." };
-  const delimiter = detectDelimiter(lines.map((l) => l.raw));
-  const split = (raw) => (delimiter === "  " ? raw.trim().split(/ {2,}|\t/).map((c) => c.trim()) : splitQuoted(raw, delimiter));
-  const headers = split(lines[0].raw);
+  const delimiter = detectDelimiter(lines.some(l => l.raw.includes('"')) ? [lines[0].raw] : lines.map(l => l.raw));
+  const records = delimiter === "  "
+    ? lines.map(({ line, raw }) => ({ line, cells: raw.trim().split(/ {2,}|\t/).map(c => c.trim()) }))
+    : splitQuoted(String(text).replace(/^\uFEFF/, ""), delimiter);
+  if (!records) return { headers: [], rows: [], delimiter, error: "닫히지 않은 따옴표가 있어요. 원본 표를 확인하세요." };
+  const headers = records[0]?.cells ?? [];
   if (headers.length < 2) return { headers, rows: [], delimiter, error: "열을 나눌 수 없어요. MOS 표를 머리글째로 복사했는지 확인해 주세요." };
-  const rows = lines.slice(1).map(({ line, raw }) => ({ line, cells: split(raw) }));
+  const rows = records.slice(1);
+  const mismatch = rows.find(row => row.cells.length < headers.length || row.cells.slice(headers.length).some(Boolean));
+  if (mismatch) return { headers, rows: [], delimiter, error: mismatch.line + "행의 열 수가 달라요. 원본 표를 확인하세요." };
   return { headers, rows, delimiter, error: "" };
 }
 
@@ -119,7 +141,8 @@ export function resolveColumns(headers, mapping) {
     if (found >= 0) { index[role] = found; headerOf[role] = headers[found]; } else if (required) missing.push(role);
   }
   const used = Object.values(index);
-  const duplicate = ROLES.map(([role]) => role).filter((role) => role in index && used.filter((i) => i === index[role]).length > 1);
+  const duplicate = ROLES.map(([role]) => role).filter((role) => role in index &&
+    (used.filter((i) => i === index[role]).length > 1 || keys.lastIndexOf(keys[index[role]]) !== index[role]));
   return { index, headerOf, missing, duplicate };
 }
 
@@ -133,6 +156,7 @@ export function parseMosTime(text) {
   let y; let mo; let d; let h = 0; let mi = 0; let sec = 0; let zone = "+09:00";
   const tail = s.match(/(Z|[+-]\d{2}:?\d{2})$/);
   if (/^\d{4}-\d{2}-\d{2}T/.test(s) && tail) {
+    if (tail[1] !== "Z" && !/^[+-](?:[01]\d|2[0-3]):?[0-5]\d$/.test(tail[1])) return null;
     zone = tail[1] === "Z" ? "+00:00" : tail[1].replace(/^([+-]\d{2})(\d{2})$/, "$1:$2");
     s = s.slice(0, -tail[1].length);
   }
@@ -155,7 +179,7 @@ export function parseMosTime(text) {
 // "W01", "#1", "01" and "1" are the same wafer.
 export function waferKey(text) {
   const s = String(text ?? "").trim().replace(/^(?:wafer|w|#|no\.?)\s*/i, "");
-  return /^\d+$/.test(s) ? String(Number(s)) : norm(s);
+  return /^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, "") : norm(s);
 }
 
 // "", "ALL" -> every wafer; "01,02" / "1 3" / "1-5" / "01~05" -> those wafers. -> { keys: Set|null, bad: [text] }
@@ -165,8 +189,12 @@ export function parseWaferSpec(text, known) {
   const keys = new Set();
   for (const part of s.split(/[,;/\s]+/).filter(Boolean)) {
     const range = part.match(/^(\d+)\s*[-~]\s*(\d+)$/);
-    if (range && Number(range[2]) >= Number(range[1]) && Number(range[2]) - Number(range[1]) < 100) {
-      for (let n = Number(range[1]); n <= Number(range[2]); n++) keys.add(String(n));
+    if (range) {
+      const first = Number(range[1]), last = Number(range[2]);
+      if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first || last - first >= 100) {
+        return { keys, bad: [part] };
+      }
+      for (let n = first; n <= last; n++) keys.add(String(n));
     } else keys.add(waferKey(part));
   }
   return { keys, bad: [...keys].filter((key) => !known.has(key)) };
@@ -175,6 +203,7 @@ export function parseWaferSpec(text, known) {
 // ---- plan ------------------------------------------------------------------------------------------------------
 
 export const ROW_ERRORS = {
+  ambiguous: "이름이나 번호가 겹쳐요. 원본과 평가표를 확인하세요.",
   unknown_lot: "이 평가에 없는 Lot",
   unknown_equipment: "이 평가에 없는 설비",
   unknown_wafer: "이 Lot에 없는 웨이퍼",
@@ -195,13 +224,17 @@ export const CELL_KINDS = {
 
 function stageResolver(board, stageMap) {
   const byName = new Map();
-  for (const stage of board.stages) { byName.set(norm(stage.label), stage); byName.set(norm(stage.key), stage); }
+  for (const stage of board.stages) {
+    for (const key of [norm(stage.label), norm(stage.key)]) {
+      byName.set(key, byName.has(key) && byName.get(key) !== stage ? null : stage);
+    }
+  }
   const alias = new Map();
   for (const [from, to] of Object.entries(stageMap || {})) {
     const target = byName.get(norm(to));
-    if (target) alias.set(norm(from), target);
+    if (target !== undefined) alias.set(norm(from), target);
   }
-  return (text) => alias.get(norm(text)) || byName.get(norm(text)) || null;
+  return (text) => alias.has(norm(text)) ? alias.get(norm(text)) : byName.get(norm(text));
 }
 
 /**
@@ -223,7 +256,7 @@ export function planPaste(board, table, mapping) {
     const label = (role) => ROLES.find(([r]) => r === role)[1];
     plan.error = columns.missing.length
       ? `열을 찾지 못했어요: ${columns.missing.map(label).join(", ")}`
-      : `같은 열을 두 항목이 쓰고 있어요: ${columns.duplicate.map(label).join(", ")}`;
+      : `열 지정이 겹쳐요. ${columns.duplicate.map(label).join(", ")} 머리글을 확인하세요.`;
     return plan;
   }
   if (table.rows.length > MAX_ROWS) {
@@ -231,8 +264,15 @@ export function planPaste(board, table, mapping) {
     return plan;
   }
   const { index } = columns;
-  const lots = new Map(board.lots.map((lot) => [norm(lot.lot_no), lot]));
-  const equipment = new Map(board.equipment.map((item, i) => [norm(item.name), i]));
+  const lots = new Map(), equipment = new Map();
+  for (const lot of board.lots) {
+    const key = norm(lot.lot_no);
+    lots.set(key, lots.has(key) ? null : lot);
+  }
+  board.equipment.forEach((item, i) => {
+    const key = norm(item.name);
+    equipment.set(key, equipment.has(key) ? null : i);
+  });
   const wafersOf = new Map();
   for (const row of board.rows) {
     if (!wafersOf.has(row.lot.id)) wafersOf.set(row.lot.id, []);
@@ -252,10 +292,13 @@ export function planPaste(board, table, mapping) {
     plan.rows.push(item);
     if (!item.lot || !item.equipment || !item.stage) { item.error = "blank"; continue; }
     const lot = lots.get(norm(item.lot));
+    if (lot === null) { item.error = "ambiguous"; continue; }
     if (!lot) { item.error = "unknown_lot"; unknown.lots.add(item.lot); continue; }
     const column = equipment.get(norm(item.equipment));
+    if (column === null) { item.error = "ambiguous"; continue; }
     if (column === undefined) { item.error = "unknown_equipment"; unknown.equipment.add(item.equipment); continue; }
     const stage = resolveStage(item.stage);
+    if (stage === null) { item.error = "ambiguous"; continue; }
     if (!stage) { item.error = "unknown_stage"; unknown.stages.add(item.stage); continue; }
     item.stageLabel = stage.label;
     if (item.time) {
@@ -265,6 +308,10 @@ export function planPaste(board, table, mapping) {
     const rows = wafersOf.get(lot.id) || [];
     const spec = parseWaferSpec(item.wafer, new Set(rows.map((r) => waferKey(r.wafer.wafer_no))));
     if (spec.bad.length) { item.error = "unknown_wafer"; continue; }
+    if (spec.keys && rows.filter(row => spec.keys.has(waferKey(row.wafer.wafer_no))).length !== spec.keys.size) {
+      item.error = "ambiguous";
+      continue;
+    }
     const when = item.iso ? parseAt(item.iso) : null;
     for (const row of rows) {
       if (spec.keys && !spec.keys.has(waferKey(row.wafer.wafer_no))) continue;

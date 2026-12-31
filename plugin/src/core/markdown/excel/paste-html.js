@@ -726,7 +726,7 @@ const LINK_OPENER = /\[(?=\[|[^\[\]\r\n]*\]\((?:https?:|mailto:|onenote:|ftp:|fi
 /** Text that must not be read as markup when it is stored verbatim inside a cell. */
 export function escapeInline(text) {
   return text
-    .replace(/\\(?=[\\*`~<\[])/g, "\\\\")
+    .replace(/\\(?=[\\*`~<\[|])/g, "\\\\")
     .replace(/([*`])/g, "\\$1")
     .replace(/~(?=~)|(?<=~)~/g, "\\~")
     .replace(ESCAPABLE_TAG, "\\<")

@@ -35,8 +35,10 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
   const rect = label.getBoundingClientRect();
   input.setAttribute('popover','manual');
   input.style.left = rect.left + 'px';
-  input.style.top = rect.top + 'px';
-  input.style.width = Math.max(rect.width, row.getBoundingClientRect().right - rect.left) + 'px';
+  const bounds = row.getBoundingClientRect();
+  input.style.top = bounds.top + 'px';
+  input.style.height = bounds.height + 'px';
+  input.style.width = Math.max(rect.width, bounds.right - rect.left) + 'px';
   let done = false;
   async function save() {
     const title = input.value.trim();
@@ -174,7 +176,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
     if (onDisk) items.push({ title: 'Windows 탐색기에서 열기', glyph: 'folder', run: () => ctx.showInFolder(onDisk) });
     if (!leaf && !detached) items.push(
       { title: '새 하위 노트', glyph: 'plus', run: () => newChild(ctx, path) },
-      { title: '새 하위 페이지', glyph: 'sub', run: () => showNewPage(ctx, path, doc) },
+      { title: '다른 형식으로 만들기…', glyph: 'sub', run: () => showNewPage(ctx, path, doc) },
     );
     if (note) items.push({ title: '노트 아이콘 변경', glyph: 'star',
       run: async () => openNoteIconPicker(ctx, note.id, await liveRow()) });
@@ -186,7 +188,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
     if (row.hasAttribute('aria-expanded')) items.push({ title: opened ? '접기' : '펼치기',
       glyph: opened ? 'collapse' : 'expand', hint: opened ? '←' : '→', run: toggle });
     if (detached) items.push({title:'새 번호 주기',glyph:'file',run:()=>ctx.assignNumber(path,ctx.data.tree?.duplicates?.get(path))});
-    else items.push({ shortcut: 'F2', title: system ? '표시 이름 바꾸기' : '이름 변경', glyph: 'pen',
+    else items.push({ shortcut: 'F2', title: system ? '표시 이름 바꾸기' : '이름 바꾸기', glyph: 'pen',
       disabled: journal ? '일지 페이지의 이름은 날짜로 정해져요.' : '',
       run: async () => editTitle(ctx, await liveRow(), path) });
     if (moves.length) items.push({ title: '이동', glyph: 'move', items: moves });
@@ -198,8 +200,8 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
       await win.navigator.clipboard.writeText(journal ? ctx.data.journals.get(journal) ?? path : path);
       ctx.notify('페이지 경로를 복사했어요.');
     } });
-    if (!detached) items.push({ shortcut: 'Delete', title: '휴지통으로 이동', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
-      run: () => showDialog(root, '휴지통으로 이동', '<p>‘' + esc(family!.node.name) + '’ 페이지' +
+    if (!detached) items.push({ shortcut: 'Delete', title: '휴지통으로 옮기기', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
+      run: () => showDialog(root, '휴지통으로 옮기기', '<p>‘' + esc(family!.node.name) + '’ 페이지' +
         (family!.count ? '와 하위 ' + family!.count + '개' : '') + '를 휴지통으로 옮겨요.</p>' +
         (family!.linked ? '<p>연결된 이슈는 그대로 남아요.</p>' : '') +
         (family!.files.length ? '<p>파일 ' + family!.files.length + '개가 포함돼요. 복구하려면 휴지통에서 꺼내세요.</p>' : ''), async () => {
@@ -208,7 +210,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
         if (fresh.count !== family!.count || fresh.linked !== family!.linked || fresh.node.note?.id !== note?.id) throw Error('페이지가 바뀌었어요. 트리에서 다시 확인하세요.');
         if (await trashEntry(ctx, path, family!.files, family!.notes)) offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
         else ctx.notify('휴지통으로 옮겼어요. 복구하려면 휴지통에서 꺼내세요.');
-      }, '휴지통으로 이동') });
+      }, '휴지통으로 옮기기') });
     if ('key' in event) {
       const item = items.find(item => item.shortcut === event.key);
       if (item?.disabled) ctx.notify(item.disabled);
@@ -224,10 +226,34 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
     menu.setAttribute('aria-label', logicalPath(path));
     root.append(menu);
     bindTopLayerMotion(menu);
+    const title = row.querySelector('.lb')?.textContent || note?.title || basename(path);
+    const heading = '<div class="meta" style="padding:var(--mi-px-8);overflow-wrap:anywhere">'+esc(title)+'</div>';
+    // Virtualization may replace the button while the popover stays open.
+    function markTarget() {
+      const target = current();
+      if (!target || target.dataset.menuTarget) return;
+      target.dataset.menuTarget = 'true';
+      target.style.outline = 'var(--mi-px-2) solid var(--mi-link-fg)';
+      target.style.outlineOffset = 'calc(-1 * var(--mi-px-2))';
+    }
+    const observer = new MutationObserver(markTarget);
+    menu.addEventListener('beforetoggle',event=>{
+      if ((event as ToggleEvent).newState==='open') {
+        markTarget();
+        observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-menu-target']});
+      } else {
+        observer.disconnect();
+        const target = current();
+        if (!target) return;
+        delete target.dataset.menuTarget;
+        target.style.removeProperty('outline');
+        target.style.removeProperty('outline-offset');
+      }
+    });
     let choices = items;
     function paint(group: Item[]) {
       choices = group;
-      menu.innerHTML = group.map((item, index) => '<button type="button" role="menuitem" data-command="' + index +
+      menu.innerHTML = heading + group.map((item, index) => '<button type="button" role="menuitem" data-command="' + index +
         '" aria-label="' + esc(item.title) + '"' + (item.items ? ' aria-haspopup="menu"' : '') +
         (item.disabled ? ' disabled title="' + esc(item.disabled) + '"' : '') +
         (item.glyph === 'trash' ? ' class="red"' : '') + '>' + icon(item.glyph) + esc(item.title) +

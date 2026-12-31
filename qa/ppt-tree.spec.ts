@@ -94,10 +94,10 @@ for (const theme of ['light','dark']) test('WP-57 · PPT 생성, 편집과 트�
     await p.screenshot({path:join(screens,'tree-'+theme+'.png'),scale:'css'});
 
     await row(p,original).click({button:'right'});
-    await expect(menu(p,'이름 변경')).toBeVisible();
-    await expect(menu(p,'새 하위 페이지')).toHaveCount(0);
+    await expect(menu(p,'이름 바꾸기')).toBeVisible();
+    await expect(menu(p,'다른 형식으로 만들기…')).toHaveCount(0);
     await expect(menu(p,'새 하위 노트')).toHaveCount(0);
-    await menu(p,'이름 변경').click();
+    await menu(p,'이름 바꾸기').click();
     await p.getByLabel('페이지 이름',{exact:true}).fill('최종');
     await p.keyboard.press('Enter');
     const renamed='초안/최종.pptx';
@@ -178,7 +178,7 @@ for (const theme of ['light','dark']) test('WP-57 · PPT 생성, 편집과 트�
       await row(next,target).click();
       await expect(viewer(next).locator('.pptx-thumb')).toHaveCount(3);
       await row(next,target).click({button:'right'});
-      await menu(next,'휴지통으로 이동').click();
+      await menu(next,'휴지통으로 옮기기').click();
       const confirm=next.locator('dialog[open]');
       await expect(confirm).toContainText('휴지통에서');
       await confirm.locator('[type=submit]').click();

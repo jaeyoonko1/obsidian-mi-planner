@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { installTooltips } from './ui/tooltips';
 import { miNotice } from './ui/notice';
 import { Component, MarkdownRenderChild, MarkdownView, Plugin, type FileSystemAdapter } from 'obsidian';
@@ -5,6 +6,8 @@ import { commandHistory } from './core/tocSlash';
 import { tocBox, tocLinks } from './editor/noteToc';
 import { join } from 'node:path';
 import { maintainGuide } from './data/guide';
+import { Store } from './data/store';
+import { parseYaml, stringifyYaml } from 'obsidian';
 import { createData } from './data/index';
 import { renderExcelCodeBlock } from './editor/readonlyBlocks';
 import { ribbonCommands, type RibbonId } from './core/ribbon';
@@ -40,6 +43,10 @@ export default class MiPlannerPlugin extends Plugin {
   private dataScope?: Component;
   private refreshExplorer?: () => void;
   private saving = Promise.resolve();
+  private preferencesStore!: Store;
+  private get preferencesPath() {
+    return (this.manifest.dir ?? this.app.vault.configDir + '/plugins/' + this.manifest.id) + '/data.json';
+  }
   private unloaded = false;
   private readonly motionDocuments = new Set<Document>();
   private shelf?: RecentShelf;
@@ -57,7 +64,9 @@ export default class MiPlannerPlugin extends Plugin {
     });
     command.name = 'MI: 상태';
 
-    this.miPreferences = readSettings(await this.loadData());
+    this.preferencesStore = new Store(this.app,()=>{}, {parse:parseYaml,stringify:stringifyYaml},message=>miNotice(message));
+    const raw = await this.preferencesStore.readPreferences(this.preferencesPath,readSettings);
+    this.miPreferences = readSettings(JSON.parse(raw ?? '{}'));
     watchTheme(this);
     const { workspace } = this.app;
     const documents = this.motionDocuments;
@@ -269,11 +278,20 @@ export default class MiPlannerPlugin extends Plugin {
     }
   }
 
-  private update(change: Partial<MiSettings>): Promise<void> {
+  onExternalSettingsChange(): Promise<void> {
+    return this.update({},true).catch(() => {
+      miNotice('data.json을 읽지 못했어요. 파일과 권한을 확인하세요.');
+    });
+  }
+
+  private update(change: Partial<MiSettings>, external = false): Promise<void> {
     const save = this.saving.then(async () => {
       const prev = this.miPreferences;
-      const next = { ...prev, ...change };
-      if (change.slashRecent?.length) next.slashRecent = commandHistory([change.slashRecent[0], ...prev.slashRecent]);
+      const raw = await this.preferencesStore.readPreferences(this.preferencesPath,readSettings);
+      const latest = readSettings(JSON.parse(raw ?? '{}'));
+      const next = { ...latest, ...change };
+      if (external && isDeepStrictEqual(prev,next)) return;
+      if (change.slashRecent?.length) next.slashRecent = commandHistory([change.slashRecent[0], ...latest.slashRecent]);
       if (this.host?.ready) {
         const data = this.host.context.data;
         if (change.editorShortcuts !== undefined && data.state<boolean>('shortcuts', !next.editorShortcuts) !== next.editorShortcuts) {
@@ -283,13 +301,13 @@ export default class MiPlannerPlugin extends Plugin {
           await data.remember('quickAddRemember', next.quickAddRemember);
         }
       }
-      await this.saveData(next);
+      if (!external) await this.preferencesStore.savePreferences(this.preferencesPath,raw,next);
       this.miPreferences = next;
       if (prev.advancedMotion !== next.advancedMotion) {
         this.motionDocuments.forEach(doc => applyMotion(doc, next.advancedMotion));
       }
       if (prev.recentShelf !== next.recentShelf) this.shelf?.sync();
-      if (Object.keys(change).every(key => key === 'advancedMotion' || key === 'slashRecent' || key === 'tocHidden' || key.startsWith('recentShelf'))) return;
+      if (isDeepStrictEqual(prev,latest) && Object.keys(change).every(key => key === 'advancedMotion' || key === 'slashRecent' || key === 'tocHidden' || key.startsWith('recentShelf'))) return;
       if (prev.explorerVaultWide !== next.explorerVaultWide || prev.explorerDrag !== next.explorerDrag) {
         this.refreshExplorer?.();
       }

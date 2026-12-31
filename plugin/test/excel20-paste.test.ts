@@ -7,7 +7,7 @@ import { PASTE_LIMITS, clipboardToTable, pasteNotes, tableBlockToSource, tsvToBl
 import { planPaste } from "../src/core/markdown/excel/paste-doc.js";
 import {
   clearRange, fillDown, fillRight, cellHtml, cellPlain, isRichCell, moveCursor, nextSortDirection, normalizeRange,
-  parsePayload, pasteIntoRange, pasteSources, rangeToHtml, rangeToPayload, rangeToTsv, restoreRowOrder, tabTarget, wholeTable,
+  parsePayload, pasteIntoRange, pasteSources, rangeToHtml, rangeToPayload, rangeToTsv, restoreRowOrder, tabTarget,
 } from "../src/core/markdown/excel/note-table-range.js";
 import { cellSource, cellText, parseNoteTable, setTableCell, sortTableRows, writeNoteTable } from "../src/core/markdown/excel/note-table-model.js";
 
@@ -1528,7 +1528,7 @@ assert.equal(writeNoteTable(t), base);
 const rc = normalizeRange([3, 1], [2, 0]);
 assert.deepEqual(rc, { r0: 2, r1: 3, c0: 0, c1: 1 });
 assert.equal(rangeToTsv(t, rc), "B\t2\r\nC\t3");
-assert.ok(rangeToHtml(t, wholeTable(t)).startsWith("<table><tbody><tr><td>항목</td><td>값</td></tr>"));
+assert.ok(rangeToHtml(t, normalizeRange([0, 0], [3, 1])).startsWith("<table><tbody><tr><td>항목</td><td>값</td></tr>"));
 assert.deepEqual(parsePayload(rangeToPayload(t, rc)), [["B", "2"], ["C", "3"]]);
 assert.equal(parsePayload("{}"), null);
 assert.equal(parsePayload("not json"), null);

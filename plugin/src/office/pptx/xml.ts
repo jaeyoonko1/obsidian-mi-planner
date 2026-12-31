@@ -96,3 +96,10 @@ export function boolAttr(el: Element | null | undefined, name: string): boolean 
 	if (raw === null) return null;
 	return raw === "1" || raw === "true" || raw === "";
 }
+
+export function relationshipId(sldId: Element): string | null {
+	for (const a of Array.from(sldId.attributes)) {
+		if (a.localName === "id" && a.name !== "id") return a.value;
+	}
+	return null;
+}

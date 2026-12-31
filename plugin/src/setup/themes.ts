@@ -1,3 +1,4 @@
+import { archiveRoot } from '../data/backup';
 import type { Vault } from 'obsidian';
 import { todayInSeoul } from '../core/dates';
 import { MI_THEMES, needsThemeCopy } from '../core/themes';
@@ -18,7 +19,7 @@ export async function installBundledThemes({ adapter, configDir }: Vault, plugin
       const css = await adapter.read(source + '/theme.css');
       if (!css.trim()) throw new Error('Empty bundled stylesheet');
       if (hasManifest || hasCss) {
-        const backup = `MI/보관/${todayInSeoul()}/theme-${Date.now()}/${name}`;
+        const backup = `${archiveRoot}/${todayInSeoul()}/theme-${Date.now()}/${name}`;
         await adapter.mkdir(backup);
         if (hasCss) await adapter.copy(target + '/theme.css', backup + '/theme.css');
         if (hasManifest) await adapter.copy(target + '/manifest.json', backup + '/manifest.json');

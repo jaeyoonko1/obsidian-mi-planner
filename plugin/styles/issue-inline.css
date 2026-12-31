@@ -214,3 +214,35 @@
   .mi-inspector-labels [data-action=remove-label] { color: var(--mi-text); background: var(--mi-active); }
   .mi-prop .mi-inspector-labels input { width: var(--mi-px-84); max-width: 100%; height: var(--mi-px-22); }
 }
+
+.mi-root .mi-inline-editor[popover]:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--mi-bg-elev);
+  color: var(--mi-text);
+  box-shadow: var(--mi-segment-shadow);
+  inline-size: var(--mi-px-110);
+  max-inline-size: var(--mi-vw-92);
+  overflow: visible;
+}
+.mi-root .mi-inline-editor[popover]:has([type=date]) { inline-size: var(--mi-px-152); }
+.mi-root .mi-inline-editor[popover]:has([data-inline-input=assignee]) { inline-size: calc(2 * var(--mi-px-88)); }
+.mi-root .mi-inline-editor[popover]:has(.mi-inline-problem:not([hidden])) { inline-size: var(--mi-px-240); }
+.mi-root .mi-inline-editor[popover] .mi-inline-problem { position: static; box-sizing: border-box; }
+.mi-root .mi-inline-editor[popover] > :is(input,select) { box-sizing: border-box; width: 100%; }
+.mi-root .mi-issues [data-inline-field=due][data-overdue] { color: var(--mi-error-fg); }
+.mi-root :is(#tl2 .ir,.str):not(:hover,:focus-within) .mi-inline-fields
+  :is([data-inline-field=assignee][data-inline-value=""],[data-inline-field=priority][data-inline-value=normal]) { opacity: 0; }
+
+.mi-root .mi-inline-cell > .mi-ring, .mi-root .mi-native-inspector .mi-ring {
+  font-size: var(--mi-px-14);
+  vertical-align: middle;
+  margin-inline-end: var(--mi-px-4);
+}
+.mi-root .mi-structure-status > .mi-inline-cell > .mi-ring { display: none; }
+.mi-root .mi-inline-cell[data-completed] { color: var(--mi-meta-fg); }

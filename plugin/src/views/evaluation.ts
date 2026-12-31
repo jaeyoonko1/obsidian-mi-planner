@@ -218,7 +218,17 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     if (!evaluation) {
       const openBoard=(key:number)=>run(flush().then(()=>ctx.open('evaluation',String(key))));
       main.replaceChildren(article);
-      await view.renderEvaluations(article,{openBoard,onAdd:()=>run(view.openEvaluationWizard({onCreated:openBoard}))});
+      const onAdd=()=>run(view.openEvaluationWizard({onCreated:openBoard}));
+      await view.renderEvaluations(article,{openBoard,onAdd});
+      const empty=article.querySelector('.eval-list .estate');
+      if (empty && !db.evaluations.length) {
+        const add=doc.createElement('button');
+        add.type='button';
+        add.className='btn pri';
+        add.textContent='평가 만들기';
+        add.addEventListener('click',onAdd);
+        empty.append(add);
+      }
       return;
     }
     const head=doc.createElement('header');

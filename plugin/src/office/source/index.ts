@@ -1,5 +1,6 @@
 import type { FileSystemAdapter, TFile, Vault } from 'obsidian';
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { backupPath } from '../../data/backup';
 import { createHash } from 'node:crypto';
 import { EncryptedZip, openZip } from '../ooxml/zip';
@@ -52,6 +53,7 @@ export function resolveOfficeSource(file: OfficeFileRef, head: Uint8Array, fallb
 
 const revisionOf = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const writes = new Map<string,Promise<void>>();
+const creating = new Set<string>();
 
 async function read(vault: Vault, file: OfficeFileRef) {
   const target = vault.getFileByPath(file.path);
@@ -74,29 +76,35 @@ export async function ensureParent(vault: Vault, path: string) {
 }
 
 async function backup(vault: Vault, file: OfficeFileRef, data: Uint8Array) {
-  const path = backupPath(file.path, folder => !!vault.getAbstractFileByPath(folder) || !!vault.getFileByPath(folder + '/' + file.path + '.bak'));
-  await ensureParent(vault,path);
-  await vault.createBinary(path,new Uint8Array(data).buffer);
+  const path = backupPath(file.path, () => false, Date.now(), randomUUID());
+  // The archive is hidden, so only the adapter reaches it.
+  await vault.adapter.mkdir(path.slice(0,path.lastIndexOf('/')));
+  await vault.adapter.writeBinary(path,new Uint8Array(data).buffer);
+  if (revisionOf(new Uint8Array(await vault.adapter.readBinary(path))) !== revisionOf(data))
+    throw new Error('사본이 온전히 저장되지 않았어요. 공간과 권한을 확인하세요.');
+  return path;
 }
 
 export async function createUnique(vault: Vault, path: string, bytes: Uint8Array, exact = false) {
-  if (exact) {
-    if (await vault.adapter?.exists(path) || vault.getAbstractFileByPath(path)) {
-      throw new Error('같은 이름의 PPT가 있어요. 제목을 바꾸세요.');
-    }
-    return vault.createBinary(path,new Uint8Array(bytes).buffer);
-  }
   let name = path;
-  for (let n=2; vault.getAbstractFileByPath(name); n++) name = path.replace(/(\.[^.]+)$/, ' ('+n+')$1');
-  return vault.createBinary(name, new Uint8Array(bytes).buffer);
+  for (let n=2; await vault.adapter?.exists(name) || vault.getAbstractFileByPath(name) || creating.has(name.toLowerCase()); n++) {
+    if (exact) throw new Error('같은 이름의 PPT가 있어요. 제목을 바꾸세요.');
+    name = path.replace(/(\.[^./]+)?$/, ' ('+n+')$1');
+  }
+  const key = name.toLowerCase();
+  creating.add(key);
+  try {
+    const created = await vault.createBinary(name, new Uint8Array(bytes).buffer);
+    if (created?.path && revisionOf(new Uint8Array(await vault.readBinary(created))) !== revisionOf(bytes))
+      throw new Error('사본이 온전히 저장되지 않았어요. 공간과 권한을 확인하세요.');
+    return created;
+  } finally {
+    creating.delete(key);
+  }
 }
 
-export function vaultSource(vault: Vault): OfficeSource {
-  return createVaultSource(vault);
-}
-
-function createVaultSource(vault: Vault, initial?: Uint8Array): OfficeSource {
-  const backedUp = new Set<string>();
+function createVaultSource(vault: Vault, initial?: Uint8Array, opened?: TFile | null): OfficeSource {
+  const backedUp = new Map<string,{path:string; revision:string}>();
   return {
     id:'vault', label:'볼트',
     matches: (file,head) => /\.p[op]tx$/i.test(file.name) && isZip(head),
@@ -130,15 +138,29 @@ function createVaultSource(vault: Vault, initial?: Uint8Array): OfficeSource {
             throw new Error('다른 곳에서 파일이 변경되었어요. 원본을 확인하고 다시 여세요.');
           return current;
         };
-        if (!backedUp.has(file.path)) {
-          await backup(vault,file,await verify());
-          backedUp.add(file.path);
+        let archive = backedUp.get(file.path);
+        if (!archive || !(vault.adapter ? await vault.adapter.exists(archive.path) : vault.getFileByPath(archive.path))) {
+          archive = {path:await backup(vault,file,await verify()),revision};
+          backedUp.set(file.path,archive);
         }
-        await verify();
+        const current = await verify();
         const target = vault.getFileByPath(file.path);
-        if (!target) throw new ProtectedDocument();
-        await vault.modifyBinary(target,new Uint8Array(bytes).buffer);
-        return {revision:revisionOf(bytes)};
+        if (!target || (opened?.vault && target !== opened))
+          throw new Error('파일이 이동되었거나 변경되었어요. 원본을 확인하고 다시 여세요.');
+        const next = revisionOf(bytes);
+        try {
+          await vault.modifyBinary(target,new Uint8Array(bytes).buffer);
+          if (revisionOf(new Uint8Array(await vault.readBinary(target))) !== next)
+            throw new Error('파일이 온전히 저장되지 않았어요. 원본과 보관본을 확인하세요.');
+        } catch (error) {
+          // A rejected write can already have truncated the file. Never restore over an external edit.
+          if (archive.revision !== revision) {
+            const path = await backup(vault,file,current);
+            backedUp.set(file.path,{path,revision});
+          }
+          throw error;
+        }
+        return {revision:next};
       } finally {
         release();
         if (writes.get(file.path) === pending) writes.delete(file.path);
@@ -154,8 +176,9 @@ export function fileRef(file: TFile): OfficeFileRef {
 }
 
 export async function openOffice(vault: Vault, file: OfficeFileRef) {
+  const target = vault.getFileByPath(file.path);
   const raw = await read(vault,file);
-  const fallback = createVaultSource(vault,raw);
+  const fallback = createVaultSource(vault,raw,target);
   const source = resolveOfficeSource(file,raw,fallback);
   const opened = await source.open(file);
   if (!isZip(opened.bytes) || typeof opened.revision !== 'string' || !opened.revision) throw new ProtectedDocument();

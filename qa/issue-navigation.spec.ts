@@ -12,7 +12,7 @@ test('WP38 navigation preserves boards', async ({}, info) => {
     expect(await sidebar.locator('.mi-issue-nav > [data-nav]').evaluateAll(items =>
       items.map(item => (item as HTMLElement).dataset.nav))).toEqual(['issues', 'kanban', 'structure', 'evaluation']);
     await expect(sidebar.locator('[data-nav=evaluation]')).toHaveAccessibleName('평가 현황판');
-    const saved = sidebar.getByRole('group', { name: '저장한 구조' });
+    const saved = sidebar.getByRole('group', { name: '구조', exact: true });
     await expect(saved.locator('[data-board-id=default]')).toBeVisible();
     const ui = boardUI(page);
     await ui.structure();
@@ -66,7 +66,7 @@ test('WP38 palette and restore', async ({}, info) => {
     await page.keyboard.press('Control+Space');
     await expect(palette).toBeVisible();
     await palette.locator('input').fill('이슈 검색 열기');
-    await palette.getByRole('option', { name: 'MI: 이슈 검색 열기' }).click();
+    await palette.getByRole('option', { name: '이슈 검색 열기' }).click();
     await expect(page.locator('.workspace-leaf-content[data-type=mi-issues]:visible')).toBeVisible();
     await page.evaluate(() => window.app!.commands.executeCommandById('mi-planner:kanban'));
     await expect(page.locator('.workspace-leaf-content[data-type=mi-kanban]:visible')).toBeVisible();
@@ -94,7 +94,7 @@ test('WP38 palette and restore', async ({}, info) => {
 
 for (const theme of ['dark', 'light'] as const) test(`WP38 navigation visual ${theme}`, async ({}, info) => {
   await isolatedBoards(info, async page => {
-    await expect(nav(page).getByRole('group', { name: '저장한 구조' })).toBeVisible();
+    await expect(nav(page).getByRole('group', { name: '구조', exact: true })).toBeVisible();
     const screens = join(repo, 'qa/screens/WP-38');
     await mkdir(screens, { recursive: true });
     await expect(page.locator('.notice:visible')).toHaveCount(0, { timeout: 12000 });

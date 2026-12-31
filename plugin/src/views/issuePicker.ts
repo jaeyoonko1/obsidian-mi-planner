@@ -1,7 +1,7 @@
 import type { Context, Issue } from '../contract';
 import { quickFields, type NoteDay } from '../actions';
-import { addDays, dDay } from '../core/dates';
-import { nextSequentialId } from '../core/ids';
+import { addDays } from '../core/dates';
+import { nextIssueId } from '../data/stateFiles';
 import { issueChoices, issueIdsIn, type IssueChoice } from '../core/noteIssue';
 import { createNoteIssue, linkNoteIssue } from '../data/noteIssue';
 import { bindTopLayerMotion } from '../ui/motion';
@@ -10,15 +10,13 @@ import { issueTone } from '../ui/tones';
 import { undoToast } from '../ui/undoToast';
 import { drawIcons, esc, icon } from '../util/dom';
 import { rememberFocus } from './palette';
-import { shortDate } from './today';
+import { issueDate } from './issueInline';
 
 export function issueWhen(issue: Partial<Issue>, today: string): string {
   const date = issue.due || issue.planned;
   if (!date) return '';
-  const days = dDay(date,today);
-  const year = date.slice(0,4);
-  const prefix = year !== today.slice(0,4) && Math.abs(days ?? 0) > 183 ? year + '/' : '';
-  return (issue.due ? '납기 ' : '할 날 ') + (days === 0 ? '오늘' : days === 1 ? '내일' : prefix + shortDate(date));
+  const mode = !issue.due || !issue.id ? 'planned' : issue.status === 'done' ? 'done' : 'list';
+  return (issue.due ? '납기 ' : '할 날 ') + issueDate(date,today,mode);
 }
 
 export function pickerRows(choices: IssueChoice[], active: number, idPrefix: string, today: string, tone:(issue:Issue)=>number): string {
@@ -64,7 +62,7 @@ export function openIssuePicker(ctx: Context, noteId: string, anchor: HTMLElemen
   const doc = anchor.ownerDocument;
   const win = doc.defaultView!;
   const restore = rememberFocus(doc.activeElement as HTMLElement | null);
-  const seen = note.issue;
+  let seen = note.issue;
   const pop = doc.createElement('div');
   pop.className = 'mi-issue-picker';
   pop.popover = 'auto';
@@ -88,6 +86,9 @@ export function openIssuePicker(ctx: Context, noteId: string, anchor: HTMLElemen
   let active = 0;
   let day: NoteDay = 'today';
   let saving = false;
+  let composing = false;
+  input.addEventListener('compositionstart',()=>{ composing = true; });
+  input.addEventListener('compositionend',()=>{ composing = false; });
 
   function position() {
     const rect = anchor.getBoundingClientRect();
@@ -131,24 +132,28 @@ export function openIssuePicker(ctx: Context, noteId: string, anchor: HTMLElemen
   }
   async function commit(index: number) {
     const choice = choices[index];
-    if (saving || !choice || choice.disabled) return;
+    if (saving || composing || !choice || choice.disabled) return;
     saving = true;
-    input.readOnly = true;
+    const submitted = input.value;
     try {
       if (choice.issue) {
         const id = choice.issue.id;
         await linkNoteIssue(ctx,noteId,id,seen);
+        seen = id;
         issueSaved(ctx,id+' 연결',id+'에 연결했어요.');
       } else {
         const planned = day === 'today' ? today : day === 'tomorrow' ? addDays(today,1) : '';
         const {id} = await createNoteIssue(ctx,noteId,{...choice.fields,planned},seen);
+        seen = id;
         issueSaved(ctx,id+' 만들고 연결',id+' 만들고 연결했어요.');
       }
-      if (pop.matches(':popover-open')) pop.hidePopover();
+      if (input.value !== submitted || composing) {
+        if (!composing) search();
+      } else if (pop.matches(':popover-open')) pop.hidePopover();
     } catch (error) {
-      saving = false;
-      input.readOnly = false;
       failure(error);
+    } finally {
+      saving = false;
     }
   }
 
@@ -190,10 +195,11 @@ export function openIssuePicker(ctx: Context, noteId: string, anchor: HTMLElemen
   win.addEventListener('resize',position);
   search();
   input.focus({preventScroll:true});
-  void Promise.all([data.read(note.path),data.read('MI/.mi/ids.json')]).then(([text,ids]) => {
+  void Promise.all([data.read(note.path),data.read('MI/.mi/ids.json')]).then(async ([text,ids]) => {
+    const next = (await nextIssueId(data,JSON.parse(ids ?? '{}').T ?? 0)).id;
     if (!pop.matches(':popover-open') || saving) return;
     mentioned = issueIdsIn(text ?? '');
-    nextId = nextSequentialId('T',JSON.parse(ids ?? '{}').T ?? 0,data.issues.keys()).id;
+    nextId = next;
     if (!input.value && active === 0) search();
     else updateFoot();
   }).catch(failure);

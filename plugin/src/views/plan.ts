@@ -12,7 +12,8 @@ import { bodyShortcut, routePaletteKey } from '../editor/keys';
 import { pushScope } from '../util/keyScope';
 import * as obsidian from 'obsidian';
 import type { Issue, RecordFields, Render, Step } from '../contract';
-import { dDay, isDateKey } from '../core/dates';
+import { isDateKey } from '../core/dates';
+import { issueDate } from './issueInline';
 import { isStage } from '../core/model';
 import { planTerms } from '../core/plan/terms';
 import { stepRisk, type StepRisk } from '../core/plan/risk';
@@ -53,12 +54,6 @@ function planWindow(count: number, scroll: number, height: number, rowHeight: nu
 function status(row: Step, today: string): StepRisk {
   const stage = Number(row.stage);
   return stepRisk({ kind: row.kind === 'proc' ? 'proc' : 'mi', stage: isStage(stage) ? stage : null, next_lot: row.next_lot }, today);
-}
-
-function lot(row: Step, today: string): string {
-  const days = dDay(row.next_lot, today);
-  if (days === null) return row.next_lot || '—';
-  return row.next_lot.slice(5).replace('-', '/') + ' · ' + (days < 0 ? '지남' : days ? 'D-' + days : '오늘');
 }
 
 function stateFor(data: object, id: string, saved: () => { filter?: Filter; query?: string; folded?: string[] }): ViewState {
@@ -437,7 +432,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       + cell(4, '<span class="mono" title="' + h(row.ppid) + '">' + h(row.ppid) + '</span>')
       + cell(5, dots + '<span class="stg ' + risk + '">' + (stages[Number(row.stage) - 1] ?? '미지정') + '</span>')
       + cell(6, own(row.owner) ? '<b>' + h(row.owner) + '</b>' : h(row.owner))
-      + cell(7, '<span class="due ' + (risk === 'bad' ? 'over' : risk === 'warn' ? 'today' : '') + '" title="' + h(row.next_lot) + '">' + h(lot(row, ctx.today)) + '</span>')
+      + cell(7, '<span class="due ' + (risk === 'bad' ? 'over' : risk === 'warn' ? 'today' : '') + '" title="' + h(row.next_lot) + '">' + h(issueDate(row.next_lot, ctx.today)) + '</span>')
       + cell(8, '<button type="button" class="cnt" tabindex="-1" aria-label="열린 이슈 ' + count + '개">' + count + '</button>'
         + '<button type="button" class="ib" tabindex="-1" data-step-actions aria-label="이슈 연결 또는 새 이슈" title="이슈 연결 · 새 이슈">+</button>') + '</div>';
   }

@@ -1,3 +1,4 @@
+import { guardFieldHistory } from '../contract';
 import { parseLine } from '../core/markdown/lines';
 import { plainText } from '../core/markdown/inline';
 import { issueDueDays } from '../core/today';
@@ -14,6 +15,7 @@ import { stringifyYaml } from "obsidian";
 import type { Data, Issue, Note, Plan, Render, Selection, Step } from "../contract";
 import { addDays, dDay, isDateKey, isoWeek } from "../core/dates";
 import { nextSequentialId } from "../core/ids";
+import { usableIds } from "../data/stateFiles";
 import { splitDocument as splitJournal, taskLines } from "../core/journal/link";
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, isStage, STAGE_LABELS } from "../core/model";
 import { stepRisk } from "../core/plan/risk";
@@ -23,11 +25,13 @@ import { splitDocument } from "../data/markdown";
 import { flushEditor, mountEditor } from "../editor/LineEditor";
 import { drawNoteIcons, watchNoteIcons, type MiIcon } from "../ui/icons";
 import { boardScopeLabels, boardsChanged, readNamedBoards, type BoardSelection } from "./navigator";
-import { addRow, bindInline, editCell } from "./issueInline";
+import { ring } from "../ui/ring";
+import { issueTone } from "../ui/tones";
+import { addRow, bindInline, editCell, issueDate } from "./issueInline";
 import { bindIssueMenu } from "./issueMenu";
 import {
-  bindIcons, dueLabel, esc, icon, jsonObject, levelIcon, mark, notifyError, readDefinitions,
-  newChildEdit, offerUndo, showDialog, statusRing, stepRefs, tool, trashBranch,
+  bindIcons, esc, icon, jsonObject, levelIcon, mark, notifyError, readDefinitions,
+  newChildEdit, offerUndo, showDialog, stepRefs, tool, trashBranch,
 } from "./structure";
 
 type DetailInput = HTMLInputElement | HTMLTextAreaElement;
@@ -128,11 +132,9 @@ function dateRow(name: "planned" | "due", issue: Issue, today: string): string {
   const options = [["", "없음"], [today, "오늘"], [addDays(today, 1), "내일"],
     [addDays(today, 3), "3일 후"], [addDays(isoWeek(today).monday, 7), "다음 주 월"]];
   const days = name === "due" ? issueDueDays(issue, today) : dDay(value, today);
-  const relative = days === null ? "" : days === 0 ? "오늘" : days === 1 ? "내일" :
-    name === "planned" ? "" : days < 0 ? -days + "일 지남" : "D-" + days;
-  const tone = name === "due" ? dueTone(days) : "";
-  const date = !isDateKey(value) ? value || "없음" : value.slice(5).replace("-", "/");
-  const display = (relative ? '<span class="' + tone + '">' + relative + '</span> · ' : "") + esc(date);
+  const mode = name === "planned" ? "planned" : issue.status === "done" ? "done" : "list";
+  const display = '<span class="' + (name === "due" ? dueTone(days) : "") + '">' +
+    esc(value ? issueDate(value,today,mode) : "없음") + '</span>';
   return picker(name, label, value, display, options.map(([date, text]) => chip(text, name, date, value === date)).join(""));
 }
 function empty(text = "아직 없음"): string { return '<div class="meta">' + esc(text) + '</div>'; }
@@ -156,7 +158,7 @@ async function createStepNote(data: Data, title: string, folder: string, step: s
   const idsPath = "MI/.mi/ids.json";
   const previous = await data.read(idsPath);
   const allocation = jsonObject<{ N?: number }>(previous, {});
-  const { id, sequence } = nextSequentialId("N", allocation.N ?? 0, data.notes.keys());
+  const { id, sequence } = nextSequentialId("N", allocation.N ?? 0, usableIds(data.notes.keys()));
   const order = [...data.notes.values()].filter(note => note.path.slice(0, note.path.lastIndexOf("/")) === folder)
     .reduce((next, note) => Math.max(next, note.order + 1), 0);
   const fields = { mi_type: "note", mi_id: id, mi_order: order, mi_step: step, tags: ["mi"] };
@@ -210,6 +212,7 @@ export const renderInspector: Render = (host, ctx) => {
     pendingFields.delete(input);
   };
   controller.signal.addEventListener('abort',()=>{ for (const release of pendingFields.values()) release(); });
+  guardFieldHistory(stateRoot, controller.signal);
   stateRoot.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
         (event.target as HTMLElement).closest("dialog, input, select, textarea, [contenteditable], [data-inspector-memo]")) return;
@@ -314,7 +317,7 @@ export const renderInspector: Render = (host, ctx) => {
   stateRoot.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey ||
         event.altKey || event.shiftKey || (event.code !== "KeyN" && event.key.toLowerCase() !== "n") ||
-        !host.classList.contains("mi-issue-mode") || stateRoot.querySelector("dialog[open], :popover-open:not(.toast)") ||
+        !host.classList.contains("mi-issue-mode") || stateRoot.querySelector("dialog[open], :popover-open:not(.toast,.eval-toast)") ||
         (event.target as HTMLElement).closest("input, textarea, select, [contenteditable], [data-inspector-memo], dialog, [popover]")) return;
     event.preventDefault();
     event.stopPropagation();
@@ -499,10 +502,16 @@ export const renderInspector: Render = (host, ctx) => {
     }
   }
 
+  function dueLabel(item: Issue, today: string) {
+    const tone = dueTone(issueDueDays(item,today));
+    return '<span class="due ' + tone + '" title="' + esc(item.due) + '">' +
+      esc(issueDate(item.due,today,item.status === 'done' ? 'done' : 'list')) + '</span>';
+  }
+
   function relatedRows(related: Issue[]): string {
     return related.map(item => '<div class="mi-inspector-inline-row">' +
       '<button type="button" class="irow mi-inspector-row" data-action="issue" data-value="' + esc(item.id) + '">' +
-      statusRing(item.status) + '<span class="tt">' + esc(item.title) + '</span>' + mark(item) + dueLabel(item, ctx.today) +
+      ring(item.status,issueTone(data,item)) + '<span class="tt">' + esc(item.title) + '</span>' + mark(item) + dueLabel(item, ctx.today) +
       '</button><div class="mi-inline-fields">' +
       editCell(item, "title").replace(/>[^<]*<\/button>$/, '>제목 편집</button>') +
       editCell(item, "status") + editCell(item, "assignee") + editCell(item, "due") + editCell(item, "priority") +
@@ -523,7 +532,7 @@ export const renderInspector: Render = (host, ctx) => {
         if (field === "title") html = html.replace('<button ', '<button aria-label="제목 편집" ');
         return content === undefined ? html : html.replace('</button>', () => content + '</button>');
       };
-      return '<div class="mi-inspector-inline-row mi-child-row">' + cell("status", statusRing(item.status)) +
+      return '<div class="mi-inspector-inline-row mi-child-row">' + cell("status", ring(item.status,issueTone(data,item))) +
         '<button type="button" data-action="issue" data-value="' + esc(item.id) + '"><span class="tt">' +
         esc(item.title) + '</span>' + mark(item) + '</button>' + cell("title", icon("pen")) +
         cell("priority") + cell("assignee") + cell("due", dueLabel(item, ctx.today)) + '</div>';
@@ -662,7 +671,7 @@ export const renderInspector: Render = (host, ctx) => {
       '<div class="mi-panel-choices">' + levels.map(item => chip(item.name, "level", item.key, item.key === value.level, levelIcon(item))).join("") + '</div></div>';
     const status = '<div class="seg mi-status-segment" role="group" aria-label="상태">' +
       (Object.keys(ISSUE_STATUS_LABELS) as Issue["status"][]).map(key =>
-        chip(ISSUE_STATUS_LABELS[key], "status", key, key === value.status, statusRing(key))).join("") + '</div>';
+        chip(ISSUE_STATUS_LABELS[key], "status", key, key === value.status, ring(key,issueTone(data,value)))).join("") + '</div>';
     const props = status + dateRow("planned", value, ctx.today) + dateRow("due", value, ctx.today) +
       personRow("assignee", value) + personRow("requester", value) +
       fieldRow("우선순위", "priority", Object.entries(ISSUE_PRIORITY_LABELS), value.priority) +
@@ -704,8 +713,7 @@ export const renderInspector: Render = (host, ctx) => {
     const foreign = !!plan.owner && plan.owner !== ctx.me;
     const stage = Number(step.stage);
     const risk = stepRisk({ kind: "mi", stage: isStage(stage) ? stage : null, next_lot: step.next_lot }, ctx.today);
-    const days = dDay(step.next_lot, ctx.today);
-    const lot = days === null ? step.next_lot || "—" : step.next_lot + " · " + (days < 0 ? "지남 " + -days + "일" : days === 0 ? "D-Day" : "D-" + days);
+    const lot = issueDate(step.next_lot,ctx.today);
     const connected = [...data.issues.values()].filter(item => item.step === step.id);
     const stageOptions = Object.entries(STAGE_LABELS);
     const cell = (label: string, text: string, css = "") =>

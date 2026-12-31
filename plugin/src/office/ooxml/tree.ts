@@ -1,6 +1,5 @@
 import type { PptxPackage } from "../pptx/package";
 import { child, children } from "../pptx/xml";
-import { REL_NS, ensureRelationship } from "./rels";
 
 export const A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 export const P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -58,36 +57,6 @@ export function reassignIds(el: Element, next: () => number): void {
 	for (const node of targets) node.setAttribute("id", String(next()));
 }
 
-/**
- * Rewrite the relationship ids inside a subtree so they resolve against a
- * different part.
- *
- * Without this, pasting a picture onto another slide silently produces a shape
- * pointing at an r:id that slide has never heard of, and the image vanishes.
- */
-export function remapRelationships(
-	pkg: PptxPackage,
-	el: Element,
-	fromPart: string,
-	toPart: string,
-): void {
-	if (fromPart === toPart) return;
-	const source = pkg.rels(fromPart);
-	const nodes = [el, ...Array.from(el.getElementsByTagName("*"))];
-	for (const node of nodes) {
-		for (const a of Array.from(node.attributes)) {
-			if (a.namespaceURI !== REL_NS) continue;
-			const rel = source.get(a.value);
-			if (!rel) continue;
-			node.setAttributeNS(
-				REL_NS,
-				a.name,
-				ensureRelationship(pkg, toPart, rel.type, rel.target, rel.external),
-			);
-		}
-	}
-}
-
 /** Create an element in the DrawingML namespace. */
 export function a(doc: Document, name: string): Element {
 	return doc.createElementNS(A_NS, `a:${name}`);
@@ -108,11 +77,6 @@ export function removeShape(el: Element): void {
 	el.parentNode?.removeChild(el);
 }
 
-/** Set the visible name shown in selection panes and alt text. */
-export function setShapeName(el: Element, name: string): void {
-	nonVisualProps(el)?.setAttribute("name", name);
-}
-
 /** The shape elements in a slide matching a set of ids, in z-order. */
 export function findShapesById(spTree: Element | null, ids: Set<string>): Element[] {
 	return shapeElements(spTree).filter((el) => {
@@ -128,11 +92,6 @@ export function groupChildren(group: Element): Element[] {
 		if (SHAPE_NAMES.has(n.localName)) out.push(n);
 	}
 	return out;
-}
-
-/** a:ext / a:off values on a group's child coordinate space. */
-export function groupChildSpace(group: Element): Element | null {
-	return child(child(group, "grpSpPr"), "xfrm");
 }
 
 /** Convenience for reading a list of direct children by name. */

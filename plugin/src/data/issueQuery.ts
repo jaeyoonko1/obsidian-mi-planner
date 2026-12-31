@@ -1,3 +1,4 @@
+import { jsonText } from './stateFiles';
 import type { Data, Plan } from '../contract';
 import { parseFilters, serializeFilters, type FilterFile, type Row, type Snapshot, type StepRef } from '../core/query';
 import { resolveRows } from '../core/query/rows';
@@ -99,7 +100,7 @@ const FILTERS = 'MI/.mi/issue-filters.json';
 function snapshot(raw: string | null): Snapshot<FilterFile> {
   const result = parseFilters(raw);
   if (!result.ok) throw new Error(result.error.message);
-  return { value: result.value, raw };
+  return { value: { ...JSON.parse(raw ?? '{}'), ...result.value }, raw };
 }
 
 export async function loadFilters(data: Data): Promise<Snapshot<FilterFile>> {
@@ -107,10 +108,11 @@ export async function loadFilters(data: Data): Promise<Snapshot<FilterFile>> {
 }
 
 export async function saveFilters(data: Data, base: Snapshot<FilterFile>, next: FilterFile): Promise<Snapshot<FilterFile>> {
-  snapshot(base.raw);
+  const previous = snapshot(base.raw);
   const result = serializeFilters(next);
   if (!result.ok) throw new Error(result.error.message);
-  const saved = snapshot(result.value);
-  await data.commit('이슈 필터 저장', [{ path: FILTERS, text: result.value, expected: base.raw }]);
+  const text = base.raw === null ? result.value : jsonText({...previous.value,...JSON.parse(result.value)},base.raw,2);
+  const saved = snapshot(text);
+  await data.commit('이슈 필터 저장', [{ path: FILTERS, text, expected: base.raw }]);
   return saved;
 }

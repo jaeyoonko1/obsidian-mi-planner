@@ -5,7 +5,7 @@ import { plainText, serializeInline, sliceInline, styledChars } from '../core/ma
 import { adoptTaskLink, MARK_ORDER, type LineKind, type Mark } from '../core/markdown/lines';
 import { makeRow, type DocumentModel, type EditableRow, type Row } from '../core/markdown/serialize';
 import { codeBody, replaceCode } from '../core/markdown/fence';
-import { childEnd, foldEnd } from './fold';
+import { childEnd, foldEnd, foldPlan } from './fold';
 import { parseImage } from './images';
 import type { Context } from '../contract';
 
@@ -36,7 +36,7 @@ export function bodyShortcut(event: Parameters<typeof keyAction>[0]): 'palette' 
 
 export function workspaceBlocked(doc: Document): boolean {
   return !doc.hasFocus() || !!doc.querySelector(
-    '.modal-container, dialog[open], .prompt, [role=dialog]:not([hidden], [popover], dialog), .menu, :popover-open:not(.toast)');
+    '.modal-container, dialog[open], .prompt, [role=dialog]:not([hidden], [popover], dialog), .menu, :popover-open:not(.toast,.eval-toast)');
 }
 
 export function canRouteBodyKey(doc: Document, event: KeyboardEvent): boolean {
@@ -153,6 +153,7 @@ function indentRows(rows: Row[], selection: EditorSelection, direction: number):
   for (let index = selection.start.index; index < rows.length && selected.has(rows[index] as EditableRow);) {
     const row = rows[index] as EditableRow;
     const end = childEnd(rows, index);
+    if (row.kind === 'quote') { index = end; continue; }
     const prior = rows[index - 1];
     const cap = prior?.type === 'line' && (prior.text || prior.kind !== 'p') ? prior.depth + 1 : 0;
     const delta = direction < 0 ? -Math.min(1, row.depth) : Math.max(0, Math.min(1, cap - row.depth));
@@ -164,21 +165,26 @@ function indentRows(rows: Row[], selection: EditorSelection, direction: number):
   }
 }
 
-function moveRows(doc: DocumentModel, selection: EditorSelection, direction: number): EditorSelection {
+function moveRows(doc: DocumentModel, selection: EditorSelection, direction: number, folded: ReadonlySet<number>): EditorSelection {
   const rows = doc.rows;
   const first = selection.start.index;
   const row = rows[first];
   if (row.type !== 'line' || !row.text.trim()) return selection;
   const last = selection.end.index > first && selection.end.offset === 0 ? selection.end.index - 1 : selection.end.index;
-  const end = Math.max(childEnd(rows, first), childEnd(rows, last));
-  if (rows.slice(first, end).some(item => item.type !== 'line' || item.depth < row.depth)) return selection;
+  const plan = folded.size ? foldPlan(rows,folded) : undefined;
+  const branchEnd = (index: number) => plan?.[index]?.closed ? index + 1 + plan[index].count : childEnd(rows,index);
+  const end = Math.max(branchEnd(first), branchEnd(last));
+  if (!plan?.[first].closed && rows.slice(first, end).some(item => item.type !== 'line' || item.depth < row.depth)) return selection;
   let sibling = direction < 0 ? first - 1 : end;
   if (direction < 0) {
-    while (rows[sibling]?.type === 'line' && (rows[sibling] as EditableRow).depth > row.depth) sibling--;
+    while (sibling >= 0 && (plan?.[sibling].hidden ||
+      rows[sibling]?.type === 'line' && (rows[sibling] as EditableRow).depth > row.depth)) sibling--;
   }
   const other = rows[sibling];
   if (other?.type !== 'line' || other.depth !== row.depth || !other.text.trim()) return selection;
-  const siblingEnd = direction < 0 ? first : childEnd(rows, sibling);
+  // Swapping sections must also keep the neighbouring heading's body with it.
+  const section = plan?.[first].closed && row.kind.startsWith('h');
+  const siblingEnd = direction < 0 ? first : section ? foldEnd(rows,sibling) : branchEnd(sibling);
   const block = rows.slice(first, end);
   const adjacent = rows.slice(sibling, siblingEnd);
   const at = Math.min(first, sibling);
@@ -204,9 +210,31 @@ export function preserveListStart(prior: Row, current: Row) {
       prior.depth === current.depth) current.number = prior.number;
 }
 
+const list = (row?: Row): row is EditableRow => row?.type === 'line' && (row.kind === 'n' || row.kind === 'b');
+
+// Capture explicit labels before an edit can introduce a gap or duplicate of its own.
+export function manualNumbers(rows: Row[], index: number) {
+  const groups = new Map<number,EditableRow[]>();
+  const fixed = new Map<EditableRow,number>();
+  while (list(rows[index-1])) index--;
+  for (; index < rows.length; index++) {
+    const row = rows[index];
+    if (!list(row)) break;
+    for (const depth of groups.keys()) if (depth > row.depth) groups.delete(depth);
+    if (row.kind === 'b') { groups.delete(row.depth); continue; }
+    const group = groups.get(row.depth) ?? [];
+    const previous = group.at(-1);
+    if (previous && previous.number+1 !== row.number && !fixed.has(previous))
+      for (const item of group) fixed.set(item,item.number);
+    if (previous && fixed.has(previous)) fixed.set(row,row.number);
+    group.push(row);
+    groups.set(row.depth,group);
+  }
+  return () => { for (const [row,number] of fixed) row.number = number; };
+}
+
 // Only visit the list containing the structural edit. A shallower row closes all child counters.
 export function renumber(rows: Row[], index: number): void {
-  const list = (row?: Row): row is EditableRow => row?.type === 'line' && (row.kind === 'n' || row.kind === 'b');
   if (!list(rows[index])) return;
   while (list(rows[index-1])) index--;
   const counters = new Map<number,number>();
@@ -234,6 +262,8 @@ export function removeSelection(doc: DocumentModel, selection: EditorSelection):
   if (samePoint(start, end)) return editable(first) ? start : null;
   // A range can start or finish inside the editable code body. Keep unselected
   // code inside its original fences, separate from the paragraph receiving input.
+  const restore = first !== last ? manualNumbers(doc.rows,end.index) : undefined;
+  const restoreStart = first !== last && editable(first) && first.kind === 'n' ? manualNumbers(doc.rows,start.index) : undefined;
   const left = codeBody(first), right = codeBody(last);
   const before: Row[] = [], after: Row[] = [];
   if (first.type === 'raw' && left && start.offset > 0) {
@@ -260,7 +290,7 @@ export function removeSelection(doc: DocumentModel, selection: EditorSelection):
   joined.eol = after.length ? doc.eol : last.eol;
   doc.rows.splice(start.index,end.index-start.index+1,...before,joined,...after);
   const index = start.index + before.length;
-  if (first !== last) renumber(doc.rows,index);
+  if (restore) { renumber(doc.rows,index); restore(); restoreStart?.(); }
   return {index,offset:head.length};
 }
 
@@ -355,19 +385,25 @@ export function runStructural(action: KeyAction, doc: DocumentModel, selection: 
     const point = removeSelection(doc,selection);
     return point ? caret(point.index,point.offset) : selection;
   }
+  if (!['enter','indent','outdent','up','down','backspace','delete'].includes(action))
+    return structural(action,doc,selection,folded);
+  const restore = manualNumbers(doc.rows,selection.start.index);
   const result = structural(action,doc,selection,folded);
-  if (['enter','indent','outdent','up','down','backspace','delete'].includes(action)) renumber(doc.rows,result.start.index);
+  renumber(doc.rows,result.start.index);
+  restore();
   return result;
 }
 
 function structural(action: KeyAction, doc: DocumentModel, selection: EditorSelection, folded: ReadonlySet<number>): EditorSelection {
   const { index, offset } = selection.start;
   const line = doc.rows[index];
+  if (action === 'enter' && codeBody(line) && index !== selection.end.index)
+    return enter(doc,selection,folded);
   if (!editable(line)) return selection;
   const selected = selectRows(doc.rows, selection);
   switch (action) {
     case 'indent': case 'outdent': indentRows(doc.rows, selection, action === 'indent' ? 1 : -1); return selection;
-    case 'up': case 'down': return moveRows(doc, selection, action === 'up' ? -1 : 1);
+    case 'up': case 'down': return moveRows(doc, selection, action === 'up' ? -1 : 1, folded);
     case 'enter': return enter(doc, selection, folded);
     case 'backspace': case 'delete': {
       const forward = action === 'delete';

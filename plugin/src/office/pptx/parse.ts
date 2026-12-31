@@ -14,7 +14,7 @@ import { textBodyToPlain } from "./text";
 import { parseSlideTransition } from "./transition";
 import type { Deck, Fill, Shape, Slide } from "./types";
 import { emuToPx } from "./types";
-import { attr, boolAttr, child, children, numAttr } from "./xml";
+import { attr, boolAttr, child, children, numAttr, relationshipId } from "./xml";
 
 const PRESENTATION = "ppt/presentation.xml";
 
@@ -58,7 +58,7 @@ export function rebuildDeck(pkg: PptxPackage, fallbackTitle: string): Deck {
 	const sldIds = children(child(pres, "sldIdLst"), "sldId");
 	sldIds.forEach((sldId, i) => {
 		// p:sldId carries both a numeric id and an r:id; only the latter is a relationship.
-		const slidePath = pkg.relTarget(PRESENTATION, relIdOf(sldId));
+		const slidePath = pkg.relTarget(PRESENTATION, relationshipId(sldId));
 		if (!slidePath || !pkg.has(slidePath)) return;
 		const slideId = numAttr(sldId, "id");
 		// Keep identity available to the rail, links and edit scope without reading slide XML.
@@ -82,6 +82,7 @@ export function rebuildDeck(pkg: PptxPackage, fallbackTitle: string): Deck {
 			get templateShapes() { return read().templateShapes; },
 			get notes() { return read().notes; },
 			get hidden() { return read().hidden; },
+			get readError() { return read().readError; },
 			get transition() { return read().transition; },
 		});
 	});
@@ -91,15 +92,9 @@ export function rebuildDeck(pkg: PptxPackage, fallbackTitle: string): Deck {
 		width,
 		height,
 		slides,
+		missingSlides: slides.length !== sldIds.length,
 		title: fallbackTitle,
 	};
-}
-
-function relIdOf(sldId: Element): string | null {
-	for (const a of Array.from(sldId.attributes)) {
-		if (a.localName === "id" && a.name !== "id") return a.value;
-	}
-	return null;
 }
 
 /**
@@ -269,6 +264,7 @@ function readNotes(pkg: PptxPackage, slidePath: string, theme: Theme): string {
 
 function errorSlide(index: number, path: string, slideId: number | null, _error: Error): Slide {
 	return {
+		readError: true,
 		index,
 		name: path,
 		partPath: path,

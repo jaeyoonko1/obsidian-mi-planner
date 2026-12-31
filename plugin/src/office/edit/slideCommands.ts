@@ -12,6 +12,7 @@ import {
 	nextPartNumber,
 	setSlideBackground,
 	slidePaths,
+	reorderSectionIds,
 	slideOpParts,
 } from "../ooxml/slideOps";
 import type { CommandContext } from "./commands";
@@ -216,6 +217,7 @@ function applyOrder(ctx: CommandContext, order: string[]): boolean {
 	const entries = new Map(original.map((path,i) => [path, ids[i]]));
 	return ctx.editor.transact("Reorder slides", [PRESENTATION], () => {
 		for (const path of order) list.appendChild(entries.get(path)!);
+		reorderSectionIds(list);
 		return true;
 	});
 }
@@ -269,22 +271,47 @@ function updateNoteLine(paragraph: Element, value: string): void {
 	const old = noteLine(paragraph);
 	if (value === old) return;
 	const doc = paragraph.ownerDocument;
-	const runs = children(paragraph,"r").map(run => child(run,"t")).filter((t): t is Element => !!t);
+	const runs = [...paragraph.children].filter(run => run.localName === "r" || run.localName === "fld")
+		.map(run => child(run,"t")).filter((t): t is Element => !!t);
 	// Keep the unchanged ends in their original formatted runs.
 	let start = 0, end = 0;
 	while (start < old.length && old[start] === value[start]) start++;
 	while (end < Math.min(old.length,value.length)-start && old[old.length-1-end] === value[value.length-1-end]) end++;
-	if (runs.length && !child(paragraph,"br") && !child(paragraph,"fld")) {
+	if (runs.length && !child(paragraph,"br")) {
 		let offset = 0, inserted = false;
 		for (const text of runs) {
 			const previous = text.textContent ?? "";
 			const next = offset + previous.length;
+			if (text.parentElement?.localName === "fld") {
+				if (offset >= old.length - end || next <= start) {
+					if (!inserted && offset === start && value.length > start + end) {
+						const run = a(doc,"r"), added = a(doc,"t");
+						added.textContent = value.slice(start,value.length-end);
+						run.append(added);
+						paragraph.insertBefore(run,text.parentElement);
+						inserted = true;
+					}
+					offset = next;
+					continue;
+				}
+				const run = a(doc,"r");
+				const props = child(text.parentElement,"rPr");
+				if (props) run.append(props.cloneNode(true));
+				text.parentElement.replaceWith(run);
+				run.append(text);
+			}
 			if (next >= start && offset <= old.length-end) {
 				text.textContent = previous.slice(0,Math.max(0,start-offset)) +
 					(inserted ? "" : value.slice(start,value.length-end)) + previous.slice(Math.max(0,old.length-end-offset));
 				inserted = true;
 			}
 			offset = next;
+		}
+		if (!inserted && value.length > start + end) {
+			const run = a(doc,"r"), added = a(doc,"t");
+			added.textContent = value.slice(start,value.length-end);
+			run.append(added);
+			paragraph.insertBefore(run,child(paragraph,"endParaRPr"));
 		}
 		return;
 	}
@@ -371,12 +398,23 @@ export function setSpeakerNotes(ctx: CommandContext, text: string): boolean {
 		if (!tree) throw Error("노트를 읽을 수 없어요. 원본 파일을 확인하세요.");
 		const body = notesBody(tree) ?? addPlaceholder(tree,nextShapeId(tree),"body","1");
 		const paragraphs = children(body,"p"), lines = text.split("\n");
+		// A soft break occupies a textarea line but does not end its XML paragraph.
+		let line = 0;
+		for (const para of paragraphs) {
+			const value = noteLine(para);
+			const count = value.split("\n").length;
+			if (lines.slice(line, line + count).join("\n") !== value) break;
+			if (count > 1) lines.splice(line, count, value);
+			line++;
+		}
 		let first = 0;
 		while (first < paragraphs.length && first < lines.length && noteLine(paragraphs[first]) === lines[first]) first++;
-		while (paragraphs.length > first && lines.length > first &&
-			noteLine(paragraphs[paragraphs.length-1]) === lines[lines.length-1]) {
+		while (paragraphs.length > first && lines.length > first) {
+			const value = noteLine(paragraphs[paragraphs.length-1]);
+			const count = value.split("\n").length;
+			if (lines.length - first < count || lines.slice(-count).join("\n") !== value) break;
 			paragraphs.pop();
-			lines.pop();
+			lines.splice(-count);
 		}
 		const tail = children(body,"p")[paragraphs.length] ?? null;
 		for (let i = first; i < lines.length; i++) {

@@ -1,23 +1,20 @@
 import { setOrderedChild } from "../ooxml/format";
-import { relsPathFor } from "../ooxml/rels";
 import {
 	type CellRange,
 	cellAt,
 	deleteColumn,
 	deleteRow,
-	gridColumns,
 	insertColumn,
 	insertRow,
 	mergeCells,
 	normaliseRange,
 	splitCells,
 	tableOf,
-	tableRows,
 } from "../ooxml/table";
 import { A_NS } from "../ooxml/tree";
 import type { Shape } from "../pptx/types";
 import type { CommandContext } from "./commands";
-import { selectedShapes } from "./commands";
+import { parts, selectedShapes } from "./commands";
 
 const TCPR_ORDER = [
 	"lnL",
@@ -135,10 +132,6 @@ export function hasTableSelection(ctx: CommandContext | null, sel: TableSelectio
 	return tableTarget(ctx, sel) !== null;
 }
 
-function parts(ctx: CommandContext): string[] {
-	return [ctx.slide.partPath, relsPathFor(ctx.slide.partPath)];
-}
-
 export function insertTableRow(
 	ctx: CommandContext,
 	sel: TableSelection,
@@ -250,14 +243,4 @@ export function setCellFill(
 		}
 		return changed;
 	});
-}
-
-/** Row and column counts, for enabling and labelling ribbon controls. */
-export function tableSize(
-	ctx: CommandContext | null,
-	sel: TableSelection,
-): { rows: number; columns: number } | null {
-	const target = tableTarget(ctx, sel);
-	if (!target) return null;
-	return { rows: tableRows(target.tbl).length, columns: gridColumns(target.tbl).length };
 }

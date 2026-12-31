@@ -38,7 +38,7 @@ export async function readNamedBoards(data: Data): Promise<{ boards: Map<string,
       console.warn('MI Planner could not read a Structure board.', { id: ids[index], error: result.reason });
     }
   });
-  return { boards, error: failed.length ? '일부 보드를 열지 못했어요. 보드 파일을 확인하세요.' : '' };
+  return { boards, error: failed.length ? '일부 구조를 열지 못했어요. 구조 파일을 확인하세요.' : '' };
 }
 
 type Update = (paths: ReadonlySet<string>) => void;
@@ -202,7 +202,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     } catch (error) {
       if (!active || request !== boardRequest) return;
       console.warn('MI Planner could not list Structure boards.', error);
-      boardError = '보드 목록을 읽지 못했어요. 보드 파일 이름을 확인하세요.';
+      boardError = '구조 목록을 읽지 못했어요. 구조 파일 이름을 확인하세요.';
     }
     paintBoards();
   }
@@ -227,8 +227,14 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     return `<button type="button" class="tr" ${indent(depth)} ${attrs}${group ? ` aria-expanded="${expanded}"` : ''}>
       <span class="tw${expanded ? ' open' : ''}">${group ? icon('chev', 'xs') : ''}</span>${leading}<span class="lb">${esc(label)}</span>${count ? `<span class="rt">${count}</span>` : ''}</button>`;
   };
-  const childTool = (path:string) => `<button type="button" class="ib mi-tree-add" data-add-page="${esc(path)}" aria-label="하위 페이지 추가" title="하위 페이지 추가">${icon('plus','xs')}</button>`;
+  const childTool = (path:string) => `<button type="button" class="ib mi-tree-add" data-add-page="${esc(path)}" aria-label="다른 형식으로 만들기…" title="다른 형식으로 만들기…">${icon('plus','xs')}</button>`;
   const tool = (action: string, glyph: MiIcon, label: string) => `<button type="button" data-action="${action}" class="ib" aria-label="${label}" title="${label}">${icon(glyph, 'xs')}</button>`;
+  const section = (name:string,label:string) => {
+    const expanded = !data.state<boolean>('navigationFolded.'+name,false);
+    return `<button type="button" data-section="${name}" aria-expanded="${expanded}"
+      style="display:flex;align-items:center;gap:var(--mi-px-4);font:inherit;color:inherit;padding:0;background:none;border:0;box-shadow:none">
+      <span style="transform:rotate(${expanded?90:0}deg)">${icon('chev','xs')}</span>${label}</button>`;
+  };
   host.innerHTML = `<div id="lbody">
     <div class="mi-nav-main">
     <button type="button" class="find" data-action="palette" title="찾기 · 이동 · 명령">${icon('search')}<span>찾기</span><kbd>Ctrl K</kbd></button>
@@ -239,9 +245,9 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       ${nav('evaluation', 'table', '평가 현황판')}
     </div>
     </div>
-    <div class="sec" id="mi-saved-structure-label">저장한 구조</div>
+    <div class="sec" id="mi-saved-structure-label">${section('boards','구조')}</div>
     <div class="mi-board-nav" role="group" aria-labelledby="mi-saved-structure-label"></div>
-    <div class="sec"><span>제품</span><span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div>
+    <div class="sec">${section('products','제품')}<span class="sp"></span>${tool('import', 'imp', '엑셀 가져오기')}${tool('packin', 'pack', '제품 팩 가져오기')}</div>
     <div class="mi-products"></div>
     <div class="sec"><span>노트</span><span class="sp"></span>${tool('toggle-note-branches','collapse','전체 접기')}${tool('newpage','file','새 페이지')}${tool('newhtml', 'code', '새 HTML 페이지')}${tool('newnote', 'plus', '새 노트')}</div>
     <div class="mi-journals"></div><div class="mi-work-root"></div><div class="mi-note-rows"></div>
@@ -252,6 +258,26 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   for (const el of host.querySelectorAll<HTMLElement>('[data-nav-icon]')) setIcon(el, 'lucide-' + el.dataset.navIcon);
   paintBoards();
   const body=host.querySelector<HTMLElement>('#lbody')!;
+  function setSection(button:HTMLButtonElement, expanded:boolean) {
+    const slot = button.closest('.sec')!.nextElementSibling as HTMLElement;
+    slot.hidden = !expanded;
+    button.setAttribute('aria-expanded',String(expanded));
+    button.querySelector('span')!.style.transform = expanded ? 'rotate(90deg)' : '';
+  }
+  for (const button of body.querySelectorAll<HTMLButtonElement>('[data-section]'))
+    setSection(button,button.getAttribute('aria-expanded')==='true');
+
+  async function toggleSection(button:HTMLButtonElement) {
+    if (button.hasAttribute('aria-busy')) return;
+    const folded = button.getAttribute('aria-expanded')==='true';
+    button.setAttribute('aria-busy','true');
+    preservePosition(()=>setSection(button,!folded));
+    try { await data.remember('navigationFolded.'+button.dataset.section,folded); }
+    catch (error) {
+      if (active) preservePosition(()=>setSection(button,folded));
+      pageError(ctx,error);
+    } finally { button.removeAttribute('aria-busy'); }
+  }
   const pinned = body.querySelector<HTMLElement>('.mi-nav-main')!;
   const rows=body.querySelector<HTMLElement>('.mi-note-rows')!;
 
@@ -555,6 +581,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
     if (!button) return;
     const d = button.dataset;
+    if (d.section) { void toggleSection(button); return; }
     if (d.action === 'toggle-note-branches') { void toggleBranches(); return; }
     if (d.boardId) { ctx.open('structure', 'board:' + d.boardId); return; }
     if (d.boardNavNew) { ctx.open('structure', 'board-new:' + d.boardNavNew); return; }

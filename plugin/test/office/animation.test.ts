@@ -16,7 +16,6 @@ import {
 	moveAnimation,
 	readAnimations,
 	readTransition,
-	removeAnimationAt,
 	removeAnimationsFor,
 	writeTransition,
 } from "../../src/office/ooxml/animation";
@@ -236,22 +235,11 @@ describe("removing animations", () => {
 		assert.equal(readAnimations(slide).length, 1);
 	});
 
-	it("removes one by position", () => {
-		addAnimation(slide, "1", "fade", "click");
-		addAnimation(slide, "2", "wipe", "click");
-		assert.equal(removeAnimationAt(slide, 0), true);
-		assert.deepEqual(
-			readAnimations(slide).map((a) => a.shapeId),
-			["2"],
-		);
-		assert.equal(removeAnimationAt(slide, 5), false);
-	});
-
 	it("renumbers what is left", () => {
 		addAnimation(slide, "1", "fade", "click");
 		addAnimation(slide, "2", "fade", "click");
 		addAnimation(slide, "3", "fade", "click");
-		removeAnimationAt(slide, 1);
+		removeAnimationsFor(slide, "2");
 		const ids = all("cTn").map((el) => Number(el.getAttribute("id")));
 		assert.deepEqual(
 			ids,

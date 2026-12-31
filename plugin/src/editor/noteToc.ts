@@ -59,7 +59,8 @@ export function createNoteToc(stack: HTMLElement, ctx: Context, signal: AbortSig
       layout.style.setProperty('--mi-toc-top',inset + 'px');
       layout.style.setProperty('--mi-toc-height',Math.max(0,height - inset - 12) + 'px');
       if (rail.hidden || collapsed || !rail.offsetWidth) return;
-      if (jumped && jumped.top === scroller.scrollTop) return highlight(jumped.id);
+      // Following the caret below the ribbon may still move the page a little after a jump.
+      if (jumped && Math.abs(jumped.top - scroller.scrollTop) <= inset) return highlight(jumped.id);
       jumped = undefined;
       const top = scroller.getBoundingClientRect().top + inset;
       let target = targets[0];

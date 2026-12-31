@@ -125,7 +125,7 @@ test('M6 · apply one field immediately, undo, trash and restore the selected is
     await view.locator('[data-issues=bulk]').click();
     await view.locator('[data-quick-field=trash]').click();
     await expect(view.locator('[data-quick-values]')).toContainText('T-0503');
-    await expect(view.locator('[data-quick-value=trash]')).toHaveText('7건 휴지통으로');
+    await expect(view.locator('[data-quick-value=trash]')).toHaveText('7건 휴지통으로 옮기기');
     await view.locator('[data-quick-value=trash]').click();
     await expect(view.locator('[data-issue-pick=T-0503]')).toHaveCount(0);
     await main(p).locator('.toast.show button').click();

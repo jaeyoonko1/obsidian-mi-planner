@@ -23,10 +23,6 @@ export function keyForLabel<Key extends string>(
   return undefined;
 }
 
-export function stageForLabel(label: string): Stage | undefined {
-  return ([1, 2, 3, 4, 5, 6] as const).find(stage => STAGE_LABELS[stage] === label);
-}
-
 interface Issue extends Frontmatter {
   mi_type: 'issue';
   mi_id: string;
@@ -180,10 +176,6 @@ export function noteFromFrontmatter(value: unknown): Note | null {
   return note;
 }
 
-export function noteToFrontmatter(note: Note): Frontmatter {
-  return { ...note };
-}
-
 export function planFromFrontmatter(value: unknown): Plan | null {
   if (!isObject(value) || value.mi_type !== 'plan' ||
       !isString(value.mi_id) || !/^PL-[0-9A-HJKMNP-TV-Z]{6}$/.test(value.mi_id) ||
@@ -197,22 +189,9 @@ export function planFromFrontmatter(value: unknown): Plan | null {
   return { ...value } as Plan;
 }
 
-export function planToFrontmatter(plan: Plan): Frontmatter {
-  return { ...plan };
-}
-
 export function markOf(issue: Pick<Issue, 'status' | 'mark'>): JournalMark {
   if (issue.status === 'done') return '[x]';
   if (issue.mark === 'star') return '[*]';
   if (issue.mark === 'urgent') return '[!]';
   return '[ ]';
-}
-
-export function applyMark(issue: Issue, mark: JournalMark): Issue {
-  if (mark === '[x]') return { ...issue, status: 'done' };
-  return {
-    ...issue,
-    status: issue.status === 'done' ? 'todo' : issue.status,
-    mark: mark === '[*]' ? 'star' : mark === '[!]' ? 'urgent' : '',
-  };
 }

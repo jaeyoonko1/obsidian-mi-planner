@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate, screens, step } from '../../qa/fuzz/operations';
-import { draftBodies, minimize, violations, type Observation } from '../../qa/fuzz/model';
-import { matches, warned, type View } from '../../qa/fuzz/observe';
+import { armLate, consumeLate, draftBodies, minimize, paneMatches, violations, type Observation } from '../../qa/fuzz/model';
+import { matches, matchesSource, routedInput, shownSource, warned, type View } from '../../qa/fuzz/observe';
 import { evidenceFailures, failureGroup, seedStatus, type Evidence } from '../../qa/fuzz/model';
 import { hazards, visits } from '../../qa/fuzz/operations';
-import { intact,statePath,draftPath } from '../../qa/fuzz/recovery';
+import { copyOf, intact,statePath,draftPath } from '../../qa/fuzz/recovery';
 import { rewrite,externalTag } from '../../qa/fuzz/outside';
 import { note,fixtures,issue,plan } from '../../qa/fuzz/fixtures';
 import { largeFixtures } from '../../qa/fuzz/large';
@@ -57,6 +57,111 @@ test('hidden file, external edit, draft, console, routing and recovery',()=>{
   assert.deepEqual(violations({...ok,accepted:'new',checkpoint:'close',recovery:['trash new']}),[]);
 });
 
+test('an empty Excel cell occupies a position and cannot hide a shifted value',()=>{
+  const path=note('excel');
+  const text=fixtures('2026-12-31')[path].replace(/\{\s*"displayText": "a1",\s*"value": \{[^}]+\}\s*\}/,'null');
+  const view={source:{path,text},values:['','a2','b1','b2']} as View;
+  assert.equal(matches(view,text,step('excel','key')),true);
+  assert.equal(matches({...view,values:['a2','','b1','b2']},text,step('excel','key')),false);
+  const newCell=shownSource({...view,excelEdit:{row:'a',column:'c1',value:'x'}});
+  assert.equal(newCell?.text,text.replace('null','{\n          "displayText": "x",\n          "value": null\n        }'));
+});
+
+test('an Excel preview may replace only the active cell in the exact draft',()=>{
+  const path=note('excel'),text=fixtures('2026-12-31')[path];
+  const v={source:{path,text},excelEdit:{row:'a',column:'c1',value:'vv\nx'}} as View;
+  const preview=text.replace(/"displayText": "a1",\s*"value": \{[^}]+\}/,
+    '"displayText": "vv\\nx",\n          "value": null');
+  assert.equal(matchesSource(v,path,preview),true);
+  const late={};
+  armLate(late,shownSource(v)!,path,{[path]:'older'});
+  assert.deepEqual(late,{[path]:preview});
+  assert.deepEqual(violations({...ok,late,after:{...ok.after,[path]:text}}),['R1']);
+  for(const bad of [text,preview.replace('N-84','N-85'),preview.replace('a2','gone'),
+    preview.replace('vv','v'),preview.replace('null','42'),preview+'\n'])
+    assert.equal(matchesSource(v,path,bad),false);
+});
+
+test('a late save consumes only the exact editor bytes at the original path',()=>{
+  const text='---\nmi_id: N-1\n---\n> **one**\n> two\n';
+  const state={...ok,late:{b:text},after:{...ok.after,b:text}};
+  assert.deepEqual(violations(state),[]);
+  for(const b of [text+'extra',text.trimEnd(),text.replace('one','two'),text.replaceAll('**',''),
+      text.replace('N-1','N-2'),text.replace('> two',''),text.replaceAll('\n','\r\n')])
+    assert.deepEqual(violations({...state,after:{...state.after,b}}),['R1']);
+  assert.deepEqual(violations({...state,after:{a:'first\nlast!'}}),['R1']);
+  assert.deepEqual(violations({...state,after:{...state.after,c:text}}),['R1']);
+});
+
+test('opening a stale read-only view cannot authorize reverting an outside edit',()=>{
+  const late={};
+  armLate(late,{path:'b',text:'old'},undefined,ok.before);
+  assert.deepEqual(violations({...ok,late,after:{...ok.after,b:'old'}}),['R1']);
+  armLate(late,{path:'b',text:'old'},'b',ok.before);
+  assert.deepEqual(late,{b:'old'});
+});
+
+test('a visible save during IME blur does not spend the later commit on another screen',()=>{
+  const late={b:'committed한'};
+  const after={...ok.after,b:'committed'};
+  consumeLate(late,{...ok,allowed:['b'],after,late});
+  assert.deepEqual(late,{b:'committed한'});
+  const hidden={...ok,before:after,after:{...after,b:'committed한'},late};
+  assert.deepEqual(violations(hidden),[]);
+  assert.deepEqual(violations({...hidden,after:{...after,b:'committed하'}}),['R1']);
+});
+
+test('switching via the race fixture preserves one late save, never a second rewrite',()=>{
+  const state={...ok,late:{b:'latest'},after:{...ok.after}};
+  const pending={...state.late};
+  consumeLate(pending,state);
+  assert.deepEqual(pending,{b:'latest'});
+  const write={...state,after:{...ok.after,b:'latest'},late:pending};
+  assert.deepEqual(violations(write),[]);
+  consumeLate(pending,write);
+  assert.deepEqual(pending,{});
+  assert.deepEqual(violations({...write,after:{...ok.after,b:'stale'}}),['R1']);
+});
+
+test('loading an unchanged detail is inert, pasting into its unfocused title is not',()=>{
+  const panel={owned:true,modal:true,editing:false,field:false,active:'DIV.mi-peek',lines:[],values:[],plan:[]} as unknown as View;
+  const loaded={...panel,issue:'F84'};
+  const disk='---\ntitle: "F84"\n---\nbody';
+  assert.equal(routedInput(panel,loaded,disk),true);
+  assert.equal(routedInput(panel,{...loaded,issue:'F84qq'},disk),false);
+  assert.equal(routedInput(panel,{...loaded,lines:['qq']},disk),false);
+  assert.equal(routedInput({...panel,owned:false},loaded,disk),false);
+});
+
+test('a focused search field or another editor cannot type into a background note',()=>{
+  const search={owned:true,field:true,modal:true,editor:0,lines:['untouched'],values:[],plan:[]} as unknown as View;
+  const wrong={...search,lines:['untouched한']};
+  assert.equal(routedInput(search,wrong,undefined),false);
+  const editor={...search,modal:false,editing:true};
+  assert.equal(routedInput(editor,{...editor,lines:wrong.lines},undefined),true);
+  assert.equal(routedInput(editor,{...editor,editor:1,lines:wrong.lines},undefined),false);
+  assert.equal(routedInput(editor,{...editor,issue:'untouched한'},undefined),false);
+});
+
+test('a key from the active note pane may resume only its own mounted editor',()=>{
+  const pane={owned:true,resume:true,editor:0,source:{path:'a',text:'note'},lines:['note'],values:[],plan:[]} as unknown as View;
+  const receiving={...pane,editing:true,lines:['noteq'],source:{path:'a',text:'noteq'}};
+  assert.equal(routedInput(pane,receiving,undefined),true);
+  assert.equal(routedInput(pane,{...receiving,source:{path:'b',text:'noteq'}},undefined),false);
+  assert.equal(routedInput(pane,{...receiving,editor:1},undefined),false);
+  assert.equal(routedInput({...pane,resume:false},receiving,undefined),false);
+});
+
+test('a conflict badge cannot hide a stale pane or a missing line in a peer draft',()=>{
+  const path=note('split'), text=fixtures('2026-12-31')[path]+'A';
+  const draft=(path:string,text:string)=>JSON.stringify({pane:{path,text}});
+  assert.equal(paneMatches(path,text,text,false,[]),true);
+  assert.equal(paneMatches(path,text,'old',true,[draft(path,text)]),true);
+  assert.equal(paneMatches(path,text,'old',false,[draft(path,text)]),false);
+  assert.equal(paneMatches(path,text,'old',true,[draft(note('plain'),text)]),false);
+  assert.equal(paneMatches(path,text,'old',true,[draft(path,text.replace('F84 middle\n',''))]),false);
+});
+
 test('disk matching compares the title, not a matching alias, and reads displayed markup',()=>{
   const detail = { issue:'F84 issue' } as View;
   assert.equal(matches(detail,'title: F84 issue\naliases: []',step('detail','open')),true);
@@ -64,6 +169,40 @@ test('disk matching compares the title, not a matching alias, and reads displaye
   const split = {lines:['left','right'],values:[]} as unknown as View;
   assert.equal(matches(split,'left\n  **right**',step('split','open')),true);
   assert.equal(matches(split,'left\n  **wrong**',step('split','open')),false);
+});
+
+test('an image name is exact even when the expected filename is a prefix',()=>{
+  const image={lines:['F84.png.bak'],values:[]} as unknown as View;
+  assert.equal(matches(image,'![[F84.png]]',step('picture','convert')),false);
+  assert.equal(matches({...image,lines:['F84.png']},'![[F84.png]]',step('picture','convert')),true);
+});
+
+test('a caret slot is not a paragraph, but inserting a real line away from the selection fails',()=>{
+  const state={...ok,lines:['first','image'],rendered:['first','image',''],selection:[0,0] as [number,number]};
+  assert.deepEqual(violations({...state,edgeAfter:2}),[]);
+  assert.deepEqual(violations(state),['R1']);
+  assert.deepEqual(violations({...state,edgeAfter:2,rendered:['first','image','x']}),['R1']);
+});
+
+test('folded children stay in the source and only their explicitly collapsed rows may be invisible',()=>{
+  const disk='parent\n  child\nnext';
+  const view={lines:['parent','next'],values:[],closed:[0],source:{path:'a',text:disk}} as unknown as View;
+  assert.equal(matches(view,disk,step('split','key')),true);
+  assert.equal(matches({...view,closed:[]},disk,step('split','key')),false);
+  assert.equal(matches(view,disk.replace('child','lost'),step('split','key')),false);
+  assert.equal(matches({...view,lines:['parent']},disk,step('split','key')),false);
+});
+
+test('archive recovery rejects a copy of a different note with the same filename',()=>{
+  const path=note('race');
+  assert.equal(copyOf('2026-12-31/153000 F84-race.md id/'+path+'.bak',path),true);
+  assert.equal(copyOf('2026-12-31/153000 F84-race.md id/MI/other/F84-race.md.bak',path),false);
+  assert.equal(copyOf('F84-123-F84-race.md',path),true);
+  assert.equal(copyOf('F84-123-F84-race.md.extra',path),false);
+});
+
+test('a marker in the wrong file does not recover a lost close',()=>{
+  assert.deepEqual(violations({...ok,accepted:'hidden',checkpoint:'close'}),['R6']);
 });
 
 test('same row movement is allowed but a hidden prefix or suffix is preserved',()=>{

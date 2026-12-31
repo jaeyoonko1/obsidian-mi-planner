@@ -123,3 +123,19 @@ test('safe drafts · simultaneous windows cannot erase another window checkpoint
   await next.load();
   assert.deepEqual(new Set([next.open(path).draft?.text,next.open(path).draft?.text]),new Set(['first','second']));
 });
+
+test('safe drafts · a draft the previous instance already removed settles without a storage warning',async()=>{
+  let saved:unknown=null;
+  const local={saveLocalStorage:(_key:string,value:unknown)=>{saved=structuredClone(value);},loadLocalStorage:()=>saved};
+  const store={read:async()=>null} as unknown as Store;
+  const old=new Drafts(store,assert.fail,local);
+  await old.load();
+  const slot=old.open(path);
+  slot.update({before:'base',text:'typed'},'pending');
+  const next=new Drafts(store,assert.fail,local);
+  await next.load();
+  slot.update(undefined,'saved');
+  next.settle(path,'typed');
+  assert.equal(next.open(path).draft,undefined);
+  assert.equal(saved,null);
+});

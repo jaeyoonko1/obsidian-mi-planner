@@ -1,4 +1,4 @@
-import { openZip, writeZip, type ZipArchive } from "../ooxml/zip";
+import { normalize, openZip, writeZip, type ZipArchive } from "../ooxml/zip";
 import { own } from "./lookup";
 import { attr, parseXml } from "./xml";
 
@@ -59,16 +59,18 @@ export class PptxPackage {
 	}
 
 	has(path: string): boolean {
-		return this.paths.has(path);
+		return this.paths.has(normalize(path));
 	}
 
 	bytes(path: string): Uint8Array | null {
+		path = normalize(path);
 		if (this.changes.has(path)) return this.changes.get(path) ?? null;
 		return this.archive?.read(path) ?? null;
 	}
 
 	/** Parsed XML part, or null when the part is absent or unparseable. */
 	xml(path: string): Document | null {
+		path = normalize(path);
 		if (this.xmlCache.has(path)) return this.xmlCache.get(path) ?? null;
 		const raw = this.bytes(path);
 		let doc: Document | null = null;
@@ -85,6 +87,7 @@ export class PptxPackage {
 
 	/** Relationships declared for a part, keyed by r:id. */
 	rels(partPath: string): Map<string, Relationship> {
+		partPath = normalize(partPath);
 		const cached = this.relsCache.get(partPath);
 		if (cached) return cached;
 
@@ -143,6 +146,7 @@ export class PptxPackage {
 	 */
 	mediaUrl(path: string | null): string | null {
 		if (!path) return null;
+		path = normalize(path);
 		if (this.urlCache.has(path)) return this.urlCache.get(path) ?? null;
 		const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
 		const raw = this.bytes(path);
@@ -175,6 +179,7 @@ export class PptxPackage {
 	 * their new bytes.
 	 */
 	markDirty(path: string): void {
+		path = normalize(path);
 		this.version++;
 		this.dirtyParts.add(path);
 	}
@@ -194,6 +199,7 @@ export class PptxPackage {
 	 * undo, where "this part was not here" has to round trip.
 	 */
 	serializePart(path: string): Uint8Array | null {
+		path = normalize(path);
 		const doc = this.xmlCache.get(path);
 		if (doc) {
 			const body = new XMLSerializer()
@@ -210,6 +216,7 @@ export class PptxPackage {
 	 * Document are invalidated, which is why callers rebuild the model afterwards.
 	 */
 	replacePart(path: string, bytes: Uint8Array | null): void {
+		path = normalize(path);
 		this.version++;
 		this.changes.set(path, bytes);
 		if (bytes === null) this.paths.delete(path);

@@ -315,3 +315,56 @@ test('second request reuses the open dialog', async t => {
   assert.equal(await page.locator('[name=title]:focus').inputValue(),'draft');
   assert.equal(await page.locator('dialog[open]').count(),1);
 });
+
+async function twoNotes(t:TestContext) {
+  const page=await fixture(t,'src/views/navigator.ts');
+  for (const name of ['tokens','views','navigator','page','board-nav']) await page.addStyleTag({path:'styles/'+name+'.css'});
+  await page.evaluate(async()=>{
+    const w=window as any, side=document.querySelector('#side'), saved=new Map();
+    const notes=['첫 글','두 번째'].map((title,i)=>({id:'N-000'+i,title,path:'MI/노트/'+title+'.md',order:i}));
+    const data={notes:new Map(notes.map(n=>[n.id,n])),issues:new Map(),plans:new Map(),journals:new Map(),
+      listBoardIds:async()=>[], read:async()=>null, state:(key:string,v:unknown)=>saved.get(key)??v,
+      remember:async(key:string,v:unknown)=>saved.set(key,v)};
+    const ctx={data,selection:{},activeTreeItem:()=>notes[0].path,notify:(text:string)=>{throw Error(text)}};
+    w.render=async()=>{w.dispose?.();w.dispose=await w.ui.renderNavigator(side,ctx,'today')};
+    await w.render();
+  });
+  return page;
+}
+
+test('ux 2 · context target survives a repaint and clears on Escape and outside click',async t=>{
+  const page=await twoNotes(t);
+  const row=page.locator('[data-node="MI/노트/두 번째.md"]');
+  for(const escape of [true,false]){
+    await row.click({button:'right'});
+    const menu=page.locator('.mi-page-menu:popover-open');
+    await menu.waitFor();
+    assert.equal(await menu.locator(':scope > :first-child').textContent(),'두 번째');
+    assert.equal(await row.getAttribute('data-menu-target'),'true');
+    assert.notEqual(await row.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+    await row.evaluate(el=>el.replaceWith(el.cloneNode(true)));
+    if(escape) await page.keyboard.press('Escape'); else await page.mouse.click(700,400);
+    await page.waitForFunction(()=>!document.querySelector('[data-menu-target]'));
+    assert.equal(await page.locator('[data-node][aria-current=page]').getAttribute('data-node'),'MI/노트/첫 글.md');
+  }
+});
+
+test('ux 8 · saved boards and products fold independently and survive reopening',async t=>{
+  const page=await twoNotes(t);
+  const boards=page.locator('#mi-saved-structure-label').getByRole('button',{name:'구조',exact:true});
+  const products=page.getByRole('button',{name:'제품',exact:true});
+  assert.equal(await boards.count(),1);
+  await boards.click();
+  assert.equal(await boards.getAttribute('aria-expanded'),'false');
+  assert.equal(await page.locator('.mi-board-nav').isVisible(),false);
+  assert.equal(await products.getAttribute('aria-expanded'),'true');
+  await products.click();
+  await page.evaluate(()=>(window as any).render());
+  assert.equal(await boards.getAttribute('aria-expanded'),'false');
+  assert.equal(await products.getAttribute('aria-expanded'),'false');
+  assert.ok(await page.locator('.mi-products').evaluate(el=>el.hasAttribute('hidden')));
+  assert.ok(await page.locator('.mi-products ~ .mi-note-rows [data-node]').first().isVisible());
+  await boards.click();
+  assert.ok(await page.locator('.mi-board-nav').isVisible());
+  assert.equal(await products.getAttribute('aria-expanded'),'false');
+});

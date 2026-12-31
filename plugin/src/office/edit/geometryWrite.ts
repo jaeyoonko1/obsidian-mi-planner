@@ -1,7 +1,7 @@
 import { tableOf, writeTableSizes } from "../ooxml/table";
 import { connectionSites, lineEndpoints, lineFrame, mappedAnchor, type Point } from "./dragMath";
 import { geometryName, parseFrame } from "../pptx/geometry";
-import type { Frame, Shape } from "../pptx/types";
+import type { Frame } from "../pptx/types";
 import { EMU_PER_PX } from "../pptx/types";
 import { child } from "../pptx/xml";
 
@@ -29,17 +29,6 @@ function transformHost(source: Element): { host: Element; ns: string; after: str
 		default:
 			return null;
 	}
-}
-
-/**
- * Write a shape's position and size back into its XML.
- *
- * A placeholder that inherited its frame from the layout has no a:xfrm of its
- * own; moving it creates one, which is exactly what PowerPoint does.
- */
-export function writeShapeFrame(shape: Shape, frame: Frame): string | null {
-	if (!shape.source) return null;
-	return writeFrame(shape.source, frame) ? shape.sourcePart : null;
 }
 
 /** Write position and size onto a shape element. Returns false if it has no home for one. */

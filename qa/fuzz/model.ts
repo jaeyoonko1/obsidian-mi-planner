@@ -26,31 +26,54 @@ export async function minimize<T>(trace: T[], fails: (steps: T[]) => Promise<boo
 }
 
 export type Observation = {
-  before: Files; after: Files; allowed: string[];
+  before: Files; after: Files; allowed: string[]; late?: Files;
   lines: string[]; rendered: string[]; selection?: [number,number];
+  edgeBefore?: number; edgeAfter?: number;
   expected?: Files; settled: boolean; same: boolean; warning: boolean;
   draft: boolean; errors: string[]; refused?: boolean;
   focus: boolean; routed: boolean; accepted?: string; checkpoint?: string; recovery?: string[];
 };
 export type Rule = 'R1'|'R2'|'R3'|'R4'|'R5'|'R6';
 
+export function armLate(late:Files,last:{path:string;text:string},edited:string|undefined,before:Files) {
+  if(last.path===edited && last.text!==before[last.path]) late[last.path]=last.text;
+}
+
+export function consumeLate(late:Files,{before,after,allowed}:Observation) {
+  for(const path of Object.keys(late)) {
+    if(before[path]!==after[path] && (!allowed.includes(path) || after[path]===late[path])) delete late[path];
+  }
+}
+
 export function violations(o: Observation): Rule[] {
   const failures: Rule[] = [];
   const paths = new Set([...Object.keys(o.before),...Object.keys(o.after)]);
-  const hidden = [...paths].some(f=>!o.allowed.includes(f) && o.before[f]!==o.after[f]);
+  // R1: preserve unselected lines and unnamed files except one exact, path-bound editor save.
+  const hidden = [...paths].some(f=>!o.allowed.includes(f) && o.before[f]!==o.after[f] &&
+    !(o.late && Object.hasOwn(o.late,f) && o.late[f]===o.after[f]));
   let wrongLine = false;
   if (o.selection) {
-    const [lo,hi]=o.selection;
-    const tail = o.lines.length-hi-1;
-    wrongLine = o.rendered.length<lo+tail || o.lines.some((line,i)=>
-      i<lo ? o.rendered[i]!==line : i>hi && o.rendered[o.rendered.length-o.lines.length+i]!==line);
+    // The editor can place a temporary empty caret slot beside an atomic block (no data-row).
+    const edge=o.edgeBefore!==undefined && o.lines[o.edgeBefore]==='' ? o.edgeBefore : -1;
+    const lines=o.lines.filter((_,i)=>i!==edge);
+    const rendered=o.rendered.filter((line,i)=>i!==o.edgeAfter || line!=='');
+    const lo=o.selection[0]-Number(edge>=0 && edge<o.selection[0]);
+    const hi=o.selection[1]-Number(edge>=0 && edge<=o.selection[1]);
+    const tail = lines.length-hi-1;
+    wrongLine = rendered.length<lo+tail || lines.some((line,i)=>
+      i<lo ? rendered[i]!==line : i>hi && rendered[rendered.length-lines.length+i]!==line);
   }
   if (hidden || wrongLine) failures.push('R1');
+  // R2: each undo and redo checkpoint must restore the expected bytes including outside changes.
   if (o.expected && Object.entries(o.expected).some(([path,value])=>o.after[path]!==value)) failures.push('R2');
+  // R3: after four idle seconds the file must match the editor or a matching draft must be announced.
   if (o.settled && !o.same && !(o.warning && o.draft)) failures.push('R3');
+  // R4: a refused or stalled save needs visible feedback and the console must stay error-free.
   if (o.errors.length || ((o.refused || o.settled && !o.same) && !o.warning)) failures.push('R4');
+  // R5: focus must be visible and input may affect only its owner or nothing.
   if (!o.focus || !o.routed) failures.push('R5');
-  if (o.accepted && o.checkpoint && ![...Object.values(o.after),...o.recovery??[]].some(v=>v.includes(o.accepted!)))
+  // R6: accepted text must survive the checkpoint in the file, draft, archive or trash.
+  if (o.accepted && o.checkpoint && ![...o.allowed.map(f=>o.after[f]),...o.recovery??[]].some(v=>v?.includes(o.accepted!)))
     failures.push('R6');
   return failures;
 }
@@ -78,6 +101,9 @@ export type Evidence={
   accepted?:{path:string;text:string;age:number;deadline:number}[];
   copies?:Record<string,string[]>; intact?:boolean;
 };
+export function paneMatches(path:string,text:string,disk:string|undefined,warning:boolean,raws:string[]) {
+  return text===disk || warning && raws.some(raw=>draftBodies(raw,path).includes(text));
+}
 export function evidenceFailures(e:Evidence):Rule[] {
   const failures:Rule[]=[];
   if(e.external===false || e.restored===false) failures.push('R2');

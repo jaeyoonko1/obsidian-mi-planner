@@ -155,11 +155,15 @@ export class MiSettingTab extends PluginSettingTab {
     });
     containerEl.empty();
     containerEl.classList.add('mi-settings');
-    const heading = (name:string) => new Setting(containerEl).setName(name).setHeading();
-    heading('시작');
-    new Setting(containerEl).setName('내 이름').setDesc('내 담당 이슈와 Step을 찾을 때 씁니다.').addText(text => text.setValue(current.name).onChange(name => update({ name })));
+    const section = (name:string) => {
+      const group = containerEl.createDiv({cls:'setting-group'});
+      new Setting(group).setName(name).setHeading();
+      return group.createDiv({cls:'setting-items'});
+    };
+    let items = section('시작');
+    new Setting(items).setName('내 이름').setDesc('내 담당 이슈와 Step을 찾을 때 씁니다.').addText(text => text.setValue(current.name).onChange(name => update({ name })));
     const segment = <T extends string>(name:string, desc:string, choices:Record<T,string>, selected:string, save:(value:T)=>Promise<void>) => {
-      const group = new Setting(containerEl).setName(name).setDesc(desc).controlEl.createDiv({cls:'mi-setting-segment'});
+      const group = new Setting(items).setName(name).setDesc(desc).controlEl.createDiv({cls:'mi-setting-segment'});
       group.setAttribute('role','group');
       group.setAttribute('aria-label',name);
       const buttons = (Object.keys(choices) as T[]).map(key => {
@@ -178,7 +182,7 @@ export class MiSettingTab extends PluginSettingTab {
       });
     };
     segment('시작 화면','볼트를 열 때 처음 볼 화면을 고르세요.',STARTS,current.start,start => actions.update({start}));
-    const samples = new Setting(containerEl).setName('예시 데이터').setDesc('이미 있는 파일은 그대로 두고 빠진 예시를 추가합니다.');
+    const samples = new Setting(items).setName('예시 데이터').setDesc('이미 있는 파일은 그대로 두고 빠진 예시를 추가합니다.');
     const add = samples.controlEl.createEl('button',{attr:{type:'button'}});
     const clear = samples.controlEl.createEl('button',{text:'예시 치우기',attr:{type:'button'}});
     const refreshSamples = async (operation?: () => Promise<void>) => {
@@ -197,7 +201,7 @@ export class MiSettingTab extends PluginSettingTab {
     add.onclick = () => void refreshSamples(actions.addSample);
     clear.onclick = () => void refreshSamples(() => actions.removeSample(containerEl.ownerDocument));
     void refreshSamples();
-    heading('화면');
+    items = section('화면');
     const css = (this.app as unknown as {customCss?:{theme:string; setTheme?(name:string):void}}).customCss;
     if (typeof css?.setTheme === 'function') {
       segment('테마','볼트에 설치된 MI 테마를 적용합니다.',MI_THEMES,css.theme,async name => {
@@ -206,11 +210,11 @@ export class MiSettingTab extends PluginSettingTab {
         }
         css.setTheme!(name);
       });
-    } else new Setting(containerEl).setName('테마').setDesc('Obsidian 설정 → 모양 → 테마에서 변경하세요.');
+    } else new Setting(items).setName('테마').setDesc('Obsidian 설정 → 모양 → 테마에서 변경하세요.');
     segment('모양','밝기를 직접 고르거나 시스템을 따릅니다.',{system:'시스템',light:'라이트',dark:'다크'},current.appearance ?? 'system',appearance => actions.update({appearance}));
     segment('밀도','글자와 버튼, 줄 높이의 전체 크기를 바꿉니다.',DENSITIES,current.density,density => actions.update({density}));
     segment('줄 간격','노트 목록과 일지를 제외한 화면의 행 간격입니다.',LINE_SPACINGS,current.lineSpacing,lineSpacing => actions.update({lineSpacing}));
-    const pitch = (name: string, key: 'listLine' | 'journalLine') => new Setting(containerEl).setName(name)
+    const pitch = (name: string, key: 'listLine' | 'journalLine') => new Setting(items).setName(name)
       .setDesc(`${LINE.min}~${LINE.max} px · 보통 밀도 기준이며 기본값은 ${LINE.normal}px입니다.`)
       .addText(text => {
         const input = text.inputEl;
@@ -228,36 +232,36 @@ export class MiSettingTab extends PluginSettingTab {
       });
     pitch('노트 목록 줄 높이', 'listLine');
     pitch('일지 줄 높이', 'journalLine');
-    new Setting(containerEl).setName('고급 애니메이션')
+    new Setting(items).setName('고급 애니메이션')
       .setDesc('화면과 창이 부드럽게 움직이고 배경이 흐려집니다. 끄면 바로 바뀝니다.')
       .addToggle(toggle => toggle.setValue(current.advancedMotion !== false).onChange(advancedMotion => update({ advancedMotion })));
-    new Setting(containerEl).setName('전체화면 최근 노트').setDesc('화면 아래에 포인터를 두면 최근 노트를 표시합니다.')
+    new Setting(items).setName('전체화면 최근 노트').setDesc('화면 아래에 포인터를 두면 최근 노트를 표시합니다.')
       .addToggle(toggle => toggle.setValue(current.recentShelf).onChange(recentShelf => update({ recentShelf })));
-    const count = new Setting(containerEl).setName('최근 노트 카드 수').setDesc(current.recentShelfCount + '장');
+    const count = new Setting(items).setName('최근 노트 카드 수').setDesc(current.recentShelfCount + '장');
     count.addSlider(slider => slider.setLimits(5, 15, 1).setValue(current.recentShelfCount).setDynamicTooltip()
       .onChange(recentShelfCount => {
         count.setDesc(recentShelfCount + '장');
         update({ recentShelfCount });
       }));
-    heading('편집');
-    new Setting(containerEl).setName('프레젠테이션 편집기').setDesc('PPTX와 POTX 파일을 엽니다. 플러그인을 다시 켜면 적용됩니다.')
+    items = section('편집');
+    new Setting(items).setName('프레젠테이션 편집기').setDesc('PPTX와 POTX 파일을 엽니다. 플러그인을 다시 켜면 적용됩니다.')
       .addToggle(toggle => toggle.setValue(current.officeEnabled).onChange(officeEnabled => update({ officeEnabled })));
-    new Setting(containerEl).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
+    new Setting(items).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
       .setValue(current.editorShortcuts).onChange(editorShortcuts => update({ editorShortcuts })));
     const conflicts = actions.conflicts();
-    if (conflicts.length) new Setting(containerEl).setName('Obsidian과 겹치는 단축키').setDesc(conflicts.join(' · '));
-    new Setting(containerEl).setName('볼트 전체에 적용').setDesc('기본 범위는 MI/노트 아래입니다. 켜면 다른 폴더에도 이름 동기화와 자동 생성 설정이 적용됩니다.')
+    if (conflicts.length) new Setting(items).setName('Obsidian과 겹치는 단축키').setDesc(conflicts.join(' · '));
+    new Setting(items).setName('볼트 전체에 적용').setDesc('기본 범위는 MI/노트 아래입니다. 켜면 다른 폴더에도 이름 동기화와 자동 생성 설정이 적용됩니다.')
       .addToggle(toggle => toggle.setValue(current.explorerVaultWide).onChange(explorerVaultWide => update({ explorerVaultWide })));
-    new Setting(containerEl).setName('노트 위로 끌어 넣기').setDesc('대상 노트를 폴더 노트로 바꾸고 끌어온 노트를 그 아래에 넣습니다.')
+    new Setting(items).setName('노트 위로 끌어 넣기').setDesc('대상 노트를 폴더 노트로 바꾸고 끌어온 노트를 그 아래에 넣습니다.')
       .addToggle(toggle => toggle.setValue(current.explorerDrag).onChange(explorerDrag => update({ explorerDrag })));
-    new Setting(containerEl).setName('새 폴더에 폴더 노트 자동 생성').setDesc('새 폴더에 이름이 같은 노트를 만듭니다.')
+    new Setting(items).setName('새 폴더에 폴더 노트 자동 생성').setDesc('새 폴더에 이름이 같은 노트를 만듭니다.')
       .addToggle(toggle => toggle.setValue(current.explorerAutoCreate).onChange(explorerAutoCreate => update({ explorerAutoCreate })));
-    heading('이슈와 일지');
-    new Setting(containerEl).setName('최근 제품 기억').setDesc('이슈와 노트를 함께 만들 때 마지막 제품을 표시합니다.').addToggle(toggle => toggle
+    items = section('이슈와 일지');
+    new Setting(items).setName('최근 제품 기억').setDesc('이슈와 노트를 함께 만들 때 마지막 제품을 표시합니다.').addToggle(toggle => toggle
       .setValue(current.quickAddRemember).onChange(quickAddRemember => update({ quickAddRemember })));
-    new Setting(containerEl).setName('수준·필드·위치 규칙').setDesc('구조에서 이슈의 계층과 분류를 정합니다.').addButton(button => button.setButtonText('구조 열기').onClick(actions.openStructure));
-    heading('자료와 업데이트');
-    new Setting(containerEl).setName('색인').setDesc('목록이나 검색에서 빠진 파일을 다시 읽습니다.').addButton(button => button.setButtonText('색인 다시 만들기').onClick(async () => {
+    new Setting(items).setName('수준·필드·위치 규칙').setDesc('구조에서 이슈의 계층과 분류를 정합니다.').addButton(button => button.setButtonText('구조 열기').onClick(actions.openStructure));
+    items = section('자료와 업데이트');
+    new Setting(items).setName('색인').setDesc('목록이나 검색에서 빠진 파일을 다시 읽습니다.').addButton(button => button.setButtonText('색인 다시 만들기').onClick(async () => {
       button.setDisabled(true);
       try { await actions.rebuild(); }
       catch (error) {
@@ -265,12 +269,12 @@ export class MiSettingTab extends PluginSettingTab {
         actions.notify('색인을 다시 만들지 못했어요. 볼트 상태를 확인하세요.');
       } finally { button.setDisabled(false); }
     }));
-    new Setting(containerEl).setName('AI 도구 연결').setDesc('볼트의 안내 파일을 미리 보고 연결하거나 해제합니다.');
+    new Setting(items).setName('AI 도구 연결').setDesc('볼트의 안내 파일을 미리 보고 연결하거나 해제합니다.');
     const agents = actions.agents();
-    if (agents) void agentSettings(containerEl.createDiv({cls:'mi-agent-settings'}),this.app,agents,actions.notify);
-    else containerEl.createEl('p',{text:'색인을 만든 뒤 설정을 다시 여세요.'});
+    if (agents) void agentSettings(items.createDiv({cls:'mi-agent-settings'}),this.app,agents,actions.notify);
+    else items.createEl('p',{text:'색인을 만든 뒤 설정을 다시 여세요.'});
     const { updates } = actions;
-    const version = new Setting(containerEl).setName('버전');
+    const version = new Setting(items).setName('버전');
     version.addButton(button => {
       updates.onChange = () => {
         const { state, checking, updating } = updates;
@@ -289,13 +293,13 @@ export class MiSettingTab extends PluginSettingTab {
         else void updates.check();
       });
     });
-    if (updates.state?.kind !== 'nogit') new Setting(containerEl).setName('새 버전 자동 확인')
+    if (updates.state?.kind !== 'nogit') new Setting(items).setName('새 버전 자동 확인')
       .setDesc('12시간마다 Git으로 확인합니다. 새 버전이 있으면 상태 표시줄에 작게 표시합니다.')
       .addToggle(toggle => toggle.setValue(current.updateCheck).onChange(updateCheck => update({ updateCheck })));
     const adapter = this.app.vault.adapter;
     const path = 'getBasePath' in adapter && typeof adapter.getBasePath === 'function' ? String(adapter.getBasePath()) : this.app.vault.getName();
-    new Setting(containerEl).setName('볼트 경로').setDesc(path);
-    const guide = new Setting(containerEl).setName('MI_Planner에서 가져오기')
+    new Setting(items).setName('볼트 경로').setDesc(path);
+    const guide = new Setting(items).setName('MI_Planner에서 가져오기')
       .setDesc('원본과 Obsidian을 닫은 후 새 설치 폴더에서 미리보기를 실행하세요. ');
     const command = 'python ".\\tools\\migrate\\mi_planner_to_obsidian.py" --src "원본 폴더" --vault "' + path.replace(/"/g,'') + '"';
     const link = guide.descEl.createEl('a', { text:'README 열기', href:'#mi-migrate' });

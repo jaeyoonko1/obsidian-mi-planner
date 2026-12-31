@@ -21,7 +21,10 @@ const markers: Record<string, Delimiter> = {
   '**': 'bold', '*': 'italic', '~~': 'strike', '==': 'highlight', '<u>': 'underline',
 };
 const wikiToken = /^\[\[([^\[\]\x00-\x1f\\|]+)(?:\|([^\[\]\x00-\x1f]+))?\]\]/;
-const linkToken = /^\[([^\[\]\n]+)\]\(([^\s()<>"]+)\)/;
+const linkToken = /^\[([^\[\]\n]+)\]\(([^\s()<>"]+)(?: "([^"\n]*)")?\)/;
+/** A link drawn as an icon. Its words wait in the Markdown title, so other apps show the same emoji and a tooltip. */
+export const linkIcon = '🔗';
+export const linkTitle = (raw: string) => (linkToken.exec(raw)?.[3] ?? '').replace(/&(quot|amp);/g, (_, name) => name === 'quot' ? '"' : '&');
 const atomCode = /^\x60([^\x60\n]+)\x60/;
 
 export interface SourceSpan { start: number; end: number }
@@ -284,8 +287,9 @@ export function inlineToHtml(text: string, interactive = true, autoSlides = true
     if (atom?.kind === 'code') html = '<code>' + html + '</code>';
     if (atom?.kind === 'math') html = '<span class="mi-math-source">' + html + '</span>';
     if (interactive && atom && atom.kind !== 'code' && atom.kind !== 'math') html = '<button type="button" class="' +
-      (atom.kind === 'wiki' ? 'wl' : 'wl md-link') + '" data-link="' + escapeHtml(atom.target) +
+      (atom.kind === 'wiki' ? 'wl' : atom.label === linkIcon ? 'wl md-link mi-link-icon' : 'wl md-link') + '" data-link="' + escapeHtml(atom.target) +
       (atom.raw.startsWith('![[') || atom.target === slide ? '" data-office-embed title="프레젠테이션 열기">' :
+        (atom.kind === 'link' && atom.label === linkIcon ? '" aria-label="' + escapeHtml(linkTitle(atom.raw) || atom.target) : '') +
         '" title="Ctrl+클릭으로 열기">') + html + '</button>';
     if (style.bold) html = '<b>' + html + '</b>';
     if (style.italic) html = '<i>' + html + '</i>';

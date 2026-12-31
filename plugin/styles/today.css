@@ -111,11 +111,7 @@
 .mi-root .jr-list .today-empty small { font-size: var(--mi-today-small); }
 .mi-root .jr-list .today-empty svg.i { height: calc(var(--jr-u) * 32); width: calc(var(--jr-u) * 32); }
 .mi-root .today-marked :is(.today-steps,[data-stalled]) { display: none; }
-.mi-root .jr-list .today-ring {
-  flex: none; width: calc(var(--jr-u) * 18); height: calc(var(--jr-u) * 18); rotate: -90deg;
-  fill: none; stroke: var(--mi-line-2); stroke-width: 2.5;
-}
-.mi-root .jr-list .today-ring circle + circle { stroke: var(--mi-muted); }
+.mi-root .jr-list .today-step .mi-ring { font-size: calc(var(--jr-u) * 18); }
 .mi-root .jr-list .stall-list { list-style: none; padding: 0; margin: 0; }
 .mi-root .jr-list .stall:not(.open) li:nth-child(n+6) { display: none; }
 .mi-root .jr-list .stall .today-section { flex-wrap: wrap; row-gap: 0; }
@@ -137,3 +133,12 @@
 .mi-root :is(.mi-title-start, .mi-title-extra) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mi-root .mi-title-end { flex: none; white-space: pre; }
 .mi-root .mi-title-extra { flex-shrink: 1000; }
+
+.mi-root .jr-list .today-task { container-type: inline-size; }
+@container (max-width: 22rem) {
+  .mi-root .jr-list .today-task [data-carry]:has(+ .today-when:not(:empty)) { display: none; }
+  .mi-root .jr-list .today-task .today-end { flex: 0 1 auto; min-width: 0; }
+  .mi-root .jr-list .today-task .today-text { min-width: calc(60% + var(--mi-px-14)); }
+  .mi-root .jr-list .today-task .today-when { overflow: hidden; text-overflow: ellipsis; }
+  .mi-root .jr-list .today-task .today-left { display: none; }
+}

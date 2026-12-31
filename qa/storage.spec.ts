@@ -224,7 +224,7 @@ test('S16/S17 Data conflict, normal restart, interrupted group and explicit repl
     expect(await disk(vault, issuePath)).toBe(updatedIssue);
     expect(await disk(vault, journalPath)).toBe(journal + link);
     await expect(recovered.page.locator('.notice', { hasText: '저장 중에 꺼진 글 1개를 마저 저장했어요' })).toBeVisible();
-    const kept = await Promise.all((await readdir(join(vault, 'MI/보관'), { recursive: true, withFileTypes: true }))
+    const kept = await Promise.all((await readdir(join(vault, 'MI/.mi/archive'), { recursive: true, withFileTypes: true }))
       .filter(entry => entry.isFile()).map(entry => readFile(join(entry.parentPath, entry.name), 'utf8')));
     expect(kept).toContain(draft);
     const replay = [writes[1]];

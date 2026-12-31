@@ -88,7 +88,21 @@
   min-height: var(--mi-h-md);
 }
 .mi-root .mi-board-choices label { flex: 1; }
+.mi-root .mi-board-sort, .mi-root .mi-board-sort label {
+  display: flex;
+  align-items: center;
+  gap: var(--mi-px-6);
+}
+.mi-root .mi-board-sort { gap: var(--mi-px-16); flex-wrap: wrap; }
+.mi-root .mi-board-sort input[type=checkbox] { margin: 0; }
+.mi-root .mi-board-choices :is([data-column], .mi-width-heading) {
+  display: grid;
+  grid-template-columns: minmax(var(--mi-px-110), 1fr) var(--mi-px-80) repeat(2, var(--mi-px-36));
+  gap: var(--mi-px-8);
+}
+.mi-root .mi-width-heading span { grid-column: 2; color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
 .mi-root .mi-board-choices [data-column] input[type="number"] { width: var(--mi-px-80); }
+.mi-root .mi-board-choices [data-column] .btn { padding-inline: 0; justify-content: center; }
 .mi-root .mi-board-zones { border: 0; margin-top: var(--mi-px-8); }
 .mi-root .mi-board-zones label { display: inline-flex; align-items: center; gap: var(--mi-px-4); }
 

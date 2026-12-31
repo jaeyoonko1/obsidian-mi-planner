@@ -40,31 +40,38 @@ export function mapRows(
   sheet: Sheet, headerIndex: number, columns: Columns, productDefault: string, rule: KindRule, choices: ReadonlyMap<string,string> = new Map(),
 ): ImportRow[] {
   const headers = sheet.rows[headerIndex] ?? [];
-  const extras = headers.flatMap((header, index) => header.trim() && !Object.values(columns).includes(index)
-    ? [{ header: header.trim(), index }] : []);
+  const assigned = new Set(Object.values(columns));
   let product = productDefault, plan = '';
+  let productError = false, planError = false;
   const parsed: ImportRow[] = [];
   for (let index = headerIndex + 1; index < sheet.rows.length; index++) {
     const cells = sheet.rows[index];
-    if (!cells.some(cell => cell.trim())) continue;
+    // A broken cell matters only where a column was chosen for it.
+    const errors = sheet.errors?.[index]?.filter(col => assigned.has(col)) ?? [];
+    if (!errors.length && !cells.some(cell => cell.trim())) continue;
     const changes: string[] = [];
     const get = (field: Field) => {
       const col = columns[field] ?? -1;
+      if (field === 'note') return cells[col] ?? '';
       const raw = (cells[col] ?? '').trim();
-      if (field !== 'code' && field !== 'product' && field !== 'ppid' && field !== 'next_lot') return raw;
+      if (field !== 'code' && field !== 'product' && field !== 'ppid' && field !== 'next_lot' && field !== 'tool') return raw;
       const displayed = sheet.display?.[index]?.[col] ?? raw;
       if (displayed !== raw) changes.push(fields[field] + ' ' + raw + ' → ' + displayed);
       return displayed;
     };
     const nextProduct = get('product');
-    if (nextProduct && nextProduct !== product) {
+    if (nextProduct && (productError || nextProduct !== product)) {
       product = nextProduct;
       plan = '';
+      productError = planError = false;
     }
+    if (errors.includes(columns.product ?? -1)) productError = true;
     const nextPlan = get('plan');
-    if (nextPlan && nextPlan !== plan) {
+    if (nextPlan) {
       plan = nextPlan;
+      planError = false;
     }
+    if (errors.includes(columns.plan ?? -1)) planError = true;
     const group = get('group');
     const code = get('code');
     const kind = rule === 'all-mi' || (rule === 'method' ? get('method') : !code.endsWith('000')) ? 'mi' : 'proc';
@@ -72,6 +79,7 @@ export function mapRows(
     let problem = '', unknownStage = '';
     for (const field of fieldKeys) {
       if (columns[field] === undefined || field === 'product' || field === 'plan' || field === 'group' || field === 'code') continue;
+      if (sheet.covered?.[index]?.has(columns[field]!)) continue;
       const raw = get(field);
       let value = raw;
       if (field === 'stage') {
@@ -88,13 +96,16 @@ export function mapRows(
       if (raw && !value && (field === 'stage' || field === 'next_lot')) problem = fields[field] + ' 값을 확인하세요.';
       patch[field] = value;
     }
-    if (extras.length) {
-      const other = extras.flatMap(({ header, index: col }) => cells[col]?.trim() ? [header + ': ' + cells[col].trim()] : []).join('\n');
-      if (columns.note !== undefined) patch.note = [patch.note, other].filter(Boolean).join('\n');
-      else if (other) patch.import_extra = other;
+    const other = cells.flatMap((cell, col) => !assigned.has(col) && cell.trim()
+      ? [(headers[col]?.trim() || (col + 1) + '열') + ': ' + (sheet.display?.[index]?.[col] ?? cell.trim())] : []).join('\n');
+    if (other) {
+      if (patch.note !== undefined) patch.note = [patch.note, other].filter(Boolean).join('\n');
+      else patch.import_extra = other;
     }
     if (!code) problem = 'Step 코드가 비어 있어요.';
     if (!product || !(plan || sheet.name)) problem = '제품과 Plan을 확인하세요.';
+    if (productError || planError) problem = '위 행의 제품이나 Plan을 읽을 수 없어요. 원본을 확인하세요.';
+    if (errors.length) problem = (errors[0] + 1) + '열에 오류가 있거나 수식 결과가 없어요. Excel에서 확인하고 다시 저장하세요.';
     parsed.push({ row: sheet.rowNumbers[index] ?? index + 1, product, plan: plan || sheet.name, group, code, kind, patch,
       display: changes.join('\n'), unknownStage: unknownStage || undefined, problem: problem || undefined });
   }
@@ -122,6 +133,12 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
   const zones = new Map<string, string[]>();
   const parent = new Map<string, string>();
   const groups = new Map<string, string>();
+  const reserved = new Set([...existing, ...incoming].map(row => row.code));
+  const ambiguous = new Set<string>();
+  function registerGroup(key: string, id: string) {
+    if (groups.has(key) && groups.get(key) !== id) ambiguous.add(key);
+    groups.set(key, id);
+  }
   zones.set('', []);
   let zone = '';
   for (const row of rows.values()) {
@@ -130,8 +147,8 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
     if (row.kind === 'proc') {
       zone = row.id;
       zones.set(zone, []);
-      groups.set(row.name, zone);
-      groups.set(row.code, zone);
+      registerGroup(row.name, zone);
+      registerGroup(row.code, zone);
     } else {
       zones.get(zone)!.push(row.id);
       parent.set(row.id, zone);
@@ -173,6 +190,8 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
     const current = byCode.get(code);
     if (current) seen.add(code);
     const problem = input.problem || (duplicated.has(code) ? '기존 Plan에 같은 코드가 여러 개 있어요.' : '')
+      || (kind === 'mi' && group && (ambiguous.has(group) || (!groups.has(group) && reserved.has(group)))
+        ? '공정 묶음 이름이나 코드가 겹쳐요. 원본에서 묶음을 확인하세요.' : '')
       || (current && current.kind !== kind ? '기존 행과 공정/MI 구분이 달라요. 열 지정에서 구분을 확인하세요.' : '');
     if (problem) {
       results.push({ result: 'review', code, name: patch.name || current?.name || '', ppid:patch.ppid ?? current?.ppid,
@@ -201,7 +220,7 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
     if (kind === 'proc') {
       active = id;
       if (!zones.has(id)) zones.set(id, []);
-      for (const key of [row.name, row.code, group]) if (key) groups.set(key, id);
+      for (const key of [row.name, row.code, group]) if (key) registerGroup(key, id);
     } else {
       let destination = group ? groups.get(group) : undefined;
       if (group && destination === undefined) {

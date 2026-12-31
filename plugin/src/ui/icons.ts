@@ -1,6 +1,20 @@
-import { getIconIds, setIcon } from "obsidian";
+import { addIcon, getIconIds, removeIcon, setIcon, type Plugin } from "obsidian";
 import type { Data } from "../contract";
 import { ancestorColor, inNoteTree, isPresentation, ownNoteIcon, type NoteIcon } from "../core/noteTree";
+
+// Obsidian custom ribbon icons have a 100 × 100 viewBox.
+export function registerRibbonIcons(plugin: Plugin) {
+  const paths = {
+    'mi-navigator': 'M14 18h72v64H14z M38 18v64 M53 37h18 M53 51h12 M53 65h18',
+    'mi-finder': 'M63 63l24 24 M70 41a29 29 0 1 1-58 0 29 29 0 1 1 58 0 M28 40l9 9 17-18',
+    'mi-journal': 'M28 14h55v72H28a11 11 0 0 1-11-11V25a11 11 0 0 1 11-11z M34 14v72 M48 34h21 M48 49h21 M48 64h12',
+    'mi-shortcuts': 'M9 22h82v56H9z M25 39h2 M41 39h2 M57 39h2 M73 39h2 M25 55h2 M41 55h2 M57 55h2 M73 55h2 M36 68h28',
+  };
+  for (const [id,path] of Object.entries(paths)) {
+    addIcon(id, '<path d="'+path+'" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>');
+    plugin.register(()=>removeIcon(id));
+  }
+}
 
 export const MI_ICONS = {
   sun: "sun",
