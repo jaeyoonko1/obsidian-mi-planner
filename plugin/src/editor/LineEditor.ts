@@ -11,7 +11,7 @@ import { prepareChildIssues } from '../data/noteIssue';
 import type { IssueChoice } from '../core/noteIssue';
 import { pickerFoot, pickerRows } from '../views/issuePicker';
 import { issueSlash, nextIssueId, slashFields } from './lineEditor/issueSlash';
-import { journalPath, newJournal } from '../core/journal/link';
+import { journalPath, newJournal, splitDocument } from '../core/journal/link';
 import { addDays } from '../core/dates';
 import { issueTone, loadTones } from '../ui/tones';
 import { isPresentation } from '../core/noteTree';
@@ -19,7 +19,7 @@ import { escapePlain, plainText, serializeInline, sliceInline, styledChars, empt
 import { adoptTaskLink, lineIssue, parseLine } from '../core/markdown/lines';
 import { codeBody, replaceCode } from '../core/markdown/fence';
 import { escapeHtml } from '../core/markdown/sanitize';
-import { makeRow, readDocument, rowSeparator, rowSource, writeDocument, type EditableRow, type RawRow } from '../core/markdown/serialize';
+import { makeRow, physicalIndex, readDocument, rowSeparator, rowSource, serializedRow, writeDocument, type EditableRow, type Row } from '../core/markdown/serialize';
 import { excelEditor } from './excelEditor';
 import { pageEditorMenu, pageLinkDialog } from './pageEditorMenu';
 import { bindFileDrop, bindPageGestures } from './pageGestures';
@@ -33,7 +33,9 @@ import { linkAddress, pageBlock, pageLink, pageStyle } from './pageFormat';
 import { mountRibbon, type JournalRibbon } from './ribbon';
 import { addColumns, childPage, linkStep } from './ribbonInsert';
 import { undoToast } from '../ui/undoToast';
-import { attachClipboardImage, imageMarkdown, moveImageRow, parseImage, removeImageRow,
+import { resizeEmbed } from '../core/markdown/image';
+import { tablePictures } from './lineEditor/imageMarkup';
+import { attachClipboardImage, moveImageRow, parseImage, removeImageRow,
   writeImageClipboard } from './images';
 import { caret, editable, insertMathBlock, keyAction, removeSelection, bindEditorScope, routePaletteKey, runStructural, samePoint, visibleLength,
   type EditorSelection } from './keys';
@@ -56,7 +58,6 @@ import { editorMath } from './lineEditor/math';
 import { chooseIssueValue } from '../views/issueConflict';
 import { historyNotice } from '../ui/notice';
 import { rememberDetached, restoreDetached } from './lineEditor/detached';
-import { journalInput } from './lineEditor/journalInput';
 
 let popupSequence = 0;
 // History outlives an editor mount. Resolve the visible day again on each replay.
@@ -103,7 +104,6 @@ export function columnLine(host: HTMLElement, row?: Element) {
 }
 
 const mountedFlushes = new WeakMap<HTMLElement, () => Promise<boolean>>();
-const emptyRow: RawRow = { id: 0, src: '', eol: '', type: 'raw', block: null, physical: 0 };
 const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const graphemes = new (Intl as typeof Intl & {
   Segmenter: new (locale: string, options: { granularity: 'grapheme' }) => {
@@ -140,6 +140,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let raw = false;
   let busy = false;
   let closed = false;
+  let retiring = false;
   let formatEnabled = ctx.data.state('editor-paste-format', true);
   let shortcuts = ctx.data.state('shortcuts', true);
   let composition: EditorSelection | null = null;
@@ -158,7 +159,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let slowSaveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastStatus: SaveStatus | undefined;
-  let activeRowBytes: { index: number; prefix: string; suffix: string } | undefined;
+  let rowBytes: string[] | undefined;
   let imageSequence = Promise.resolve();
   let selectedImage: ImageSelection | undefined;
   let cancelImageDrag: (() => void) | undefined;
@@ -205,6 +206,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   function updateStatus(state: SaveStatus): void {
+    if (retiring) return;
     if (state === 'saved' && foldKeysDirty) persistFolds();
     if (lastStatus === state && (state === 'pending' || state === 'saving')) return;
     lastStatus = state;
@@ -216,6 +218,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       status.textContent = '저장 중…';
       status.hidden = false;
     }, 1000);
+    // A recovered draft reports its conflict while `save` is still being built.
+    if (state === 'conflict' && conflict.hidden) queueMicrotask(()=>{ shownOutside = save.outside; });
     conflict.hidden = state !== 'conflict';
     if (conflict.hidden) compare.hidden = true;
     else conflict.innerHTML = '<span>다른 곳에서 바뀌었어요.</span>' +
@@ -224,8 +228,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!conflict.hidden && !compare.hidden) queueMicrotask(showVersions);
   }
 
+  // The outside text the user last had in front of them. Newer text must be seen before it is replaced.
+  let shownOutside: string | null = null;
   function showVersions() {
     if (closed || save.state !== 'conflict') return;
+    shownOutside = save.outside;
     compare.hidden = false;
     compare.innerHTML = '<section><h3>내 편집</h3><pre>' + escapeHtml(save.draft ?? '') +
       '</pre></section><section><h3>바깥 변경</h3><pre>' + escapeHtml(save.outside ?? '파일이 없어요.') + '</pre></section>';
@@ -236,7 +243,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const restored = typing.restore(writeDocument(model), text);
     const here = restored ? null : currentSelection() ?? lastSelection;
     const before = model.rows.map(rowSource);
-    activeRowBytes = undefined;
+    rowBytes = undefined;
     model = readDocument(text ?? initialText, !!editorData.columnInput);
     if (date) {
       detached = restoreDetached(ctx.data,path,model.rows);
@@ -279,7 +286,20 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     },
     apply: applyFile, status: updateStatus, recover: recovery.update,
   });
-  const flush = () => imageSequence.then(() => save.flush());
+  let promotions = Promise.resolve();
+  const pendingTasks = new Set<EditableRow>();
+  // Replay can itself enqueue another edit or promotion. Wait for a stable set of tails.
+  async function drainEdits() {
+    for (;;) {
+      const replay = replayQueue, images = imageSequence, tasks = promotions;
+      await Promise.all([replay,images,tasks]);
+      if (replay === replayQueue && images === imageSequence && tasks === promotions) return;
+    }
+  }
+  const flush = async () => {
+    await drainEdits();
+    return save.flush();
+  };
   mountedFlushes.set(host, flush);
   function refreshTasks() {
     if (closed) return;
@@ -314,15 +334,16 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   function enabled(): boolean { return !busy && !closed && !raw; }
 
-  const math = editorMath(root, () => model, abort.signal, () => enabled() && !composing && !composingRelease, ctx);
+  const math = editorMath(root, () => model, abort.signal, () => enabled() && !composing && !composingRelease, ctx,()=>path);
 
   const excel = excelEditor(shell, root, {
+    tablePictures:text=>tablePictures(ctx,path,text),
     model: () => model, enabled, history, notify: message => ctx.notify(message),
     canRefresh: () => !save.dirty && save.state === 'saved',
     preview: (row,src) => save.compose(src && writeDocument({...model,
       rows:model.rows.map(item => item === row ? {...row,src} : item)})),
     changed: replay => {
-      activeRowBytes = undefined;
+      rowBytes = undefined;
       save.edit(writeDocument(model), replay);
     },
     redraw: () => {
@@ -367,7 +388,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         if (index >= 0 && editable(anchor)) insertMarkdown(caret(index,visibleLength(anchor)),md,true);
         else if (anchor && index < 0) throw Error('파일을 복사했지만 본문이 바뀌었어요. 첨부 폴더에서 다시 넣으세요.');
         else insertAfterBlock(index,md);
-        if (closed) await save.flush();
       }).catch(error => notify(error,'파일을 넣지 못했어요. 첨부 폴더와 파일 권한을 확인하세요.'));
     },text=>ctx.notify(text));
 
@@ -389,8 +409,20 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     place(caret(index));
   }
 
+  let outlineFrame = 0;
+  function scheduleOutline() {
+    if (toc && !retiring && !outlineFrame) outlineFrame = view.requestAnimationFrame(()=>{
+      outlineFrame = view.requestAnimationFrame(()=>{
+        outlineFrame = 0;
+        if (!closed) updateOutline();
+      });
+    });
+  }
+
   function updateOutline() {
-    toc?.update(root,headingsOf(model.rows),jumpToHeading);
+    if (outlineFrame) view.cancelAnimationFrame(outlineFrame);
+    outlineFrame = 0;
+    if (!retiring) toc?.update(root,headingsOf(model.rows),jumpToHeading);
   }
 
   function place(range: EditorSelection) {
@@ -432,7 +464,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     clearEdge();
     if (completion) hideCompletion();
     selectedImage?.clear();
-    activeRowBytes = undefined;
+    rowBytes = model.rows.map((_,index)=>serializedRow(model,index));
     plainRow = -1;
     shown = foldPlan(model.rows, folds);
     if (edited && folds.size) shown = reconcileFolds(model.rows,folds,shown,hiddenIds);
@@ -444,8 +476,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (selection) selection = visibleRange(model.rows,shown,selection);
     lastSelection = selection ?? null;
     updateGestures?.();
-    const rows = renderEditorRows(ctx, model, shown, note, !!date, issueTone, report);
+    const rows = renderEditorRows(ctx, model, shown, note, !!date, issueTone, path, report);
     root.innerHTML = rows + (model.rows.some(row => editable(row) || codeBody(row)) ? '' : blankButton);
+    for (const item of pendingTasks) showPending(item);
     updateOutline();
     excel.mount();
     math.sync(selection ?? null, true);
@@ -458,31 +491,34 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
   }
 
-  function writeActiveRow(index: number): string {
-    const prior = model.rows[index-1], active = model.rows[index];
-    if (prior?.type === 'raw' || model.rows[index+1]?.type === 'raw' ||
-        prior?.kind === 'quote' || active.type === 'line' && active.kind === 'quote') {
-      activeRowBytes = undefined;
-      return writeDocument(model);
-    }
-    if (activeRowBytes?.index !== index) {
-      // An empty final row keeps the preceding line's separator in the prefix.
-      activeRowBytes = {
-        index,
-        prefix: writeDocument({ ...model, header: '', rows: [...model.rows.slice(0, index), emptyRow] }),
-        suffix: writeDocument({ ...model, header: '', rows: model.rows.slice(index + 1) }),
-      };
-    }
-    const row = model.rows[index];
-    const source = rowSource(row);
-    const ending = row.eol || (index < model.rows.length - 1 && !/[\r\n]$/.test(source) ? model.eol : '');
-    const body = activeRowBytes.prefix + source + ending + activeRowBytes.suffix;
+  function writeActiveRow(index: number, preview?: EditableRow): string {
+    // Quote gaps and block separators depend on both sides of a boundary.
+    rowBytes ??= model.rows.map((_,i)=>serializedRow(model,i));
+    const parts = preview ? rowBytes.slice() : rowBytes;
+    const doc = preview ? {...model,rows:model.rows.slice()} : model;
+    if (preview) doc.rows[index] = preview;
+    if (index) parts[index-1] = serializedRow(doc,index-1);
+    parts[index] = serializedRow(doc,index);
+    const body = parts.join('');
     const join = body && model.header.length > 1 && !/[\r\n]$/.test(model.header) ? model.eol : '';
     return model.header + join + body;
   }
 
   function changed(selection?: EditorSelection, rowOnly = false, editedBytes?: string,
     before = currentSelection() ?? lastSelection ?? selection ?? caret(Math.max(0,model.rows.length-1)), typed?: string, cycle = false): void {
+    // A quote's structural blank becomes an editable row when the quote ends.
+    if (!rowOnly) for (let i = model.rows.length - 1; i >= 0; i--) {
+      const row = model.rows[i];
+      if (!editable(row) || row.kind === 'quote' || !row.quoteGap) continue;
+      model.rows.splice(i+1,0,makeRow({},row.quoteGap));
+      row.quoteGap = undefined;
+      if (selection) {
+        const {start,end} = selection;
+        selection = {...selection,
+          start:start.index > i ? {...start,index:start.index+1} : start,
+          end:end.index > i ? {...end,index:end.index+1} : end};
+      }
+    }
     if (rowOnly && selection) {
       const row = model.rows[selection.start.index];
       if (row?.type === 'line' && adoptTaskLink(row)) {
@@ -493,7 +529,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       }
     }
     if (selection) lastSelection = selection;
-    if (editedBytes === undefined) activeRowBytes = undefined;
+    if (editedBytes === undefined) rowBytes = undefined;
     const bytes = editedBytes ?? writeDocument(model);
     typing.edit(save,bytes,before,selection ?? before,typed,cycle);
     if (raw) source.textContent = bytes;
@@ -502,14 +538,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const text = rowText(root, model.rows, index);
       const row = model.rows[index];
       if (text && editable(row)) {
-        text.innerHTML = (math.inBlock(index) ? escapeHtml(row.text) : richText(row,ctx,report)) || '<br>';
+        text.innerHTML = (math.inBlock(index) ? escapeHtml(row.text) : richText(row,ctx,path,report)) || '<br>';
         if (date && !row.link) {
           const marker = text.previousElementSibling!;
           marker.querySelector('.le-promote')?.remove();
           marker.insertAdjacentHTML('beforeend',promoteButton(row));
         }
         math.changed(index, row.text);
-        if (row.kind.startsWith('h')) updateOutline();
+        if (row.kind.startsWith('h')) scheduleOutline();
         // A renamed sibling can change the occurrence number of a folded
         // owner. Refresh keys at the save boundary, not on every keystroke.
         foldKeysDirty = folds.size > 0;
@@ -574,10 +610,12 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     if (!replays) return false;
     queued = currentSelection();
+    // Later keys wait behind this one, or they would be applied first.
+    replays++;
     replayQueue = replayQueue.then(()=>{
       if (closed || save.state==='conflict') throw Error('일지가 바뀌었어요. 입력 위치를 다시 확인하세요.');
       apply();
-    }).catch(error=>notify(error,'되돌린 뒤 입력하지 못했어요. 본문을 확인하세요.'));
+    }).catch(error=>notify(error,'되돌린 뒤 입력하지 못했어요. 본문을 확인하세요.')).finally(()=>{ replays--; });
     return true;
   }
 
@@ -690,7 +728,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   });
 
   function currentRowAction(target: Element): number {
-    return model.rows.findIndex(row => row.id === Number(target.closest<HTMLElement>('[data-row]')?.dataset.row));
+    const id = Number(target.closest<HTMLElement>('[data-row]')?.dataset.row);
+    return model.rows.findIndex(row => row.id === id);
   }
 
   function position(op: HTMLElement, rect: DOMRect, above = false): void {
@@ -956,7 +995,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const prior = chars[point.offset - 1];
     const next = chars[point.offset];
     // Typing on right after an address must not leave a link that opens the shorter one. A space links it again.
-    const auto = typingInput && /^[\x21-\x7e]$/.test(text) && prior?.atom?.kind === 'link' && next?.atom !== prior.atom &&
+    const auto = typingInput && /^[\x21-\x7e]$/.test(text) && prior?.atom?.kind === 'link' && !prior.atom.raw.startsWith('!') && next?.atom !== prior.atom &&
       prior.atom.target.replace(/^https:\/\/(?=www\.)/,'').startsWith(prior.atom.label) && /^(?:https?:\/\/|www\.)/i.test(prior.atom.label) ? prior.atom : undefined;
     if (auto) chars.forEach(char => { if (char.atom === auto) delete char.atom; });
     const pending = typingStyle?.row === row && typingStyle.offset === point.offset && samePoint(selection.start,selection.end)
@@ -978,9 +1017,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       }
     }
     row.text = serializeInline(chars);
-    // A literal opener must not consume the following inline code delimiter.
-    if (chars[0]?.ch === '\x60' && !chars[0].atom && chars[1]?.atom?.kind === 'code')
-      row.text = row.text.replace('\x60','\\\x60');
     if (typingInput) guideLine(row);
     const nextSelection = caret(point.index, offset);
     const sameRow = !selection.whole && selection.start.index === selection.end.index &&
@@ -1133,6 +1169,21 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   function structuralEdit(action:Parameters<typeof runStructural>[0], selection:EditorSelection) {
     const index = selection.start.index;
     const first = model.rows[index];
+    const last = model.rows[selection.end.index];
+    // Selected text goes at once. Deleting it later would also take what was typed since.
+    const text = ['backspace','delete'].includes(action) && !samePoint(selection.start,selection.end);
+    if (!text && !['up','down','indent','outdent'].includes(action) &&
+        model.rows.slice(index,selection.end.index+1).some(row=>editable(row) && pendingTasks.has(row))) {
+      // The line already shows as a task. Act on that task once it has its issue, not on the plain text.
+      void promotions.then(()=>{
+        const start = model.rows.indexOf(first), end = model.rows.indexOf(last);
+        if (closed || start < 0 || end < 0 || !enabled() || composing || composingRelease || !editable(first) || !lineIssue(first)) return;
+        const now = root.ownerDocument.activeElement === root ? currentSelection() : null;
+        structuralEdit(action,{...selection,start:{...selection.start,index:start},end:{...selection.end,index:end}});
+        if (now && !(samePoint(now.start,selection.start) && samePoint(now.end,selection.end))) place(now);
+      });
+      return;
+    }
     if (action === 'indent' && first?.type === 'line' && first.kind === 'quote') {
       ctx.notify('인용문은 들여쓸 수 없어요. 본문으로 바꾼 뒤 다시 시도하세요.');
       return;
@@ -1233,6 +1284,94 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
   }
 
+  function showPending(row: EditableRow) {
+    const line = root.querySelector<HTMLElement>('[data-row="'+row.id+'"]');
+    if (!line || line.hasAttribute('aria-busy')) return;
+    line.setAttribute('aria-busy','true');
+    line.insertAdjacentHTML('beforeend','<span class="tchip" contenteditable="false" role="status">할 일 저장 중</span>');
+  }
+
+  function promoteJournal(targets: EditableRow[]) {
+    const items = targets.filter(row=>!pendingTasks.has(row));
+    if (!items.length) return promotions;
+    hideCompletion();
+    for (const item of items) {
+      pendingTasks.add(item);
+      showPending(item);
+    }
+    // Keep browser input live. Serialize only the file transactions, never the caret.
+    const images = imageSequence;
+    promotions = promotions.then(async()=>{
+      await images;
+      if (!await save.flush() || save.dirty || items.some(item=>!model.rows.includes(item) || lineIssue(item)))
+        throw Error('일지가 바뀌었어요. 올릴 줄을 다시 선택하세요.');
+      const rows = model.rows.map(row=>({...row}));
+      const snapshot = items.map(item=>rows[model.rows.indexOf(item)] as EditableRow);
+      const links = new Map<EditableRow,string>();
+      items.forEach((item,i)=>{
+        const id = detached.get(item);
+        if (id) links.set(snapshot[i],id);
+      });
+      const original = save.draft ?? writeDocument(model);
+      let committed: string;
+      await save.commitTogether(()=>committed,async()=>{
+        committed = await promoteRows(owner,path,rows,snapshot,original,links,visibleJournal(root.ownerDocument,date!));
+      },()=>{
+        // The user may have moved, split or edited a row while the Store held the write.
+        // Merge only the generated marker and ID into the same live object.
+        const lines = splitDocument(committed).lines;
+        items.forEach((item,i)=>{
+          const prior = snapshot[i];
+          const linked = parseLine(lines[physicalIndex(rows,rows.indexOf(prior))].text);
+          if (!model.rows.includes(item) || lineIssue(item) || !linked.link) {
+            ctx.notify('할 일을 만들었지만 줄이 바뀌었어요. 연결을 확인하세요.');
+            return;
+          }
+          item.link = linked.link;
+          if (item.mark === prior.mark || !item.mark) item.mark = linked.mark;
+          if (item.kind === prior.kind) item.kind = linked.kind;
+          detached.delete(item);
+        });
+        rowBytes = undefined;
+        return writeDocument(model);
+      });
+      const entry = owner.data.captureUndo?.();
+      if (entry?.label.endsWith(' 다시 연결')) undoToast(owner,entry.label+'했어요',entry.run);
+    }).catch(error=>{
+      const reason = journalFileMessage(error) ?? (error instanceof Error ? error.message : '');
+      ctx.notify('할 일을 저장하지 못했어요. 줄을 확인하고 다시 시도하세요. ' + reason);
+      return save.changedOutside();
+    }).finally(()=>{
+      for (const item of items) pendingTasks.delete(item);
+      if (retiring) return;
+      if (raw) source.textContent = writeDocument(model);
+      else {
+        const next = foldPlan(model.rows,folds);
+        if (!composing && !composingRelease && next.some((fold,i)=>fold.count!==shown[i]?.count || fold.hidden!==shown[i]?.hidden)) {
+          draw(root.ownerDocument.activeElement===root ? currentSelection() ?? undefined : undefined);
+          return;
+        }
+        // Do not replace the text node that owns the selection or a live IME range.
+        for (const item of items) {
+          const line = root.querySelector<HTMLElement>('[data-row="'+item.id+'"]');
+          if (!line) continue;
+          line.removeAttribute('aria-busy');
+          line.querySelector('.tchip[role=status]')?.remove();
+          const index = model.rows.indexOf(item);
+          if (index < 0 || !item.link || next[index].hidden) continue;
+          const fragment = root.ownerDocument.createElement('div');
+          fragment.innerHTML = renderEditorRows(ctx,{...model,rows:[item]},[next[index]],false,true,issueTone);
+          const row = fragment.firstElementChild!;
+          line.className = row.className;
+          line.querySelector('.le-m')?.replaceWith(row.querySelector('.le-m')!);
+          const chip = row.querySelector('.tchip');
+          if (chip && !line.querySelector('.tchip')) line.querySelector('.le-t')?.after(chip);
+        }
+      }
+    }).then(()=>{ if (!closed) ribbon.refresh(); });
+    return promotions;
+  }
+
   async function promoteRow(selection: EditorSelection, clicked = false): Promise<void> {
     if (!enabled() || composing || composingRelease || save.state === 'conflict') return;
     if (!allowEdit(selection)) return;
@@ -1245,8 +1384,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!plainText(row.text).trim()) { ctx.notify('할 일 제목을 먼저 입력하세요.'); return; }
     if (!targets.length && selection.start.index !== selection.end.index) return;
     if (note && owner !== ctx) return createInNote(targets.length ? targets : [row]);
+    if (date) return promoteJournal(targets.length ? targets : [row]);
     busy = true;
-    const waiting = date && root.ownerDocument.activeElement === root ? journalInput(shell, message=>ctx.notify(message)) : undefined;
     // Keep the selection owner focusable during the asynchronous write.
     root.tabIndex = -1;
     root.contentEditable = 'false';
@@ -1257,14 +1396,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         ctx.notify('본문이 바뀌었어요. 올릴 줄을 다시 선택하세요.');
         return;
       }
-      if (!date && targets.length <= 1) {
+      if (targets.length <= 1) {
         const issue = await owner.createIssue(noteTask(row,owner.today));
         const entry = owner.data.captureUndo?.();
         if (entry?.label === issue.id+' 추가') undoToast(owner,issue.id+' 할 일로 만들었어요',entry.run);
         else owner.notify(issue.id+' 할 일을 만들었어요.');
       } else {
-        await promoteRows(owner,date ? path : undefined,model.rows,targets.length ? targets : [row],save.draft ?? writeDocument(model),
-          detached,date ? visibleJournal(root.ownerDocument,date) : undefined);
+        await promoteRows(owner,undefined,model.rows,targets,save.draft ?? writeDocument(model));
         const entry = owner.data.captureUndo?.();
         if (entry?.label.endsWith(' 다시 연결')) undoToast(owner,entry.label+'했어요',entry.run);
       }
@@ -1274,16 +1412,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       busy = false;
       root.contentEditable = 'true';
       root.removeAttribute('tabindex');
-      if (waiting) await waiting(text=>{
-        if (closed || !restore || !root.getClientRects().length || save.state === 'conflict') return false;
-        const line = model.rows[restore.start.index];
-        if (!editable(line) || (text && line.text !== row.text)) return false;
-        root.focus({preventScroll:true});
-        place(restore);
-        if (text) typeAtCaret(text);
-        return true;
-      });
-      if (!waiting && !closed && restore && model.rows[restore.start.index]?.type === 'line' &&
+      if (!closed && restore && model.rows[restore.start.index]?.type === 'line' &&
           (root.ownerDocument.activeElement === root || root.ownerDocument.activeElement === root.ownerDocument.body)) {
         root.focus({preventScroll:true});
         place(restore);
@@ -1313,15 +1442,20 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     // Serialize the replay and its readback with the next keystroke, as the column editor does.
+    // The pane may close before Chromium dispatches selectionchange.
+    if (!replays) lastSelection = currentSelection() ?? lastSelection;
     replays++;
+    const settled = ctx.data.drafts?.pendingField(path);
     replayQueue = replayQueue.then(async () => {
+      // The public flush includes this replay and would wait on itself.
+      await Promise.all([imageSequence,promotions]);
       if (!enabled() || !await save.flush()) return;
       // An offer still on screen is the latest change, such as an issue just dragged to another day.
       const offer = undo && root.closest('.workspace-leaf')?.querySelector<HTMLButtonElement>('.toast.show button');
       if (offer) { offer.click(); return; }
       if (undo) await ctx.data.undo(path); else await ctx.data.redo(path);
       await save.changedOutside();
-    }).catch(error=>notify(error,'편집 기록을 적용하지 못했어요.')).finally(()=>{ replays--; });
+    }).catch(error=>notify(error,'편집 기록을 적용하지 못했어요.')).finally(()=>{ replays--; settled?.(); });
   }
 
   // An input method can stop without compositionend. Left waiting, the browser would edit the page itself:
@@ -1432,7 +1566,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       lastSelection=null;
       return;
     }
-    if (!replayed && !event.altKey && (navigation || event.code==='KeyA' && event.ctrlKey ||
+    if (!replayed && (!event.altKey || action) && (navigation || event.code==='KeyA' && event.ctrlKey ||
         event.key === 'Enter' || action && !['undo','redo','esc'].includes(action)) && afterHistory(()=>onKey(event,true))) {
       event.preventDefault();
       event.stopPropagation();
@@ -1494,6 +1628,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (!shiftEnter && action !== 'delete' && action !== 'backspace' && action !== 'enter') return;
       event.preventDefault();
       return recoverCaret();
+    }
+    if (action === 'done' && math.contains(selection)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
     }
     if (action === 'indent' && editCode(selection,'  ')) {
       event.preventDefault();
@@ -1708,8 +1847,15 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     composed = event.data ?? '';
     if (composition) {
       // Work on a copy: Chromium owns the live range until compositionend.
-      const copy = {...model,rows:model.rows.map(row=>({...row}))};
       const {start,end} = composition;
+      const active = model.rows[start.index];
+      if (!composition.whole && samePoint(start,end) && editable(active)) {
+        const text = sliceInline(active.text,0,start.offset)+escapePlain(composed)+sliceInline(active.text,start.offset);
+        save.compose(writeActiveRow(start.index,{...active,text}));
+        refreshCompletion(composition,composed);
+        return;
+      }
+      const copy = {...model,rows:model.rows.map(row=>({...row}))};
       const row = copy.rows[start.index];
       const block = codeBody(row);
       if (row?.type==='raw' && block && start.index===end.index) {
@@ -1753,7 +1899,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       try { settle(); } finally { quiet = false; }
     }
     math.sync(null);
-    void save.flush();
+    void flush();
   }, { ...bind, capture: false });
 
   registerPptTarget(root,{
@@ -1800,7 +1946,19 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!selectedImage && !event.clipboardData.getData('application/x-mi-lines') &&
         (selection ? samePoint(selection.start, selection.end) : !model.rows.length) &&
         embed.startsWith('![[') && parseImage(embed) && !/[\r\n]/.test(embed)) {
-      return void pasteEmbed(selection, embed);
+      const expected = writeDocument(model);
+      const anchor = selection && model.rows[selection.start.index];
+      imageSequence = Promise.all([imageSequence,promotions]).then(async () => {
+        if (!await save.flush() || !enabled() || composing || composingRelease || selectedImage || save.dirty ||
+            !samePasteTarget(selection,anchor,expected)) {
+          ctx.notify('붙여넣을 위치가 바뀌었어요. 그림을 다시 붙여넣으세요.');
+          return;
+        }
+        quiet = !root.isConnected;
+        try { pasteEmbed(selection,embed); } finally { quiet = false; }
+        await save.flush();
+      }).catch(error=>notify(error,'그림을 붙여넣지 못했어요. 다시 시도하세요.'));
+      return;
     }
     if (!selection) return recoverCaret();
     if (embed && math.inBlock(selection.start.index)) {
@@ -1813,26 +1971,29 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const image = clipboardImage(event.clipboardData);
     const anchor = model.rows[selection.start.index];
     if (image && editable(anchor)) {
+      const expected = writeDocument(model);
       imageSequence = imageSequence.then(async () => {
         const md = await attachClipboardImage(ctx.data, image);
-        const current = currentSelection();
-        if (!current || root.ownerDocument.activeElement !== root || model.rows[selection.start.index] !== anchor ||
-            !samePoint(selection.start,current.start) || !samePoint(selection.end,current.end))
+        if (!samePasteTarget(selection,anchor,expected))
           return ctx.notify('붙여넣을 위치가 바뀌었어요. 첨부한 이미지를 다시 선택하세요.');
-        insertMarkdown(current,md,true);
+        quiet = !root.isConnected;
+        try { insertMarkdown(selection,md,true); } finally { quiet = false; }
       }).catch(error => notify(error, '이미지를 붙여넣지 못했어요. 다시 시도하세요.'));
     } else {
       insertMarkdown(selection, clipboardMarkdown(document, event.clipboardData, formatEnabled), false, tableSource);
     }
   }, bind);
-  async function pasteEmbed(selection: EditorSelection | null, embed: string) {
-    const anchor = selection && model.rows[selection.start.index];
-    if (!await flush() || !enabled() || composing || composingRelease || selectedImage || save.dirty ||
-        root.ownerDocument.activeElement !== root) return;
+  function samePasteTarget(selection: EditorSelection | null, anchor: Row | null, expected: string) {
+    if (writeDocument(model) !== expected || (selection && model.rows[selection.start.index] !== anchor)) return false;
+    // A detached pane has no DOM range. Its captured range still belongs to the unchanged model.
+    if (!root.isConnected) return true;
+    if (root.ownerDocument.activeElement !== root) return false;
+    const current = currentSelection();
+    return selection ? current && samePoint(selection.start,current.start) && samePoint(selection.end,current.end) : !model.rows.length;
+  }
+  function pasteEmbed(selection: EditorSelection | null, embed: string) {
     if (selection) {
-      const current = currentSelection();
-      if (!current || model.rows[selection.start.index] !== anchor ||
-          !samePoint(selection.start, current.start) || !samePoint(selection.end, current.end)) return;
+      const anchor = model.rows[selection.start.index];
       // Keep the original line intact at its start, including task markers and issue ownership.
       if (selection.start.offset === 0 && editable(anchor)) {
         model.rows.splice(selection.start.index, 0, makeRow({ text: embed, depth: anchor.depth }, model.eol));
@@ -1842,7 +2003,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       model.rows.push(makeRow({ text: embed }));
       changed();
     }
-    await save.flush();
   }
   function copy(event: ClipboardEvent): void {
     if (dndFix(event)?.closest('[data-excel-slot]') || dndFix(event)?.closest('.mi-editor') !== shell) return;
@@ -1884,10 +2044,21 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   root.addEventListener('copy', copy, bind);
   root.addEventListener('cut', copy, bind);
 
+  function imageRange(text:string,control:HTMLElement) {
+    const index = control.closest<HTMLElement>('[data-picture]')?.dataset.picture;
+    if (index === undefined) return parseImage(text) ? {start:0,end:text.trimEnd().length,offset:0} : undefined;
+    const spans: {start:number;end:number}[] = [];
+    let n = 0;
+    const offset = styledChars(text,spans).findIndex(char=>char.atom?.kind === 'image' && n++ === Number(index));
+    return spans[offset] && {...spans[offset],offset};
+  }
+
   function selectImage(target: HTMLElement): ImageSelection | undefined {
     const row = model.rows[currentRowAction(target)];
     const control = target.closest('.le-image')?.querySelector<HTMLElement>('[data-editor="select-image"]');
-    if (!control || row?.type !== 'line' || !parseImage(row.text) || !enabled() || composing || deletingImage) return;
+    if (!control || row?.type !== 'line' || !enabled() || composing || deletingImage) return;
+    const range = imageRange(row.text,control);
+    if (!range) return;
     selectedImages.get(owner)?.clear();
     const { id, text } = row;
     const selection: ImageSelection = {
@@ -1903,16 +2074,15 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       },
       copy(cut) {
         if (copyingImage || deletingImage || !selection.valid()) return;
-        const image = parseImage(text)!;
         copyingImage = true;
-        void writeImageClipboard(document, imageMarkdown(image.path, image.width), control.querySelector('img'))
+        void writeImageClipboard(document, text.slice(range.start,range.end), control.querySelector('img'))
           .then(() => { if (cut) selection.remove(); })
           .catch(() => ctx.notify('클립보드에 쓰지 못했어요. 권한을 확인하고 다시 시도하세요.'))
           .finally(() => { copyingImage = false; });
       },
       remove() {
         if (deletingImage || !selection.valid()) return;
-        void editImage(selection, row);
+        void editImage(selection, row, undefined, control);
       },
     };
     selectedImages.set(owner, selection);
@@ -1926,7 +2096,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     return selection;
   }
 
-  async function editImage(selection: ImageSelection, row: EditableRow, gap?: number) {
+  async function editImage(selection: ImageSelection, row: EditableRow, gap?: number, control?:HTMLElement) {
     deletingImage = true;
     try {
       // Commit preceding typing separately, then revalidate after any asynchronous save or reload.
@@ -1940,6 +2110,16 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         if (!moveImageRow(model, row.id, gap)) return;
         selection.clear();
         changed();
+        await save.flush();
+        return;
+      }
+      if (control?.closest('[data-picture]')) {
+        const range = imageRange(row.text,control);
+        if (!range || !allowEdit(caret(index))) return;
+        row.text = row.text.slice(0,range.start) + row.text.slice(range.end);
+        selection.clear();
+        root.focus({preventScroll:true});
+        changed(caret(index,range.offset));
         await save.flush();
         return;
       }
@@ -1963,12 +2143,15 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
   }
 
-  function resizeImage(index: number, value: string): void {
+  function resizeImage(index:number,value:string,control:HTMLElement):void {
     const row = model.rows[index];
-    if (row?.type !== 'line') return;
-    const image = parseImage(row.text);
-    if (!image) return;
-    row.text = imageMarkdown(image.path, value === 'orig' ? 'orig' : value === 'auto' ? null : Number(value));
+    if (row?.type !== 'line' || !control.isConnected || !allowEdit(caret(index))) return;
+    const range = imageRange(row.text,control);
+    if (!range) return;
+    const {start,end} = range;
+    selectedImage?.clear();
+    row.text = row.text.slice(0,start) + resizeEmbed(row.text.slice(start,end),value) + row.text.slice(end);
+    root.focus({preventScroll:true});
     changed();
   }
 
@@ -2053,11 +2236,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         } else redrawFolds(position ?? caret(index,editable(row) ? visibleLength(row) : 0));
         break;
       }
-      case 'width': if (enabled()) resizeImage(index, control.dataset.width!); break;
+      case 'width': if (enabled()) resizeImage(index,control.dataset.width!,control); break;
       case 'resize': {
         if (!enabled() || event.detail !== 0) break;
         const img = control.parentElement?.querySelector('img');
-        if (img) resizeImage(index, String(img.width + 60));
+        if (img) resizeImage(index,String(img.width + 60),control);
         break;
       }
       case 'readonly': ctx.notify('이 블록은 읽기 전용이에요. 원문에서 확인하세요.'); break;
@@ -2071,6 +2254,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         const feedback = conflictFeedback(ctx,path,choice);
         conflict.inert = true;
         const resolve = async () => {
+          await save.changedOutside();
+          if (save.state==='conflict' && save.outside !== shownOutside) {
+            showVersions();
+            throw Error('바깥 글이 다시 바뀌었어요. 비교한 뒤 다시 고르세요.');
+          }
+          // Our own save made less than five minutes ago has no archive copy of its own.
+          const dropped = choice === 'mine' ? save.outside : choice === 'outside' ? save.draft : null;
+          if (save.state==='conflict' && dropped !== null) await ctx.data.keepVersion?.(path,dropped);
           if (choice === 'mine') await save.flush(true);
           else if (choice === 'outside') save.useOutside();
           else await save.keepBoth(feedback.copy);
@@ -2096,7 +2287,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
 
   root.addEventListener('pointerdown', start => {
     const control = dndFix(start)?.closest<HTMLElement>('[data-editor="select-image"]');
-    if (!control || start.button !== 0 || !start.isPrimary || start.pointerType !== 'mouse' ||
+    if (!control || control.closest('[data-picture]') || start.button !== 0 || !start.isPrimary || start.pointerType !== 'mouse' ||
         !enabled() || composing || composingRelease || deletingImage) return;
     const row = model.rows[currentRowAction(control)];
     if (row?.type !== 'line') return;
@@ -2169,7 +2360,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       handle.removeEventListener('pointermove', update);
       handle.removeEventListener('pointerup', end);
       handle.removeEventListener('pointercancel', end);
-      if (e.type === 'pointerup' && !closed && model.rows[index] === row && img.width !== start) resizeImage(index, String(img.width));
+      if (e.type === 'pointerup' && !closed && model.rows[index] === row && img.width !== start) resizeImage(index,String(img.width),handle);
       else if (oldWidth === null) img.removeAttribute('width');
       else img.setAttribute('width', oldWidth);
     };
@@ -2283,7 +2474,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!selectedImage) return;
     const target = dndFix(event);
     if (event.type === 'focusin' && target === root) return;
-    if (target?.closest('.menu,.modal-container,.prompt')) return;
+    if (target?.closest('.menu,.modal-container,.prompt,.le-inline-image .blkcap,.le-inline-image .le-image-handle')) return;
     selectedImage.clear();
   }
   document.addEventListener('focusin', leaveImage, bind);
@@ -2370,12 +2561,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const expected = writeDocument(model);
       picker.onchange = () => {
         const file = picker.files?.[0];
-        if (!file || !enabled()) return;
+        if (!file || retiring || !enabled()) return;
         imageSequence = imageSequence.then(async () => {
           const md = await attachClipboardImage(ctx.data,file);
           if (expected !== writeDocument(model)) throw Error('본문이 바뀌었어요. 첨부 폴더에서 이미지를 다시 선택하세요.');
           insertMarkdown(selection,md,true);
-          if (closed) await save.flush();
         }).catch(error => notify(error,'이미지를 첨부하지 못했어요. 파일을 확인하세요.'));
       };
       picker.click();
@@ -2616,7 +2806,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (value && selection && !typedList(selection,value)) insertText(selection,value,true);
     }
   }
-  function startInput(text: string, reveal = true) {
+  function startInput(text: string, reveal = true, bounds?: ReturnType<typeof fieldBounds>) {
     if (!enabled() || composing || composingRelease || !root.isConnected) return false;
     root.focus({preventScroll:true});
     if (root.ownerDocument.activeElement !== root) return false;
@@ -2633,28 +2823,44 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     place(caret(index));
     if (text) typeAtCaret(text);
+    if (text && bounds && (bounds[0] !== text.length || bounds[1] !== text.length)) {
+      const point = (offset:number) => {
+        const lines = text.slice(0,offset).split('\n');
+        const at = index+lines.length-1;
+        const row = model.rows[at];
+        return editable(row) ? {index:at,offset:Math.min(visibleLength(row),lines.at(-1)!.length)} : undefined;
+      };
+      const start = point(bounds[0]), end = point(bounds[1]);
+      if (start && end) place({start,end,backward:bounds[2]==='backward'});
+    }
     if (reveal) revealCaret();
     return true;
   }
-  registerStart(host,root,path,startInput,abort.signal);
+  registerStart(host,root,path,(text,bounds)=>startInput(text,true,bounds),abort.signal);
   if (date && root.querySelector('.tchip')) refreshTones();
   if (date && host.closest('.mi-month-edit')) startInput('',false);
   void save.changedOutside();
   return () => {
     columnMoves.delete(host);
     lineEditors.delete(host);
-    if (closed) return;
+    if (closed || retiring) return;
+    retiring = true;
     root.querySelector<HTMLElement>('[data-excel-slot] textarea:focus')?.blur();
     selectedImage?.clear();
     if (foldKeysDirty) persistFolds();
-    closed = true;
+    view.cancelAnimationFrame(outlineFrame);
+    outlineFrame = 0;
     for (const id of unlinkNotices.keys()) dismissUnlink(id);
     abort.abort();
     unsubscribe();
     clearTimeout(hoverTimer);
     clearTimeout(slowSaveTimer);
-    recovery.retire();
-    closingSave(ctx.data, path, save.close().then(ok => {
+    // Keep the detached model alive until accepted history and input have drained.
+    closingSave(ctx.data, path, drainEdits().then(async () => {
+      const ok = await save.close();
+      closed = true;
+      clearTimeout(slowSaveTimer);
+      recovery.retire();
       if (!ok && !editorData.columnInput) editorFailure(ctx,path);
     }));
     if (mountedFlushes.get(host) === flush) mountedFlushes.delete(host);

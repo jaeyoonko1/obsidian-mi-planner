@@ -1,10 +1,11 @@
+import { isMine } from '../core/today';
 import { isStage, STAGE_LABELS } from '../core/model';
 import { stepRisk } from '../core/plan/risk';
 import { mountStalled } from './eval/evalToday';
 import type { JournalList, JournalListOptions } from './journalContract';
 import { dateLabel } from './issueInline';
 import { ring } from '../ui/ring';
-import { escapeHTML, eventTarget, icon, icons, loadSteps, stepNames } from './today';
+import { escapeHTML, eventTarget, icon, icons, listSteps, stepNames } from './today';
 import { mountTodayTasks } from './todayTasks';
 
 const idOrder = new Intl.Collator('en', { numeric: true });
@@ -43,7 +44,7 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
   mountStalled(list.querySelector<HTMLElement>('[data-stalled]')!, ctx, signal);
   const stepSection = list.querySelector<HTMLElement>('.today-steps')!;
   const stepList = stepSection.querySelector<HTMLElement>('.today-step-list')!;
-  let steps: Awaited<ReturnType<typeof loadSteps>> = [];
+  let steps: Awaited<ReturnType<typeof listSteps>> = [];
   const more = stepSection.querySelector<HTMLButtonElement>('[data-a=more-steps]')!;
   const pageSize = 20;
   let limit = pageSize;
@@ -51,11 +52,11 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
   let version = 0;
   const refreshSteps = async () => {
     const current = ++version;
-    const loaded = await loadSteps(ctx);
+    const loaded = await listSteps(ctx);
     if (signal.aborted || current !== version) return;
     steps = loaded;
     tasks.names(stepNames(steps));
-    mine = steps.filter(({ step }) => !!ctx.me && step.owner === ctx.me && step.kind === 'mi' && Number(step.stage) < 6)
+    mine = steps.filter(({ step }) => !!ctx.me && isMine(step.owner,ctx.me) && step.kind === 'mi' && Number(step.stage) < 6)
       .sort((a, b) => Number(!a.step.next_lot) - Number(!b.step.next_lot)
         || a.step.next_lot.localeCompare(b.step.next_lot)
         || idOrder.compare(a.plan.plan, b.plan.plan)
@@ -106,7 +107,7 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
     const {a,step,plan} = button.dataset;
     if (a === 'settings') ctx.action('settings');
     if (a === 'plans') {
-      const product = steps.find(({step}) => step.owner === ctx.me)?.plan ?? ctx.data.plans.values().next().value;
+      const product = steps.find(({step}) => isMine(step.owner,ctx.me))?.plan ?? ctx.data.plans.values().next().value;
       ctx.open('plan', product?.id);
     }
     if (step && plan && button.classList.contains('today-step')) {
@@ -126,7 +127,7 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
       return;
     }
     if (tasksStale) tasks.draw();
-    if (stepsStale) void refreshSteps().catch(report);
+    if (stepsStale) queueMicrotask(()=>{ if (!signal.aborted) void refreshSteps().catch(report); });
     tasksStale = stepsStale = false;
   }
   const resize = new ResizeObserver(([entry]) => {
@@ -136,7 +137,7 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
   resize.observe(list);
   const unsubscribe = ctx.data.subscribe(changed => {
     tasksStale ||= !changed || changed.startsWith('MI/이슈/');
-    stepsStale ||= !changed || changed.startsWith('MI/제품/') || [...ctx.data.plans.values()].some(plan => plan.path === changed);
+    stepsStale ||= !changed || changed.startsWith('MI/제품/') || changed.endsWith('.steps.tsv') || [...ctx.data.plans.values()].some(plan => plan.path === changed);
     refresh();
   });
   void refreshSteps().catch(report);

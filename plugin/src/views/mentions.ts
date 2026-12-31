@@ -132,6 +132,20 @@ export function mountMentions(ctx: Context, doc: Document, id: string, path: () 
     if (doc.defaultView) timer = setTimeout(refresh, 200);
     else unwatch();
   });
-  refresh();
-  return { root, refresh, close() { closed = true; clearTimeout(timer); unwatch(); root.remove(); } };
+  const win = doc.defaultView!;
+  let frame = 0;
+  function schedule() {
+    if (closed || frame) return;
+    frame = win.requestAnimationFrame(()=>{
+      frame = win.requestAnimationFrame(()=>{ frame = 0; refresh(); });
+    });
+  }
+  schedule();
+  return { root, refresh:schedule, close() {
+    closed = true;
+    win.cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    unwatch();
+    root.remove();
+  } };
 }

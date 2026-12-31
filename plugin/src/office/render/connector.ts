@@ -97,3 +97,32 @@ export function connectorSvg(shape: LineShape, stroke: Stroke): SVGSVGElement {
 	svg.appendChild(path);
 	return svg;
 }
+
+// Use the actual SVG curve, including adjustment handles, flips and rotation.
+// The extra four pixels on each side stay in screen space at every zoom.
+export function pickShape(slide:HTMLElement, x:number, y:number, cycleFrom?:string):HTMLElement|undefined {
+	const hits = new Set<HTMLElement>();
+	for (const element of slide.ownerDocument.elementsFromPoint(x,y)) {
+		const shape = element.closest<HTMLElement>('[data-selectable="1"]');
+		if (!shape || !slide.contains(shape) || shape.classList.contains("pptx-line")) continue;
+		if (!cycleFrom) return shape;
+		hits.add(shape);
+	}
+	const lines = slide.querySelectorAll<HTMLElement>('.pptx-line[data-selectable="1"]');
+	const pen = lines.length && slide.ownerDocument.createElement("canvas").getContext("2d");
+	for (const line of Array.from(lines).reverse()) {
+		const path = line.querySelector<SVGPathElement>(":scope > svg > path");
+		const matrix = path?.getScreenCTM();
+		if (!path || !matrix || !line.getClientRects().length) continue;
+		const scale = Math.hypot(matrix.a,matrix.b);
+		if (!scale) continue;
+		const point = new DOMPoint(x,y).matrixTransform(matrix.inverse());
+		if (!pen) continue;
+		pen.lineWidth = Number(path.getAttribute("stroke-width")) + 8 / scale;
+		pen.lineCap = pen.lineJoin = "round";
+		if (pen.isPointInStroke(new Path2D(path.getAttribute("d")!),point.x,point.y)) hits.add(line);
+	}
+	const choices = [...hits];
+	const current = choices.findIndex(el=>el.dataset.shapeId === cycleFrom);
+	return choices[current+1] ?? choices[0];
+}

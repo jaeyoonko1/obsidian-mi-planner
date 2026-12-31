@@ -379,7 +379,10 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
     change.planned !== undefined || change.due !== undefined ? '할 일 날짜 변경' :
     change.order !== undefined ? '할 일 순서 변경' : change.title !== undefined ? '할 일 제목 변경' :
     change.mark !== undefined ? '할 일 표시 변경' : '할 일 수정';
-  await data.commit(`${id} 수정`, writes, origin === 'list' ? {listAction} : origin);
+  await data.commit(`${id} 수정`, writes, {
+    ...(origin === 'list' ? {listAction} : origin),
+    movedTo: planChanged && next.planned ? journalPath(next.planned) : undefined,
+  });
 }
 
 export type Change = Partial<Pick<Issue, 'status' | 'assignee' | 'priority' | 'planned' | 'due' | 'labels' | 'mark'>>;

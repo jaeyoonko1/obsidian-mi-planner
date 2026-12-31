@@ -152,14 +152,14 @@ export class EditorSave {
     }
   }
 
-  async commitTogether(after: string, commit: () => Promise<void>, merge: () => string): Promise<void> {
+  async commitTogether(after: string | (() => string), commit: () => Promise<void>, merge: () => string): Promise<void> {
     if (this.running || this.dirty || this.state !== 'saved' || this.closed) throw Error('본문이 바뀌었어요. 다시 선택하세요.');
     this.checkVersion++;
     this.setState('saving');
     const write = Promise.resolve().then(commit);
     // Hold ordinary flushes until the link is merged into any newer typing.
     this.running = this.trackDrain(write.then(() => {
-      this.before = after;
+      this.before = typeof after === 'string' ? after : after();
       this.text = merge();
       this.checkpoints.length = 0;
       this.version++;
@@ -177,7 +177,8 @@ export class EditorSave {
     if (this.running) return this.running;
     if (this.state === 'conflict' && !overwrite) return Promise.resolve(false);
     if (overwrite && this.state === 'conflict') this.before = this.outside;
-    if (!this.dirty) {
+    // Two commands may cancel in bytes before debounce. Undo still needs the intermediate frame.
+    if (!this.dirty && !this.checkpoints.length) {
       this.setState('saved');
       return Promise.resolve(true);
     }
@@ -198,7 +199,7 @@ export class EditorSave {
   }
 
   private async drain(): Promise<boolean> {
-    while (this.dirty) {
+    while (this.dirty || this.checkpoints.length) {
       if (this.composing !== undefined) {
         this.setState('pending');
         return false;
@@ -275,7 +276,8 @@ export function closingSave(scope: object, path: string, save: Promise<unknown>)
 }
 
 export async function closedSave(scope: object, path: string): Promise<void> {
-  await closing.get(scope)?.get(path);
+  let pending;
+  while ((pending = closing.get(scope)?.get(path))) await pending;
 }
 
 interface RecoveryEntry { draft?: Draft; claimed: boolean }

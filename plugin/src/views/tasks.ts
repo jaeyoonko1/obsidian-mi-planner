@@ -12,7 +12,7 @@ import { dDay } from '../core/dates';
 import { counts } from './statusbar';
 import { inScope, todaySummary, todayCounts } from '../core/today';
 import { splitDocument } from '../core/journal/link';
-import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, viewRoot } from './today';
+import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, listSteps, notifyError, stepNames, toggleIssue, viewRoot } from './today';
 import { addRow, bindInline, newIssueFill } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { openLinkedNote } from './noteIssue';
@@ -47,6 +47,7 @@ export const renderTasks: Render = (host, owner) => {
   let names = new Map<string, string>();
   let list: Issue[] = [];
   let rendered = '';
+  let windowMarkup = '';
   let finishRows: (() => void) | undefined;
   let pending = false;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +68,9 @@ export const renderTasks: Render = (host, owner) => {
   const report = (error: unknown) => { if (!signal.aborted) notifyError(ctx, error); };
   const entry = view.querySelector<HTMLElement>('[data-inline-add]')!;
   entry.hidden = true;
+  let returnTo: HTMLElement | null = box;
   const quick = () => {
+    if (entry.hidden) returnTo = view.querySelector<HTMLElement>(':focus');
     dismissPreview();
     entry.hidden = false;
     inline.focusAdd();
@@ -83,6 +86,7 @@ export const renderTasks: Render = (host, owner) => {
     if (signal.aborted || box.querySelector('.edit-in,[data-inline-editor]')) return;
     let first = 0, end = list.length;
     if (list.length > 200) {
+      if (!shown && !position?.top && !box.childElementCount) return;
       const viewport = box.clientHeight;
       if (!viewport) return;
       const height = rowHeight();
@@ -101,31 +105,52 @@ export const renderTasks: Render = (host, owner) => {
       icons(part);
     };
     // Keep all titles searchable and printable. Seed the viewport plus
-    // overscan, then attach the distant rows as one skippable subtree.
+    // overscan, then attach distant rows in small skippable subtrees.
     const win = view.ownerDocument.defaultView!;
     const medium = list.length > 60 && list.length <= 200;
-    const split = medium && !scrollTop && !query.value ? 60 : end;
+    const split = medium && !scrollTop && !query.value ? 36 : end;
     finishRows = undefined;
     box.classList.toggle('mi-long-list', medium);
     const previous = box.querySelector<HTMLElement>(':focus');
-    box.innerHTML = list.length ? spacer(first) + markup(first, split) + spacer(list.length - split) :
+    const html = list.length ? spacer(first) + markup(first, split) + spacer(list.length - split) :
       query.value.trim() || filter!=='open'
         ? emptyAction('조건에 맞는 할 일이 없어요.','조건 해제','data-clear-tasks')
         : emptyAction('할 일이 없어요. 첫 할 일을 적어 보세요.','이슈 추가','data-start-task');
+    if (list.length > 200 && html === windowMarkup) return;
+    windowMarkup = list.length > 200 ? html : '';
+    const id = previous?.closest<HTMLElement>('[data-iss]')?.dataset.iss;
+    box.innerHTML = html;
     decorate(box);
-    if (previous) restoreFocus(box);
+    if (previous) {
+      const cell = previous.dataset.inlineField;
+      const row = id && box.querySelector<HTMLElement>('[data-iss="'+CSS.escape(id)+'"]');
+      const selector = cell ? '[data-inline-field="'+CSS.escape(cell)+'"]' : '[data-a=toggle]';
+      restoreFocus(row && row.querySelector<HTMLElement>(selector) || box);
+    }
     if (split < end) {
       const tail = box.lastElementChild as HTMLElement;
-      const finish = () => {
+      let start = split;
+      const append = (all = false) => {
         if (signal.aborted || finishRows !== finish) return;
-        finishRows = undefined;
-        tail.removeAttribute('aria-hidden');
-        tail.className = 'mi-task-tail';
-        tail.innerHTML = markup(split, end);
-        decorate(tail);
+        const stop = all ? end : Math.min(start+16,end);
+        const part = box.ownerDocument.createElement('div');
+        part.className = 'mi-task-tail';
+        part.style.setProperty('--mi-virtual-rows',String(stop-start));
+        part.innerHTML = markup(start,stop);
+        decorate(part);
+        tail.before(part);
+        start = stop;
+        if (start === end) {
+          finishRows = undefined;
+          tail.remove();
+        } else {
+          tail.style.setProperty('--mi-virtual-rows',String(end-stop));
+          win.requestAnimationFrame(()=>append());
+        }
       };
+      const finish = () => append(true);
       finishRows = finish;
-      win.requestAnimationFrame(finish);
+      win.requestAnimationFrame(()=>append());
     }
   };
   const scopeButton = view.querySelector<HTMLButtonElement>('[data-task-scope]')!;
@@ -143,7 +168,7 @@ export const renderTasks: Render = (host, owner) => {
     for (const all of [false,true]) {
       const next = {...scope, all};
       const totals = todayCounts(ctx.data.issues.values(), ctx.today, ctx.me, next);
-      command(menu, (all ? '모두' : '내 담당') + ' · 지남 ' + totals.overdue, () => choose(next),
+      command(menu, (all ? '모두' : '나와 미지정') + ' · 지남 ' + totals.overdue, () => choose(next),
         { checked: all === (!ctx.me || scope.all), disabled: !all && !ctx.me });
     }
     menu.addSeparator();
@@ -157,7 +182,7 @@ export const renderTasks: Render = (host, owner) => {
     const buckets = groups(ctx.today, all);
     const term = query.value.trim().toLocaleLowerCase('ko');
     const focused = seg.querySelector<HTMLElement>(':focus')?.dataset.f;
-    const label = (!ctx.me || scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
+    const label = (!ctx.me || scope.all ? '모두' : '나와 미지정') + (scope.marked ? ' · 중요' : '');
     const totals = counts(ctx);
     view.querySelector('.vh .sub')!.textContent = '열림 '+buckets.open.length+'개 · 전체 '+all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
@@ -169,6 +194,11 @@ export const renderTasks: Render = (host, owner) => {
   bindIssueList(box, ctx, draw, signal, id => { selected = id; });
   const inline = bindInline(view, ctx, {
     titleFocus: box,
+    cancelAdd(hasDraft) {
+      entry.hidden = true;
+      if (!restoreFocus(returnTo)) restoreFocus(box);
+      if (hasDraft) ctx.notify('입력한 내용이 남아 있어요. 이슈 추가를 다시 여세요.');
+    },
     defaults: () => ({ level: 'issue', status: filter === 'done' ? 'done' : 'todo', planned: filter === 'today' ? ctx.today : '',
       ...(currentScope().marked || filter === 'mark' ? { mark: 'star' as const } : {}) }),
     create: values => ctx.createIssue(values),
@@ -185,13 +215,6 @@ export const renderTasks: Render = (host, owner) => {
       });
     },
   }, signal);
-  view.addEventListener('keydown', event => {
-    // The add row on this same element has already handled the key, so keyboard() would say nothing.
-    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 ||
-        !entry.contains(event.target as Node) || inline.busy()) return;
-    entry.hidden = true;
-    restoreFocus(box);
-  }, { signal });
   view.addEventListener('mi-inline-idle', event => {
     if (box.querySelector('[data-inline-editor]')) return;
     const active = view.ownerDocument.activeElement;
@@ -346,10 +369,14 @@ export const renderTasks: Render = (host, owner) => {
       observer.observe(box);
     }
   });
-  if (ctx.data.plans.size) void Promise.all([loadSteps(ctx),loadTones(ctx.data)]).then(([steps]) => {
+  if (ctx.data.plans.size) void Promise.all([listSteps(ctx),loadTones(ctx.data)]).then(([steps]) => {
     if (signal.aborted) return;
     names = stepNames(steps);
     if (query.value.trim()) return draw();
+    if (list.length > 200 && !box.querySelector('[data-inline-editor]')) {
+      rendered = '';
+      return renderRows();
+    }
     for (const row of box.querySelectorAll<HTMLElement>('[data-iss]')) {
       const issue = ctx.data.issues.get(row.dataset.iss!);
       const meta = row.querySelector('.mi-inline-meta .meta');

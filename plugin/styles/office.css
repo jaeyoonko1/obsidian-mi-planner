@@ -101,6 +101,8 @@
 /* ----------------------------------------------------------- thumbnails */
 
 .pptx-rail {
+  /* Thumbnails follow the width. Without a fixed gutter the scrollbar comes and goes every frame. */
+  scrollbar-gutter: stable;
 	flex: 0 0 calc(var(--mi-px-1) * 168);
 	overflow-y: auto;
 	overflow-x: hidden;
@@ -1455,6 +1457,9 @@
 }
 
 .mi-office.pptx-view { position: relative; }
+/* Obsidian's own .view-content padding is more specific. */
+.workspace-leaf-content .view-content.mi-office.pptx-view { padding-bottom: var(--mi-status-inset, 0px); }
+.pptx-view .pptx-slide .pptx-line[data-selectable] { pointer-events: none; }
 .mi-office .pptx-paste-options {
   position: absolute; right: var(--mi-px-16); bottom: calc(var(--mi-ctl) * 2);
   z-index: var(--layer-popover, 30); padding: var(--mi-px-4);

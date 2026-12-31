@@ -1,3 +1,5 @@
+import { protectFirstInput } from '../newNoteFocus';
+
 // A native field keeps the first keystrokes, paste and IME together until
 // the journal can accept them. Never replay into a different day or panel.
 export function journalInput(host: HTMLElement, notify: (message:string)=>void) {
@@ -8,6 +10,13 @@ export function journalInput(host: HTMLElement, notify: (message:string)=>void) 
   host.append(field);
   field.focus({preventScroll:true});
   let composing = false;
+  let discarded = false;
+  const timer = setTimeout(()=>{
+    field.className = 'mi-first-recovery';
+    if (!field.isConnected) doc.body.append(field);
+    notify('일지를 여는 중이에요. 입력한 글은 여기에 남아 있어요.');
+  },1000);
+  const asking = protectFirstInput(field,()=>{ discarded = true; clearTimeout(timer); field.remove(); },()=>{});
   field.addEventListener('compositionstart',()=>{ composing = true; });
   field.addEventListener('compositionend',()=>{ composing = false; });
   return async (deliver?: (text:string)=>boolean) => {
@@ -15,16 +24,15 @@ export function journalInput(host: HTMLElement, notify: (message:string)=>void) 
       field.addEventListener('compositionend',()=>resolve(),{once:true});
       field.addEventListener('blur',()=>resolve(),{once:true});
     });
-    if (doc.activeElement === field && deliver?.(field.value) || !field.value) {
+    clearTimeout(timer);
+    if (discarded || (!asking() && doc.activeElement === field && deliver?.(field.value)) || !field.value) {
       field.remove();
       return;
     }
-    field.className = 'mi-first-recovery';
+    field.className = 'mi-first-recovery mi-root';
     field.readOnly = true;
     doc.body.append(field);
-    field.onkeydown = e => {
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) field.remove();
-    };
+    field.focus();
     notify('입력할 위치가 바뀌었어요. 글을 복사한 뒤 Esc로 닫으세요.');
   };
 }

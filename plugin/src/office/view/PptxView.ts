@@ -1,3 +1,4 @@
+import { watchStatusInset } from "../../util/statusInset";
 import { command, showOwnedMenu } from '../../ui/menu';
 import { miNotice } from '../../ui/notice';
 import { inOwnerWindow } from '../../util/keyScope';
@@ -124,6 +125,7 @@ export class PptxView extends FileView {
 	private loaded: LoadedDeck | null = null;
 	private presenter: Presenter | null = null;
 	private generation = 0;
+	private unwatchStatus?: () => void;
 	private saving: Promise<boolean> | null = null;
 	private saveRequested = false;
 	private closing: Promise<void> | null = null;
@@ -272,6 +274,7 @@ export class PptxView extends FileView {
 	};
 
 	private buildReader(loaded: LoadedDeck, onFirstLayout: () => void): void {
+		this.unwatchStatus = watchStatusInset(this.contentEl);
 		const bar = this.contentEl.createDiv({ cls: "pptx-toolbar" });
 		bar.createSpan({ text: "읽기 전용" });
 		bar.createEl("button", { text: "찾기" }).onclick = () => this.openFindReplace();
@@ -300,6 +303,7 @@ export class PptxView extends FileView {
 		const loaded = this.loaded;
 		if (!loaded) return;
 
+		this.unwatchStatus = watchStatusInset(this.contentEl);
 		this.deckEditor = new DeckEditor(loaded.pkg, {
 			onChanged: (rebuild, parts) => this.afterEdit(rebuild, parts),
 		});
@@ -1672,6 +1676,8 @@ export class PptxView extends FileView {
 	}
 
 	private teardown(): void {
+		this.unwatchStatus?.();
+		this.unwatchStatus = undefined;
 		this.generation++;
 		this.previousPaste = undefined;
 		this.pasteOptions?.remove();

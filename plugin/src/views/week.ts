@@ -25,13 +25,32 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     highlighted = day;
     highlighted?.classList.add('drop-in');
   };
+  // Arm only this gesture. In the day being written, dragging over the text selects it.
+  let armed:HTMLElement | undefined;
+  function disarm() {
+    armed?.removeAttribute('draggable');
+    armed = undefined;
+  }
+  view.addEventListener('pointerdown',event=>{
+    disarm();
+    if (event.button || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const part = eventTarget(event,'[data-layout=week] .le-l > .le-t, [data-layout=week] .le-l > .le-m');
+    const chip = part?.parentElement?.querySelector<HTMLElement>(':scope > .tchip[data-issue]');
+    if (!part || !chip || !ctx.data.issues.has(chip.dataset.issue!)) return;
+    if (part.matches('.le-t') && part.closest('.le')?.contains(view.ownerDocument.activeElement)) return;
+    armed = part;
+    armed.draggable = true;
+  },{capture:true,signal});
+  view.ownerDocument.addEventListener('pointerup',disarm,{capture:true,signal});
   view.addEventListener('dragstart', event => {
     if (eventTarget(event, '[data-inline-field], [data-inline-editor], [data-inline-add]')) return;
-    const item = eventTarget(event, '[data-iss][draggable="true"], .tchip');
+    const line = armed && event.target === armed ? armed.parentElement : null;
+    const item = line?.querySelector<HTMLElement>(':scope > .tchip[data-issue]') ??
+      eventTarget(event, '[data-iss][draggable="true"], .tchip');
     const id = item?.dataset.iss ?? item?.dataset.issue ?? item?.dataset.t ?? item?.textContent?.trim() ?? '';
     if (!ctx.data.issues.has(id) || !event.dataTransfer) return;
     drag = id;
-    fromList = !!item?.closest('.jr-pane, .jr-day-tasks');
+    fromList = !!item?.closest('.jr-pane, .jr-day-tasks, [data-layout=week] .le-l');
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData(DRAG_TYPE, id);
     event.dataTransfer.setData('text/plain', id);
@@ -48,7 +67,7 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
   view.addEventListener('dragleave', event => {
     if (highlighted?.contains(event.target as Node) && !highlighted.contains(event.relatedTarget as Node | null)) highlight(null);
   }, { signal });
-  view.addEventListener('dragend', () => { drag = ''; highlight(null); }, { signal });
+  view.addEventListener('dragend', () => { disarm(); drag = ''; highlight(null); }, { signal });
   view.addEventListener('drop', event => {
     if (event.defaultPrevented) return;
     const day = eventTarget(event, '[data-day]')?.dataset.day;
@@ -57,15 +76,19 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
     const issue = ctx.data.issues.get(id);
     highlight(null);
     drag = '';
-    if (!day || !isDateKey(day) || !issue || busy) return;
+    if (!id) return;
     event.preventDefault();
+    if (!day || !isDateKey(day) || !issue || busy) return;
     event.stopPropagation();
     if (day === issue.planned) return;
     busy = true;
-    const from = issue.planned ? shortDate(issue.planned) : '없음';
+    const planned = issue.planned;
+    const from = planned ? shortDate(planned) : '없음';
     const move = async () => {
       await flush?.();
-      if (!signal.aborted) await source.patchIssue(id, { planned: day });
+      if (signal.aborted) return;
+      if (ctx.data.issues.get(id)?.planned !== planned) throw Error('할 날이 바뀌었어요. 날짜를 확인하고 다시 옮기세요.');
+      await source.patchIssue(id, { planned: day });
     };
     void move().then(() => {
       if (signal.aborted) return;
@@ -75,9 +98,9 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
   }, { signal });
 }
 
-export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me = ctx.me) {
+export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me = ctx.me, unassigned = false) {
   const { data } = ctx;
-  const scope = me ? '내 일' : '모두';
+  const scope = me ? unassigned ? '나와 미지정' : '내 일' : '모두';
   async function openReport(id:string) {
     await focusCreatedNote(host,ctx,id);
     const doc = host.ownerDocument;
@@ -88,7 +111,7 @@ export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me
     if (line && range?.collapsed && !range.startContainer.textContent) collapseAt(line);
   }
   async function create(n:number) {
-    const note = await createReport(ctx,date,me,n);
+    const note = await createReport(ctx,date,me,n,unassigned);
     await openReport(note.id);
   }
   const reports = await reportsForWeek(data,date);

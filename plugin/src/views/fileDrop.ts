@@ -1,4 +1,5 @@
 import type { Context, Data, DropResult, DropSource } from '../contract';
+import { afterActions } from '../actions';
 import { escapeHtml } from '../core/markdown/sanitize';
 import { fileLink } from '../core/markdown/fileLink';
 import { basename, nodePath, notesRoot, type Zone } from '../core/noteTree';
@@ -104,7 +105,7 @@ export async function showFileDrop(host:HTMLElement, ctx:Context, transfer:DataT
       catch (error) { ctx.notify(reason(error)); }
     }
     if (signal.aborted) {
-      try { await undoDrops(results); ctx.notify('파일 넣기를 취소했어요.'); }
+      try { await undoDrops(results,true); ctx.notify('파일 넣기를 취소했어요.'); }
       catch (error) { ctx.notify('일부 파일이 남았어요. '+reason(error)); }
     }
   },files.every(file=>/\.html?$/i.test(file.name)) ? 'HTML 페이지로 복사하기' : '복사하기');
@@ -149,18 +150,14 @@ export async function showFileDrop(host:HTMLElement, ctx:Context, transfer:DataT
     focus(nodePath(last.path));
     const title = results.length===1 ? '‹'+basename(last.path)+'› ' : '파일 '+results.length+'개를 ';
     const stack = history.get(data) ?? [];
-    let busy = false;
-    const undo = async()=>{
-      if (busy || !results.length) return;
+    const undo = ()=>afterActions(data,async()=>{
+      if (!results.length) throw Error('이미 되돌린 파일이에요. 목록을 확인하세요.');
       if (stack.at(-1)!==undo) throw Error('최근에 넣은 파일부터 되돌리세요.');
-      busy = true;
-      try {
-        await undoDrops(results);
-        stack.pop();
-        ctx.refresh();
-        focus(target);
-      } finally { busy = false; }
-    };
+      await undoDrops(results);
+      stack.pop();
+      ctx.refresh();
+      focus(target);
+    });
     stack.push(undo);
     if (stack.length>50) stack.shift();
     history.set(data,stack);

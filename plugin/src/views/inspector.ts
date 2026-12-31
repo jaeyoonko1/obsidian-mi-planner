@@ -269,6 +269,12 @@ export const renderInspector: Render = (host, ctx) => {
   }, { ...options, capture: true });
   let titleDraft: { input: DetailInput; text: string; edit: IssueEdit } | undefined;
   const choose = (mine:unknown,outside:unknown) => chooseIssueValue(stateRoot,mine,outside);
+  // An own value being edited stays visible when it turns into an inherited one.
+  // A class, because a :has() rule here slows every keystroke in the window.
+  for (const type of ['focusin','focusout'] as const) host.addEventListener(type, event => {
+    const target = event.target as Element;
+    if (!target.closest('[data-ancestor]')) target.closest('.v')?.classList.toggle('mi-own-focus',type === 'focusin');
+  },options);
   host.addEventListener('focusin', event => {
     const input = event.target as DetailInput;
     if (!issue || !input.matches('[data-input],input[data-label-input]')) return;
@@ -714,6 +720,7 @@ export const renderInspector: Render = (host, ctx) => {
         span.textContent = saved.filter(item => item && !field.options?.includes(item)).join(", ");
       }
       replaceDerived(slot, parent ? ancestorValue(parent, own.join(", ")) : "");
+      slot.parentElement!.classList.toggle("mi-inherited", !!slot.querySelector("[data-action=edit-own]"));
     }
     replaceDerived(extra, [...inherited].map(([name,parent]) => prop(name, ancestorValue(parent))).join(""));
   }
@@ -1011,7 +1018,8 @@ export const renderInspector: Render = (host, ctx) => {
         if (!selected) break;
         const affected = branchIds(buildTree(data.issues.values()), [selected]);
         const count = affected.length;
-        showDialog(host, "이슈 휴지통", '<p>하위 이슈를 포함해 ' + count +
+        // An earlier change may redraw or replace the detail while this is open.
+        showDialog(host.closest<HTMLElement>(".mi-root") ?? host, "이슈 휴지통", '<p>하위 이슈를 포함해 ' + count +
           '개를 휴지통으로 옮겨요. 해당 이슈는 모든 보드와 오늘 할 일에서 사라져요. 일지 글은 남아요.</p>',
           async () => {
             await finishEdits();

@@ -132,12 +132,15 @@ export function rowSeparator(row:Row,next:Row|undefined,eol:string):string {
   return rowSource(row).trim() && rowSource(next).trim() ? eol : '';
 }
 
+export function serializedRow(doc: DocumentModel, index: number): string {
+  const row = doc.rows[index];
+  const source = rowSource(row);
+  const ending = row.eol || (index === doc.rows.length - 1 || /[\r\n]$/.test(source) ? '' : doc.eol);
+  return source + ending + rowSeparator(row,doc.rows[index+1],doc.eol);
+}
+
 export function writeDocument(doc: DocumentModel): string {
-  const body = doc.rows.map((row, index) => {
-    const source = rowSource(row);
-    const ending = row.eol || (index === doc.rows.length - 1 || /[\r\n]$/.test(source) ? '' : doc.eol);
-    return source + ending + rowSeparator(row,doc.rows[index+1],doc.eol);
-  }).join('');
+  const body = doc.rows.map((_,index)=>serializedRow(doc,index)).join('');
   const join = body && doc.header.length > 1 && !/[\r\n]$/.test(doc.header) ? doc.eol : '';
   return doc.header + join + body;
 }

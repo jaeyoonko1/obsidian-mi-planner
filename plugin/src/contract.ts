@@ -15,11 +15,11 @@ export interface Step { [key:string]:string; id:string; code:string; name:string
 export interface Level { key:string; name:string; icon:string; color:string; rank:number }
 export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
 export type HistoryScope = string | { list: true } | { open: string[]; note?: string } | { note: string; text?: string } | { path: string; text: string };
-export interface HistoryDetail { notice?: string; listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean; typingGroup?: symbol }
+export interface HistoryDetail { movedTo?: string; notice?: string; listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean; typingGroup?: symbol }
 export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
 export type Write = {path:string; text:string; expected:string|null; iconKeys?:string[]} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
-export interface DropResult { path:string; warning?:string; undo():Promise<void> }
+export interface DropResult { path:string; warning?:string; undo(cancel?:boolean):Promise<void> }
 export interface DropSource {name:string;path:string;size?:number;mtimeMs?:number;ino?:number;local?:string}
 export type TreeDrop = (ctx:Context,source:DropSource,target:string,
   zone:import('./core/noteTree').Zone,copy:boolean,options?:import('./data/dropStream').Transfer)=>Promise<DropResult>;
@@ -50,6 +50,8 @@ export interface MentionText { before:string; label:string; find:string; after:s
 export interface Data {
  flushBackup?():Promise<void>;
  restoreBackup?(request:import('./backup/restore').RestoreRequest,guard:import('./backup/restore').Guard):Promise<import('./backup/restore').RestoreRequest>;
+ /** Archive a text that a conflict choice is about to drop. */
+ keepVersion?(path:string,text:string):Promise<void>;
  problems?: ReadonlyMap<string,string>;
  drafts?: import('./data/drafts').Drafts;
  mentions?:{ find(path:string):Mention[]; text(source:string,path:string):Promise<MentionText|undefined>; watch(fn:()=>void):()=>void };
@@ -153,8 +155,28 @@ export function restoreFocus(target?: HTMLElement | null) {
   return target.ownerDocument.activeElement === target;
 }
 
+// On Tab, Chromium can leave its IME range in the previous textarea even though
+// the next beforeinput targets a button and is not cancelable.
+export function guardButtonInput(root:HTMLElement,signal?:AbortSignal) {
+  root.addEventListener('focusin',event=>{
+    const next = event.target as HTMLElement;
+    if (next.closest('button,[role=button]') && !next.matches('input,textarea,[contenteditable=true]') &&
+        (event.relatedTarget as Element|null)?.matches?.('input,textarea,[contenteditable=true]') &&
+        !(event.relatedTarget as Element).contains(next))
+      root.ownerDocument.getSelection()?.removeAllRanges();
+  },{signal,capture:true});
+  root.addEventListener('beforeinput',event=>{
+    const target = event.target as HTMLElement;
+    if (target.closest('button,[role=button]') && !target.matches('input,textarea,[contenteditable=true]')) {
+      root.ownerDocument.getSelection()?.removeAllRanges();
+      event.preventDefault();
+    } else if (target.matches('input,textarea') && target !== root.ownerDocument.activeElement) event.preventDefault();
+  },{signal,capture:true});
+}
+
 // Chromium's native history spans inputs, even across a modal boundary.
 export function guardFieldHistory(root: HTMLElement, signal?: AbortSignal) {
+  guardButtonInput(root,signal);
   const history = new WeakMap<Element, { past:string[]; future:string[] }>();
   root.addEventListener('beforeinput', event => {
     const input = event.target as HTMLInputElement;

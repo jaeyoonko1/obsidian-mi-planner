@@ -36,6 +36,7 @@ export function mountNoteExcel(block: Grid, host: Host & {
   current(): Table | null; update(model: Table): void;
 }): void;
 export function mountTable(block: Grid, table: object, host: Host & {
+  tablePictures(text:string):string;
   excelCopy(command:'merge'|'graph',cells:string[][],range:Area): void;
   leave(element: Grid, direction: number): void; removeBlock(): void;
   inMenu(target: Node | null): boolean; pasteClipboard(plain: boolean): void;

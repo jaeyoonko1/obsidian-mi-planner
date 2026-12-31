@@ -207,6 +207,34 @@ test('cleanup prunes only sample-created empty folders, deepest first, never per
   assert.equal(files.get('MI/노트/함께/내 글.md'),'내 글');
 });
 
+test('sample IDs avoid personal IDs and reserved sample IDs across reinsertion and cleanup',async()=>{
+  const note='MI/노트/예시.md', other='MI/노트/다음.md', issue='MI/이슈/T-0001.md';
+  const sample={image:'',files:{
+    [note]:'---\nmi_id: "N-0001"\nmi_issue: "T-0001"\n---\n[[T-0001]]',
+    [other]:'---\nmi_id: "N-0002"\n---\n[[N-0001]]',
+    [issue]:'---\nmi_id: "T-0001"\n---\n[[N-0001]]',
+  }};
+  const files=new Map([[issue,'개인 기록']]), state=new Map<string,unknown>();
+  const data={
+    notes:new Map([['N-0001',{path:'MI/노트/내 글.md'}]]),issues:new Map([['T-0001',{path:issue}]]),
+    state:(key:string,fallback:unknown)=>state.get(key) ?? fallback,
+    remember:async(key:string,value:unknown)=>state.set(key,structuredClone(value)),
+    read:async(p:string)=>files.get(p)??null,resource:()=>'existing',
+    commit:async(_label:string,writes:Write[])=>{
+      for(const w of writes) if('text' in w) files.set(w.path,w.text); else files.delete(w.path);
+    },
+    trashEmptySampleFolder:async()=>false,
+  } as unknown as Data;
+  await insertSample(data,sample);
+  assert.match(files.get(note)!,/mi_id: "N-0003"\nmi_issue: "T-0002"\n---\n\[\[T-0002\]\]/);
+  assert.match(files.get(other)!,/\[\[N-0003\]\]/);
+  assert.match(files.get('MI/이슈/T-0002.md')!,/mi_id: "T-0002"\n---\n\[\[N-0003\]\]/);
+  assert.equal(await insertSample(data,sample),0);
+  files.set(other,'직접 수정');
+  await clearSample(data,sample);
+  assert.deepEqual(files,new Map([[issue,'개인 기록'],[other,'직접 수정']]));
+});
+
 test('sample dates move to the day it is added and still clean up completely', async () => {
   const sample = {image:'', files:{
     'MI/일지/2026/2026-12-15.md':'mi_id: jr/2026-12-15\n12/22 도착',

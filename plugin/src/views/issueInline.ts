@@ -17,6 +17,7 @@ export type InlineField = 'title' | 'status' | 'assignee' | 'planned' | 'due' | 
 export type InlineOptions = {
   draftId?: () => string
   titleFocus?: HTMLElement
+  cancelAdd?: (hasDraft: boolean) => void
   defaults: () => Partial<Issue>
   create: (values: Partial<Issue>) => Promise<Issue>
   saved: (id: string, created: boolean) => void
@@ -134,6 +135,7 @@ function singleLine(value: string, label = labels.title): string {
 
 function message(box: HTMLElement, text: string): void {
   const output = box.querySelector<HTMLElement>('[data-inline-message]')!;
+  delete output.dataset.taskSuggestion;
   output.textContent = text;
   output.hidden = !text;
 }
@@ -281,6 +283,16 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   const composing = new Set<EventTarget>();
   const dirty = new Set<Control>();
   const additions = new Map<Control,ReturnType<typeof fieldDraft>>();
+  let cancelAfterSave: HTMLElement | undefined;
+  function cancelAddition(row: HTMLElement) {
+    if (createRows.has(row)) { cancelAfterSave = row; return; }
+    if (queues.get(row)?.pending()) return; // Keep failed submissions visible for retry.
+    const hasDraft = [...row.querySelectorAll<Control>('[data-inline-input]')].some(input =>
+      input.value !== '' || input.validity.badInput);
+    if (!hasDraft) clear(row);
+    options.cancelAdd!(hasDraft);
+    idle();
+  }
   const queues = new WeakMap<HTMLElement,ReturnType<typeof addQueue>>();
   function resumeAddition(target:Element) {
     const row = target.closest<HTMLElement>('[data-inline-add]');
@@ -312,13 +324,16 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
           else row.removeAttribute('aria-busy');
           if (saving) { createRows.add(row); setHeld(); return; }
           createRows.delete(row);
+          const cancel = cancelAfterSave === row && row.contains(doc.activeElement);
+          cancelAfterSave = undefined;
           if (!createRows.size) for (const done of waiting.splice(0)) done();
           if (!queue.pending()) {
             if (!title.value && !composing.has(title)) dirty.delete(title);
             message(row,title.value ? '저장 안 됨 · Enter 추가 · Esc 취소' : '');
             collapseOnBlur(row);
           }
-          idle();
+          if (cancel && !queue.pending()) cancelAddition(row);
+          else idle();
         });
         queues.set(row,queue);
       } else if (draft.prior) input.value = draft.prior.text;
@@ -658,6 +673,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   root.addEventListener('focusout', event => {
     if (delayedButton === event.target) { clearTimeout(delayed); delayedButton = undefined; }
     const target = event.target as HTMLElement;
+    if (cancelAfterSave?.contains(target)) cancelAfterSave = undefined;
     const row = target.closest<HTMLElement>('.mi-inline-compact');
     if (row && owner(target) && !row.contains(event.relatedTarget as Node | null)) {
       queueMicrotask(() => collapseOnBlur(row));
@@ -682,13 +698,18 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       return;
     }
     if (!owner(input) || !input.matches('[data-inline-add] [data-inline-input]')) return;
+    // Blur repeats the title's input as change and would reopen a dismissed suggestion.
+    if (options.cancelAdd && input.dataset.inlineInput === 'title' && event.type === 'change') return;
     if (!additions.has(input)) resumeAddition(input);
     dirty.add(input);
     const queue = queues.get(input.closest<HTMLElement>('[data-inline-add]')!);
     if (input.dataset.inlineInput === 'title') queue?.checkpoint();
     else additions.get(input)?.update(input.value);
-    message(input.closest('[data-inline-add]')!,'저장 안 됨 · ' +
-      (input.dataset.inlineInput === 'title' && taskPreview(input.value,ctx.today) || 'Enter 추가 · Esc 취소'));
+    cancelAfterSave = undefined;
+    const row = input.closest<HTMLElement>('[data-inline-add]')!;
+    const preview = input.dataset.inlineInput === 'title' && taskPreview(input.value,ctx.today);
+    message(row,'저장 안 됨 · ' + (preview || 'Enter 추가 · Esc 취소'));
+    if (preview && options.cancelAdd) row.querySelector<HTMLElement>('[data-inline-message]')!.dataset.taskSuggestion = '';
     const field = input.dataset.inlineInput as InlineField;
     const chip = input.closest('[data-inline-add]')!.querySelector<HTMLButtonElement>(`[data-inline-option="${field}"]`);
     if (chip) chip.textContent = input.value.trim() ? labelOf(field, input.value.trim()) : labels[field];
@@ -704,6 +725,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   root.addEventListener('compositionstart', event => {
     const target = event.target as HTMLElement;
     if (!owner(target) || !target.hasAttribute('data-inline-input')) return;
+    cancelAfterSave = undefined;
     composing.add(target);
     target.setAttribute('data-inline-composing', '');
     setHeld();
@@ -752,7 +774,9 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     } else if (row && event.key === 'Escape' && !target.matches('[data-inline-open]')) {
       event.preventDefault();
       event.stopPropagation();
-      if (!createRows.has(row)) {
+      if (row.querySelector('[data-task-suggestion]')) message(row,'저장 안 됨 · Enter 추가 · Esc 취소');
+      else if (options.cancelAdd) cancelAddition(row);
+      else if (!createRows.has(row)) {
         if (row.matches('.mi-inline-compact')) collapse(row, true);
         else { clear(row); idle(); }
       }

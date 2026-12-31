@@ -103,7 +103,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
     }
   }
   input.disabled = !quick;
-  if (quick) {
+  if (quick && !titleDraft?.prior) {
     input.placeholder = record.title;
     input.value = '';
     input.focus({preventScroll:true});
@@ -166,7 +166,8 @@ export const renderNote: Render = async (host, ctx, ref) => {
     const bodyRequested = enterBody;
     enterBody = false;
     input.disabled = true;
-    const buffer = bodyRequested ? bufferFirstInput(input,message=>ctx.notify(message)) : undefined;
+    const buffer = bodyRequested ? bufferFirstInput(input,message=>ctx.notify(message),
+      fieldDraft(shell.ownerDocument,ctx,savedPath,ref,'newNoteBody','')) : undefined;
     editor.inert = true;
     try {
       if (note) pageName(value);
@@ -189,7 +190,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
         if (abort.signal.aborted || !shell.isConnected) {
           const next = shell.ownerDocument.querySelector<HTMLElement>('.mi-note[data-note-id="' + CSS.escape(ref) + '"] [data-editor-host]');
           if (buffer && next) readyForFirstInput(next,savedPath);
-          else buffer?.failed();
+          // Otherwise the replacement will signal readiness after it mounts.
           return;
         }
         titleDraft = fieldDraft(shell.ownerDocument,ctx,savedPath,ref,'noteTitle',value);

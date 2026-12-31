@@ -1,3 +1,5 @@
+import { frameResize } from '../util/frameResize';
+import { isMine } from '../core/today';
 import { scaled, storedWidths, tableWidths } from './tableWidths';
 import { replay as replayHistory } from '../ui/undoToast';
 import { fieldDraft } from '../data/plans';
@@ -116,10 +118,13 @@ export const renderPlan: Render = (host, ctx, requested) => {
   let deferredMetadata = false;
   let sidecarPath = '';
   let packDate = '';
-  let size = 0;
+  let size: number | undefined;
   const encoder = new TextEncoder();
   const lineBytes = (cells: string[]) =>
     encoder.encode(cells.map(value => value.replace(/\\|\t|\r\n?|\n/g, '  ')).join('\t')).length + 1;
+  // Reading a Plan never needs its serialized size. Check it before any mutation.
+  const byteSize = () => size ??= lineBytes(Object.keys(rows[0] ?? {})) +
+    rows.reduce((total, row) => total + lineBytes(Object.values(row)), 0);
   const doc = host.ownerDocument;
   const win = doc.defaultView!;
   const controller = new AbortController();
@@ -130,7 +135,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
   const remembered = stateFor(ctx.data, ref, () => ctx.data.state(stateKey, {}));
   const state = { ...remembered, folded: new Set(remembered.folded) };
   const canWrite = () => !!ctx.me.trim() && ctx.data.plans.get(ref)?.owner === ctx.me;
-  const own = (name: string) => !!ctx.me.trim() && name === ctx.me;
+  const own = (name: string) => isMine(name,ctx.me);
   const readOnly = () => ctx.notify('다른 담당자의 팩이에요. 값 변경은 담당자에게 요청하세요.');
 
   host.classList.add('mi-plan');
@@ -633,7 +638,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
 
   function install(next: Step[]): void {
     rows = next;
-    size = lineBytes(Object.keys(next[0] ?? {})) + next.reduce((total, row) => total + lineBytes(Object.values(row)), 0);
+    size = undefined;
     savedRows = next.slice();
     submittedRows = savedRows;
     positions = new Map(rows.map((row, index) => [row.id, index]));
@@ -723,7 +728,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
   }
 
   function submit(): void {
-    if (size > planSizeLimit) {
+    if (byteSize() > planSizeLimit) {
       failed = oversize;
       drawBanner();
       ctx.notify(failed);
@@ -829,7 +834,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const key = Object.keys(patch).find(key => patch[key] !== previous[key]);
     if (!key) return true;
     const next = { ...previous, ...patch } as Step;
-    const nextSize = size + lineBytes(Object.values(next)) - lineBytes(Object.values(previous));
+    const nextSize = byteSize() + lineBytes(Object.values(next)) - lineBytes(Object.values(previous));
     if (nextSize > planSizeLimit) { ctx.notify(oversize); return false; }
     if (save && !signal.aborted) showChange(previous, next, key);
     size = nextSize;
@@ -956,7 +961,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
             if (index === undefined) continue;
             const previous = rows[index];
             rows[index] = { ...previous, [item.key]: item.local };
-            size += lineBytes(Object.values(rows[index])) - lineBytes(Object.values(previous));
+            size = undefined;
             risks.set(item.id, status(rows[index], ctx.today));
           }
           drawBanner();
@@ -1014,7 +1019,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       const after = group ? positions.get(group)! : -1;
       const end = base.findIndex((row,index) => index > after && row.kind === 'proc');
       const row = { ...blankStep(id,code,'mi'), name };
-      if (size + lineBytes(Object.values(row)) > planSizeLimit) { error.textContent = oversize; return; }
+      if (byteSize() + lineBytes(Object.values(row)) > planSizeLimit) { error.textContent = oversize; return; }
       next.splice(end < 0 ? base.length : end, 0, row);
       button.disabled = form.inert = true;
       ui.busy(true);
@@ -1212,9 +1217,11 @@ export const renderPlan: Render = (host, ctx, requested) => {
     if (loaded) { state.scroll = grid.scrollTop; state.left = grid.scrollLeft; }
     if (!frame) frame = win.requestAnimationFrame(() => { frame = 0; drawVisible(); });
   }, { signal, passive: true });
-  const observer = new ResizeObserver(() => {
-    if (!editor && state.cursor?.col === toolColumn && !toolHeader.offsetWidth) state.cursor.col++;
-    lastRange = '';
+  const observer = frameResize(grid, () => {
+    if (!editor && state.cursor?.col === toolColumn && !toolHeader.offsetWidth) {
+      state.cursor.col++;
+      lastRange = '';
+    }
     drawVisible();
   });
   observer.observe(grid);

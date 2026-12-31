@@ -133,18 +133,45 @@ export function bindIssueList(box: HTMLElement, ctx: Context, draw: () => void, 
 
 interface NamedStep { step: Step; plan: Plan }
 
-export async function loadSteps(ctx: Context): Promise<NamedStep[]> {
+// Only display data is shared. Reports and edits still read the current Plan.
+const displaySteps = new WeakMap<Context['data'],Promise<NamedStep[]>>();
+const watching = new WeakSet<Context['data']>();
+export function listSteps(ctx: Context): Promise<NamedStep[]> {
+  const {data} = ctx;
+  if (!watching.has(data)) {
+    watching.add(data);
+    data.subscribe(path=>{
+      if (!path || path.startsWith('MI/제품/') || path.endsWith('.steps.tsv') ||
+          [...data.plans.values()].some(plan=>plan.path===path)) displaySteps.delete(data);
+    });
+  }
+  const previous = displaySteps.get(data);
+  if (previous) return previous;
+  const request = loadSteps(ctx,()=>{
+    if (displaySteps.get(data) === request) displaySteps.delete(data);
+  });
+  displaySteps.set(data,request);
+  return request;
+}
+
+export async function loadSteps(ctx: Context, failed?:()=>void): Promise<NamedStep[]> {
   const result = await Promise.allSettled([...ctx.data.plans.values()].map(async plan => (await ctx.data.steps(plan.id)).map(step => ({ step, plan }))));
   const steps: NamedStep[] = [];
   for (const plan of result) {
     if (plan.status === 'fulfilled') steps.push(...plan.value);
-    else notifyError(ctx, plan.reason);
+    else { failed?.(); notifyError(ctx, plan.reason); }
   }
   return steps;
 }
 
+const stepLabels = new WeakMap<readonly NamedStep[],Map<string,string>>();
 export function stepNames(steps: readonly NamedStep[]): Map<string, string> {
-  return new Map(steps.map(({ step }) => [step.id, `${step.code} ${step.name}`.trim()]));
+  let labels = stepLabels.get(steps);
+  if (!labels) {
+    labels = new Map(steps.map(({ step }) => [step.id, `${step.code} ${step.name}`.trim()]));
+    stepLabels.set(steps,labels);
+  }
+  return labels;
 }
 
 export function dateLabel(date: string, today: string): string {

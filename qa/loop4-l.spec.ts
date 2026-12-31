@@ -74,6 +74,13 @@ test('a reopened line moves with no phantom newline, a task unlinks and reconnec
     await line.click();
     await key('Control+Shift+Enter');
     const chip = row.locator('.tchip');
+    // Undo of the task while its issue is still being written must act on the task.
+    await key('Home');
+    await key('Backspace');
+    await expect(chip).toHaveCount(0);
+    await expect(p.locator('.notice:visible').filter({hasText:'이슈는 할 일 목록에 남아 있어요'})).toBeVisible();
+    await key('Control+Shift+Enter');
+    await expect(chip).toHaveText(/^T-\d+$/);
     const id = await chip.innerText();
     const ids = await files();
     for (const method of ['Backspace','cycle','menu']) {
@@ -145,7 +152,7 @@ test('carry dates and the scope of task totals stay explicit',async({},info)=>{
     expect(await row.getAttribute('aria-label')).toContain('이월 '+date);
     const summary=await list.locator('[data-group=today] .today-section').innerText();
     await nav(p).locator('[data-nav=tasks]').click();
-    await expect(main(p).locator('.vh .sub')).toContainText('내 담당 · '+summary);
+    await expect(main(p).locator('.vh .sub')).toContainText('나와 미지정 · '+summary);
     for (const [key,label] of [['today','오늘'],['over','지남']]) {
       const filter=main(p).locator('[data-f='+key+']');
       await expect(filter).toContainText(label);

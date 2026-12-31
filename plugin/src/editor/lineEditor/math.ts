@@ -17,7 +17,7 @@ interface Preview {
 // The editable source stays in the DOM. Only the temporary sibling button
 // contains MathJax nodes, which never enter the selection or save model.
 export function editorMath(root: HTMLElement, model: () => DocumentModel, signal: AbortSignal,
-  enabled: () => boolean, ctx: Context) {
+  enabled: () => boolean, ctx: Context, path:()=>string) {
   let previews: Preview[] = [];
   let blocks: MathRange[] = [];
   let literal = new Set<number>();
@@ -115,7 +115,7 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
       if (covered.has(i)) continue;
       const text = rowText(root, rows, i);
       const row = rows[i];
-      if (text && editable(row)) text.innerHTML = richText(row,ctx) || '<br>';
+      if (text && editable(row)) text.innerHTML = richText(row,ctx,path()) || '<br>';
     }
     literal = covered;
     for (const source of root.querySelectorAll<HTMLElement>('.le-t .mi-math-source')) {
@@ -164,6 +164,20 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
     sync,
     changed(index: number, text: string) {
       if (/[$\x60~]/.test(text) || previews.some(item => index >= item.range.start && index <= item.range.end)) dirty = true;
+    },
+    contains(selection:EditorSelection) {
+      if (dirty) scan();
+      const {start,end} = selection;
+      if (literal.has(start.index) || draftRow === model().rows[start.index]?.id) return true;
+      return previews.some(item => {
+        if (!intersects(item.range,selection)) return false;
+        if (item.display) return true;
+        const text = item.source.closest('.le-t');
+        if (!text) return false;
+        const offset = contentRange(text,item.source).toString().length;
+        return (start.index < item.range.start || start.offset < offset + item.source.textContent!.length) &&
+          (end.index > item.range.end || end.offset > offset);
+      });
     },
     inBlock(index: number) { return literal.has(index); },
     replace(selection: EditorSelection, value: string): EditorSelection | null {

@@ -8,11 +8,21 @@
 .mi-root .mi-jr :is(.jr-day.selected,.mi-month-edit) .jr-editor .mi-editor .le {
   padding-block-end: calc(2 * var(--jr-text-line, 1lh));
 }
-textarea.mi-first-input {
+textarea.mi-first-input:not(.mi-note-start) {
   position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
   width: var(--mi-px-1); height: var(--mi-px-1);
 }
-textarea.mi-first-recovery { position: fixed; inset: 18px; z-index: var(--layer-modal); }
+textarea.mi-note-start, textarea.mi-first-recovery {
+  display: block; box-sizing: border-box; width: 100%; height: calc(6 * var(--mi-row));
+  color: var(--mi-text); background: var(--mi-bg); padding: var(--mi-pad);
+  border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-ctl);
+  font: var(--mi-fs)/1.6 var(--mi-font);
+}
+textarea.mi-note-opening, textarea.mi-first-recovery {
+  position: fixed; inset: var(--mi-pad); z-index: var(--layer-modal);
+  width: calc(100% - 2 * var(--mi-pad)); max-height: calc(100% - 2 * var(--mi-pad));
+  box-shadow: var(--mi-shadow);
+}
 .mi-root .mi-editor .le button.mbox::before { border-radius: var(--mi-px-3); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);
@@ -82,6 +92,18 @@ textarea.mi-first-recovery { position: fixed; inset: 18px; z-index: var(--layer-
 .mi-root .mi-editor .le-columns > div { flex: 1 1 var(--mi-px-140); min-width: 0; padding: var(--mi-px-4); }
 .mi-root .mi-editor .le-column-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mi-root .mi-editor .le-image { max-width: var(--mi-pct-100); }
+.mi-root .mi-editor .le-inline-image { display: inline-block; vertical-align: middle; position: relative; }
+.mi-root .mi-editor .le-inline-image [data-label]::before { content: attr(data-label); }
+.mi-root .mi-editor .le-inline-image .blkcap {
+  position: absolute; top: var(--mi-pct-100); left: 0; width: max-content;
+  z-index: var(--layer-popover); background: var(--mi-bg-elev); border: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-root .mi-editor .le-inline-image > [data-editor]:not([aria-pressed="true"]) ~ :is(.blkcap,.le-image-handle) { display: none; }
+.mi-root .mi-editor .note-table-cellbox[data-rich]:not([data-editing]):has(.note-table-view img) {
+  display: grid;
+  & :is(.note-table-cell,.note-table-view) { grid-area: 1 / 1; position: relative; min-width: 0; }
+}
+.mi-root .note-table-view img { max-width: var(--mi-pct-100); height: auto; }
 .mi-root .mi-editor .le-image-frame { position: relative; width: fit-content; max-width: var(--mi-pct-100); }
 .mi-root .mi-editor .le-image :is(img,.le-image-frame) { display: block; max-width: var(--mi-pct-100); }
 .mi-root .mi-editor .le-image [data-editor="select-image"] {

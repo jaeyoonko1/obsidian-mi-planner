@@ -2,6 +2,7 @@ import { COLORS, HIGHLIGHTS, SIZES, escapeHtml, palette, safeHref } from './sani
 import { inlineMath, mathBlocks } from './math';
 import { segment } from './blocks';
 import { numberedDate, standalonePresentation } from './lines';
+import { imageToken } from './image';
 import { localPath } from './fileLink';
 
 export interface Style {
@@ -11,7 +12,7 @@ export interface Style {
 export const emptyStyle: Readonly<Style> = {
   bold: false, italic: false, strike: false, underline: false, highlight: '', color: '', size: 0,
 };
-interface Atom { kind: 'wiki' | 'link' | 'code' | 'math'; target: string; raw: string; label: string }
+interface Atom { kind: 'wiki' | 'link' | 'code' | 'math' | 'image'; target: string; raw: string; label: string }
 export interface StyledChar { ch: string; style: Style; atom?: Atom }
 type BooleanStyle = 'bold' | 'italic' | 'strike' | 'underline';
 type Delimiter = BooleanStyle | 'highlight' | 'span';
@@ -63,6 +64,16 @@ export function styledChars(text: string, spans?: SourceSpan[], syntax?: number[
       tokens.push({ raw: text.slice(i, i + 2), text: text[i + 1] });
       i += 2;
       continue;
+    }
+    if (ch === '!' && text[i+1] === '[') {
+      const token = imageToken(text.slice(i));
+      if (token) {
+        const {raw,href,image} = token;
+        push(raw, href ? {kind:'link',raw,target:href,label:href} :
+          {kind:'image',raw,target:image!.path,label:'\ufffc'});
+        i += raw.length;
+        continue;
+      }
     }
     if (ch === '!' && text.startsWith('![[', i)) {
       const embed = wikiToken.exec(text.slice(i + 1));
@@ -216,13 +227,18 @@ export function serializeInline(source: readonly StyledChar[]): string {
   if (!/==|\*|~~|\\/.test(text)) return text;
   // Markers cannot touch a space, so overlapping styles next to one can break. The words must survive that.
   const words = source.map(char => char.ch).join('');
-  if (plainText(text) === words) return text;
+  const parsed = styledChars(text);
+  const intact = parsed.map(char => char.ch).join('') === words;
+  // A literal marker can join a wrapper and move emphasis without changing a single letter.
+  if (intact && (!/[=~*]/.test(words) || parsed.every((char, i) =>
+    /\s/.test(char.ch) || same(char.style, source[i].style)))) return text;
   if (/[\\=~*]/.test(words)) {
     for (const bare of [false, true]) {
       const escaped = serialize(source, true, bare, true);
       if (plainText(escaped) === words) return escaped;
     }
   }
+  if (intact) return text;
   const upright = () => source.map(char => ({ ...char, style: { ...char.style, italic: false } }));
   // Italic that ends exactly where bold starts under a third style leaves '*****', which nothing can read.
   for (const next of [() => serialize(source, true), () => serialize(source, true, true), () => serialize(upright(), true, true, true)]) {
@@ -297,7 +313,10 @@ function serialize(source: readonly StyledChar[], tags: boolean, bare = false, p
       // Literal delimiters can combine with the wrappers of either neighbouring run.
       text += run.text.replace(/[\\=~*<\x60\[]/g, ch => '\\' + ch);
     } else {
-      const literal = escapePlain(run.text);
+      // Protect a literal opener before testing whether the surrounding styles round-trip.
+      let literal = escapePlain(run.text);
+      if (parts[index+1]?.atom?.kind === 'code' && literal.endsWith('`') && !literal.endsWith('\\`'))
+        literal = literal.slice(0,-1) + '\\`';
       text += /^\\[ \t|]/.test(literal) ? literal.slice(1) : literal;
     }
   }
@@ -312,15 +331,16 @@ function idHtml(text: string): string {
     '<button type="button" class="idl" data-link="' + id + '" title="Ctrl+클릭으로 열기">' + id + '</button>');
 }
 
-export function inlineToHtml(text: string, interactive = true, autoSlides = true): string {
+export function inlineToHtml(text: string, interactive = true, autoSlides = true, picture?: (raw:string)=>string): string {
   const slide = interactive && autoSlides && standalonePresentation(text);
   return runs(styledChars(text)).map(({ text: value, style, atom }) => {
     let html = interactive && !atom ? idHtml(value) : escapeHtml(value);
     if (atom?.kind === 'code') html = '<code>' + html + '</code>';
     if (atom?.kind === 'math') html = '<span class="mi-math-source">' + html + '</span>';
-    if (interactive && atom && atom.kind !== 'code' && atom.kind !== 'math') html = '<button type="button" class="' +
+    if (atom?.kind === 'image') html = picture?.(atom.raw) ?? escapeHtml(atom.raw);
+    else if (interactive && atom && atom.kind !== 'code' && atom.kind !== 'math') html = '<button type="button" class="' +
       (atom.kind === 'wiki' ? 'wl' : atom.label === linkIcon ? 'wl md-link mi-link-icon' : 'wl md-link') + '" data-link="' + escapeHtml(atom.target) +
-      (atom.raw.startsWith('![[') || atom.target === slide ? '" data-office-embed title="프레젠테이션 열기">' :
+      (atom.kind === 'wiki' && atom.raw.startsWith('![[') || atom.target === slide ? '" data-office-embed title="프레젠테이션 열기">' :
         (atom.kind === 'link' && atom.label === linkIcon ? '" aria-label="' + escapeHtml(linkTitle(atom.raw) || atom.target) : '') +
         '" title="Ctrl+클릭으로 열기">') + html + '</button>';
     if (!interactive && atom?.kind === 'link' && safeHref(atom.target))

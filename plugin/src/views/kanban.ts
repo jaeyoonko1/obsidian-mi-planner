@@ -1,3 +1,4 @@
+import { frameResize } from '../util/frameResize';
 import { issueTone, loadTones } from '../ui/tones';
 import { ring } from '../ui/ring';
 import { emptyAction } from '../ui/empty';
@@ -9,7 +10,7 @@ import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { parseQuery, runQuery, type Expr, type Query, type Row, type Snapshot, type Status } from '../core/query';
 import { loadRows } from '../data/index';
 import { splitDocument } from '../data/markdown';
-import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
+import { missingUser, mountFilters, queryRef, filterState } from './issueFilters';
 import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { showDialog } from './structure/dialogs';
 import { bindIssueMenu, tomorrowKey } from './issueMenu';
@@ -23,7 +24,7 @@ const lastCard = new WeakMap<Context['data'], string>();
 const path = 'MI/.mi/kanban.json';
 const modes = { none: '없음', assignee: '담당자', product: '제품', priority: '우선순위' };
 const quick = [
-  ['내 담당', 'assignee IN (currentUser(), "")'],
+  ['내 담당', 'assignee = currentUser()'],
   ['미완료', 'status != done'],
   ['납기 지남', 'status != done AND due < now()'],
   ['중요·긴급', 'mark IN (star, urgent)'],
@@ -185,7 +186,9 @@ export const renderKanban: Render = (host, owner, ref) => {
   const controller = new AbortController();
   const { signal } = controller;
   const history = listHistory(root.closest<HTMLElement>('.mi-root') ?? root,ctx,signal);
-  const parsed = readQueryRef(ref);
+  const memory = filterState(ctx,'kanban',ref,signal);
+  const parsed = memory.parsed;
+  let restoreScroll = memory.initial;
   let query: Query = parsed.ok ? parsed.value : { where: null, order: [] };
   let invalidRef = !parsed.ok;
   let rows: Row[] = [];
@@ -216,7 +219,8 @@ export const renderKanban: Render = (host, owner, ref) => {
   let savedId = '';
   let focusId = '';
   let announcement = '';
-  const active = new Set<number>();
+  const active = new Set<number>(Array.isArray(memory.initial?.quick) ?
+    memory.initial.quick.filter(i=>Number.isInteger(i) && i>=0 && i<quick.length) : []);
 
   root.innerHTML = `<div class="mi-kanban">
     <div class="vh"><h1>칸반</h1><span class="sub"></span><span class="sp"></span>
@@ -253,12 +257,24 @@ export const renderKanban: Render = (host, owner, ref) => {
     search.disabled = !valid || invalidRef || !!missingUser(withQuick(query, active), ctx.me);
   }
   bar.addEventListener('mi-query-validity', event => syncSearch((event as CustomEvent).detail.valid), { signal });
+  function savePosition() {
+    if (invalidRef || restoreScroll || !grid.clientHeight) return;
+    const columns:Record<string,number> = {};
+    for (const [key,cell] of cells) if (cell.list.scrollTop) columns[key] = cell.list.scrollTop;
+    memory.save(query,grid,active,columns);
+  }
+  grid.addEventListener('scroll',savePosition,{capture:true,passive:true,signal});
+  function changedFilters() {
+    restoreScroll = null;
+    draw();
+    savePosition();
+  }
   const filters = mountFilters(bar, ctx, { results: grid, initial: query, invalidRef, rows: () => rows, apply: (q, reset) => {
     if (reset) active.clear();
     invalidRef = false;
     savedId = announcement = '';
     query = q;
-    draw();
+    changedFilters();
   } }, signal);
   function say(text: string) { live.textContent = text; }
   function problem(message: string) {
@@ -365,7 +381,7 @@ export const renderKanban: Render = (host, owner, ref) => {
     }
   }
   let shown = false, stale = false;
-  const resize = new ResizeObserver(entries => {
+  const resize = frameResize(root, entries => {
     const pane = entries.find(entry => entry.target === root);
     if (pane) shown = pane.contentRect.width > 0;
     if (!shown) return;
@@ -403,6 +419,22 @@ export const renderKanban: Render = (host, owner, ref) => {
   const enterBoard = gridEntry(root, signal, () => {
     const id = lastCard.get(ctx.data);
     const lists = [...cells.values()];
+    // Enter the restored viewport without revealing a previously focused, now offscreen card.
+    if (grid.scrollTop || grid.scrollLeft || lists.some(cell=>cell.list.scrollTop)) {
+      const viewport = grid.getBoundingClientRect();
+      let first: HTMLElement | undefined;
+      for (const {list} of lists) {
+        const bounds = list.getBoundingClientRect();
+        for (const grip of list.querySelectorAll<HTMLElement>('[data-kb-grip]')) {
+          const rect = grip.getBoundingClientRect();
+          if (rect.top < Math.max(viewport.top,bounds.top) || rect.bottom > Math.min(viewport.bottom,bounds.bottom) ||
+              rect.left < viewport.left || rect.right > viewport.right) continue;
+          if (grip.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard === id) return restoreFocus(grip);
+          first ??= grip;
+        }
+      }
+      if (first) return restoreFocus(first);
+    }
     const cell = (id && lists.find(c => c.rows.some(row => row.issue.id === id))) || lists.find(c => c.rows.length);
     if (cell) focus(cell, Math.max(0, cell.rows.findIndex(row => row.issue.id === id)));
   });
@@ -483,10 +515,6 @@ export const renderKanban: Render = (host, owner, ref) => {
     const index = new Map<Status, number>();
     board.columns.forEach((column, i) => column.statuses.forEach(status => index.set(status, i)));
     const groups = groupsFor(board, ordered, index);
-    if (selected.size) {
-      selected.clear();
-      paintSelection(grid);
-    }
     // A filter or external edit can remove the last issue in a lane with an unsaved add row.
     for (const [key, cell] of cells) {
       if (!cell.root.hasAttribute('data-inline-held')) continue;
@@ -514,6 +542,20 @@ export const renderKanban: Render = (host, owner, ref) => {
     }).join('');
     const focused = grid.contains(doc.activeElement) ? doc.activeElement?.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard : '';
     renderGroups(groups, board);
+    if (restoreScroll && grid.clientHeight) {
+      const saved = restoreScroll;
+      restoreScroll = null;
+      grid.scrollTo(Number(saved.left) || 0,Number(saved.top) || 0);
+      for (const [key,cell] of cells) {
+        const top = saved.columns?.[key];
+        if (top > 0) { cell.list.scrollTop = top; paint(cell); }
+      }
+    }
+    if (selected.size) {
+      const available = new Set(sourceCell?.root.isConnected ? sourceCell.rows.map(row=>row.issue.id) : []);
+      for (const id of selected) if (!available.has(id)) selected.delete(id);
+      paintSelection(grid);
+    }
     const empty = root.querySelector<HTMLElement>('[data-kb-empty]')!;
     empty.hidden = !!ordered.length || !!invalidRef || !!userError;
     if (!empty.hidden) empty.innerHTML = rows.length
@@ -987,7 +1029,7 @@ export const renderKanban: Render = (host, owner, ref) => {
       filters.set(query);
     } else return;
     savedId = announcement = '';
-    draw();
+    changedFilters();
   }, { signal });
   root.querySelector('.mi-kanban')!.addEventListener('mi-undo', () => {
     announcement = '되돌렸어요.';
@@ -1001,8 +1043,10 @@ export const renderKanban: Render = (host, owner, ref) => {
   win.addEventListener('focus', schedule, { signal });
   doc.addEventListener('visibilitychange', () => { if (!doc.hidden) schedule(); }, { signal });
   problem('');
+  if (ref && parsed.ok) memory.save(query,grid,active);
   void reload();
   return () => {
+    if (base) savePosition();
     controller.abort();
     unsubscribe();
     resize.disconnect();

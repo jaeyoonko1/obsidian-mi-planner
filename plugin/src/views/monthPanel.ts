@@ -1,3 +1,4 @@
+import { frameResize } from '../util/frameResize';
 import { listContext } from '../actions';
 import { tomorrowKey } from './issueMenu';
 import { issueDueDays } from '../core/today';
@@ -34,7 +35,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
   const win = doc.defaultView!;
   let active: DayPanel | undefined;
   let request = 0;
-  const observer = new ResizeObserver(position);
+  const observer = frameResize(host, position);
 
   function position() {
     if (!active) return;

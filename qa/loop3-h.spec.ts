@@ -90,7 +90,8 @@ test('H7 H8 · date strip reschedule and undo, readable week', async ({}, info) 
     await p.setViewportSize({width:911,height:680});
     await openJournal(p,'week');
     const day = journal(p).locator('.jr-days:not(.mi-ghost) .jr-day.selected');
-    await expect.poll(()=>day.evaluate(e=>e.clientWidth)).toBeGreaterThanOrEqual(170);
+    // All seven days share 867 px here. Before, two days were off screen.
+    await expect.poll(()=>day.evaluate(e=>e.clientWidth)).toBeGreaterThanOrEqual(125);
   });
 });
 

@@ -624,6 +624,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('delete', file => {
+    // A redo may already have recreated this path with a different TFile.
+    const current = !('children' in file) && app.vault.getFileByPath(file.path);
+    if (current && current !== file) return;
     forgetTitle(file.path,'children' in file);
     moveArchives(file.path,'');
     if ('children' in file) {
@@ -800,79 +803,108 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   await store.recoverInterrupted(showMissing).catch(error => console.error('MI Planner could not check the last save.', error));
   await Promise.all(drafts.paths.map(settleDraft));
   await drafts.flush();
+  const folder = 'MI/.mi/boards';
+  const unavailable = new Set<string>();
+  async function boardFiles() {
+    const { adapter } = app.vault;
+    if (!await adapter.exists(folder)) return [];
+    return (await adapter.list(folder)).files.filter(path =>
+      path.startsWith(folder + '/') && /^[^/\\:]+\.json$/i.test(path.slice(folder.length + 1))).sort();
+  }
+  function boardId(path: string) {
+    const id = path.slice(folder.length + 1, -5);
+    try { return boardPath(id) === path ? id : undefined; }
+    catch { return undefined; } // Sync copies need a new, safe ID.
+  }
   async function listBoardIds() {
-    const folder = 'MI/.mi/boards';
-    const adapter = app.vault.adapter;
-    const names = new Set<string>();
-    if (await adapter.exists(folder)) {
-      for (const path of (await adapter.list(folder)).files) {
-        if (!path.startsWith(folder + '/') || !/\.json$/i.test(path)) continue;
-        const id = path.slice(folder.length + 1, -5);
-        const key = id.toLowerCase();
-        if (!/^[a-z0-9_-]+$/i.test(id) || names.has(key) || id !== key || !path.endsWith('.json')) {
-          throw new Error('보드 파일 이름이 잘못됐거나 중복돼요. 소문자 ID와 확장자를 확인하세요.');
-        }
-        names.add(key);
-      }
-    }
-    names.delete('default');
-    return ['default', ...[...names].sort()];
+    const ids = (await boardFiles()).filter(path => !unavailable.has(path)).map(boardId);
+    return ['default', ...ids.filter((id): id is string => !!id && id !== 'default')];
   }
   // Views can normalize their saved mode on first paint. Snapshot old arrangements first.
   async function migrateLayouts() {
     const { adapter } = app.vault;
-    if (!await adapter.exists('MI/.mi/boards')) return;
     const saved = object(state.structureBoards) && state.structureBoards.byBoard;
     const names = new Set<string>();
-    const sources = new Map<string, ReturnType<typeof parseBoard>>();
-    let failed = false;
-    const ids = await listBoardIds();
-    await readPool(ids, 8, async id => {
+    type Layout = ReturnType<typeof parseBoard>;
+    const sources = new Map<string, Layout>();
+    const existing = new Map<string, Layout>();
+    const failed = new Set<string>();
+    const paths = await boardFiles();
+    await readPool(paths, 8, async path => {
+      const id = boardId(path);
       try {
-        const path = boardPath(id);
-        if (id === 'default' && !await adapter.exists(path)) return;
-        const raw = await adapter.read(path);
-        if (raw.includes('\uFFFD')) throw Error('보드 파일 인코딩을 확인하세요.');
-        const board = parseBoard(raw, id);
-        const scope = board.scope ?? 'personal';
-        if (board.scope) names.add(scope + ':' + board.name.trim().normalize('NFC'));
-        const view = object(saved) && saved[id];
-        if ((id === 'default' || object(view) && view.mode === 'free' || 'mode' in board && board.mode === 'free')
-            && Object.keys(board.placements).length) sources.set(id, board);
+        assertVaultPath(path);
+        let raw = await adapter.read(path);
+        const encoded = raw.includes('\uFFFD');
+        if (encoded) {
+          const bytes = await adapter.readBinary(path);
+          try { raw = new TextDecoder('utf-8', { fatal:true }).decode(bytes); }
+          catch (error) {
+            if (!(error instanceof TypeError)) throw error;
+            raw = new TextDecoder('euc-kr', { fatal:true }).decode(bytes);
+          }
+          if (raw.includes('\uFFFD')) throw Error('보드 파일 인코딩을 확인하세요.');
+        }
+        raw = raw.replace(/^\uFEFF/, '');
+        const value = JSON.parse(raw);
+        const original = object(value) && !('scope' in value || 'issueIds' in value);
+        const board = parseBoard(raw, original ? 'default' : 'copy', 'display');
+        const conflict = !id || original !== (id === 'default') || encoded;
+        if (conflict) unavailable.add(path);
+        else {
+          existing.set(id, board);
+          if (board.scope) names.add(board.scope + ':' + board.name.trim().normalize('NFC'));
+        }
+        const view = id && object(saved) && saved[id];
+        if (conflict || (original || object(view) && view.mode === 'free' || 'mode' in board && board.mode === 'free')
+            && Object.keys(board.placements).length) sources.set(path, board);
       } catch (error) {
-        failed = true;
-        console.warn('MI Planner could not read a previous Structure layout.', id, error);
+        unavailable.add(path);
+        failed.add(path);
+        console.warn('MI Planner could not read a previous Structure layout.', path, error);
       }
     }, () => disposed);
-    for (const id of ids) {
+    for (const source of paths) {
       if (disposed) return;
-      const board = sources.get(id);
+      const board = sources.get(source);
       if (!board) continue;
       try {
-        const destination = 'legacy-' + sha256(id).slice(0, 32);
-        const path = boardPath(destination);
-        if (ids.includes(destination)) continue;
+        const file = source.slice(folder.length + 1);
+        const id = boardId(source) ?? file;
         const scope = board.scope ?? 'personal';
-        const base = '이전 자유 배치';
-        let name = base;
-        for (let n = 2; names.has(scope + ':' + name); n++) name = base + ' (' + n + ')';
         const placements = { ...board.placements };
-        // Default falls back to the original hierarchy. Named boards put missing positions at root.
-        if (id === 'default') for (const { id, parent, order } of issues.values()) {
-          placements[id] ??= { parent, order };
+        if (!board.scope) for (const { id, parent, order } of issues.values()) {
+          if (!Object.prototype.hasOwnProperty.call(placements,id)) placements[id] = { parent, order };
         }
         const issueIds = board.issueIds ?? [...new Set([...Object.keys(placements),
           ...Object.values(placements).map(p => p.parent).filter(Boolean)])];
+        // Older snapshots have only the source ID. New IDs track explicit positions,
+        // so unrelated edits to inherited issue parents never create another copy.
+        const prefix = 'legacy-' + sha256(id).slice(0, 32);
+        const previous = existing.get(prefix);
+        if (previous && previous.scope === scope && isDeepStrictEqual(previous.placements, placements)
+            && (!board.issueIds || isDeepStrictEqual(previous.issueIds, issueIds))) continue;
+        const positions = Object.entries(board.placements).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
+        const destination = prefix + '-' + sha256(JSON.stringify([scope,board.issueIds,positions])).slice(0, 32);
+        if (existing.has(destination)) continue;
+        const changed = previous || paths.some(path => path.startsWith(folder + '/' + prefix + '-'));
+        const base = unavailable.has(source) ? '복구한 구조 · ' + file :
+          changed ? '이전 자유 배치 · 변경본 · ' + board.name : '이전 자유 배치';
+        let name = base;
+        for (let n = 2; names.has(scope + ':' + name); n++) name = base + ' (' + n + ')';
         const text = JSON.stringify({ name, scope, issueIds, placements });
-        parseBoard(text, destination);
+        parseBoard(text, destination, 'display');
+        const path = boardPath(destination);
+        if (unavailable.has(path)) throw Error('복사할 보드 파일을 확인하세요.');
         await store.createBoardCopy(path, text);
         names.add(scope + ':' + name);
       } catch (error) {
-        failed = true;
-        console.warn('MI Planner could not copy a previous Structure layout.', id, error);
+        failed.add(source);
+        console.warn('MI Planner could not copy a previous Structure layout.', source, error);
       }
     }
-    if (failed) historyNotice?.('일부 구조를 옮기지 못했어요. 원본 보드 파일을 확인하세요.');
+    if (failed.size) historyNotice?.('구조를 옮기지 못했어요. ' +
+      [...failed].map(path => path.slice(folder.length + 1)).join(', ') + ' 파일을 확인하고 UTF-8 JSON으로 저장한 뒤 다시 여세요.');
   }
   await store.enqueueState(migrateLayouts).catch(error => {
     console.warn('MI Planner could not list previous Structure layouts.', error);
@@ -882,6 +914,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   return {
     issues, notes, plans, journals, html, problems, drafts,
     flushBackup: async () => { planStore.flushAll(); await store.enqueue(async()=>{}); },
+    keepVersion: (path,text) => store.keepVersion(path,text),
     restoreBackup: (request,guard) => store.restoreBackup(request,guard),
     agents: new AgentFiles(app,store),
     canConvert: path => inNoteTree(path) && indexable(path) && files.has(path) && !indexed.has(path),

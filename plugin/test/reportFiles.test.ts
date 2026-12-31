@@ -31,7 +31,7 @@ function fixture() {
 
 for (const legacy of [true,false]) test('collect again keeps hand edits, finds '+(legacy?'legacy':'current')+' scope and rejects collisions',async ()=>{
   const {ctx,data,files} = fixture();
-  const {id} = await createReport(ctx,date,'나',1,at);
+  const {id} = await createReport(ctx,date,'나',1,false,at);
   data.notes.set(id,{id,path:file,title:reportTitle(date),order:0,step:'',issue:''});
   const original = (legacy ? '---\nmi_id: "'+id+'"\n---\n보고 범위 · 내 일 · 작성 '+at+'\n\n## 진행 중\n' :
     files.get(file)!.replace('mi_type:', 'custom: [1, 2] # 메모\nmi_type:')+'## 묶음\n### 진행 중\n')+'- 손으로 고친 값 03.00  \r\n';
@@ -40,8 +40,8 @@ for (const legacy of [true,false]) test('collect again keeps hand edits, finds '
   assert.equal(reports.length,1);
   assert.equal(reports[0].scope,'내 일');
   assert.equal(reports[0].time,at);
-  await assert.rejects(createReport(ctx,date,'나',1,at),/같은 이름/);
-  await createReport(ctx,date,'',2,at);
+  await assert.rejects(createReport(ctx,date,'나',1,false,at),/같은 이름/);
+  await createReport(ctx,date,'',2,false,at);
   assert.equal(files.get(file),original);
   assert.equal(reportInfo(files.get(file.replace('.md',' (2).md'))!)?.scope,'모두');
 });
@@ -67,9 +67,14 @@ test('bounded reads leave failed memo out, keep filtered counts, and never flush
     if(path==='T-2001') throw Error('읽기 실패');
     return '---\nmi_type: issue\n---\n메모 '+path.slice(2)+'\n둘째 줄';
   };
-  await createReport(ctx,date,'나',1,at);
-  const result = files.get(file)!;
-  assert.deepEqual(reportInfo(result),{scope:'내 일',time:at,excluded:1});
+  await createReport(ctx,date,'나',1,false,at);
+  const mine = files.get(file)!;
+  assert.deepEqual(reportInfo(mine),{scope:'내 일',time:at,excluded:40});
+  assert.doesNotMatch(mine,/T-20\d\d/);
+  assert.equal(max,0);
+  await createReport(ctx,date,'나',2,true,at);
+  const result = files.get(reportFolder+'/'+reportTitle(date,2)+'.md')!;
+  assert.deepEqual(reportInfo(result),{scope:'나와 미지정',time:at,excluded:1});
   assert.match(result,/항목1 \[\[T-2001\]\]/);
   assert.match(result,/메모 2003/);
   assert.match(result,/T-2000/);

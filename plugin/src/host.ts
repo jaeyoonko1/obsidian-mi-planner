@@ -1,8 +1,11 @@
+import { flushColumnEditor } from './editor/columnEditor';
+import { guardButtonInput } from './contract';
 import { isElement, isTag } from './util/node';
 import { showHistory } from './views/history';
 import { collectWeek } from './views/week';
 import { pageHost } from './views/pageDialog';
 import { filterEscape } from './views/filterEscape';
+import { fieldDraft } from './data/plans';
 import { bufferFirstInput, collectEarlyKeys, readyForFirstInput } from './editor/newNoteFocus';
 import { navigateHistory, renderHelp } from './ui/shortcutHelp';
 import { inOwnerWindow, pushScope } from './util/keyScope';
@@ -55,7 +58,7 @@ import { resetKey, wheelZoom, zoomScreen } from './util/wheelZoom';
 import { renderPlan } from './views/plan';
 import { saveLabel, type SaveStatus } from './editor/save';
 import { draftNotice, renderStatusbar, watchWordCount } from './views/statusbar';
-import { renderStructure, structureJumps } from './views/structure';
+import { notifyError, renderStructure, replayStructure, structureJumps } from './views/structure';
 import { renderTasks } from './views/tasks';
 
 const journal = { label: '일지', icon: 'calendar', draw: renderJournal };
@@ -618,6 +621,8 @@ export class NativeHost {
   private readonly words: ReturnType<typeof watchWordCount>;
   private disposed = false;
   private pendingPalette = false;
+  private autoFoldedLeft = false;
+  private narrow = false;
   private pendingNote?: string;
   private lastMain?: WorkspaceLeaf;
   private readonly switching = new WeakMap<WorkspaceLeaf, { ready: Promise<void>; queued: number }>();
@@ -666,6 +671,19 @@ export class NativeHost {
     plugin.register(()=>this.status.ownerDocument.removeEventListener('mi-deck-status',deckStatus));
   }
 
+  private resizeTree(width:number) {
+    const tree = this.app.workspace.leftSplit;
+    const narrow = width < 980;
+    if (narrow && !this.narrow && !tree.collapsed) {
+      this.autoFoldedLeft = true;
+      tree.collapse();
+    } else if (this.autoFoldedLeft && (!narrow || !tree.collapsed)) {
+      if (!narrow && tree.collapsed) tree.expand();
+      this.autoFoldedLeft = false;
+    }
+    this.narrow = narrow;
+  }
+
   private get app(): NativeApp { return this.plugin.app; }
   get ready(): boolean { return !!this.data && !this.disposed; }
   get density(): Density { return this.options.settings().density; }
@@ -703,6 +721,19 @@ export class NativeHost {
         event.stopImmediatePropagation();
         if (!event.repeat) this.action(event.code === 'KeyI' ? 'note-issue' : 'issue-page');
         return false;
+      }
+      if (this.ready && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+          !event.isComposing && event.keyCode !== 229 && (event.code === 'Digit1' || event.key === '1') &&
+          !workspaceBlocked(doc)) {
+        const tab = activeMiTab();
+        if (tab && !isJournal(tab.kind) && isElement(event.target) &&
+            (event.target === doc.body || tab.containerEl.contains(event.target)) &&
+            !event.target.closest('.le, .mi-office, .mi-html, [contenteditable=true], textarea, .mi-find, .mi-palette')) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (!event.repeat) this.context.open('day',this.context.today);
+          return false;
+        }
       }
       // Native history restores a leaf with BODY focused after replacing its view.
       if (event.altKey && activeMiTab() && canRouteBodyKey(doc,event) && navigateHistory(this.app,event)) return false;
@@ -888,12 +919,13 @@ export class NativeHost {
     const activeWindow = app.workspace.containerEl.ownerDocument.defaultView;
     if (activeWindow) {
       let compact = false;
-      let narrow = false;
+      plugin.registerEvent(app.workspace.on('layout-change',()=>{
+        if (this.narrow && !app.workspace.leftSplit.collapsed) this.autoFoldedLeft = false;
+      }));
       const resize = () => {
         if (activeWindow.innerWidth < 1180 && !compact) app.workspace.rightSplit.collapse();
-        if (activeWindow.innerWidth < 980 && !narrow) app.workspace.leftSplit.collapse();
+        this.resizeTree(activeWindow.innerWidth);
         compact = activeWindow.innerWidth < 1180;
-        narrow = activeWindow.innerWidth < 980;
       };
       let shownDate = this.context.today;
       let checkingDate = false;
@@ -936,11 +968,15 @@ export class NativeHost {
       tree: data.tree && { ...data.tree,
         trashBranch: (...args) => {
           dismissUndo(this.context);
-          return this.track(data.tree!.trashBranch(...args));
+          const release = this.keepFocus();
+          return this.track(data.tree!.trashBranch(...args)).finally(release);
         },
         apply: (moves, writes, notice) => record(data.tree!.apply(moves,writes), '노트 트리 편집',
           notice ?? '하위 페이지를 만들었어요.') },
-      commit: (label,writes,detail) => record(data.commit(label,writes,detail),label,detail?.notice), writeSteps: (...args) => this.track(data.writeSteps(...args)),
+      commit: (label,writes,detail) => {
+        const release = writes.some(write => 'trash' in write) ? this.keepFocus() : undefined;
+        return record(data.commit(label,writes,detail),label,detail?.notice).finally(release);
+      }, writeSteps: (...args) => this.track(data.writeSteps(...args)),
       undo: path => { dismissUndo(this.context); return this.track(data.undo(path)); },
       redo: path => { dismissUndo(this.context); return this.track(data.redo(path)); },
     };
@@ -1006,26 +1042,43 @@ export class NativeHost {
     return root?.contains(root.ownerDocument.activeElement) ? recent : null;
   }
 
-  /** Files on screen. Undo never reaches text in a file that is not visible. */
-  /** A closing pane hands focus to the note beside it, where the next key would edit that note. */
-  private keepDockFocus(): ()=>void {
+  /** A closed page hands focus to another note, in the next pane or its own, where the next key would edit that note. */
+  private keepFocus(): ()=>void {
     const doc = this.viewDocument(), from = doc.activeElement as HTMLElement;
-    const dock = from.closest('.mod-left-split,.mod-right-split')!;
-    const stop = new AbortController(), options = {capture:true,signal:stop.signal};
-    doc.addEventListener('focusin', event => {
-      if (!(event.target as Element).closest('.mod-root')) return;
-      const target = from.isConnected ? from : dock.querySelector<HTMLElement>('[data-node][tabindex="0"]') ??
+    // A pressed dialog button is disabled while it works, which leaves nothing focused.
+    const origin = from === doc.body ? doc.querySelector('dialog[open]') ?? from : from;
+    const pane = origin.closest('.mod-root .workspace-leaf');
+    const dock = origin.closest('.mod-left-split,.mod-right-split') ?? doc.querySelector('.mod-left-split');
+    if (!dock) return () => {};
+    const shown = () => {
+      let file: TFile | null = null;
+      this.app.workspace.iterateAllLeaves(({view}) => { if (pane?.contains(view.containerEl) && view instanceof FileView) file = view.file; });
+      return file as TFile | null;
+    };
+    const page = shown(), name = page?.name;
+    const guard = () => {
+      if (!doc.activeElement?.closest('.mod-root')) return;
+      const now = pane?.isConnected ? shown() : null;
+      if (pane?.isConnected && (now === page || now?.name === name)) return;
+      const target = from.isConnected && dock.contains(from) ? from : dock.querySelector<HTMLElement>('[data-node][tabindex="0"]') ??
         dock.querySelector<HTMLElement>('[data-type="mi-nav"] button');
       target?.focus({preventScroll:true});
-    }, options);
+    };
+    const stop = new AbortController(), options = {capture:true,signal:stop.signal};
+    doc.addEventListener('focusin', guard, options);
+    // The pane can swap its page without moving focus.
+    const timer = setInterval(guard, 50);
+    stop.signal.addEventListener('abort', () => clearInterval(timer));
     doc.addEventListener('pointerdown', () => stop.abort(), options);
     // These may leave the dock on purpose. Arrows, letters and another undo stay in it.
     doc.addEventListener('keydown', event => {
       if (['Enter','Tab','Escape',' '].includes(event.key) || /^F\d/.test(event.key) ||
         ((event.ctrlKey || event.metaKey || event.altKey) && !/^[zy]$|^(Control|Shift|Alt|Meta)$/i.test(event.key))) stop.abort();
     }, options);
-    return () => { this.app.workspace.containerEl.win.setTimeout(() => stop.abort(), 3000); };
+    return () => { setTimeout(() => stop.abort(), 3000); };
   }
+
+  /** Files on screen. Undo never reaches text in a file that is not visible. */
   private openPaths(): string[] {
     const paths: string[] = [];
     this.app.workspace.iterateAllLeaves(({view}) => {
@@ -1076,8 +1129,11 @@ export class NativeHost {
     const place = parseJournalRef(ref);
     if (place?.view === 'day') this.context.data.visitJournal(place.date);
     // Keep the previous ref in getState until Obsidian snapshots this date change.
-    if (active.getState().ref !== ref) {
-      this.run(active.leaf.setViewState({type:active.getViewType(),state:{ref}}).then(()=>{
+    // A late journal snapshot must not replace a note that is already opening.
+    if (active.getState().ref !== ref && !this.switching.has(active.leaf)) {
+      const change = {ready:active.leaf.setViewState({type:active.getViewType(),state:{ref}}),queued:0};
+      this.switching.set(active.leaf,change);
+      this.run(change.ready.finally(()=>this.switching.delete(active.leaf)).then(()=>{
         for (const view of this.mounts) view.refreshNavigator(new Set());
       }));
     }
@@ -1121,7 +1177,7 @@ export class NativeHost {
     else if (requested && inNoteTree(requested)) await this.source(requested);
     else if (!firstRun && saved && canRestore) {
       if ((isJournal(saved.kind) || saved.kind === 'day') && saved.journal && !this.lastJournal) await this.open('day', this.context.today);
-      else await this.open(saved.kind, saved.kind === 'structure' ? '' : saved.ref);
+      else await this.open(saved.kind, ['structure','issues','kanban'].includes(saved.kind) ? '' : saved.ref);
     } else {
       const legacy = !firstRun && initial === 'today' && priorTab
         ? restoredJournal(priorTab.type, readRef(priorTab.state ?? {}), this.context.today) : undefined;
@@ -1130,7 +1186,7 @@ export class NativeHost {
     this.startupDrawBudget = 0;
     const width = workspace.containerEl.ownerDocument.defaultView?.innerWidth ?? 1440;
     if (width < 1180) workspace.rightSplit.collapse();
-    if (width < 980) workspace.leftSplit.collapse();
+    this.resizeTree(width);
     if (this.pendingPalette) {
       this.pendingPalette = false;
       const doc = workspace.containerEl.ownerDocument;
@@ -1238,7 +1294,12 @@ export class NativeHost {
     const existing = leaf.getViewState();
     const live = page && leaf.view instanceof MiView && isJournal(leaf.view.kind) ? leaf.view.mount : undefined;
     if (!live && (existing.type !== viewType(kind) || existing.state?.ref !== ref || existing.state?.file !== state.file)) {
-      const change = { ready: leaf.setViewState({ type: viewType(kind), state }), queued: 0 };
+      // Finish replay and its queued input while their source is still visible.
+      const editor = reuse && leaf.view.containerEl.querySelector<HTMLElement>('.mi-note [data-editor-host]');
+      const change = { ready: Promise.resolve().then(async()=>{
+        if (editor) await flushColumnEditor(editor);
+        if (!this.disposed) await leaf.setViewState({type:viewType(kind),state});
+      }), queued: 0 };
       this.switching.set(leaf, change);
       try { await change.ready; }
       finally { this.switching.delete(leaf); }
@@ -1834,7 +1895,7 @@ export class NativeHost {
       case 'newhtml': this.newNote(ref, 'html'); break;
       case 'newnote': this.newNote(ref); break;
       case 'note-tab': if (ref) this.run(this.open('note',ref,true)); break;
-      case 'left': this.app.workspace.leftSplit.toggle(); break;
+      case 'left': this.autoFoldedLeft = false; this.app.workspace.leftSplit.toggle(); break;
       case 'right':
         if (this.app.workspace.getLeavesOfType(viewType('inspector')).length) this.app.workspace.rightSplit.toggle();
         else this.run(this.app.workspace.ensureSideLeaf(viewType('inspector'), 'right', { reveal: true }));
@@ -1846,27 +1907,32 @@ export class NativeHost {
       }
       case 'undo':
       case 'redo': {
-        if (name==='undo' && this.viewDocument().activeElement?.closest('[data-type="mi-nav"]') && undoFileDrop(ctx)) break;
-        const leaf = this.historyLeaf();
-        const target = leaf && this.historyTarget(leaf);
+        const focused = this.viewDocument().activeElement;
+        const dock = focused?.closest('.mod-left-split,.mod-right-split');
         const refuse = () => ctx.notify('작업한 파일이나 목록을 열고 다시 시도하세요.');
-        if (!leaf || !target) { refuse(); break; }
-        const docked = typeof target === 'object' && !!this.viewDocument().activeElement?.closest('.mod-left-split,.mod-right-split');
-        const offer = name === 'undo' && leaf.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button');
+        if (dock && (!dock.getClientRects().length || focused?.closest('[inert],.mi-ghost'))) { refuse(); break; }
+        if (name==='undo' && focused?.closest('[data-type="mi-nav"]') && undoFileDrop(ctx)) break;
+        // A focused dock owns the shortcut even while trashing the active file clears activeLeaf.
+        const leaf = dock ? null : this.historyLeaf();
+        const target = dock ? {open:this.openPaths()} : leaf && this.historyTarget(leaf);
+        if (!target) { refuse(); break; }
+        const offer = name === 'undo' && leaf?.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button');
         if (offer && offer.getClientRects().length) { offer.click(); break; }
-        const board = leaf.view.containerEl.querySelector('.mi-kanban');
-        const release = docked ? this.keepDockFocus() : undefined;
+        const board = leaf?.view.containerEl.querySelector('.mi-kanban');
+        const release = this.keepFocus();
         this.run(afterActions(ctx.data, async () => {
           // A queued move may have renamed the files on screen, but never another day or list.
           // Undoing a new note closes its pane. A redo pressed in the note tree meanwhile still means the files on screen.
-          const scope = docked ? {open:this.openPaths()}
-            : this.historyLeaf()?.view.containerEl === leaf.view.containerEl && this.historyTarget(leaf);
+          const scope = dock ? dock.getClientRects().length && {open:this.openPaths()}
+            : leaf && this.historyLeaf()?.view.containerEl === leaf.view.containerEl && this.historyTarget(leaf);
           if (!scope || typeof scope !== typeof target || (typeof scope === 'string' && scope !== target)) return refuse();
           let changed = false;
           const stop = board && name === 'undo' ? ctx.data.subscribe(path => {
             if (path.startsWith('MI/이슈/') || path === 'MI/.mi/kanban.json') changed = true;
           }) : undefined;
-          try { await ctx.data[name](scope); } finally { stop?.(); release?.(); }
+          try { await ctx.data[name](scope); }
+          catch (error) { notifyError(ctx,error); return; }
+          finally { stop?.(); release(); }
           if (board && changed) board.dispatchEvent(new Event('mi-undo'));
           ctx.refresh();
         }));
@@ -1934,17 +2000,18 @@ export class NativeHost {
         }).finally(() => { button.disabled = false; }));
         return;
       }
-      const buffer = !page ? bufferFirstInput(input,message=>this.context.notify(message)) : undefined;
+      const buffer = !page ? bufferFirstInput(input,message=>this.context.notify(message),
+        fieldDraft(doc,this.context,folder ?? 'MI/노트',input.value.trim(),'newNoteBody','')) : undefined;
       const title = input.value;
       const create = async () => {
         const target = child ? await destination(noteTitle(title)) : folder;
         return this.context.newNote(title, undefined, target, page);
       };
-      this.run(create().then(note => {
+      this.run(create().then(async note => {
         modal.close();
         buffer?.open(note.path);
-        this.context.open('note', note.id);
-      },error=>{ buffer?.failed(); throw error; }).finally(() => { button.disabled = false; }));
+        await this.context.open('note', note.id);
+      }).catch(error=>{ buffer?.failed(); throw error; }).finally(() => { button.disabled = false; }));
     });
     inOwnerWindow(doc,()=>modal.open());
     input.focus();
@@ -2044,6 +2111,7 @@ export class NativeHost {
     const abort = new AbortController();
     const capture = { capture: true, signal: abort.signal };
     trackComposition(root, abort.signal);
+    guardButtonInput(root,abort.signal);
     // Let Structure and column editors handle their local arrows before history.
     root.addEventListener('keydown', event => {
       if (event.altKey && !(event.target as Element).closest('dialog,[role=dialog],.modal-container') &&
@@ -2104,6 +2172,12 @@ export class NativeHost {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || isEditing(event.target) || !root.contains(root.ownerDocument.activeElement)) return;
       if (action === 'quick' && isJournal(kind) && root.querySelector('.mi-jr[data-view="month"]')) return;
       if (action === 'quick' && !isJournal(kind) && kind !== 'structure' && !root.querySelector('.mi-inline-compact')) return;
+      if ((action === 'undo' || action === 'redo') && kind === 'structure' && event.target === root) {
+        // An undo is drawing the view again, so nothing in it can take this key.
+        event.preventDefault();
+        replayStructure(this.context,root,action === 'redo');
+        return false;
+      }
       if ((action === 'undo' || action === 'redo') && (kind === 'structure' || kind === 'plan' || kind === 'evaluation')) return;
       if (action === 'undo' || action === 'redo') event.preventDefault();
       this.action(action);

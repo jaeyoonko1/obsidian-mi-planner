@@ -921,6 +921,101 @@ for (const name of ['가.xlsx','가.xlsm','가.xls','표.ppt','표.pptx','표.po
   });
 }
 
+test('a dropped table redoes the exact creation, even after a conflict',async t=>{
+  const fx=fixture({},simpleHeader);
+  t.after(fx.close);
+  const data=await fx.setup(), scope={open:[]};
+  const result=await putNoteDrop({data} as Context,undefined,'합성.xlsx','표 내용');
+  const saved=fx.files.get(result.path);
+  await result.undo();
+  assert.equal(fx.files.has(result.path),false);
+  fx.files.set(result.path,'외부 변경');
+  await assert.rejects(data.redo(scope),Conflict);
+  assert.equal(fx.files.get(result.path),'외부 변경');
+  fx.files.delete(result.path);
+  await data.redo(scope);
+  assert.equal(fx.files.get(result.path),saved);
+  await data.undo(scope);
+  assert.equal(fx.files.has(result.path),false);
+});
+
+test('a cancelled drop cannot be resurrected by redo',async t=>{
+  const fx=fixture({},simpleHeader);
+  t.after(fx.close);
+  const data=await fx.setup();
+  const result=await putNoteDrop({data} as Context,undefined,'취소.xlsx','표 내용');
+  await undoDrops([result],true);
+  await data.redo({open:[]});
+  assert.equal(fx.files.has(result.path),false);
+});
+
+for (const list of [false,true]) test('redo during delayed vault deletion · '+(list?'board':'tree'),async t=>{
+  const fx=fixture();
+  t.after(fx.close);
+  const data=await fx.setup(), vault=fx.app.vault;
+  const path=list?issuePath:notePath, scope=list?{list:true as const}:{open:[]};
+  const text=document(list?issueFields:{mi_type:'note',mi_id:'N-0001'},'합성 본문');
+  const index='MI/.mi/boards/sample.json';
+  await data.commit('합성 추가',[{path:index,expected:null,text:'["합성"]'},{path,expected:null,text}],
+    list?{listAction:'이슈 추가'}:undefined);
+  const lookup=vault.getFileByPath.bind(vault);
+  let pending:ReturnType<typeof lookup>=null;
+  vault.getFileByPath=key=>pending?.path===key?pending:lookup(key);
+  let redo!:Promise<void>;
+  fx.app.fileManager.trashFile=async file=>{
+    pending=lookup(file.path);
+    fx.files.delete(file.path);
+    redo=data.redo(scope);
+    setTimeout(()=>{
+      pending=null;
+      fx.vaultEvents.emit('delete',file);
+    },15);
+    return list ? true : undefined;
+  };
+  vault.adapter.exists=async key=>fx.files.has(key);
+  await data.undo(scope);
+  await redo;
+  assert.equal(fx.files.get(path),text);
+  assert.equal(fx.files.get(index),'["합성"]');
+  // A late listener for the old file must not forget the replacement.
+  fx.vaultEvents.emit('delete',{path});
+  assert.equal((list?data.issues.get('T-0001'):data.notes.get('N-0001'))?.path,path);
+});
+
+test('redo leaves the entire board transaction alone when its issue path is occupied',async t=>{
+  const board='MI/.mi/boards/sample.json', ids='MI/.mi/ids.json';
+  const layout=(issueIds:string[])=>JSON.stringify({name:'합성',scope:'personal',issueIds,placements:{}});
+  const fx=fixture({[board]:layout([]),[ids]:'{"T":0}'});
+  t.after(fx.close);
+  const data=await fx.setup(), scope={list:true as const};
+  await data.commit('이슈 추가',[
+    {path:board,expected:layout([]),text:layout(['T-0001'])},
+    {path:ids,expected:'{"T":0}',text:'{"T":1}'},
+    {path:issuePath,expected:null,text:document(issueFields)},
+  ],{listAction:'이슈 추가'});
+  await data.undo(scope);
+  fx.files.set(issuePath,'다른 글');
+  await assert.rejects(data.redo(scope),Conflict);
+  assert.equal(fx.files.get(issuePath),'다른 글');
+  assert.equal(fx.files.get(board),layout([]));
+  assert.equal(fx.files.get(ids),'{"T":0}');
+});
+
+test('redo refuses a disk replacement that the vault has not indexed',async t=>{
+  const fx=fixture();
+  t.after(fx.close);
+  const data=await fx.setup(), scope={open:[]};
+  await data.commit('합성 추가',[{path:notePath,expected:null,text:'원문'}]);
+  await data.undo(scope);
+  fx.files.set(notePath,'외부 변경');
+  fx.app.vault.getFileByPath=()=>null;
+  let creates=0;
+  fx.app.vault.create=async()=>{ creates++; throw Error('unexpected create'); };
+  await assert.rejects(data.redo(scope),/바뀌|바꿨|같은 이름/);
+  assert.equal(creates,0);
+  assert.equal(fx.files.get(notePath),'외부 변경');
+});
+
 test('drop flushes typing and guards BOM, CRLF, changes before commit and undo',async t=>{
   const before='\ufeff'+text('N-0001',1).replaceAll('\n','\r\n'), path=prefix+'A.md';
   const fx=fixture({[path]:before});
@@ -2878,4 +2973,109 @@ test('legacy layout publishes only one complete copy across separate disk adapte
   await windowStore().createBoardCopy(path,'{}');
   assert.equal(await readFile(join(base,path),'utf8'),original);
   assert.deepEqual(await readdir(dir),['legacy-a.json']);
+});
+
+test('task move owns the new journal for scoped undo and redo, unless edited outside',async t=>{
+  const dest=journalPath.replace('15.md','16.md');
+  const original=document({...issueFields,planned:'2026-12-15'});
+  const journal=document({mi_type:'journal',mi_id:'jr/2026-12-15'},'앞\n- [ ] 합성 BSP [[T-0001]]\n  - 하위 기록\n뒤');
+  const f=fixture({[issuePath]:original,[journalPath]:journal},{
+    ...yaml,parse:(text:string)=>text.trim().startsWith('{') ? JSON.parse(text) : simpleHeader.parse(text),
+  });
+  t.after(f.close);
+  const data=await f.setup();
+  const api=actions({data,notify:assert.fail} as unknown as Context);
+  await api.patchIssue('T-0001',{planned:'2026-12-16'});
+  const moved=f.files.get(dest)!;
+  assert.match(moved,/하위 기록/);
+  await data.undo(journalPath);
+  assert.equal(f.removed.get(dest),moved);
+  assert.equal(f.files.get(journalPath),journal);
+  assert.equal(f.files.get(issuePath),original);
+  await data.redo(journalPath);
+  assert.equal(f.files.get(dest),moved);
+  const source=f.files.get(journalPath), issue=f.files.get(issuePath);
+  f.files.set(dest,moved+'\n외부 기록');
+  await assert.rejects(data.undo(issuePath),Conflict);
+  assert.equal(f.files.get(dest),moved+'\n외부 기록');
+  assert.equal(f.files.get(journalPath),source);
+  assert.equal(f.files.get(issuePath),issue);
+});
+test('a pre-upgrade ID-only copy is reused until the source changes',async t=>{
+  const old='legacy-'+sha256('default').slice(0,32);
+  const path='MI/.mi/boards/'+old+'.json';
+  const original=JSON.stringify({...legacyBoard,name:'이전 자유 배치',scope:'personal',issueIds:['T-0002','T-0001']});
+  const f=fixture({[legacyPath]:JSON.stringify(legacyBoard),[path]:original});
+  t.after(f.close);
+  assert.deepEqual(await (await f.setup()).listBoardIds(),['default',old]);
+  f.files.set(legacyPath,JSON.stringify({...legacyBoard,placements:{'T-0002':{parent:'',order:11}}}));
+  const ids=await (await f.setup()).listBoardIds();
+  assert.equal(ids.length,3);
+  assert.equal(f.files.get(path),original);
+  const added=ids.find(id=>id!==old && id!=='default')!;
+  assert.match(JSON.parse(f.files.get('MI/.mi/boards/'+added+'.json')!).name,/변경본/);
+});
+
+test('a changed legacy arrangement gets one more board, never replacing the first',async t=>{
+  const f=fixture({[legacyPath]:JSON.stringify(legacyBoard)});
+  t.after(f.close);
+  await f.setup();
+  f.files.set(legacyPath,JSON.stringify({...legacyBoard,placements:{'T-0002':{parent:'',order:9}}}));
+  await f.setup();
+  const ids=(await (await f.setup()).listBoardIds()).filter(id=>id!=='default');
+  const copies=ids.map(id=>JSON.parse(f.files.get('MI/.mi/boards/'+id+'.json')!));
+  assert.deepEqual(copies.map(b=>b.placements['T-0002'].order).sort(),[5,9]);
+  assert.equal(new Set(copies.map(b=>b.name)).size,2);
+});
+
+test('conflict and CP949 layouts survive alongside a broken copy with one actionable notice',async t=>{
+  const conflict='MI/.mi/boards/default (sync conflict).json';
+  const bad='MI/.mi/boards/default (broken copy).json';
+  const f=fixture({[legacyPath]:JSON.stringify(legacyBoard),[conflict]:'��',[bad]:'{'});
+  t.after(f.close);
+  const raw=JSON.stringify({...legacyBoard,name:'X',placements:{'T-0002':{parent:'',order:7}}});
+  const [left,right]=raw.split('X');
+  f.app.vault.adapter.readBinary=async path=>{
+    assert.equal(path,conflict);
+    return Uint8Array.from(Buffer.concat([Buffer.from(left),Buffer.from([0xb0,0xa1]),Buffer.from(right)])).buffer;
+  };
+  const notices:string[]=[];
+  const data=await createWorkspaceData(f.app,f.plugin,yaml,m=>notices.push(m));
+  const ids=(await data.listBoardIds()).filter(id=>id!=='default');
+  assert.deepEqual(ids.map(id=>JSON.parse(f.files.get('MI/.mi/boards/'+id+'.json')!).placements['T-0002'].order).sort(),[5,7]);
+  assert.equal(notices.length,1);
+  assert.ok(notices[0].includes(bad.split('/').pop()!));
+  assert.equal(f.files.get(conflict),'��');
+  assert.equal(f.files.get(bad),'{');
+});
+
+test('an inherited parent cycle does not block the default layout copy',async t=>{
+  const f=fixture({[legacyPath]:JSON.stringify(legacyBoard),
+    [issuePath]:document({...issueFields,parent:'[[T-0002]]'}),
+    'MI/이슈/T-0002.md':document({...issueFields,mi_id:'T-0002',parent:'[[T-0001]]'})});
+  t.after(f.close);
+  const data=await f.setup();
+  const ids=(await data.listBoardIds()).filter(id=>id!=='default');
+  assert.equal(ids.length,1);
+  const board=JSON.parse(f.files.get('MI/.mi/boards/'+ids[0]+'.json')!);
+  assert.equal(board.placements['T-0001'].parent,'T-0002');
+  assert.equal(board.placements['T-0002'].parent,'T-0001');
+});
+
+test('named conflict copies retain membership and invalid bytes are reported together',async t=>{
+  const conflict='MI/.mi/boards/a (conflict).json';
+  const raw=JSON.stringify({...legacyBoard,scope:'department',issueIds:['T-0002','T-0001']});
+  const f=fixture({[conflict]:raw,[legacyPath]:'�','MI/.mi/boards/b (bad).json':'{'});
+  t.after(f.close);
+  f.app.vault.adapter.readBinary=async()=>Uint8Array.of(0x81).buffer;
+  const notices:string[]=[];
+  const data=await createWorkspaceData(f.app,f.plugin,yaml,m=>notices.push(m));
+  const ids=(await data.listBoardIds()).filter(id=>id!=='default');
+  assert.equal(ids.length,1);
+  const board=JSON.parse(f.files.get('MI/.mi/boards/'+ids[0]+'.json')!);
+  assert.equal(board.scope,'department');
+  assert.deepEqual(board.issueIds,['T-0002','T-0001']);
+  assert.equal(notices.length,1);
+  assert.match(notices[0],/default.json/);
+  assert.ok(notices[0].includes('b (bad).json'));
 });

@@ -472,3 +472,24 @@ test('same body under a different ID cannot be adopted as a header update before
   await assert.rejects(session.resolve('mine'));
   assert.equal(files.get(path),replacement);
 });
+
+test('a delayed notification read cannot resurrect our own pre-undo bytes',async()=>{
+  const path='MI/노트/합성.md';
+  let disk='원본', resume!:(text:string)=>void;
+  const data={notes:new Map(),state:()=>null,
+    read:()=>new Promise<string>(resolve=>{resume=resolve;}),
+    commit:async(_:string,[write]:{expected:string;text:string}[])=>{
+      assert.equal(write.expected,disk);
+      disk=write.text;
+    }} as unknown as Data;
+  const session=new ColumnSession(data,path,disk,()=>{});
+  await session.commit(0,'형광펜',[{path,expected:disk,text:'==원본=='}]);
+  const old=disk, reading=session.refresh();
+  while (!resume) await Promise.resolve();
+  await session.replay(true);
+  resume(old);
+  assert.equal(await reading,false);
+  assert.equal(session.text,disk);
+  await session.commit(0,'입력',[{path,expected:disk,text:'원본 다음'}]);
+  assert.equal(session.conflict,false);
+});

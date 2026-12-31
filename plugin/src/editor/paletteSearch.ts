@@ -12,6 +12,7 @@ interface Index {
   bodies: Bodies;
   queue: {path:string; id:string; body:Body}[];
   loading?: Promise<Bodies>;
+  listeners: Set<(bodies:Bodies)=>void>;
 }
 const indexes = new WeakMap<Data,Index>();
 
@@ -25,9 +26,21 @@ export function invalidateBodies(data:Data, path:string) {
   }
 }
 
-export function loadPaletteBodies(data:Data): Promise<Bodies> {
+export function watchBodies(data:Data, listener:(bodies:Bodies)=>void) {
+  const index = bodyIndex(data);
+  index.listeners.add(listener);
+  if (index.bodies.size) listener(index.bodies);
+  return () => index.listeners.delete(listener);
+}
+
+function bodyIndex(data:Data) {
   let index = indexes.get(data);
-  if (!index) indexes.set(data,index = {bodies:new Map(),queue:[]});
+  if (!index) indexes.set(data,index = {bodies:new Map(),queue:[],listeners:new Set()});
+  return index;
+}
+
+export function loadPaletteBodies(data:Data): Promise<Bodies> {
+  const index = bodyIndex(data);
   const {bodies,queue} = index;
   function enqueue(path:string, id:string, html:boolean) {
     if (bodies.has(path)) return;
@@ -43,24 +56,30 @@ export function loadPaletteBodies(data:Data): Promise<Bodies> {
   if (index.loading) return index.loading;
   if (!queue.length) return Promise.resolve(bodies);
   async function fill(state:Index) {
-    let count = 0;
-    while (queue.length) {
-      await Promise.all(queue.splice(0,32).map(async ({path,id,body})=>{
-        if (bodies.get(path)!==body) return;
+    // A slow vault file must not hold up the next batch of unrelated hits.
+    async function reader() {
+      let count = 0;
+      while (queue.length) {
+        const {path,id,body} = queue.shift()!;
+        if (bodies.get(path)!==body) continue;
         try {
           const raw = await data.read(path);
-          // Invalidation detaches this slot even when a new read uses the same path.
-          if (bodies.get(path)!==body) return;
+          if (bodies.get(path)!==body) continue;
           if (raw===null) throw Error('Missing document');
           body.raw = raw;
           body.folded = fold(raw);
         } catch (error) {
           if (bodies.get(path)===body) bodies.delete(path);
           console.warn('MI Planner could not read a document for palette search.',{id,error});
+          continue;
         }
-      }));
-      if (++count%4===0 && queue.length) await new Promise(resolve=>setTimeout(resolve,0));
+        for (const notify of state.listeners) notify(bodies);
+        if (++count%4===0 && queue.length) await new Promise(resolve=>setTimeout(resolve,0));
+      }
     }
+    do {
+      await Promise.all(Array.from({length:Math.min(32,queue.length)},reader));
+    } while (queue.length);
     state.loading = undefined;
     return bodies;
   }
@@ -127,6 +146,14 @@ export class PalettePage<T extends Candidate> {
       this.entries = [...entries].sort((a,b)=>quality(b)-quality(a) || rank(a)-rank(b));
     }
     if (this.exact) this.rows.push(this.exact);
+  }
+
+  // A partial scan may have passed an unread slot. Keep metadata matches and pagination.
+  restartBodies() {
+    this.verification = undefined;
+    this.lineFirst = this.phraseFirst = false;
+    const first = this.rows.findIndex(row=>row.hit);
+    if (first >= 0) this.rows.length = first;
   }
 
   // Return true only when the next frame must continue verifying body candidates.

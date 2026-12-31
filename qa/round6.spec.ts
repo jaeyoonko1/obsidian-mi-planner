@@ -35,8 +35,7 @@ test('Popout · a closed window leaves no listener behind, and a linked HTML fil
     await mkdir(join(vault,'MI/첨부'),{recursive:true});
     const errors:string[]=[];
     // Chromium reports 'illegal access' without a stack when a window goes away; it names no code of ours.
-    // 'ResizeObserver loop' only says that a layout finished one frame later.
-    p.on('pageerror',error=>{ if (error.message!=='illegal access' && !error.message.startsWith('ResizeObserver loop')) errors.push(error.message); });
+    p.on('pageerror',error=>{ if (error.message!=='illegal access') errors.push(error.message); });
     await p.exposeFunction('miError',(text:string)=>errors.push(text));
     await p.evaluate(()=>{
       const send=(error:any)=>(window as any).miError(String(error?.stack ?? error));

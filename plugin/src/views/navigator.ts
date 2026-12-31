@@ -1,3 +1,4 @@
+import { frameResize } from '../util/frameResize';
 import { emptyAction } from '../ui/empty';
 import { isDateKey } from '../core/dates';
 import { Menu, setIcon } from 'obsidian';
@@ -31,7 +32,7 @@ export interface BoardSelection {
 
 export async function readNamedBoards(data: Data): Promise<{ boards: Map<string, Board>; error: string }> {
   const ids = (await data.listBoardIds()).filter(id => id !== 'default');
-  const results = await Promise.allSettled(ids.map(async id => parseBoard(await data.read(boardPath(id)), id)));
+  const results = await Promise.allSettled(ids.map(async id => parseBoard(await data.read(boardPath(id)), id, "display")));
   const boards = new Map<string, Board>();
   const failed: string[] = [];
   results.forEach((result, index) => {
@@ -241,7 +242,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   host.innerHTML = `<div id="lbody">
     <div class="mi-nav-main">
     <button type="button" class="find" data-action="palette" title="찾기 · 이동 · 명령">${icon('search')}<span>찾기</span><kbd>Ctrl K</kbd></button>
-    ${nav('today', 'notebook-pen', '일지', c.today)}${nav('tasks', 'circle-check', '할 일', taskCount())}
+    ${nav('today', 'notebook-pen', '일지', '오늘 미완료 ' + c.today + '건')}${nav('tasks', 'circle-check', '할 일', taskCount())}
     <div class="sec" id="mi-issue-nav-label">이슈</div>
     <div class="mi-issue-nav" role="group" aria-labelledby="mi-issue-nav-label">
       ${nav('issues', 'list-filter', '검색')}${nav('kanban', 'columns-3', '칸반')}${nav('structure', 'list-tree', '구조', data.issues.size)}
@@ -362,7 +363,12 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
 
   function markPlan() {
     const id = host.dataset.activePlan;
-    const product = id && data.plans.get(id)?.productId;
+    const plan = id ? data.plans.get(id) : undefined;
+    const product = plan?.productId;
+    const excel = body.querySelector<HTMLButtonElement>('[data-action=import]')!;
+    excel.disabled = !!plan && (!ctx.me?.trim() || plan.owner !== ctx.me);
+    excel.title = excel.disabled ? '읽기 전용 Plan이에요. 팩 가져오기를 사용하세요.' : '엑셀 가져오기';
+    body.querySelector('[data-action=packin]')!.classList.toggle('on',excel.disabled);
     for (const item of productSlot.querySelectorAll<HTMLElement>('[data-plan], [data-toggle]')) {
       const selected = !!id && (item.dataset.plan === id || !!product && item.dataset.toggle === product && !open.has(product));
       item.classList.toggle('on',selected);
@@ -378,7 +384,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     dates = new Map(data.journals);
     const entries = [{ key: journalRoot, html: '<div class="mi-tree-line">' +
       treeRow(0, 'cal', titles[journalRoot] || '일지', 'data-toggle="journals" data-root="' + journalRoot + '"',
-        true, open.has('journals'), String(dates.size)) + childTool(journalRoot) + '</div>' }];
+        true, open.has('journals'), dates.size + '일') + childTool(journalRoot) + '</div>' }];
     const months = new Map<string,string[]>();
     const daysToShow = [...dates.keys()];
     if (isDateKey(current) && !dates.has(current)) daysToShow.push(current);
@@ -544,7 +550,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (pendingReveal) requestAnimationFrame(revealCurrent);
   }
 
-  const resize = new ResizeObserver(() => {
+  const resize = frameResize(body, () => {
     if (!active || !body.clientHeight) return;
     preservePosition(measureRow);
     revealCurrent();
@@ -582,7 +588,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
 
   function click(event: MouseEvent) {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
-    if (!button) return;
+    if (!button || button.disabled) return;
     const d = button.dataset;
     if (d.section) { void toggleSection(button); return; }
     if (d.action === 'toggle-note-branches') { void toggleBranches(); return; }
@@ -833,7 +839,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       if (el.textContent !== value) el.textContent = value;
       return el;
     };
-    badge('today', String(c.today)).parentElement!.setAttribute('aria-label', `일지 · 오늘 미완료 ${c.today}건`);
+    badge('today', '오늘 미완료 ' + c.today + '건').parentElement!.setAttribute('aria-label', `일지 · 오늘 미완료 ${c.today}건`);
     const tasks = body.querySelector<HTMLElement>('[data-nav="tasks"] .ct')!;
     if (tasks.innerHTML !== taskCount()) tasks.innerHTML = taskCount();
     badge('structure', String(data.issues.size));

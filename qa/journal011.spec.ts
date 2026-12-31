@@ -139,7 +139,7 @@ test('B10 오늘 · 나란히 보기, 묶음과 표시 필터, 제목·상세·�
     expect(panes[0].right).toBeLessThanOrEqual(panes[1].left);
     expect(panes[0].width).toBeGreaterThan(0);
     const rows = view.locator('.today-task');
-    await expect(view.locator('[data-a=scope]')).toContainText('내 담당');
+    await expect(view.locator('[data-a=scope]')).toContainText('나와 미지정');
     await expect.poll(() => view.locator('[data-group] .today-section').evaluateAll(nodes => nodes.map(el => el.getAttribute('title'))))
       .toEqual(['지남 1개','이월 1 · 오늘 4','이번 주 1개','다음 주 1개','나중에 2개']);
     expect(await ids(view.locator('[data-bucket=late]'))).toEqual(['T-0520']);
@@ -400,6 +400,8 @@ test('B10 주간 · 월~일 가로·세로 편집, 계획·납기·날짜 없음
     await week.locator('[data-jr-nav=next]').click();
     await expect(days.first()).toHaveAttribute('data-day', '2026-12-21');
     await settleJournal(page);
+    await expect(week.locator('.le:focus')).toHaveCount(0);
+    await expect(days.locator('.le-ph')).toHaveCount(7);
     for (let index = 0; index < 7; index++) {
       const day = days.nth(index);
       await day.locator('.le-ph').click();

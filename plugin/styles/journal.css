@@ -128,11 +128,11 @@
 
 .mi-root .mi-jr .jr-days[data-layout=week] { display: flex; overflow-x: auto; padding: 0 calc(var(--jr-u) * 14) calc(var(--jr-u) * 14); }
 .mi-root .mi-jr [data-layout=week] .jr-day {
-  position: relative; flex: 1 1 0; min-width: max(var(--mi-px-140), calc(var(--jr-u) * 140)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
+  position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
   border-radius: calc(var(--jr-u) * 14); font-size: calc(var(--jr-u) * 13.5);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day.selected {
-  flex-grow: 1.08; min-width: max(var(--mi-px-152), calc(var(--jr-u) * 152)); font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
+  flex-grow: 1.08; font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day:not(.selected):hover { background: color-mix(in srgb, var(--mi-hover) 45%, transparent); }
 .mi-root .mi-jr [data-layout=week] .jr-day:not([hidden], .selected) + .jr-day:not(.selected)::before {
@@ -181,16 +181,6 @@
   .mi-root .mi-jr [data-layout=day] .jr-day.selected { grid-row: 1; min-height: 0; margin-bottom: calc(var(--jr-u) * 28); }
   .mi-root .mi-jr [data-layout=day] .jr-day:not(.selected) { grid-column: 1; grid-row: calc(var(--jr-row) + 1); }
   .mi-root .mi-jr [data-layout=day] .jr-day.first-past { border-top: 1px solid var(--mi-line); padding-top: calc(var(--jr-u) * 24); }
-}
-/* Five weekdays fit, the selected one at most 1.15 times as wide as the others, and a slice of Saturday stays visible. */
-@container jr-main (calc(760em / 14) <= width < calc(1040em / 14)) {
-  .mi-root .mi-jr .jr-days[data-layout=week] { --jr-wide: min(calc(var(--jr-u) * 190), calc((100% - var(--jr-slice)) * .223)); --jr-slice: 0px; }
-  .mi-root .mi-jr .jr-days.jr-seven[data-layout=week] { --jr-slice: calc(var(--jr-u) * 30); }
-  .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day] {
-    flex: 0 0 calc((100% - var(--jr-wide) - var(--jr-slice)) / 4);
-    min-width: 0;
-  }
-  .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day].selected { flex-basis: var(--jr-wide); }
 }
 @container jr-main (width < calc(760em / 14)) {
   .mi-root .mi-jr .jr-days[data-layout=week] { flex-direction: column; overflow: auto; }

@@ -338,6 +338,22 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     clearFlash(doc);
     clear(); dispose(); closeWithMotion(root);
     if (!back) return;
+    const match = results[current];
+    if (editor && match && match.group.path === editor.path && editor.text() === match.group.before &&
+        !match.hit.cell && !match.hit.chip && editor.root.getClientRects().length) {
+      const range = editor.range(match.hit);
+      const target = range?.startContainer.parentElement?.closest<HTMLElement>('.le');
+      if (range && target && editor.root.contains(target) && !target.closest('[inert],[hidden],.mi-ghost')) {
+        const position: Array<[Element,number,number]> = [];
+        for (let el:Element|null=target;el;el=el.parentElement) position.push([el,el.scrollLeft,el.scrollTop]);
+        target.focus({preventScroll:true});
+        if (doc.activeElement === target && target.contains(range.startContainer)) {
+          doc.getSelection()?.collapse(range.startContainer,range.startOffset);
+          for (const [el,x,y] of position) el.scrollTo(x,y);
+          return;
+        }
+      }
+    }
     if (restore) {
       restore();
       for (const [el,x,y] of scroll) el.scrollTo(x,y);

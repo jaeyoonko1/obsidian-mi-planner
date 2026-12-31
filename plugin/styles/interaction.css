@@ -6,19 +6,19 @@
 }
 
 .mi-root :is(button, [role=button], summary, .nv, .tr, .ir, .row, [data-iss], .str, .grr,
-             .mi-hit, .mi-hit-row, .chip, .rb, .pi, .cnt, .mog .c, .eb-stage li[data-id],
-             td[data-id], .mi-board-choices label):not(.lk, .wl, .idl, a) {
+             .chip, .rb, .pi, .cnt, .mog .c, .eb-stage li[data-id],
+             td[data-id], .mi-board-choices label):not(.wl, .idl, a) {
   cursor: default !important;
   /* A highlight that fades trails the pointer. It must be complete in the next frame. */
   transition: none;
 }
-.mi-root :is(.lk, .wl, .idl, a) {
+.mi-root :is(.wl, .idl, a) {
   cursor: pointer !important;
   --link-color-hover: var(--link-color);
   --link-external-color-hover: var(--link-external-color);
   text-decoration: none;
 }
-.mi-root :is(.lk, .wl, .idl, a):active:not([aria-disabled=true], :disabled) { opacity: .7; }
+.mi-root :is(.wl, .idl, a):active:not([aria-disabled=true], :disabled) { opacity: .7; }
 .mi-root :is(:disabled, [aria-disabled=true]):not(fieldset) {
   opacity: .4 !important;
   transition-duration: 0ms;
@@ -37,7 +37,7 @@
 }
 
 /* Keep the insertion line on .tr.drop-b and the cursor on .str intact. */
-.mi-root :is(.nv, .tr, .row, .ir, .irow, .mi-hit-row):not(.drop-b, .drop-a, .drop-in) {
+.mi-root :is(.nv, .tr, .row, .ir, .irow):not(.drop-b, .drop-a, .drop-in) {
   position: relative;
   isolation: isolate;
   &::before {
@@ -59,7 +59,7 @@
 }
 
 /* Preserve the layout slot and keyboard target while the accessory is hidden. */
-.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip,
+.mi-root :is(.mi-tree-add, .tr[aria-expanded] .tw, .str .grip,
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches],[data-action=newnote],[data-action=newpage])) {
   opacity: 0;
 }
@@ -68,19 +68,19 @@
 .mi-root .mi-structure .str:not(:hover, :focus-within) .grip > * {
   display: none;
 }
-.mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
-  :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
+.mi-root :is(.row, .ir, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
+  :is(.mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
   opacity: 1;
 }
 
 /* Test :hover first. Otherwise every element pays for the long lists before it can be rejected. */
 /* Suppress transient paint without invalidating body on every drop target change. */
 body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
-  & :is(button, [role=button], summary, .chip, .rb, .cnt, .mi-hit, .mog .c,
+  & :is(button, [role=button], summary, .chip, .rb, .cnt, .mog .c,
         .eb-stage li[data-id], .mi-board-choices label):not(
           :disabled, [aria-disabled=true], .on, .sel, [aria-pressed=true], [aria-selected=true],
-          .lk, .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
-          .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
+          .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
+          .nv, .tr, .row, .ir, .irow, .pi, .ir .tt, [data-day-open],
           .str *, .grr *, tbody > tr *, .mi-icon-colors button, .mi-issue-option
         ) {
     :hover& { background-color: var(--mi-hover) !important; }
@@ -89,7 +89,7 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
     &.btn.pri:hover { background-color: color-mix(in srgb, var(--mi-primary-bg) 92%, white) !important; }
     &.btn.pri:active { background-color: color-mix(in srgb, var(--mi-primary-bg) 88%, black) !important; }
   }
-  & :is(.nv, .tr, .row, .ir, .irow, .mi-hit-row):not(
+  & :is(.nv, .tr, .row, .ir, .irow):not(
       :disabled, [aria-disabled=true], .sel, .on, [aria-selected=true],
       :has(:is(input, textarea, [contenteditable], .le, :disabled):hover)
     ) {
@@ -103,8 +103,8 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
     :hover& { background-color: var(--mi-row-hover) !important; }
     :active& { background-color: var(--mi-press) !important; }
   }
-  & :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
-    :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
+  & :is(.row, .ir, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
+    :is(.mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
     opacity: 1;
   }
 }

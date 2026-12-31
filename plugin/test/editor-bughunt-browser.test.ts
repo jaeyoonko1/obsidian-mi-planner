@@ -262,3 +262,15 @@ scenario('A first key restores the prior caret instead of appending',NOTE,'가�
   await e.p.evaluate(()=>{ (document.activeElement as HTMLElement).blur(); (window as any).t.resume('Z'); });
   assert.equal(await e.file(),'가Z나다\n마지막\n');
 });
+
+scenario('formula shortcut cannot turn display math into a completed task',NOTE,'$$\nx + y\n$$\n끝',async e=>{
+  await e.p.locator('.mi-math-preview').first().click();
+  await e.keys('Control+Enter');
+  assert.equal(await e.file(),'$$\nx + y\n$$\n끝');
+});
+
+scenario('formula shortcut preserves both inline TeX and surrounding text',NOTE,'글 $x+y$ 끝',async e=>{
+  await e.row('글','Home');
+  await e.keys('ArrowRight','ArrowRight','ArrowRight','ArrowRight','Control+Enter');
+  assert.equal(await e.file(),'글 $x+y$ 끝');
+});

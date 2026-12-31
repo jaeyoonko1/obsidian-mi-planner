@@ -24,10 +24,10 @@ export async function readWeek(data:Data, date:string) {
   }));
 }
 
-export async function createReport(ctx:Context, date:string, me:string, number:number, time = stamp(Date.now())) {
+export async function createReport(ctx:Context, date:string, me:string, number:number, unassigned = false, time = stamp(Date.now())) {
   const {data} = ctx;
   const journals = await readWeek(data,date);
-  const plan = planReport(date,data.issues.values(),journals,me);
+  const plan = planReport(date,data.issues.values(),journals,me,unassigned);
   const memos = new Map<string,string>();
   let failed = 0;
   for (let i=0;i<plan.memoIssues.length;i+=8) {
@@ -41,7 +41,7 @@ export async function createReport(ctx:Context, date:string, me:string, number:n
   }
   const note = await createIssuePage(ctx,reportTitle(date,number),reportFolder,'',undefined,
     reportBody(plan,ctx.today,memos),{
-      mi_report_scope:me ? '내 일' : '모두',mi_report_at:time,mi_report_excluded:plan.excluded,
+      mi_report_scope:me ? unassigned ? '나와 미지정' : '내 일' : '모두',mi_report_at:time,mi_report_excluded:plan.excluded,
     });
   if (failed) ctx.notify('메모 '+failed+'건을 읽지 못해 뺐어요. 이슈 파일을 확인하세요.');
   return note;

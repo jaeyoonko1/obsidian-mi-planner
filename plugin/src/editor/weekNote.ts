@@ -75,7 +75,7 @@ export function mountWeekNote(ctx:Context, editor:FindEditor, signal:AbortSignal
     const report = editor.text();
     const info = reportInfo(report);
     status.textContent = info ? info.scope+' · '+Number(info.time.slice(5,7))+'월 '+Number(info.time.slice(8,10))+
-      '일 '+info.time.slice(11,16)+'에 모음'+(info.excluded ? ' · 다른 담당자 '+info.excluded+'건 뺌' : '') : '';
+      '일 '+info.time.slice(11,16)+'에 모음'+(info.excluded ? ' · '+(info.scope==='나와 미지정' ? '다른 담당자 ' : '내 담당 외 ')+info.excluded+'건 뺌' : '') : '';
     if (!date) return;
     const next = remainingItems(items,report);
     if (message===lastMessage && list.childElementCount && next.length===visible.length && next.every((item,i)=>item===visible[i])) return;

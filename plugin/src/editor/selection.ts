@@ -2,7 +2,8 @@ import { caret, editable, visibleLength, type EditorSelection, type Point } from
 import type { Row } from '../core/markdown/serialize';
 
 function rowIndex(element: Element, rows: readonly Row[]): number {
-  return rows.findIndex(row => row.id === Number(element.closest<HTMLElement>('[data-row]')?.dataset.row));
+  const id = Number(element.closest<HTMLElement>('[data-row]')?.dataset.row);
+  return rows.findIndex(row => row.id === id);
 }
 
 function readPoint(root: HTMLElement, rows: readonly Row[], node: Node | null, offset: number): Point | null {
@@ -49,7 +50,7 @@ export function readSelection(root: HTMLElement, rows: readonly Row[]): EditorSe
     return {start:caret(0).start,end:caret(rows.length-1,editable(last) ? visibleLength(last) : 1).end,whole:true};
   }
   const anchor = readPoint(root, rows, selection.anchorNode, selection.anchorOffset);
-  const focus = readPoint(root, rows, selection.focusNode, selection.focusOffset);
+  const focus = range.collapsed && anchor ? {...anchor} : readPoint(root, rows, selection.focusNode, selection.focusOffset);
   if (!anchor || !focus || anchor.index < 0 || focus.index < 0) return null;
   const backward = anchor.index > focus.index || (anchor.index === focus.index && anchor.offset > focus.offset);
   return { start: backward ? focus : anchor, end: backward ? anchor : focus, backward };
@@ -82,6 +83,8 @@ export function followRows(selection: EditorSelection, before: readonly string[]
 
 export function rowText(root: HTMLElement, rows: readonly Row[], index: number): HTMLElement | null {
   const row = rows[index];
+  const line = root.children[index];
+  if (row && line?.getAttribute('data-row') === String(row.id)) return line.querySelector<HTMLElement>('.le-t');
   return row ? root.querySelector<HTMLElement>('[data-row="' + row.id + '"] .le-t') : null;
 }
 
@@ -111,7 +114,7 @@ function domPoint(root: HTMLElement, rows: readonly Row[], point: Point): [Node,
 export function placeSelection(root: HTMLElement, rows: readonly Row[], range: EditorSelection): void {
   if (range.whole) return selectAll(root);
   const start = domPoint(root, rows, range.start);
-  const end = domPoint(root, rows, range.end);
+  const end = range.start.index === range.end.index && range.start.offset === range.end.offset ? start : domPoint(root, rows, range.end);
   if (!start || !end) return;
   const selection = root.ownerDocument.getSelection();
   const [anchor, focus] = range.backward ? [end, start] : [start, end];
@@ -154,10 +157,15 @@ export function textRange(text: Element | null, start: number, end: number): Ran
   return null;
 }
 
-// A double-click beyond the last word can select just a newline across a non-editable block.
+// Chromium selects just the newline past the last word, even between adjacent paragraphs.
 export function pointerSelection(root: HTMLElement, rows: readonly Row[], clicks: number) {
   const range = readSelection(root,rows);
-  if (clicks !== 2 || !range || range.end.index <= range.start.index+1 || root.ownerDocument.getSelection()?.toString() !== '\n') return range;
+  if (clicks !== 2 || !range) return range;
+  const selection = root.ownerDocument.getSelection();
+  // Chromium can leave the far end of the last word on the editor instead of its text row.
+  if (!range.whole && range.start.index === range.end.index &&
+      (selection?.anchorNode === root || selection?.focusNode === root)) placeSelection(root,rows,range);
+  if (range.end.index <= range.start.index || selection?.toString() !== '\n') return range;
   const at = caret(range.start.index,range.start.offset);
   placeSelection(root,rows,at);
   return at;

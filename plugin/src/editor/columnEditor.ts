@@ -149,8 +149,13 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     return ok;
   }
   flushes.set(host, async () => {
-    await work;
-    return !closed() && !composing && await flush();
+    let pending;
+    do {
+      pending = work;
+      await pending;
+      if (closed() || composing || !await flush()) return false;
+    } while (work !== pending);
+    return true;
   });
 
   function focus(index: number, last = false) {
@@ -205,7 +210,9 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       drafts: undefined,
       afterHistory(edit) {
         if (!replays) return false;
-        // Keep the edit between the two history commands that surrounded it.
+        // Keep the edit between the two history commands that surrounded it,
+        // and every later key behind it until it has been applied.
+        replays++;
         work = work.then(() => {
           if (!alive || session.failed) {
             ctx.notify('편집 위치가 바뀌어 입력하지 못했어요. 노트를 확인하고 다시 입력하세요.');
@@ -215,7 +222,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         }).catch(error => {
           console.error('MI Planner could not apply input after undo.',error);
           ctx.notify('되돌린 뒤 입력하지 못했어요. 본문을 확인하고 다시 입력하세요.');
-        });
+        }).finally(()=>{ replays--; });
         return true;
       },
       columnText: () => session.text,
@@ -365,6 +372,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   async function history(undo: boolean, expected?: Frame) {
     if (closed()) return;
     replays++;
+    const settled = ctx.data.drafts?.pendingField(session.path);
     await run(async () => {
       toast.hidden = true;
       const previous = session.frame;
@@ -390,7 +398,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       }
       await session.persist();
       if (!session.layoutFailed) message('');
-    },false,true).finally(() => { replays--; });
+    },false,true).finally(() => { replays--; settled?.(); });
   }
 
   function closePanel(restore = false) {

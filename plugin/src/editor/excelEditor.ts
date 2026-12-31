@@ -13,6 +13,7 @@ import { excelGridHtml, excelTableFromPaste, fitExcelText, inspectExcelTableBloc
 
 // MI_Planner f04aa8c web/js/note-table.js L933-1204, adapted to RawRow and EditorSave.
 interface Host {
+  tablePictures(text:string):string;
   model(): DocumentModel;
   enabled(): boolean;
   canRefresh(): boolean;
@@ -250,6 +251,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
     }
     el.dataset.src = row.src;
     mountTable(el, plain, {
+      tablePictures:host.tablePictures,
       excelCopy(command,cells,range) {
         // Markdown tables cannot encode merged coordinates or stable chart references.
         const table:Table = {

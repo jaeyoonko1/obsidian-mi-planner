@@ -1,3 +1,4 @@
+import { isMine } from '../today';
 import { matchesKeys, searchKeys } from '../searchText';
 import { isDateKey, isoWeek, todayInSeoul } from '../dates';
 import { instant } from './parser';
@@ -71,9 +72,11 @@ function predicate(expr: Expr, env: Env): Predicate {
   }
   const targets = values.map(value => {
     if ('literal' in value) return normalize(op === '~' ? value.literal : value.literal.trim());
-    if (!env.me.trim()) throw new Error('내 이름이 비어 있어요. 설정에서 이름을 입력하세요.');
-    return normalize(env.me.trim());
+    if (!(env.me ?? '').trim()) throw new Error('내 이름이 비어 있어요. 설정에서 이름을 입력하세요.');
+    return normalize((env.me ?? '').trim());
   });
+  if (field === 'assignee' && op !== '~' && targets.length === 1 && targets[0] && targets[0] === normalize((env.me ?? '').trim()))
+    return row => isMine(row.issue.assignee,env.me) !== (op === '!=');
   const set = new Set(targets);
   if (op === '~' && field === 'text') {
     const compact = targets[0].replace(/\s/g,'');

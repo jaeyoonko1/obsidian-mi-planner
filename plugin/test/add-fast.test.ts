@@ -11,6 +11,7 @@ before(async () => {
   const { chromium } = local('playwright') as typeof import('playwright');
   const result = await build({stdin:{resolveDir:process.cwd(),contents:`
     export * from './src/views/issueInline';
+    export { renderTasks } from './src/views/tasks';
     export { issueRow } from './src/views/today';
     export * from './src/views/inspector';
     export * from './src/views/todayTasks';
@@ -54,10 +55,10 @@ function scenario(name:string, run:(p:Page)=>Promise<void>) {
       const ctx={data,today:'2026-12-31',me:'나',notify:s=>notices.push(s),patchIssue:async(id,v)=>{
         calls.push(v); await wait(); Object.assign(issue,v);
       }};
-      function mount(){
+      function mount(options={}){
         controller=new AbortController();
         root.innerHTML=api.addRow('추가')+api.editCell(issue,'assignee');
-        api.bindInline(root,ctx,{defaults:()=>defaults,saved:id=>saved.push(id),create:async v=>{
+        api.bindInline(root,ctx,{...options,defaults:()=>defaults,saved:id=>saved.push(id),create:async v=>{
           calls.push(v);await wait();
           const id='T-'+(1000+calls.length), item={...issue,...v,id,path:id+'.md'};
           data.issues.set(id,item);return item;
@@ -74,6 +75,55 @@ const enter=async(p:Page,text:string)=>{
   await p.keyboard.insertText(text);
   await p.keyboard.press('Enter');
 };
+scenario('tasks dismiss suggestions first, preserve the draft and restore keyboard or button focus',async p=>{
+  await p.evaluate(`
+    controller.abort();
+    data.subscribe=()=>()=>{}; data.notes=new Map(); data.plans=new Map(); data.journals=new Map();
+    ctx.selection={}; ctx.select=()=>{}; ctx.levels=()=>[];
+    Object.assign(issue,{level:'issue',mark:'',planned:'',step:'',requester:''});
+    api.renderTasks(root,ctx);void 0;
+  `);
+  const list=p.locator('#tl2'), add=p.locator('[data-a=add]');
+  await list.press('n');
+  await p.fill(title,'합성 ~내일');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.evaluate('document.activeElement.dataset.inlineInput'),'title');
+  assert.doesNotMatch(await p.innerText('[data-inline-message]'),/요일/);
+  await p.keyboard.press('Escape');
+  assert.ok(await p.isHidden(title));
+  assert.ok(await list.evaluate(box=>box===document.activeElement));
+  assert.match(await p.evaluate('JSON.stringify(records)'),/합성 ~내일/);
+  assert.match(await p.evaluate('notices.at(-1)'),/이슈 추가/);
+  await add.click();
+  assert.equal(await p.inputValue(title),'합성 ~내일');
+  await p.keyboard.press('Escape');
+  assert.ok(await add.evaluate(button=>button===document.activeElement));
+  await add.click();
+  await p.fill(title,'');
+  await p.keyboard.press('Escape');
+  assert.ok(await add.evaluate(button=>button===document.activeElement));
+});
+
+scenario('Escape waits for queued additions and leaves failed submissions visible',async p=>{
+  await p.evaluate('controller.abort();mount({cancelAdd:dirty=>notices.push(dirty)})');
+  await p.focus(title);
+  await enter(p,'첫째');
+  await enter(p,'둘째');
+  await p.keyboard.press('Escape');
+  await p.evaluate('release()');
+  await p.waitForFunction('calls.length===2');
+  assert.deepEqual(await p.evaluate('notices'),[]);
+  await p.evaluate('reject()');
+  await p.waitForFunction('document.querySelector("[data-inline-message]").textContent.includes("파일 잠김")');
+  assert.deepEqual(await p.evaluate('notices'),[]);
+  assert.equal(await p.inputValue(title),'둘째');
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Escape');
+  await p.evaluate('release()');
+  await p.waitForFunction('saved.length===2');
+  assert.deepEqual(await p.evaluate('notices'),[false]);
+});
+
 scenario('slow adds keep order, options, live text and a checkpoint until verified',async p=>{
   await p.focus(title);
   await p.selectOption('[data-inline-input=priority]','high');

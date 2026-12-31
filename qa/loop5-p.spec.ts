@@ -122,9 +122,9 @@ test('P4 P5 · preserve journal records, count exclusions and choose existing re
     const gather = async (all:boolean) => {
       await openJournal(p,'week');
       const scope = journal(p).locator('[data-jr-scope]');
-      if ((await scope.innerText()).trim() !== (all ? '모두' : '내 일')) {
+      if ((await scope.innerText()).trim() !== (all ? '모두' : '나와 미지정')) {
         await scope.click();
-        await p.locator('.menu:visible').getByText(all ? '모두' : '내 일',{exact:true}).click();
+        await p.locator('.menu:visible').getByText(all ? '모두' : '나와 미지정',{exact:true}).click();
       }
       await journal(p).locator('[data-jr-report]').click();
     };
@@ -152,7 +152,7 @@ test('P4 P5 · preserve journal records, count exclusions and choose existing re
     await expect(main(p).locator('.mi-note')).toHaveAttribute('data-note-id',id!);
     await expect(editor).toBeFocused();
     await gather(false);
-    await expect(select.locator('option:checked')).toHaveText(/내 일/);
+    await expect(select.locator('option:checked')).toHaveText(/나와 미지정/);
     await select.selectOption({index:1});
     await dialog.getByText('기존 보고 열기').click();
     await expect(main(p).locator('.mi-note')).toHaveAttribute('data-note-id',id!);

@@ -241,6 +241,40 @@ test('Explorer files share the tree zones, restrictions, dialog and keyboard foc
   assert.deepEqual(await page.evaluate(()=>(window as any).actions),['undo','redo']);
 });
 
+test('resizing virtual note rows does not resize the observed pane during delivery',async t=>{
+  const page=await fixture(t,'src/views/navigator.ts');
+  await page.addStyleTag({content:'#lbody { height:160px; overflow:auto } .nv,.tr { display:block; height:var(--pitch) } #side { --pitch:20px }'});
+  const errors=await page.evaluate(async()=>{
+    const errors:string[]=[];
+    window.addEventListener('error',event=>errors.push(event.message));
+    const side=document.querySelector<HTMLElement>('#side')!;
+    window.ResizeObserver=class extends ResizeObserver {
+      constructor(callback:ResizeObserverCallback) {
+        super((entries,observer)=>{
+          const list=side.querySelector<HTMLElement>('.mi-note-rows')!;
+          const before=list.style.paddingBottom;
+          callback(entries,observer);
+          if (list.style.paddingBottom!==before) errors.push('virtual height changed during resize');
+        });
+      }
+    };
+    const files=Array.from({length:300},(_,i)=>'MI/노트/'+i+'.pdf');
+    const data={notes:new Map(),plans:new Map(),issues:new Map(),journals:new Map(),tree:{files,folders:[]},
+      state:(_:string,v:unknown)=>v,read:async()=>null,listBoardIds:async()=>[]};
+    const dispose=await (window as any).ui.renderNavigator(side,{selection:{},data},'today');
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    await frame(); await frame();
+    const list=side.querySelector<HTMLElement>('.mi-note-rows')!;
+    const previous=list.style.paddingBottom;
+    side.style.setProperty('--pitch','28px');
+    await frame(); await frame(); await frame();
+    if (list.style.paddingBottom===previous) errors.push('virtual height did not update');
+    dispose();
+    return errors;
+  });
+  assert.deepEqual(errors,[]);
+});
+
 test('a quick drop on a note at the scroll edge keeps the indicated child placement', async t => {
   const page = await fixture(t, 'src/views/navigator.ts');
   await page.addStyleTag({content:'#lbody { height:160px; overflow:auto } .nv, .tr { display:block; height:24px } .mi-tree-line {height:24px}'});
@@ -317,9 +351,9 @@ test('navigator keeps menu order, product colours and virtual note positions acr
       const id = String(order);
       return [id, { id, title: id, path: 'MI/노트/' + id + '.md', order }];
     }));
-    const plans = new Map(['Z', 'A'].map((id, i) => [id, { id, productId: id, productName: 'DEMO-' + i, plan: id }]));
+    const plans = new Map(['Z', 'A'].map((id, i) => [id, { id, productId: id, productName: 'DEMO-' + i, plan: id,owner:i?'나':'팀원' }]));
     await (window as any).ui.renderNavigator(document.querySelector('#side'), {
-      selection: {}, data: { notes, plans, issues: new Map(), journals: new Map(), read: async () => '',
+      selection: {}, me:'나', data: { notes, plans, issues: new Map(), journals: new Map(), read: async () => '',
         state: (_: string, value: unknown) => value, listBoardIds: async () => [],
         steps: async () => [{ kind: 'mi', stage: '5' }, { kind: 'mi', stage: '1' }] },
     }, 'today');
@@ -327,6 +361,16 @@ test('navigator keeps menu order, product colours and virtual note positions acr
   assert.deepEqual(await page.locator('[data-nav],.mi-board-nav,.mi-products,.mi-note-rows,[data-action=settings]')
     .evaluateAll(nodes => nodes.map(n => n.getAttribute('data-nav') || n.getAttribute('data-action') || n.className)),
     ['today', 'tasks', 'issues', 'kanban', 'structure', 'evaluation', 'mi-board-nav', 'mi-products', 'mi-note-rows', 'settings']);
+  for (const id of ['Z','A','']) {
+    await page.evaluate(plan=>{
+      const host=document.querySelector<HTMLElement>('#side')!;
+      host.dataset.activePlan=plan;
+      (window as any).ui.updateNavigator(host,new Set());
+    },id);
+    const button=page.locator('[data-action=import]');
+    assert.equal(await button.isDisabled(),id==='Z');
+    if (id==='Z') assert.match(await button.getAttribute('title') ?? '',/읽기 전용.*팩 가져오기/);
+  }
   assert.equal(await page.locator('[data-toggle=Z] [data-tone]').getAttribute('data-tone'), '2');
   assert.equal(await page.locator('[data-toggle=Z] .rt').textContent(), '50%');
   assert.equal(await page.locator('[data-nav=today]').evaluate(el => getComputedStyle(el).fontWeight), '600');

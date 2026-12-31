@@ -140,6 +140,34 @@ test('workspace controls and focus', async t => {
       return seen;
     }),['app:go-back','app:go-forward']);
   });
+  await t.test('a focused tree still owns redo while the deleted leaf is gone',async()=>{
+    assert.deepEqual(await page.evaluate(async()=>{
+      const h=Object.create((window as any).api.NativeHost.prototype);
+      const dock=document.body.appendChild(document.createElement('div'));
+      dock.className='mod-left-split';
+      dock.innerHTML='<div data-type="mi-nav"><button>오늘</button></div>';
+      const calls:unknown[]=[];
+      const data={redo:async(scope:unknown)=>calls.push(scope)};
+      h.plugin={app:{keymap:{pushScope(){},popScope(){}},
+        workspace:{containerEl:document.body,activeLeaf:null,getMostRecentLeaf:()=>null,iterateAllLeaves(){}}}};
+      h.data=data;
+      h.context={data,selection:{},refresh(){},notify:(text:string)=>calls.push(text)};
+      h.options={settings:()=>({})};
+      h.activeKind=()=>undefined;
+      let done:Promise<void>|undefined;
+      h.run=(job:Promise<void>)=>{done=job};
+      const release=h.bindKeys(dock,'navigator');
+      const button=dock.querySelector('button')!;
+      button.focus();
+      for (const key of ['y','z']) {
+        button.dispatchEvent(new KeyboardEvent('keydown',{key,ctrlKey:true,shiftKey:key==='z',bubbles:true,cancelable:true}));
+        await done;
+      }
+      release();
+      dock.remove();
+      return calls;
+    }),[{open:[]},{open:[]}]);
+  });
   await t.test('a note request before startup wins over the saved tab', async () => {
     assert.deepEqual(await page.evaluate(async()=>{
       const h = Object.create((window as any).api.NativeHost.prototype);

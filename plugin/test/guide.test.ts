@@ -8,6 +8,7 @@ test('issue guide documents optional assignee and labels', () => {
   const fields = vaultSchema({}).files.issue.fields;
   assert.equal(fields.assignee.type, 'string');
   assert.equal(fields.labels.type, 'string[]');
+  assert.doesNotMatch(updateGuide(null, {}),/T-0510/);
   assert.match(updateGuide(null, {}), /assignee.*labels/);
 });
 

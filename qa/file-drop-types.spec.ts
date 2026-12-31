@@ -83,7 +83,18 @@ test('Explorer files · dialog, links, safe tree, sheets and list undo',async ({
     await page.keyboard.press('Enter');
     const created='MI/노트/표 원본.md';
     await expect(row(created)).toBeFocused();
-    expect(await readFile(join(vault,created),'utf8')).toContain('mi-excel-table');
+    const original=await readFile(files[book]);
+    const snapshot=await readFile(join(vault,created),'utf8');
+    expect(snapshot).toContain('mi-excel-table');
+    for (const key of ['Control+y','Control+Shift+z']) {
+      await page.keyboard.press('Control+z');
+      await expect(row(created)).toHaveCount(0);
+      await page.keyboard.press(key);
+      await expect(row(created)).toBeVisible();
+      expect(await readFile(join(vault,created),'utf8')).toBe(snapshot);
+      expect(await readFile(files[book])).toEqual(original);
+      await row(created).focus();
+    }
     await page.keyboard.press('Control+z');
     await expect(row(created)).toHaveCount(0);
     await drop(['합성.exe','자료','묶음.zip'],true);

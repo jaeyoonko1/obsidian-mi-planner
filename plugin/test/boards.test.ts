@@ -178,3 +178,11 @@ test("trash rejects a new child or a swapped child after confirmation", () => {
   assert.throws(() => confirmedBranch(tree,["a"],["a","c"]), /바뀌/);
   assert.deepEqual(confirmedBranch(tree,["a"],["a","b"]),["a","b"]);
 });
+test("cyclic issue parents stay visible without rewriting the originals",()=>{
+  const items=[issue("C","B"),issue("B","A"),issue("A","B"),issue("D","D")];
+  const tree=buildTree(items);
+  assert.deepEqual(tree.cycles,[["A","B"],["D"]]);
+  assert.deepEqual(tree.children.get("")?.map(i=>i.id),["A","D"]);
+  assert.deepEqual(tree.children.get("B")?.map(i=>i.id),["C"]);
+  assert.deepEqual(items.map(i=>i.parent),["B","A","B","D"]);
+});

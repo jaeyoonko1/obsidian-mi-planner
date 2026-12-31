@@ -431,6 +431,27 @@ for (const side of ['source','target']) test('journal move rejects a note at the
   assert.equal(files.get(next),side==='target' ? note : undefined);
 });
 
+test('scoped undo owns tomorrow when moving a journal task into a missing day',async t=>{
+  const {files,data,ctx,promote} = await fixture(t,newJournal(today)+'- 합성 작업\n  - 하위 기록');
+  await promote();
+  const before = files.get(path)!;
+  const next = journalPath('2026-12-24');
+  assert.equal(files.has(next),false);
+  await changeJournalRows(ctx,path,readDocument(before),0,0,'move',()=>true);
+  const moved = files.get(next)!;
+  assert.match(moved,/하위 기록/);
+  await data.undo(path);
+  assert.equal(files.get(path),before);
+  assert.equal(files.has(next),false);
+  await data.redo(path);
+  assert.equal(files.get(next),moved);
+  const after = files.get(path);
+  files.set(next,moved+'\n추가 글');
+  await assert.rejects(data.undo(path));
+  assert.equal(files.get(next),moved+'\n추가 글');
+  assert.equal(files.get(path),after);
+});
+
 test('journal promotion reads tomorrow from the entry while quick add uses today', async t => {
   const {ctx,data,promote} = await fixture(t,'- 내일까지 정리\n- 다음 주 금요일까지 검토');
   Object.assign(ctx,{today:'2027-01-01'});

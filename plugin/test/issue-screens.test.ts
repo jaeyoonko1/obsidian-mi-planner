@@ -16,6 +16,7 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
       export { renderStructure } from './src/views/structure';
       export { renderTasks } from './src/views/tasks';
       export { renderEvaluation } from './src/views/evaluation';
+      export { previewLink } from './src/editor/links';
       export { mountTodayTasks } from './src/views/todayTasks';
       export { DEFAULT_LEVELS } from './src/core/structure/definitions';
       export { renderPlan } from './src/views/plan';
@@ -61,6 +62,7 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
       remember:async(key,value)=>{state[key]=value}};
     const ctx = {data, today, me:'', selection:{}, levels:()=>mi.DEFAULT_LEVELS,
       select(){}, refresh(){}, notify(message){throw Error(message)}};
+    window.linkPreview = id => mi.previewLink(ctx,id).detail;
     window.renameFirst = title => { data.issues.get('T-0001').title = title; };
     let dispose;
     window.show = async (name, count=6) => {
@@ -110,6 +112,8 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
         data.steps=async()=>[{id:'S-1',code:'1',name:'합성 검사',kind:'mi',owner:'',stage:'2',next_lot:'2026-12-28',tool_group:'',tool:'',method:'',ppid:'',note:''}];
         dispose=mi.renderPlan(host,ctx,'PL-000001');
       } else if(name==='Today'){
+        data.issues.get('T-0004').title = '긴 합성 제목 '.repeat(10);
+        host.style.width = '310px';
         host.innerHTML='<button data-a="scope"><span></span></button><div class="jr-list today-scroll" data-tasks></div>';
         const controller=new AbortController();
         mi.mountTodayTasks(host,ctx,controller.signal,async()=>{},e=>{throw e});
@@ -224,12 +228,44 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
     await show('Today');
     assert.equal(await el('[data-iss=T-0004] [data-a=toggle]').getAttribute('aria-label'),'T-0004 완료');
   });
+  await t.test('Narrow journal retains the title and the same countdown as link previews',async()=>{
+    await show('Today');
+    await p.mouse.move(1200,850);
+    const row = el('[data-iss=T-0004]');
+    const title = row.locator('.today-title');
+    assert.equal(await title.getAttribute('title'),'긴 합성 제목 '.repeat(10));
+    assert.equal(await title.evaluate(e=>getComputedStyle(e).webkitLineClamp),'2');
+    assert.equal(await row.locator('.due').textContent(),'2028/1/3 · D-368');
+    assert.ok(await row.locator('.today-left').isVisible());
+    assert.equal(await p.evaluate(()=> (window as any).linkPreview('T-0004')),
+      'T-0004 · 납기 2028/1/3 · D-368');
+  });
   await t.test('32 fold target includes the 24px square',async()=>{
     await show('Structure');
     assert.ok(await el('button.tw').evaluate(e=>{
       const r=e.getBoundingClientRect();
       return [-11,11].every(dx=>[-11,11].every(dy=>document.elementFromPoint(r.x+r.width/2+dx,r.y+r.height/2+dy)?.closest('button')===e));
     }));
+  });
+  await t.test('Structure queues redo while the previous undo is still settling',async()=>{
+    await show('Structure');
+    await p.evaluate(`{
+      window.historyCalls=[];
+      data.undo=scope=>new Promise(resolve=>{
+        historyCalls.push(['undo',scope]);
+        window.finishUndo=resolve;
+      });
+      data.redo=async scope=>historyCalls.push(['redo',scope]);
+    }`);
+    await el('.st').focus();
+    await p.keyboard.press('Control+z');
+    await p.waitForFunction('window.finishUndo !== undefined');
+    await p.keyboard.press('Control+Shift+z');
+    assert.deepEqual(await p.evaluate('historyCalls'),[['undo',{list:true}]]);
+    await p.evaluate('finishUndo()');
+    await p.waitForFunction('!document.querySelector(".st[aria-busy]")');
+    assert.deepEqual(await p.evaluate('historyCalls'),[['undo',{list:true}],['redo',{list:true}]]);
+    await p.evaluate('delete data.undo; delete data.redo');
   });
   await t.test('32 status controls have separate 24px targets',async()=>{
     await show('Structure');
@@ -398,6 +434,42 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
     await p.evaluate(()=>(window as any).boardParent(''));
     await parent.first().waitFor({state:'detached'});
     assert.equal(await el('[data-input=f_old]').inputValue(),'입력 중');
+  });
+  await t.test('search and kanban independently restore queries, sort and scroll',async()=>{
+    await p.evaluate('data.read=async()=>null');
+    const search = '.mi-filter-basic input[type=search]';
+    await show('Issues',230);
+    await el(search).fill('합성');
+    await el('[data-issue-sort=title]').click();
+    await el('.mi-issues-scroll').evaluate(e=>{e.scrollTop=420});
+    await show('Kanban',230);
+    await el('[data-quick="1"]').click();
+    const list = '[data-kb-column=todo] .kb-list';
+    await el(list).evaluate(e=>{e.scrollTop=372});
+    await show('Issues',230);
+    assert.equal(await el(search).inputValue(),'합성');
+    assert.equal(await el('[data-issue-head=title]').getAttribute('aria-sort'),'ascending');
+    assert.equal(await el('.mi-issues-scroll').evaluate(e=>e.scrollTop),420);
+    await el('[data-if=reset]').click();
+    await show('Kanban',230);
+    assert.equal(await el('[data-quick="1"]').getAttribute('aria-pressed'),'true');
+    assert.equal(await el(list).evaluate(e=>e.scrollTop),372);
+    await el('[data-if=reset]').click();
+    await show('Issues');
+    assert.equal(await el(search).inputValue(),'');
+  });
+  await t.test('mine includes only my issues on both screens',async()=>{
+    await p.evaluate("ctx.me='나';data.read=async()=>null");
+    await show('Kanban');
+    await p.evaluate("data.issues.get('T-0001').assignee='나';data.issues.get('T-0002').assignee='팀원'");
+    await el('[data-quick="0"]').click();
+    assert.deepEqual(await p.locator('[data-kb-card]').evaluateAll(cards=>cards.map(c=>c.getAttribute('data-kb-card'))),['T-0001']);
+    await el('[data-if=reset]').click();
+  });
+  await t.test('library names the load dialog',async()=>{
+    await el('[data-if=library]').click();
+    assert.equal(await el('dialog[open] h2').textContent(),'필터 불러오기');
+    await p.keyboard.press('Escape');
   });
   assert.deepEqual(errors,[]);
 });

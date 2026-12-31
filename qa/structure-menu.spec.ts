@@ -159,6 +159,8 @@ test('WP55 구조 · 분류 묶음 입력과 이동 제한, 개인 보드 위에
     await ui.drag(shared, personalParent);
     await ui.drag(child, personalParent);
     const original = await read(vault, issue(child));
+    // The board ignores a right-click until the drop has been saved.
+    await expect(ui.table).not.toHaveAttribute('aria-busy', 'true');
     await ui.open(child);
     await ui.item('위에 추가').click();
     const title = ui.tree.locator('[data-title-input]');

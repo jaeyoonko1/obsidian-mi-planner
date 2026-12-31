@@ -2,22 +2,8 @@ import { makeRow, type DocumentModel } from '../core/markdown/serialize';
 import type { Data } from '../contract';
 import { safeImagePath } from '../core/markdown/sanitize';
 
-type ImageWidth = number | 'orig' | null;
-export interface EditorImage { path: string; alt: string; width: ImageWidth }
-
-const clamp = (width: number): number => Math.max(60, Math.min(2400, Math.round(width)));
-
-export function parseImage(text: string): EditorImage | null {
-  const wiki = /^!\[\[([^|\]]+)(?:\|(\d{1,4}|orig))?\]\]\s*$/.exec(text);
-  const md = /^!\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))\)(?:\{(?:width=(\d{1,4})|size=(small|orig))\})?\s*$/.exec(text);
-  if (!wiki && !md) return null;
-  let path = wiki ? wiki[1] : (md![3] || md![2]);
-  try { path = decodeURIComponent(path); } catch { /* Keep literal '%' in local paths. */ }
-  if (!safeImagePath(path)) return null;
-  const width = wiki ? wiki[2] : md![4] || md![5];
-  return { path, alt: md?.[1] || path.split('/').pop()!, width: width === 'orig' ? 'orig' :
-    width === 'small' ? 240 : width ? clamp(Number(width)) : null };
-}
+import { clampWidth as clamp, parseImage, type ImageWidth } from '../core/markdown/image';
+export { parseImage, type EditorImage } from '../core/markdown/image';
 
 export function removeImageRow(doc: DocumentModel, rowId: number): boolean {
   const index = doc.rows.findIndex(row => row.id === rowId);

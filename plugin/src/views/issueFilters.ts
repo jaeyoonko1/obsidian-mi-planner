@@ -13,6 +13,38 @@ import {
 import { loadFilters, saveFilters } from '../data/index';
 import { bindTopLayerMotion } from '../ui/motion';
 
+type ScreenState = { ref:string; quick:number[]; top:number; left:number; columns:Record<string,number> };
+const recent = new WeakMap<Context['data'],Map<string,ScreenState>>();
+
+// A new tab can mount before the previous tab's queued state write finishes.
+export function filterState(ctx:Context, screen:'issues'|'kanban', ref:string, signal:AbortSignal) {
+  const key = screen + 'View';
+  const cache = recent.get(ctx.data) ?? new Map<string,ScreenState>();
+  recent.set(ctx.data,cache);
+  const saved = cache.get(key) ?? ctx.data.state<ScreenState|null>(key,null);
+  const initial = ref ? null : saved;
+  const parsed = readQueryRef(ref || (typeof initial?.ref === 'string' ? initial.ref : ''));
+  let timer:ReturnType<typeof setTimeout> | undefined;
+  let pending:ScreenState | undefined;
+  function flush() {
+    clearTimeout(timer);
+    const value = pending;
+    pending = undefined;
+    if (!value || cache.get(key) !== value) return;
+    void ctx.data.remember(key,value).catch(()=>ctx.notify('보기 설정을 저장하지 못했어요. 볼트 폴더를 확인하세요.'));
+  }
+  signal.addEventListener('abort',flush,{once:true});
+  return {
+    parsed, initial,
+    save(query:Query, viewport:HTMLElement, quick?:Set<number>, columns:Record<string,number> = {}) {
+      pending = {ref:queryRef(query), quick:[...quick ?? []], top:viewport.scrollTop, left:viewport.scrollLeft, columns};
+      cache.set(key,pending);
+      clearTimeout(timer);
+      timer = setTimeout(flush,200);
+    },
+  };
+}
+
 export type FilterHost = { results: HTMLElement; initial: Query; invalidRef?: boolean; rows: () => readonly Row[]; apply: (q: Query, reset: boolean) => void };
 
 const facets: Record<Facet, string> = {
@@ -408,6 +440,10 @@ export function mountFilters(
         || ((action === 'update' || action === 'copy') && invalidQuery());
     }
     const mode = editor?.mode ?? 'list';
+    const heading = mode === 'list' ? '필터 불러오기' : mode === 'rename' ? '이름 바꾸기' :
+      mode === 'delete' ? '필터 삭제' : mode === 'update' ? '필터 갱신' : '필터 저장';
+    dialog.querySelector('h2')!.textContent = heading;
+    dialog.setAttribute('aria-label',heading);
     listPanel.hidden = mode !== 'list';
     editPanel.hidden = mode === 'list';
     name.parentElement!.hidden = mode === 'delete' || mode === 'update';

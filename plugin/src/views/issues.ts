@@ -16,7 +16,7 @@ import { loadRows } from '../data/index';
 import { bindTopLayerMotion } from '../ui/motion';
 import { command, showMenu } from '../ui/menu';
 import { bindIssueMenu, tomorrowKey } from './issueMenu';
-import { missingUser, mountFilters, queryRef, readQueryRef } from './issueFilters';
+import { missingUser, mountFilters, queryRef, filterState } from './issueFilters';
 import { addRow, bindInline, editCell, newIssueFill } from './issueInline';
 import { eventTarget, icons, inspect, viewRoot } from './today';
 
@@ -135,7 +135,9 @@ export const renderIssues: Render = (host, owner, ref) => {
   const { signal } = controller;
   const pane = view.closest<HTMLElement>('.mi-root') ?? view;
   const history = listHistory(pane,ctx,signal);
-  const initial = readQueryRef(ref);
+  const memory = filterState(ctx,'issues',ref,signal);
+  const initial = memory.parsed;
+  let restoreScroll = memory.initial;
   let query: Query = initial.ok ? initial.value : { where: null, order: [] };
   let refError = initial.ok ? '' : initial.error.message;
   let readError = '';
@@ -376,6 +378,11 @@ export const renderIssues: Render = (host, owner, ref) => {
       if (!visible(field)) for (const cell of body.querySelectorAll<HTMLTableCellElement>(`tr[data-issue] td:nth-child(${i + 2})`)) cell.hidden = true;
     }
     sizing.ready();
+    if (ready && restoreScroll && scroll.clientHeight) {
+      const saved = restoreScroll;
+      restoreScroll = null;
+      scroll.scrollTo(Number(saved.left) || 0,Number(saved.top) || 0);
+    }
     table.setAttribute('aria-rowcount', String(results.length + 1));
     icons(body);
     if (reveal >= 0) {
@@ -432,7 +439,11 @@ export const renderIssues: Render = (host, owner, ref) => {
     empty.querySelector<HTMLButtonElement>('[data-issues=add]')!.hidden = !!query.where;
     paintHead();
     paintSelection();
-    if (resetScroll) scroll.scrollTop = 0;
+    if (resetScroll) {
+      restoreScroll = null;
+      scroll.scrollTop = 0;
+      memory.save(query,scroll);
+    }
     ++drawVersion;
     queueRender();
   }
@@ -719,7 +730,10 @@ export const renderIssues: Render = (host, owner, ref) => {
     }
     paintSelection();
   }, { signal });
-  scroll.addEventListener('scroll', queueRender, { signal, passive: true });
+  function savePosition() {
+    if (ready && !restoreScroll && !refError && scroll.clientHeight) memory.save(query,scroll);
+  }
+  scroll.addEventListener('scroll', () => { savePosition(); queueRender(); }, { signal, passive: true });
   bindIssueMenu(scroll, ctx, signal, {
     selector: 'tr[data-issue]',
     id: row => row.dataset.issue!,
@@ -833,7 +847,9 @@ export const renderIssues: Render = (host, owner, ref) => {
     const viewport = entries.find(entry => entry.target === scroll);
     if (viewport) {
       const visible = viewport.contentRect.width > 0;
-      if (visible && !showing && ready) reactivate();
+      if (visible && !showing && ready) win.requestAnimationFrame(()=>{
+        if (showing && !signal.aborted) reactivate();
+      });
       showing = visible;
     }
     queueRender();
@@ -850,8 +866,10 @@ export const renderIssues: Render = (host, owner, ref) => {
   doc.addEventListener('visibilitychange', () => { if (!doc.hidden) reactivate(); }, { signal });
   scroll.setAttribute('aria-busy', 'true');
   evaluate();
+  if (ref && initial.ok) memory.save(query,scroll);
   queueLoad();
   return () => {
+    savePosition();
     controller.abort();
     size.disconnect();
     editing.disconnect();

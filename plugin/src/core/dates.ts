@@ -8,10 +8,16 @@ const seoulDate = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
+// Planning lists and Step risk calculations repeatedly compare the same few dates.
+const dayNumbers = new Map<string, number>();
 function dayNumber(date: string): number {
+  const cached = dayNumbers.get(date);
+  if (cached !== undefined) return cached;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000-')) return NaN;
   const ms = Date.parse(`${date}T00:00:00Z`);
   if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== date) return NaN;
+  if (dayNumbers.size >= 2048) dayNumbers.clear();
+  dayNumbers.set(date,ms / DAY_MS);
   return ms / DAY_MS;
 }
 

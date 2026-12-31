@@ -13,7 +13,7 @@ let browser: Browser, script = '';
 before(async () => {
   const { build } = local('esbuild') as typeof import('esbuild');
   const { chromium } = local('playwright') as typeof import('playwright');
-  const out = await build({ stdin: { contents: "export {editorsFor} from './src/editor/findDocuments'; export * from './src/editor/columnEditor'; export {mountEditor,flushEditor,resumeNote} from './src/editor/LineEditor';",
+  const out = await build({ stdin: { contents: "export {guardFieldHistory} from './src/contract'; export * from './src/office/render/connector'; export * from './src/editor/newNoteFocus'; export {journalInput} from './src/editor/lineEditor/journalInput'; export {editorsFor} from './src/editor/findDocuments'; export * from './src/editor/columnEditor'; export {mountEditor,flushEditor,resumeNote} from './src/editor/LineEditor';",
     resolveDir: resolve('.'), loader: 'ts' }, globalName: 'bundle', write: false, platform: 'browser', bundle: true, external: ['obsidian', 'node:*', 'electron'] });
   script = store + out.outputFiles[0].text;
   const executablePath = process.env.MI_BROWSER;

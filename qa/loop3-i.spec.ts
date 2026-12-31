@@ -100,7 +100,9 @@ test('the selected day is the widest one in the week at laptop widths', async ({
       await p.setViewportSize({width,height:900});
       const widths = () => journal(p).locator('.jr-days:not(.mi-ghost) .jr-day:visible').evaluateAll(days=>days.map(day=>
         ({on:day.classList.contains('selected'),w:day.getBoundingClientRect().width})));
-      await expect.poll(async()=>{const all=await widths();return all.find(day=>day.on)!.w>=Math.max(...all.map(day=>day.w)) && Math.min(...all.map(day=>day.w))>=139;}).toBe(true);
+      await expect.poll(async()=>{const all=await widths();return all.length === 7 && all.find(day=>day.on)!.w>=Math.max(...all.map(day=>day.w)) && Math.min(...all.map(day=>day.w))>=108;}).toBe(true);
+      // The whole week stays on screen, so seven days share the width instead of keeping 139 px each.
+      expect(await journal(p).locator('.jr-days:not(.mi-ghost):visible').first().evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
     }
   });
 });

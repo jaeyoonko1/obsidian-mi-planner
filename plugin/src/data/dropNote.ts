@@ -38,18 +38,20 @@ export async function putNoteDrop(ctx:Context,target:Awaited<ReturnType<typeof p
     }
     path = (await createIssuePage(ctx,title,notesRoot,'',undefined,content+'\n')).path;
   }
-  const history = data.captureUndo?.(target ? undefined : path);
-  return {path,async undo(){
+  // Only a cancelled creation is abandoned. A confirmed drop uses normal tree redo.
+  const cancellation = target ? undefined : data.captureUndo?.(path);
+  const history = target || cancellation ? data.captureUndo?.() : undefined;
+  return {path,async undo(cancel=false){
     await saveOpenNotes(data,path);
     if (!history) throw Error('되돌릴 기록이 없어요. 노트를 확인하세요.');
-    await history.run();
+    await (cancel && cancellation ? cancellation : history).run();
   }};
 }
 
 // Remove only successfully undone entries so a retry cannot repeat an earlier restore.
-export async function undoDrops(results:DropResult[]) {
+export async function undoDrops(results:DropResult[],cancel=false) {
   while (results.length) {
-    await results.at(-1)!.undo();
+    await results.at(-1)!.undo(cancel);
     results.pop();
   }
 }

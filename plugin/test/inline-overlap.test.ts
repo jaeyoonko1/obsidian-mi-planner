@@ -21,7 +21,7 @@ test('overlapping styles never change the words', () => {
   const styles: Partial<Style>[] = [{ bold: true }, { italic: true }, { strike: true }, { underline: true }, { highlight: HIGHLIGHTS[0] }, { highlight: HIGHLIGHTS[1] }];
   const alphabet = 'ab 가 =~*\\';
   const lost: string[] = [], changed: string[] = [];
-  for (let i = 0; i < 8000; i++) {
+  for (let i = 0; i < 60000; i++) {
     const words = Array.from({ length: 3 + random(9) }, () => alphabet[random(alphabet.length)]).join('');
     let text = words.trim();
     const plain = text;

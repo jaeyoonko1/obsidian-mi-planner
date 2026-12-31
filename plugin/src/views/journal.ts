@@ -72,13 +72,19 @@ export const renderJournal: Render = (host, ctx, ref) => {
   const weekend = el('[data-jr-weekend]');
   const reportScope = el('[data-jr-scope]');
   let mine = !!ctx.me;
-  function setReportScope(personal: boolean) {
+  // Work without an assignee is shown until the user narrows it.
+  let unassigned = mine;
+  function setReportScope(personal: boolean, includeUnassigned = false) {
+    const changed = personal !== mine || includeUnassigned !== unassigned;
     mine = personal;
-    reportScope.innerHTML = (mine ? '내 일' : '모두') + icon('chevd');
+    unassigned = includeUnassigned;
+    const label = mine ? unassigned ? '나와 미지정' : '내 일' : '모두';
+    reportScope.title = '주간 카드와 보고 범위예요. 일지 본문은 모두 표시해요.';
+    reportScope.innerHTML = label + icon('chevd');
     icons(reportScope);
-    reportScope.ariaLabel = '주간 보고 범위 · ' + (mine ? '내 일' : '모두');
+    reportScope.ariaLabel = '주간 카드와 보고 범위 · ' + label;
+    if (changed && place.view === 'week') days.refresh();
   }
-  setReportScope(mine);
   const motion = journalMotion(main);
   setIcon(todo, 'lucide-list-checks');
   let narrow = false;
@@ -128,7 +134,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
     desired = place = { ...place, date };
     publish();
   }
-  const days = mountJournalDays({ host: dayHost, tools: el('[data-owner=days]'), strip, ctx, signal, select, report });
+  const days = mountJournalDays({ host: dayHost, tools: el('[data-owner=days]'), strip, ctx, signal, select, report,
+    scope: () => [mine ? ctx.me : '',unassigned] });
   async function flush() {
     while (composing) await composing;
     if (signal.aborted) return;
@@ -210,6 +217,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     const change = raw.hidden ? transition(displayedPlace(), next) : undefined;
     const after = change ? motion.before(...change, next) : undefined;
     moving = true;
+    const opened = next.view !== place.view;
     try {
       if (next.view === 'month') {
         monthSelection = undefined;
@@ -230,7 +238,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
       if (place.view === 'month') month?.focus();
       publish();
       returnDate = action === 'edit' ? place.date : undefined;
-      if (action === 'edit' || (action === 'weekEdit' && doc.activeElement === doc.body))
+      if ((opened && place.view === 'week' && !resumed && (doc.activeElement === doc.body || root.contains(doc.activeElement))) || action === 'edit' || (action === 'weekEdit' && doc.activeElement === doc.body))
         void days.focusFirst(place.date, action === 'weekEdit').catch(report);
       if ((action === 'blank' && !resumed) || action === 'end') void days.focusBlank(place.date, action === 'end').catch(report);
       if (action === 'add') quick();
@@ -334,16 +342,21 @@ export const renderJournal: Render = (host, ctx, ref) => {
   function gather() {
     const date = place.date;
     queue = queue.then(flush).then(() => {
-      if (!signal.aborted) return collectWeek(root,ctx,date,mine ? ctx.me : '');
+      if (!signal.aborted) return collectWeek(root,ctx,date,mine ? ctx.me : '',unassigned);
     }).catch(report);
   }
   view.addEventListener('mi-week-report', gather, { signal });
+  function scopeOptions(menu:Menu) {
+    command(menu,'내 일',()=>setReportScope(true),{checked:mine && !unassigned});
+    command(menu,'나와 미지정',()=>setReportScope(true,true),{checked:unassigned});
+    command(menu,'모두',()=>setReportScope(false),{checked:!mine});
+  }
   function menu() {
     const menu = new Menu();
     const date = place.date;
     if (place.view === 'week') {
       command(menu, '주간 보고로 모으기', gather);
-      if (ctx.me) command(menu, mine ? '보고 범위 · 내 일' : '보고 범위 · 모두', () => setReportScope(!mine));
+      if (ctx.me) scopeOptions(menu);
     }
     command(menu, '이전 글 보기', () => ctx.action('history',journalPath(date)));
     command(menu, raw.hidden ? '원문 보기' : '편집으로 돌아가기', () => void toggleRaw().catch(report));
@@ -375,8 +388,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     else if (button.hasAttribute('data-jr-undo')) ctx.action('undo');
     else if (button === reportScope) {
       const menu = new Menu();
-      command(menu,'내 일',()=>setReportScope(true),{checked:mine});
-      command(menu,'모두',()=>setReportScope(false),{checked:!mine});
+      scopeOptions(menu);
       showMenu(menu,reportScope);
     }
     else if (button.hasAttribute('data-jr-report')) gather();
@@ -443,12 +455,13 @@ export const renderJournal: Render = (host, ctx, ref) => {
   paint();
   if (place.view === 'month') void showMonth(place.date).then(tooltip).catch(report);
   else days.show(place);
-  if (place.view === 'day' && place.date === ctx.today && ref !== 'quick-add') {
+  setReportScope(mine,unassigned);
+  if (place.view === 'week' || (place.view === 'day' && place.date === ctx.today && ref !== 'quick-add')) {
     // Obsidian can activate the leaf after its asynchronous renderer has mounted.
     const initial = place;
     const start = () => {
       if (initial === place && !version && (doc.activeElement === root || doc.activeElement === doc.body))
-        void days.focusBlank(place.date, true).catch(report);
+        void (place.view === 'week' ? days.focusFirst(place.date,true) : days.focusBlank(place.date, true)).catch(report);
     };
     root.addEventListener('focusin', start, { once: true, signal });
     if (!doc.hasFocus()) win.addEventListener('focus', start, { once: true, signal });

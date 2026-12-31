@@ -270,7 +270,10 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
   commands.set(content,run);
   if(previous!==null || openingSource.has(path) || (command?.path===path&&command.action==='edit'))edit();
   else show();
-  const unsubscribe=data.subscribe(p=>{if(p===current()&&!editing)void refresh().catch(fail);});
+  const unsubscribe=data.subscribe(p=>{
+    // A page moved to the trash closes its own tab. Undo and redo do that too.
+    if(p===current()&&!editing)void refresh().catch(e=>{if((e as Error)?.name!=='NotFoundError')fail(e);});
+  });
   const flush=()=>void data.html.flush(identity());
   win.addEventListener('pagehide',flush,opts);
   win.addEventListener('beforeunload',flush,opts);

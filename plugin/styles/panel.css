@@ -17,10 +17,6 @@
   margin-left: var(--mi-px-4); vertical-align: middle; background: var(--mi-cyan,var(--mi-accent));
 }
 .mi-root #side .tr .rt { display: inline-flex; align-items: center; gap: var(--mi-px-5); flex: none; }
-.mi-root #side .mi-product-progress { width: var(--mi-px-34); height: var(--mi-px-4); border-radius: var(--mi-r-ctl); overflow: hidden; background: var(--mi-line); }
-.mi-root #side .mi-product-progress i {
-  display: block; height: 100%; background: linear-gradient(90deg,var(--mi-accent),var(--mi-cyan,var(--mi-accent-strong)));
-}
 .mi-root #side .sec .ib { width: var(--mi-px-20); height: var(--mi-h-tag); }
 .mi-root #side .sfoot .dot { background: var(--mi-green); box-shadow: 0 0 var(--mi-px-8) var(--mi-green); }
 
@@ -259,7 +255,7 @@ body .mi-root.mi-peek:has(> .mi-native-inspector) > .toast { max-inline-size: mi
   }
   .mi-ancestor.meta { font-size: var(--mi-t-sm); color: var(--mi-muted); font-weight: var(--mi-w-regular); }
   .mi-ancestor .ib { flex: none; color: var(--mi-muted); }
-  .v:has([data-action=edit-own]):not(.mi-edit-own):not(:has(> :focus, > [role=group]:focus-within)) > :not([data-ancestor]),
+  .mi-inherited:not(.mi-edit-own, .mi-own-focus) > :not([data-ancestor]),
   .mi-edit-own [data-action=edit-own] { display: none; }
   .mi-prop .v, .mi-prop [role=group] {
     display: flex; align-items: center; flex-wrap: wrap; gap: var(--mi-px-2); min-width: 0;

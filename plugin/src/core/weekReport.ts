@@ -1,3 +1,4 @@
+import { isMine } from './today';
 import type { Issue } from '../contract';
 import { addDays, isoWeek } from './dates';
 import { buildTree, visibleRows, ancestors } from './structure/tree';
@@ -25,18 +26,18 @@ export function reportDate(title:string) {
 }
 
 export interface ReportFields {
-  mi_report_scope: '내 일'|'모두';
+  mi_report_scope: '내 일'|'나와 미지정'|'모두';
   mi_report_at: string;
   mi_report_excluded: number;
 }
 
 export function reportInfo(text:string) {
   const {header,body} = separateFrontmatter(text);
-  const scope = /^mi_report_scope:[ \t]*["']?(내 일|모두)["']?[ \t]*$/m.exec(header)?.[1];
+  const scope = /^mi_report_scope:[ \t]*["']?(내 일|나와 미지정|모두)["']?[ \t]*$/m.exec(header)?.[1];
   const time = /^mi_report_at:[ \t]*["']?(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)["']?[ \t]*$/m.exec(header)?.[1];
   const excluded = Number(/^mi_report_excluded:[ \t]*(\d+)/m.exec(header)?.[1] ?? 0);
   if (scope && time) return {scope,time,excluded};
-  const old = /^보고 범위 · (내 일|모두) · 작성 (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$/m.exec(body);
+  const old = /^보고 범위 · (내 일|나와 미지정|모두) · 작성 (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$/m.exec(body);
   if (old) return {scope:old[1],time:old[2],excluded:Number(/^다른 담당자 이슈 (\d+)개 제외/m.exec(body)?.[1] ?? 0)};
 }
 
@@ -48,7 +49,7 @@ const columns = {done:'한 일',doing:'진행 중',todo:'다음 주',hold:'막�
 type Group = {title:string; rows:Map<Issue['status'], Issue[]>};
 const container = (i:Issue) => ['project','type','epic'].includes(i.level);
 
-export function planReport(date:string, issues:Iterable<Issue>, journals:ReadonlyMap<string,string>, me = '') {
+export function planReport(date:string, issues:Iterable<Issue>, journals:ReadonlyMap<string,string>, me = '', unassigned = true) {
   const {monday,sunday} = isoWeek(date);
   const end = addDays(sunday,7);
   const current = (key:string) => key >= monday && key <= sunday;
@@ -89,7 +90,7 @@ export function planReport(date:string, issues:Iterable<Issue>, journals:Readonl
       : status === 'todo' ? scheduled || current(due)
       : scheduled || touched || (status === 'hold' && current(due));
     if (!include) continue;
-    if (me && issue.assignee && issue.assignee !== me) { excluded++; continue; }
+    if (me && !isMine(issue.assignee,me,unassigned)) { excluded++; continue; }
     const group = groups.get((owner?.project ?? owner?.fallback)?.id ?? '')!;
     if (!group.rows.has(status)) group.rows.set(status,[]);
     group.rows.get(status)!.push(issue);

@@ -49,7 +49,7 @@ test('WP38 invalid drafts and missing current user block navigation', async ({},
     await expect(view.getByRole('button', { name: '칸반에서 보기' })).toBeDisabled();
     await expect(view.locator('[data-issue-all]')).toBeDisabled();
     await view.locator('[data-if=library]').click();
-    const library = p.getByRole('dialog', { name: '필터 저장' });
+    const library = p.getByRole('dialog', { name: '필터 불러오기' });
     await expect(library.locator('[data-saved=copy]')).toBeDisabled();
     await library.locator('[data-saved=close]').click();
     const changeName = (name: string) => p.evaluate(async name => {
@@ -184,7 +184,7 @@ test('WP38 column mapping lanes WIP', async ({}, info) => {
       expect(await ids(p)).toEqual(all);
       await expect(header.locator('.kb-count')).toHaveText('3개 표시 · 전체 3 / 2');
     }
-    for (const [label, expected] of [['납기 지남', ['T-0520']], ['내 담당', all],
+    for (const [label, expected] of [['납기 지남', ['T-0520']], ['내 담당', []],
       ['미완료', all.filter(id => id !== 'T-0517')], ['중요·긴급', ['T-0510', 'T-0513', 'T-0520']]] as const) {
       const button = board(p).locator('[data-quick]').filter({ hasText: label });
       await button.click();

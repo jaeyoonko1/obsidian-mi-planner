@@ -64,7 +64,7 @@ test('R3 · task filters share the journal scope and remember both choices',asyn
     const view=main(p);
     await nav(p).locator('[data-nav=tasks]').click();
     await view.locator('[data-f=over]').click();
-    for(const [scope,next] of [['내 담당','모두'],['모두','내 담당']]) {
+    for(const [scope,next] of [['나와 미지정','모두'],['모두','나와 미지정']]) {
       await expect(view.locator('.vh .sub')).toContainText(scope);
       const count=Number(await view.locator('[data-f=over] .n').innerText());
       await expect(view.locator('.vh .sub')).toContainText('지남 '+count);

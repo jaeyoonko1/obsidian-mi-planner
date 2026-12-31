@@ -79,7 +79,7 @@ function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistorySc
     }
     if (matches) {
       if (backwards && typeof path === 'string' && stack[i].changes.some(change =>
-        change.path !== path && change.before === null && journalFile.test(change.path))) return -1;
+        change.path !== path && change.path !== entry.movedTo && change.before === null && journalFile.test(change.path))) return -1;
       // A later edit may have restored identical bytes or moved a containing folder.
       for (const target of paths) {
         if (later.has(target) || folders.has(target)) return -1;
@@ -275,7 +275,8 @@ export class Store {
   async readHtml(path:string) {
     assertVaultPath(path);
     const file = this.app.vault.getFileByPath(path);
-    if (!file || !inNoteTree(path)) throw Error('HTML 파일을 찾을 수 없어요. 트리에서 다시 여세요.');
+    if (!file || !inNoteTree(path)) 
+      throw Object.assign(Error('HTML 파일을 찾을 수 없어요. 트리에서 다시 여세요.'),{name:'NotFoundError'});
     return new Uint8Array(await this.app.vault.readBinary(file));
   }
 
@@ -394,6 +395,29 @@ export class Store {
     }
   }
 
+  // The desktop trash operation can finish before the Vault removes its TFile.
+  // Wait only for an absent file, never for an occupied path to become free.
+  private async checkRecreation(path:string):Promise<void> {
+    const vault = this.app.vault;
+    const old = vault.getFileByPath(path);
+    if (await vault.adapter.stat?.(path)) {
+      if (old) throw new Conflict(path,null,await vault.read(old));
+      throw Error('같은 이름의 파일이 있어요. 파일을 확인하세요. ('+path+')');
+    }
+    if (!old || vault.getFileByPath(path)!==old) return;
+    await new Promise<void>(resolve=>{
+      const finish = () => {
+        clearTimeout(timer);
+        vault.offref?.(ref);
+        resolve();
+      };
+      const ref = vault.on('delete',file=>{ if (file.path===path) finish(); });
+      const timer = setTimeout(finish,2000);
+    });
+    if (vault.getFileByPath(path)===old)
+      throw Error('파일 삭제를 확인하고 있어요. 잠시 뒤 다시 시도하세요. ('+path+')');
+  }
+
   private async replace(path: string, before: string | null, after: string | null): Promise<void> {
     if (hidden(path)) {
       const { adapter } = this.app.vault;
@@ -407,7 +431,10 @@ export class Store {
         if (after !== null) {
           await this.ensureParent(path);
           assertExact(path, null, await this.read(path));
-          await this.writeHidden(path, () => after);
+          await this.writeHidden(path, current => {
+            assertExact(path,null,current);
+            return after;
+          });
         } else if (before !== null && !await adapter.trashSystem(path)) {
           await adapter.trashLocal(path);
         }
@@ -419,13 +446,15 @@ export class Store {
       assertExact(path, before, null);
       if (after !== null) {
         await this.ensureParent(path);
+        if (await this.app.vault.adapter.stat?.(path))
+          throw Error('같은 이름의 파일이 있어요. 파일을 확인하세요. ('+path+')');
         await this.app.vault.create(path, after);
       }
     } else if (after === null) {
       assertExact(path, before, await this.app.vault.read(file));
       const removed = await this.app.fileManager.trashFile(file);
       // Some desktop builds resolve without a boolean even after moving the file.
-      if (!removed && (this.app.vault.getFileByPath(path) || await this.app.vault.adapter.exists(path))) throw new Error(`휴지통 이동을 확인하세요. (${path})`);
+      if (!removed && await this.app.vault.adapter.exists(path)) throw new Error(`휴지통 이동을 확인하세요. (${path})`);
     } else {
       await this.assertUtf8(file, before);
       // Obsidian's read() drops a leading BOM but process() passes it through.
@@ -441,6 +470,10 @@ export class Store {
 
   async backup(path: string, text: string, _id: string): Promise<void> {
     this.typing.clear(path);
+    await this.replace(this.archivePath(path), null, text);
+  }
+
+  async keepVersion(path: string, text: string): Promise<void> {
     await this.replace(this.archivePath(path), null, text);
   }
 
@@ -690,7 +723,7 @@ export class Store {
         // A periodic save may split one typing group. Never cross a different writer or a joint edit.
         if (group && previous?.typingGroup === group && previous.changes[0].path === changes[0].path &&
             previous.changes[0].after === changes[0].before) previous.changes[0].after = changes[0].after;
-        else this.past.push({ label, changes, moves, typingGroup:group, listAction: detail?.listAction, note: detail?.note, isSourceOpen: detail?.isSourceOpen });
+        else this.past.push({ label, changes, moves, typingGroup:group, listAction: detail?.listAction, movedTo:detail?.movedTo, note: detail?.note, isSourceOpen: detail?.isSourceOpen });
       }
       if (this.past.length > HISTORY_LIMIT) this.past.splice(0,this.past.length - HISTORY_LIMIT);
       this.future.length = 0;
@@ -1047,6 +1080,7 @@ export class Store {
       const applied: Change[] = [];
       const replayWrites = async () => {
         for (const change of desired) {
+          if (change.before === null && !hidden(change.path)) await this.checkRecreation(change.path);
           const current = await this.read(change.path);
           // Navigation and other preferences may have changed since the icons did.
           if (change.iconKeys && current && current !== change.before) {

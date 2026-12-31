@@ -92,7 +92,9 @@ test('WP38 saved filters reload', async ({}, info) => {
     const view = await openIssues(page);
     await advanced(view, mixed);
     await view.getByRole('button', { name: '필터 저장', exact: true }).click();
-    const manager = page.getByRole('dialog', { name: '필터 저장' });
+    // The title follows the step: save, load, rename, delete.
+    const manager = page.getByRole('dialog', { name: /^(필터 (저장|불러오기|삭제|갱신)|이름 바꾸기)$/ });
+    await expect(manager).toHaveAccessibleName('필터 저장');
     await manager.getByRole('textbox', { name: '필터 이름' }).fill(name);
     await manager.getByRole('button', { name: '저장', exact: true }).click();
     await expect(manager).toBeHidden();
@@ -130,7 +132,7 @@ test('WP38 saved filters reload', async ({}, info) => {
     await restartBoards(page, vault, info, async restarted => {
       const reopened = await openIssues(restarted);
       await reopened.getByRole('button', { name: '필터 불러오기' }).click();
-      const picker = restarted.getByRole('dialog', { name: '필터 저장' });
+      const picker = restarted.getByRole('dialog', { name: '필터 불러오기' });
       await picker.getByLabel('저장한 필터').selectOption({ label: '수정 초안' });
       await picker.getByRole('button', { name: '불러오기', exact: true }).click();
       await expect.poll(() => ids(reopened)).toEqual(['T-0509', 'T-0510']);

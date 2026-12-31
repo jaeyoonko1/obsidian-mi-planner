@@ -96,6 +96,19 @@ test('palette, journal navigation and in-editor find in the same window', async 
       assert.deepEqual(await p.evaluate('window.destination'),[kind,id]);
     }
   });
+  await t.test('Ctrl+Enter advances the guide once after revealing an issue', async()=>{
+    await p.evaluate(`(()=>{
+      window.guide=[];
+      const issue={id:'T-7777',title:'합성',status:'todo',requester:'',path:'MI/이슈/T-7777.md'};
+      const app={workspace:{getActiveFile:()=>null,activeLeaf:{view:{getViewType:()=>'mi-structure'}}}};
+      mi.openPalette(app,{...ctx,guideStep:step=>guide.push(step),data:{...data,read:async()=>'',issues:new Map([[issue.id,issue]])}},[],'normal');
+    })()`);
+    const input=p.locator('.mi-palette input');
+    await input.fill('T-7777');
+    await p.locator('.mi-palette .pi.on').waitFor();
+    await input.press('Control+Enter');
+    assert.deepEqual(await p.evaluate('[destination,guide]'),[['structure','reveal:T-7777'],[5]]);
+  });
   await t.test('structure reveal handles folds, scope, completed rows, groups and virtual scrolling', async () => {
     await p.addStyleTag({content:'.mi-structure .st{height:240px;overflow:auto}.mi-structure .str,.mi-structure .sth{height:26px}.mi-structure .mi-structure-spacer{height:calc(var(--mi-count) * 26px)}.mi-structure{--mi-srh:26px}'});
     await p.evaluate(`window.grid = (view,id='T-4',board='default',count=6) => {
@@ -240,6 +253,7 @@ test('palette, journal navigation and in-editor find in the same window', async 
     await bar.locator('input').first().fill('기록');
     await p.waitForFunction("CSS.highlights.get('mi-current')?.size===1");
     assert.equal(await p.evaluate('flashes.at(-1)[0]'),'기록');
+    await p.keyboard.press('Enter');
     await bar.locator('[data-find=options]').click();
     assert.ok(await bar.locator('[data-find=global]').isVisible());
     await p.keyboard.press('Control+Space');
@@ -248,6 +262,7 @@ test('palette, journal navigation and in-editor find in the same window', async 
     assert.ok(await bar.locator('input').first().evaluate(el=>document.activeElement===el));
     await p.keyboard.press('Escape');
     assert.ok(await p.evaluate("document.activeElement.matches('.le') && !CSS.highlights.has('mi-match')"));
+    assert.ok(await p.evaluate("getSelection().isCollapsed && getSelection().anchorNode===root.firstChild && getSelection().anchorOffset===3"));
   });
   await t.test('a closing native dialog cannot compete with its replacement',async()=>{
     await p.evaluate(`

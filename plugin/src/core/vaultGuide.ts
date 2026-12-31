@@ -52,13 +52,13 @@ export function updateGuide(current: string | null, defs: Definitions): string {
   const schema = vaultSchema(defs);
   const content = [
     '## 파일과 연결',
-    '볼트 안의 합성 예시입니다. 기계가 읽을 필드·허용 값·관계는 MI/.mi/schema.json에 있습니다. 빈 값은 미지정입니다.',
+    '기계가 읽을 필드·허용 값·관계는 MI/.mi/schema.json에 있습니다. 빈 값은 미지정입니다.',
     '- MI/이슈/T-번호.md 한 파일에 이슈 하나가 있습니다. title은 제목, aliases는 별칭, parent는 상위 이슈, mi_order는 순서, step은 검사·계측 번호입니다.',
     '- level 기본 순서는 에픽 → 유형 → 프로젝트 → 이슈입니다. 현재 수준은 ' + Object.entries(schema.files.issue.fields.level.labels!).map(([k,v]) => k + ' ' + v).join(' → ') + '입니다.',
     '- status는 todo 할 일, doing 진행, hold 보류, done 완료입니다. priority는 high 높음, normal 보통, low 낮음입니다. mark는 빈 값 없음, star 중요, urgent 긴급입니다.',
     '- assignee는 이슈 담당자, labels는 라벨 목록입니다. 두 속성은 생략할 수 있습니다.',
     '- planned는 할 날, due는 납기, requester는 요청자, created와 updated는 생성·수정 시각입니다. mi_type은 종류, mi_id는 고유 번호입니다.',
-    '- MI/일지/연도/날짜.md에서 [ ] 할 일, [x] 완료, [*] 중요, [!] 긴급 뒤에 제목과 [[T-번호]]를 씁니다. 예를 들어 [*] 외곽 오검출 원인 분류 [[T-0510]]입니다.',
+    '- MI/일지/연도/날짜.md에서 [ ] 할 일, [x] 완료, [*] 중요, [!] 긴급 뒤에 제목과 [[T-번호]]를 씁니다. 실제 이슈 번호를 사용하세요.',
     '- 폴더 노트 X/X.md는 X의 본문입니다. 하위 노트를 X/ 안에 두면 한 트리로 표시합니다.',
     '- MI/노트/ 아래 N- 번호의 문서는 mi_issue와 mi_step으로 연결합니다. MI/첨부/는 이미지, MI/.mi/archive/는 교체 전 원본입니다.',
     '- MI/제품/제품명/ 안에 _제품.md(P-), Plan 코드.md(PL-), 같은 이름의 .steps.tsv가 있습니다. S-는 검사·계측, G-는 공정입니다. 코드는 문자열로 읽고 번호로 연결하세요.',
@@ -69,11 +69,11 @@ export function updateGuide(current: string | null, defs: Definitions): string {
     Object.entries(STAGE_LABELS).map(([k,v]) => k + ' ' + v).join(' → '),
     '셋업률 = 5·6단계 수 ÷ 전체 MI Step 수 × 100%. 공정은 제외하고 분모가 0이면 0%입니다. 5단계 미만 또는 미지정이면 서울 날짜 기준 D-3부터 당일까지 주의, 지남은 위험입니다. 날짜가 없으면 판정하지 않습니다.',
     '## 질문 예시 5개',
-    '1. 외곽 오검출 이슈의 납기는 언제인가요? → MI/이슈/T-0510.md 의 due',
-    '2. 그 이슈를 어느 일지에서 중요로 표시했나요? → MI/일지/2026/2026-12-15.md 의 [*] 줄',
-    '3. DEMO-HBM12 제품 팩 담당자는 누구인가요? → MI/제품/DEMO-HBM12/_제품.md 의 mi_pack.owner',
-    '4. R12A의 Step 표는 어디에 있나요? → MI/제품/DEMO-HBM12/R12A.md 의 steps_file',
-    '5. S-28JT97의 레시피와 단계는 무엇인가요? → MI/제품/DEMO-HBM12/R12A.steps.tsv 의 ppid와 stage',
+    '1. 이슈의 납기는 언제인가요? → 해당 이슈 파일의 due',
+    '2. 어느 날 중요로 표시했나요? → 일지에서 이슈 번호가 있는 [*] 줄',
+    '3. 제품 팩 담당자는 누구인가요? → 제품 폴더의 _제품.md에서 mi_pack.owner',
+    '4. Plan의 Step 표는 어디에 있나요? → Plan 파일의 steps_file',
+    '5. Step의 레시피와 단계는 무엇인가요? → Step 표에서 해당 번호의 ppid와 stage',
   ].join('\n');
   const block = '<!-- mi:auto -->\n' + content + '\n<!-- /mi:auto -->';
   const tagged = block + '\n<!-- mi:sha256 ' + sha256(block) + ' -->';

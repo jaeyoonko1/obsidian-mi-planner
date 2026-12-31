@@ -3,6 +3,8 @@ import { DEFINITIONS_PATH } from '../core/structure/definitions';
 import type { Data, Write } from '../contract';
 import { addDays, todayInSeoul } from '../core/dates';
 import { SAMPLE_CLEANUP } from '../data/store';
+import { nextSequentialId, nextRandomId } from '../core/ids';
+import { nextIssueId, usableIds, idsPath } from '../data/stateFiles';
 import { sha256 } from '../core/hash';
 
 type Sample = typeof import('mi:sample').default;
@@ -33,21 +35,62 @@ function parents(paths: string[]) {
   return [...result].sort((a,b)=>b.length-a.length);
 }
 
+const idKey = 'sampleIds';
+const itemId = /\b(?:[NT]-\d{4,}|(?:P|PL|S)-[0-9A-HJKMNP-TV-Z]{6})\b/g;
+
+async function freeIds(data:Data, sample:Sample) {
+  const bundled = new Set<string>();
+  for (const [path,text] of Object.entries(sample.files)) {
+    const id = /^mi_id:\s*["']?([A-Z]+-[A-Z0-9]+)/m.exec(text)?.[1];
+    if (id) bundled.add(id);
+    if (path.endsWith('.steps.tsv')) for (const match of text.matchAll(/^S-[A-Z0-9]{6}(?=\t)/gm)) bundled.add(match[0]);
+  }
+  const used = new Set([...(data.notes?.keys() ?? []), ...(data.issues?.keys() ?? [])]);
+  for (const plan of data.plans?.values() ?? []) {
+    used.add(plan.id);
+    used.add(plan.productId);
+    for (const step of await data.steps(plan.id)) used.add(step.id);
+  }
+  const counters = JSON.parse(await data.read(idsPath) ?? '{}');
+  const reserved = new Set([...used,...bundled]);
+  const replacements:Record<string,string> = {};
+  for (const id of bundled) {
+    const prefix = id.split('-')[0];
+    if (!used.has(id) && !(prefix === 'T' && await data.read('MI/이슈/'+id+'.md') !== null)) continue;
+    const next = prefix === 'N' ? nextSequentialId('N',counters.N ?? 0,usableIds(reserved)).id
+      : prefix === 'T' ? (await nextIssueId(data,counters.T ?? 0,reserved)).id
+      : nextRandomId(prefix as 'PL'|'P'|'S',candidate=>reserved.has(candidate));
+    replacements[id] = next;
+    reserved.add(next);
+  }
+  return replacements;
+}
+
 async function contents(data:Data, sample:Sample) {
   const defs = JSON.parse(await data.read(DEFINITIONS_PATH) ?? '{}');
   const saved = data.state<number>(shiftKey, 0);
   const days = Number.isInteger(saved) ? saved : 0;
+  const ids = data.state<Record<string,string>>(idKey, {});
+  // State is user-editable. A replacement must never supply a path or change the ID family.
+  const rewrite = (text:string) => text.replace(itemId, id => {
+    const value = ids?.[id];
+    return typeof value === 'string' && value.match(itemId)?.[0] === value &&
+      value.split('-')[0] === id.split('-')[0] ? value : id;
+  });
   const files = Object.fromEntries(Object.entries(sample.files).map(([path, text]) => [
-    path.replace(/\d{4}\/(\d{4}-\d\d-\d\d)(?=\.md$)/, (_, date: string) => {
+    rewrite(path).replace(/\d{4}\/(\d{4}-\d\d-\d\d)(?=\.md$)/, (_, date: string) => {
       const moved = addDays(date, days);
       return moved.slice(0, 4) + '/' + moved;
-    }), shift(text, days)]));
+    }), shift(rewrite(text), days)]));
   return {...files, [GUIDE]:updateGuide(null,defs), [SCHEMA]:JSON.stringify(vaultSchema(defs))};
 }
 
 export async function insertSample(data: Data, sample: Sample, today = todayInSeoul()): Promise<number> {
   const created = data.state<Record<string,string>>(sampleKey, {});
-  if (!Object.keys(created).length) await data.remember(shiftKey, day(today) - day(SAMPLE_TODAY));
+  if (!Object.keys(created).length) {
+    await data.remember(shiftKey, day(today) - day(SAMPLE_TODAY));
+    await data.remember(idKey,await freeIds(data,sample));
+  }
   const files: Record<string,string> = await contents(data,sample);
   const pending = await Promise.all(Object.entries(files).map(async ([path, text]): Promise<Write | null> =>
     await data.read(path) === null ? { path, text, expected: null } : null));

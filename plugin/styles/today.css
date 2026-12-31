@@ -40,6 +40,7 @@
   scrollbar-width: thin; scrollbar-color: transparent transparent;
 }
 .mi-root .jr-list:is(:hover,:focus-within) { scrollbar-color: var(--mi-line-2) transparent; }
+.mi-root .jr-list { scroll-padding-block: var(--mi-px-6); }
 .mi-root .jr-list [data-tasks] { position: relative; }
 .mi-root .jr-list section { margin: 0 0 calc(var(--jr-u) * 20); }
 .mi-root .jr-list .today-section {
@@ -134,11 +135,23 @@
 .mi-root .mi-title-end { flex: none; white-space: pre; }
 .mi-root .mi-title-extra { flex-shrink: 1000; }
 
+.mi-root .jr-list .today-task .today-text { height: auto; max-height: calc(var(--jr-u) * 48); }
+/* Only a long title may add a line. Details that no longer fit beside it stay cut, as before. */
+.mi-root .jr-list .today-task .today-text > small { height: calc(var(--jr-u) * 24); margin-bottom: calc(var(--jr-u) * -24); }
+.mi-root .jr-list .today-task .today-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+}
 .mi-root .jr-list .today-task { container-type: inline-size; }
 @container (max-width: 22rem) {
   .mi-root .jr-list .today-task [data-carry]:has(+ .today-when:not(:empty)) { display: none; }
-  .mi-root .jr-list .today-task .today-end { flex: 0 1 auto; min-width: 0; }
-  .mi-root .jr-list .today-task .today-text { min-width: calc(60% + var(--mi-px-14)); }
-  .mi-root .jr-list .today-task .today-when { overflow: hidden; text-overflow: ellipsis; }
-  .mi-root .jr-list .today-task .today-left { display: none; }
+  .mi-root .jr-list .today-task .today-end { flex: 0 1 auto; min-width: min-content; margin-inline-start: calc(-1 * var(--mi-px-4)); }
+  .mi-root .jr-list .today-task .today-text { min-width: calc(60% + var(--mi-px-8)); }
+  .mi-root .jr-list .today-task .today-when { min-width: 0; flex-shrink: 1; }
+  .mi-root .jr-list .today-task .mi-date { max-height: var(--mi-px-20); justify-content: end; }
+}
+/* The date gives up its D-day first, so an ordinary title stays on one line. */
+@container (max-width: 17rem) {
+  .mi-root .jr-list .today-task .today-text { flex: 1 1 100%; min-width: 0; }
+  .mi-root .jr-list .today-task .today-end { flex-shrink: 10000; }
 }

@@ -8,14 +8,14 @@ Obsidian에서 노트를 편하게 쓰고, 쓰던 자리에서 이슈를 만들�
 
 ## 설치
 
-Windows에서 [Obsidian](https://obsidian.md) 1.7.2 이상으로 볼트를 한 번 연 뒤 Obsidian을 닫으세요.
+Windows에서 [Obsidian](https://obsidian.md) 1.7.2 이상으로 볼트를 한 번 연 뒤 Obsidian을 닫으세요. 설치할 볼트 폴더 안에 `.obsidian` 폴더가 있는지 확인하세요.
 
 ### 방법 1. ZIP으로 설치 (Git 없이, 추천)
 
 1. [최신 릴리스](https://github.com/jaeyoonko1/obsidian-mi-planner/releases/latest)의 **Assets**에서 `MI-Planner-<버전>.zip`을 받으세요.
 2. ZIP을 마우스 오른쪽 버튼으로 누르고 **모두 압축 풀기**를 선택하세요. 볼트 밖에 풀어 주세요.
 3. 압축을 푼 폴더에서 `install.cmd`를 더블클릭하세요. 파란 창이 뜨면 출처를 확인한 뒤 **추가 정보 → 실행**을 누르세요. 볼트 번호를 입력하고 **Enter**를 누르세요.
-4. 같은 볼트를 다시 여세요. **설정 → 커뮤니티 플러그인**에서 커뮤니티 플러그인을 켜고 **MI-Planner**를 켜세요.
+4. 같은 볼트를 다시 여세요. 제한 모드를 해제한 뒤 **설정 → 커뮤니티 플러그인 → MI-Planner 켜기**를 선택하세요.
 
 회사 네트워크에서도 브라우저로 ZIP을 받으면 추가 다운로드 없이 설치할 수 있습니다.
 

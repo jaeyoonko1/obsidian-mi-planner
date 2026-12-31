@@ -62,7 +62,7 @@ interface Day {
 
 export function mountJournalDays(options: {
   host: HTMLElement; tools: HTMLElement; strip: HTMLElement; ctx: Context; signal: AbortSignal;
-  select(date: string): void; report(error: unknown): void;
+  scope(): [string, boolean]; select(date: string): void; report(error: unknown): void;
 }) {
   const { host, tools, strip, ctx, signal, select, report } = options;
   const doc = host.ownerDocument;
@@ -231,7 +231,7 @@ export function mountJournalDays(options: {
       if (current.view !== 'week') continue;
       void record(date).then(info => {
         if (version !== refreshVersion || mounted.get(date) !== day || current.view !== 'week') return;
-        drawDayTasks(day.tasks, ctx, date, info.linked, byDay.get(date) ?? []);
+        drawDayTasks(day.tasks, ctx, date, info.linked, byDay.get(date) ?? [], ...options.scope());
         day.section.classList.toggle('empty-day', !info.hasText && day.tasks.hidden);
       }).catch(report);
     }
@@ -312,7 +312,9 @@ export function mountJournalDays(options: {
     const request = generation;
     const focused = doc.activeElement;
     await day.ready;
-    if (signal.aborted || generation !== request || focused !== doc.activeElement) return;
+    if (signal.aborted || generation !== request || focused !== doc.activeElement ||
+        day.section.hidden || !day.section.getClientRects().length || workspaceBlocked(doc) ||
+        (ctx.activeHtml && !ctx.activeHtml(host))) return;
     const root = day.editor.querySelector<HTMLElement>('.le');
     if (!root) return;
     const lines = root.querySelectorAll<HTMLElement>('.le-l:not(.blk) > .le-t');

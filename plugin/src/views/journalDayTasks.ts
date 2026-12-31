@@ -1,3 +1,4 @@
+import { isMine } from '../core/today';
 import { tomorrowKey } from './issueMenu';
 import type { Context, Issue } from '../contract';
 import { splitDocument, taskLines } from '../core/journal/link';
@@ -13,14 +14,15 @@ export function journalRecord(text: string | null) {
   };
 }
 
-export function plannedTasks<T extends Pick<Issue, 'id' | 'planned'>>(issues: Iterable<T>, date: string, linked: Set<string>): T[] {
-  return [...issues].filter(issue => issue.planned === date && !linked.has(issue.id));
+export function plannedTasks<T extends Pick<Issue, 'id' | 'planned'> & {assignee?:string}>(issues: Iterable<T>, date: string, linked: Set<string>, me = '', unassigned = false): T[] {
+  return [...issues].filter(issue => issue.planned === date && !linked.has(issue.id) && (!me || isMine(issue.assignee,me,unassigned)));
 }
 
-const rendered = new WeakMap<HTMLElement, string>();
+const rendered = new WeakMap<HTMLElement, {html:string; date:string; me:string; unassigned:boolean}>();
 
-export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, linked: Set<string>, issues: Issue[]) {
-  const html = plannedTasks(issues, date, linked).map(issue => {
+export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, linked: Set<string>, issues: Issue[], me = '', unassigned = false) {
+  const tasks = plannedTasks(issues, date, linked, me, unassigned);
+  const rows = tasks.map(issue => {
     const done = issue.status === 'done';
     const title = escapeHTML(issue.title);
     const mark = issue.mark === 'star' ? '<span title="중요" class="jr-star">★</span>' :
@@ -28,12 +30,30 @@ export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, link
     return `<div data-iss="${escapeHTML(issue.id)}" draggable="true">
       <button type="button" data-jr-check data-tooltip-position="left" aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
       <button type="button" data-jr-inspect title="${title}">${title}${mark}</button></div>`;
-  }).join('');
+  });
+  const html = rows.join('');
   // SVG and boolean attributes do not round-trip through innerHTML verbatim.
-  if (rendered.get(host) === html) return;
-  rendered.set(host, html);
-  host.innerHTML = html;
+  const prior = rendered.get(host);
+  if (prior?.html === html && prior.date === date && prior.me === me && prior.unassigned === unassigned) return;
+  const batch = {html,date,me,unassigned};
+  rendered.set(host,batch);
+  const active = host.ownerDocument.activeElement;
+  const id = active && host.contains(active) && active.closest<HTMLElement>('[data-iss]')?.dataset.iss;
+  const focused = id ? tasks.findIndex(issue=>issue.id===id) : -1;
+  let end = Math.max(24,focused+1,host.childElementCount);
+  host.innerHTML = rows.slice(0,end).join('');
   host.hidden = !html;
+  if (focused >= 0) {
+    const selector = active?.hasAttribute('data-jr-check') ? '[data-jr-check]' : '[data-jr-inspect]';
+    host.children[focused].querySelector<HTMLElement>(selector)?.focus({preventScroll:true});
+  }
+  const append = () => {
+    if (!host.isConnected || rendered.get(host) !== batch) return;
+    host.insertAdjacentHTML('beforeend',rows.slice(end,end+16).join(''));
+    end += 16;
+    if (end < rows.length) host.ownerDocument.defaultView!.requestAnimationFrame(append);
+  };
+  if (end < rows.length) host.ownerDocument.defaultView!.requestAnimationFrame(append);
 }
 
 export function bindDayTasks(host: HTMLElement, ctx: Context, signal: AbortSignal, flush: () => Promise<void>, report: (error: unknown) => void) {

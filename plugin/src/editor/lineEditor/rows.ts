@@ -36,9 +36,11 @@ function marker(row: EditableRow, journal: boolean): string {
   return '';
 }
 
-export function richText(row: EditableRow, ctx: Context, report = false): string {
+export function richText(row: EditableRow, ctx: Context, path:string, report = false): string {
   const autoSlides = ctx.officeEnabled !== false && !row.link && !row.kind.startsWith('h');
-  let html = inlineToHtml(row.text, true, autoSlides).replace(/<button /g, '<button contenteditable="false" ');
+  let index = 0;
+  let html = inlineToHtml(row.text,true,autoSlides,raw=>imageBox(ctx,parseImage(raw)!,path,raw,index++))
+    .replace(/<button (?!type="button" contenteditable)/g, '<button contenteditable="false" ');
   if (report && row.kind==='h3' && /^(한 일|진행 중|다음 주|막힌 일)$/.test(row.text))
     html = '<span class="mi-report-heading">'+html+'</span>';
   if (report && row.kind==='b' && row.text.includes(' · ')) {
@@ -48,7 +50,7 @@ export function richText(row: EditableRow, ctx: Context, report = false): string
         '<span class="mi-report-overdue">$&</span>')+'</span>');
   }
   // Chromium needs an editable caret position after a trailing non-editable link.
-  return /<\/button>(?:<\/(?:b|i|u|s|mark|span)>)*$/.test(html) ? html + '<br>' : html;
+  return /(?:<\/button>|<\/button><\/span>)(?:<\/(?:b|i|u|s|mark|span)>)*$/.test(html) ? html + '<br>' : html;
 }
 
 export function promoteButton(row: EditableRow): string {
@@ -168,6 +170,7 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
         listAction:'할 일로 만들기', isSourceOpen: isSourceOpen && (()=>isSourceOpen(created)),
       } : undefined);
     if (path && created.length) ctx.guideStep?.(2);
+    return path ? pending.get(path)!.text : original;
   });
 }
 
@@ -259,7 +262,7 @@ export async function changeJournalRows(ctx: Context, path: string, model: Docum
     }
     appendLines(dest,lines.map(({src,eol})=>({text:src.startsWith(indent) ? src.slice(indent.length) : src,end:eol})));
     writes.push({path:destination,text:joinDocument(dest),expected:before});
-    await data.commit('다음 날로 옮기기',writes,{isSourceOpen});
+    await data.commit('다음 날로 옮기기',writes,{isSourceOpen,movedTo:destination});
   });
 }
 
@@ -269,7 +272,7 @@ export function taskMarker(issue: Issue, tone: number) {
 }
 
 export function renderEditorRows(ctx: Context, model: DocumentModel, shown: ReturnType<typeof foldPlan>, withToc = false,
-  journal = false, tone: (data: Data, issue: Issue) => number = () => 0, report = false): string {
+  journal = false, tone: (data: Data, issue: Issue) => number = () => 0, path = '', report = false): string {
   return model.rows.map((row, index) => {
     if (shown[index].hidden) return '';
     const code = codeBody(row);
@@ -281,7 +284,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
     const fold = shown[index];
     const foldButton = fold.count ? button('fold', '▸', ' class="le-f' + (fold.closed ? ' closed' : '') +
       '" aria-expanded="' + !fold.closed + '" aria-label="' + (fold.closed ? '하위 줄 펴기' : '하위 줄 접기') + '"') : '';
-    if (image) return '<div class="le-l blk" contenteditable="false"' + attrs + '>' + foldButton + imageBox(ctx, image) + '</div>';
+    if (image) return '<div class="le-l blk" contenteditable="false"' + attrs + '>' + foldButton + imageBox(ctx,image,path,row.text) + '</div>';
     // The hover card names it. A title or label would add Obsidian's own tooltip on top.
     const chip = row.link ? button('issue', row.link, ' class="tchip" draggable="true" data-issue="' + row.link +
       '"') : '';
@@ -291,7 +294,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
     return '<div class="le-l k-' + row.kind + (row.callout && row.kind === 'quote' ? ' le-callout' : '') + ' m-' + marks[row.mark] + '"' + attrs + '>' + foldButton +
       '<span class="le-m" contenteditable="false">' + mark + (journal ? promoteButton(row) : '') +
       '</span><div class="le-t">' +
-      (richText(row,ctx,report) || '<br>') + '</div>' + chip +
+      (richText(row,ctx,path,report) || '<br>') + '</div>' + chip +
       (fold.closed ? '<span class="fcnt" contenteditable="false">+' + fold.count + '</span>' : '') + '</div>';
   }).join('');
 }

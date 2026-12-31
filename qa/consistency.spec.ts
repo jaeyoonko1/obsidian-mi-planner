@@ -39,6 +39,8 @@ async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
         el.matches('#side :is(.tr,.nv),.jr-top button,.jr-head button,.jr-list-head button') ? 7 :
         el.matches('.jr-list :is(.today-section button,.today-more,.stall-more),.jr-day-head button') ? 6 : undefined;
       const fold = el.matches('.mi-jr .le .le-l .le-f');
+      const title = el.matches('.today-task') && el.querySelector('.today-title');
+      const wrapped = title && new Set([...title.querySelectorAll('span')].flatMap(span => [...span.getClientRects()]).map(rect => rect.top)).size > 1;
       let inlineLines: number | undefined;
       if (el.matches('.mi-jr .le-t button.wl')) {
         const range = el.ownerDocument.createRange();
@@ -52,7 +54,8 @@ async function collectStyles(p: Page, view: string): Promise<StyleRow[]> {
         text: (input ? (el as HTMLInputElement).value : el.textContent ?? '').trim().slice(0, 24),
         fam: cs.fontFamily.split(',')[0].replace(/"/g, '').trim(), size: cs.fontSize,
         weight: cs.fontWeight, ls: cs.letterSpacing, list, stacked: false,
-        h: fold ? parseFloat(cs.height) : control || list ? el.getBoundingClientRect().height : undefined,
+        // A title too long for the narrow list takes a second line. Every one-line row keeps the row height.
+        h: fold ? parseFloat(cs.height) : wrapped ? undefined : control || list ? el.getBoundingClientRect().height : undefined,
         radius: control ? cs.borderRadius : undefined, border: control ? cs.borderWidth : undefined,
       });
     }

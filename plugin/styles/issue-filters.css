@@ -190,6 +190,14 @@
   margin-top: var(--mi-px-8);
 }
 
+.mi-root dialog.mi-filter-dialog .mi-filter-dialog-label select {
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-ctl);
+  background-color: var(--mi-bg-input);
+  color: var(--mi-text);
+  box-shadow: none;
+}
+
 .mi-root .mi-filter-dialog-label :is(input, select) {
   min-inline-size: 0;
   width: 100%;

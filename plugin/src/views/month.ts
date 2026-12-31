@@ -1,3 +1,4 @@
+import { frameResize } from '../util/frameResize';
 import { issueDate } from './issueInline';
 import { isNode } from '../util/node';
 import { issueDueDays } from '../core/today';
@@ -161,7 +162,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
     panel.position();
   }
 
-  const observer = new ResizeObserver(measure);
+  const observer = frameResize(grid, measure);
   grid.parentElement!.addEventListener('scroll', panel.position, { signal });
 
   function load(date: string, refresh = false) {
@@ -205,7 +206,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
     if (previous !== selected && view.dataset.view === 'month') options.select(selected);
     if (panel.date) cells.get(panel.date)?.classList.add('open');
     icons(grid);
-    // Reuse the last capacity until ResizeObserver measures the new grid before paint.
+    // Reuse the last capacity until the next frame measures the new grid.
     observer.observe(grid.querySelector('.c')!);
     indexIssues();
     // Hidden weekends still count towards the month summary.

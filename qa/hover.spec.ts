@@ -43,7 +43,11 @@ function appearance(target: Locator) {
     read(el, '');
     read(el, '::before/', '::before');
     el.querySelectorAll('button,svg,.tw,.row-acc,.go,.box').forEach((child, i) => {
-      const accessory = el.matches('.row,.tr,.ir,.str,.today-step,.today-task,.mi-hit-row,.kb-card') &&
+      // Empty assignee and default priority are hover/focus edit actions in the task list and in Structure.
+      const taskAction = el.matches('#tl2 .ir, .str') && child.matches(
+        '.mi-inline-fields button[data-inline-field=assignee][data-inline-value=""],' +
+        '.mi-inline-fields button[data-inline-field=priority][data-inline-value=normal]');
+      const accessory = taskAction || el.matches('.row,.tr,.ir,.str,.today-step,.today-task,.mi-hit-row,.kb-card') &&
         child.matches('.tw,.row-acc,.go,.grip,.mi-tree-add,[data-mini-edit],[data-kb-grip]');
       read(child, (accessory ? 'accessory' : 'child') + i + '/');
     });

@@ -1,6 +1,6 @@
 import { EMU_PER_PX, type Frame, type Shape, type TableShape } from "../pptx/types";
 import { resizeBoundary, tableOf, writeTableSizes } from "../ooxml/table";
-import { connectorSvg } from "../render/connector";
+import { connectorSvg, pickShape } from "../render/connector";
 import { child } from "../pptx/xml";
 import { isHtmlElement, shapeRegistry } from "../render/renderSlide";
 import type { CommandContext } from "./commands";
@@ -325,14 +325,8 @@ export class ShapeEditor {
 
 	private onContextMenu = (event: MouseEvent): void => {
 		if (!this.options.isEnabled()) return;
-		const target = event.target;
-		if (isHtmlElement(target)) {
-			const shapeEl = target.closest<HTMLElement>("[data-shape-id]");
-			const id = shapeEl?.dataset.shapeId;
-			if (id && !this.options.selection.has(id)) {
-				this.options.selection.set(this.slideIndex, [id]);
-			}
-		}
+		const id = this.slideEl && pickShape(this.slideEl,event.clientX,event.clientY)?.dataset.shapeId;
+		if (id && !this.options.selection.has(id)) this.options.selection.set(this.slideIndex,[id]);
 		event.preventDefault();
 		this.options.onContextMenu(event);
 	};
@@ -563,7 +557,7 @@ export class ShapeEditor {
 
 	private onPointerDown = (event: PointerEvent): void => {
 		if (event.button !== 0 || this.drag) return;
-		const target = isHtmlElement(event.target) ? event.target : (event.target as Element)?.closest<HTMLElement>(".pptx-line[data-selectable]");
+		const target = isHtmlElement(event.target) ? event.target : (event.target as Element)?.closest<HTMLElement>("[data-selectable]");
 		if (!target) return;
 		this.slideEl = event.currentTarget as HTMLElement;
 		if (this.tool) {
@@ -585,7 +579,8 @@ export class ShapeEditor {
 		const handleId = target.closest<HTMLElement>("[data-handle]")?.dataset.handle as
 			| HandleId
 			| undefined;
-		const shapeId = target.closest<HTMLElement>('[data-selectable="1"]')?.dataset.shapeId;
+		const cycleFrom = event.altKey ? [...this.options.selection.ids][0] : undefined;
+		const shapeId = pickShape(this.slideEl,event.clientX,event.clientY,cycleFrom)?.dataset.shapeId;
 		const cellEl = target.closest<HTMLElement>("[data-cell-row]");
 		const box = target.closest<HTMLElement>('[data-editable="1"]');
 		const inside = box && (cellEl || this.insideBox(event, box));
@@ -668,7 +663,7 @@ export class ShapeEditor {
 			cell = shapeEl.querySelector(`[data-cell-row="${row}"][data-cell-col="${col}"]`);
 			this.options.onCellPointerDown?.(shape, row, col, event.shiftKey);
 			if (!event.shiftKey && cell) editBox = cell.querySelector('[data-editable="1"]');
-		} else if (!multi && hitText) {
+		} else if (!multi && hitText && box.closest<HTMLElement>("[data-shape-id]")?.dataset.shapeId === shapeId) {
 			editBox = box.isConnected ? box : shapeEl.querySelector('[data-editable="1"]');
 		}
 		this.drag = {

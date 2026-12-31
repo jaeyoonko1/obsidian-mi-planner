@@ -7,7 +7,7 @@ import { tagList } from '../core/model';
 import { basename, logicalPath } from '../core/noteTree';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { editorBookmark } from '../editor/LineEditor';
-import { invalidateBodies, loadPaletteBodies, norm, orderedGroups, PalettePage, snippet } from '../editor/paletteSearch';
+import { invalidateBodies, loadPaletteBodies, watchBodies, norm, orderedGroups, PalettePage, snippet } from '../editor/paletteSearch';
 import { editorsFor } from '../editor/findDocuments';
 import { searchKey } from '../editor/keys';
 import { clearFlash } from '../ui/flash';
@@ -129,7 +129,11 @@ function highlightLine(line:Element, signal:AbortSignal) {
   },1600);
 }
 
-async function openResult(app:App, doc:Document, ctx:Context, entry:Entry, signal:AbortSignal) {
+async function openResult(app:App, doc:Document, ctx:Context, entry:Entry, search:AbortSignal) {
+  // Someone who clicks before the match is found has chosen another place to write.
+  const clicked = new AbortController();
+  const signal = AbortSignal.any([search,clicked.signal]);
+  doc.addEventListener('pointerdown',()=>clicked.abort(),{capture:true,once:true,signal:search});
   const saved = entry.hit!;
   const journal = entry.group==='기록';
   const plain = !journal && entry.key===entry.path;
@@ -241,6 +245,11 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   const win = doc.defaultView!;
   let bodies: Awaited<ReturnType<typeof loadPaletteBodies>> | undefined;
   let bodyGeneration = 0;
+  let reading = false;
+  let progressFrame = 0;
+  let stopProgress: (()=>void) | undefined;
+  let waitingEnter: string | undefined;
+  let lastMarkup: string | undefined;
   let frame = 0;
   let selected: Entry | undefined;
   let loading = false;
@@ -274,6 +283,9 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   modal.onClose = () => {
     resize.disconnect();
     stopIcons();
+    stopProgress?.();
+    win.cancelAnimationFrame(progressFrame);
+    waitingEnter = undefined;
     alive = false;
     win.cancelAnimationFrame(frame);
     unsubscribe();
@@ -321,13 +333,34 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     frame = 0;
     const token = ++bodyGeneration;
     bodies = undefined;
+    reading = true;
+    stopProgress?.();
+    win.cancelAnimationFrame(progressFrame);
+    progressFrame = 0;
+    stopProgress = watchBodies(ctx.data,index=>{
+      if (progressFrame || !input.value.trim() || current.some(entry=>entry.hit)) return;
+      progressFrame = win.requestAnimationFrame(()=>{
+        progressFrame = 0;
+        if (!alive || token!==bodyGeneration || !reading || !input.value.trim()) return;
+        bodies = index;
+        if (frame) return;
+        for (const page of pages.values()) page.restartBodies();
+        draw(true);
+      });
+    });
     void loadPaletteBodies(ctx.data).then(index=>{
       if (!alive || token!==bodyGeneration) return;
+      stopProgress?.();
+      reading = false;
+      win.cancelAnimationFrame(frame);
+      frame = 0;
       bodies = index;
+      for (const page of pages.values()) page.restartBodies();
       if (input.value.trim()) draw(true);
     });
   }
   function reset() {
+    waitingEnter = undefined;
     win.cancelAnimationFrame(frame);
     frame = 0;
     outsideLimit = 8;
@@ -440,7 +473,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     const recentHeader = recentStart<0 ? '' :
       switchHeading('최근 노트','최근 노트 개수','count',String(usage?.recentCount ?? 5),{5:'5',10:'10',20:'20'}) +
       (recentStart===recentEnd ? '<div class="empty">최근 노트가 없어요.</div>' : '');
-    rows.innerHTML = current.map((entry, index) => {
+    const markup = current.map((entry, index) => {
       const isRecent = index>=recentStart && index<recentEnd;
       const group = entry.outside ? '볼트 노트' : entry.group;
       const label = isRecent || headings.has(group) ? '' : entry.group==='명령' && usage ?
@@ -460,9 +493,21 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       const shortcut = issue && !entry.expand ? '<span class="mi-reveal-key"><kbd>Ctrl+Enter</kbd> 구조에서 보기</span>' : '';
       return `${index===recentStart?recentHeader:''}${label}<button type="button" tabindex="-1" class="pi" role="option" id="mi-palette-${index}" aria-selected="false" data-result="${index}"${isRecent?' data-recent':''}>${glyph}<span class="tt">${title}</span><span class="k meta">${meta}</span>${shortcut}</button>`;
     }).join('') + (recentStart===current.length ? recentHeader : '') +
-      (!linkIssue && query && (!bodies || frame) ? '<div class="empty" role="status">본문을 읽고 있어요.</div>' :
+      (!linkIssue && query && (reading || !bodies || frame) ? '<div class="empty" role="status">본문을 읽고 있어요.</div>' :
       loading ? '<div class="empty" role="status">색인을 만드는 중입니다.</div>' :
       current.length || recentHeader ? '' : '<div class="empty" role="status">결과가 없습니다. 검색어를 줄여 보세요.</div>');
+    if (waitingEnter === query && current.length && !current[0].expand) {
+      waitingEnter = undefined;
+      choose(0);
+      return;
+    }
+    if (!reading && !loading && !frame) waitingEnter = undefined;
+    if (markup === lastMarkup) {
+      select(active,!preserve);
+      return;
+    }
+    lastMarkup = markup;
+    rows.innerHTML = markup;
     for (const segment of rows.querySelectorAll<HTMLElement>('.seg')) {
       const thumb = segment.querySelector<HTMLElement>('.jr-thumb')!;
       const buttons = [...segment.querySelectorAll('button')];
@@ -516,17 +561,15 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     if (entry.group === '이슈' || entry.group === 'Step')
       recent.set(ctx.data, [entry.key, ...(recent.get(ctx.data) ?? []).filter(key => key !== entry.key)].slice(0, 5));
     modal.close();
-    if (key?.ctrlKey && !key.altKey && !key.shiftKey && !key.metaKey && entry.group === '이슈')
-      ctx.open('structure', 'reveal:' + entry.key);
+    const reveal = entry.group === '이슈' && key?.ctrlKey && !key.altKey && !key.shiftKey && !key.metaKey;
     // Words found inside an issue's memo open at those words.
-    else if (entry.hit) {
+    if (entry.hit && !reveal) {
       void openResult(app,doc,ctx,entry,search.signal).catch(error=>{
         console.warn('MI Planner could not open a body search result.',error);
         ctx.notify('본문을 열지 못했어요. 파일을 확인하고 다시 찾으세요.');
       });
     } else {
       if (entry.group==='명령') usage?.record(entry.key);
-      const reveal = entry.group === '이슈' && key?.ctrlKey && !key.altKey && !key.shiftKey && !key.metaKey;
       const opening = reveal ? ctx.open('structure','reveal:' + entry.key) : entry.run();
       if (!linkIssue && entry.group !== '명령' && ctx.guideStep) {
         void Promise.resolve(opening).then(() => {
@@ -569,7 +612,9 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       selected = current[active];
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      choose(active, event);
+      if (!current.length && (reading || frame || loading) && !event.ctrlKey && !event.altKey &&
+          !event.shiftKey && !event.metaKey && input.value.trim()) waitingEnter = input.value.trim();
+      else choose(active, event);
     }
   });
   list.addEventListener('mousemove',event=>{

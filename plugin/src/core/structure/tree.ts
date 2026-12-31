@@ -12,6 +12,7 @@ export interface Tree {
   nodes: Map<string, Issue>;
   placement: Map<string, Placement>;
   children: Map<string, Issue[]>;
+  cycles: string[][];
 }
 
 export function buildTree(issues: Iterable<Issue>, board?: Board): Tree {
@@ -23,6 +24,30 @@ export function buildTree(issues: Iterable<Issue>, board?: Board): Tree {
     const entry = local ?? (board?.issueIds === undefined ? issue : { parent: "", order: 0 });
     const parent = nodes.has(entry.parent) ? entry.parent : "";
     placement.set(issue.id, { parent, order: entry.order });
+  }
+  // Project one deterministic root per cycle. Never change an issue or a saved placement.
+  const cycles: string[][] = [];
+  const roots = new Set<string>();
+  const visited = new Set<string>();
+  for (const start of nodes.keys()) {
+    if (visited.has(start)) continue;
+    const path = new Set<string>();
+    let id = start;
+    while (id && !visited.has(id)) {
+      path.add(id);
+      visited.add(id);
+      id = placement.get(id)!.parent;
+    }
+    if (path.has(id)) {
+      const chain = [...path];
+      const cycle = chain.slice(chain.indexOf(id)).sort();
+      cycles.push(cycle);
+      roots.add(cycle[0]);
+    }
+  }
+  for (const issue of nodes.values()) {
+    // Keep the original parent available to detail and editing commands.
+    const parent = roots.has(issue.id) ? "" : placement.get(issue.id)!.parent;
     const siblings = children.get(parent) ?? [];
     siblings.push(issue);
     children.set(parent, siblings);
@@ -30,7 +55,7 @@ export function buildTree(issues: Iterable<Issue>, board?: Board): Tree {
   for (const siblings of children.values()) {
     siblings.sort((a, b) => placement.get(a.id)!.order - placement.get(b.id)!.order || a.id.localeCompare(b.id));
   }
-  return { nodes, placement, children };
+  return { nodes, placement, children, cycles };
 }
 
 export function ancestors(tree: Pick<Tree, "nodes" | "placement">, id: string, limit = Infinity): Issue[] {
@@ -64,28 +89,6 @@ export function visibleRows(tree: Tree, folded: ReadonlySet<string>, branch = ""
     }
   }
   append(tree.children.get(branch) ?? []);
-  if (!branch && rows.length < tree.nodes.size) {
-    // Folded descendants are intentionally hidden. Corrupt rootless components remain reachable.
-    const covered = new Set<string>();
-    const pending = [...(tree.children.get("") ?? [])];
-    while (pending.length) {
-      const next = pending.pop()!;
-      if (covered.has(next.id)) continue;
-      covered.add(next.id);
-      for (const child of tree.children.get(next.id) ?? []) pending.push(child);
-    }
-    for (const issue of tree.nodes.values()) {
-      if (covered.has(issue.id)) continue;
-      append([issue]);
-      pending.push(issue);
-      while (pending.length) {
-        const next = pending.pop()!;
-        if (covered.has(next.id)) continue;
-        covered.add(next.id);
-        for (const child of tree.children.get(next.id) ?? []) pending.push(child);
-      }
-    }
-  }
   return rows;
 }
 

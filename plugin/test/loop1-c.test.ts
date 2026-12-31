@@ -87,6 +87,17 @@ test('journal and keyboard navigation in Chromium', async t => {
     window.context=ctx; root.focus();
     let dispose = api.renderJournal(host,ctx,today);
   ` });
+  await t.test('narrowing restores only the tree folded by width',async()=>{
+    await p.evaluate("Object.assign(workspace.leftSplit,{collapsed:false,collapse(){this.collapsed=true},expand(){this.collapsed=false}})");
+    for(const manual of [false,true]){
+      await p.evaluate("workspace.leftSplit.collapsed="+manual);
+      for (const width of [725,1440]) {
+        await p.setViewportSize({width,height:900});
+        await p.evaluate(()=>window.dispatchEvent(new Event('resize')));
+        assert.equal(await p.evaluate('workspace.leftSplit.collapsed'),manual || width===725);
+      }
+    }
+  });
   await t.test('two unfinished tasks planned yesterday count as carry-over even without a due date', async () => {
     const testCounts = await p.evaluate(() => (window as any).api.counts((window as any).context));
     assert.deepEqual(testCounts, {carry:2,today:0,tasks:320,overdue:0});
@@ -178,8 +189,7 @@ test('journal and keyboard navigation in Chromium', async t => {
     await p.keyboard.press('Escape');
     await p.keyboard.press('Alt+2');
     await p.locator('[data-view=week]').waitFor();
-    assert.equal(await p.evaluate(() => document.activeElement?.className), 'mi-root');
-    await selected.focus();
+    assert.ok(await selected.evaluate(el=>el===document.activeElement && el.contains(getSelection()?.anchorNode ?? null)));
     await p.keyboard.press('Alt+1');
     await p.locator('[data-view=day]').waitFor();
   });

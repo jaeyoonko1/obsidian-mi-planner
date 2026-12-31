@@ -377,12 +377,16 @@ export function mountTable(block, table, host) {
   }
 
   // ---- cell edit mode ----
+  function previewHtml(source) {
+    if (host.tablePictures && source.includes("![")) return host.tablePictures(cellText(source));
+    return isRichCell(source) ? cellHtml(source) : "";
+  }
   function refreshView(field) {
     const box = field.closest(".note-table-cellbox");
     const [row, column] = position(field);
     const source = table.rows[row]?.cells[column] ?? "";
-    const rich = isRichCell(source);
-    if (rich) { box.dataset.rich = "1"; box.querySelector(".note-table-view").innerHTML = cellHtml(source); }
+    const rich = previewHtml(source);
+    if (rich) { box.dataset.rich = "1"; box.querySelector(".note-table-view").innerHTML = rich; }
     else { box.removeAttribute("data-rich"); box.querySelector(".note-table-view").textContent = ""; }
   }
 
@@ -538,9 +542,10 @@ export function mountTable(block, table, host) {
       const view = element("div", "note-table-view");
       view.setAttribute("aria-hidden", "true");
       box.append(input, view);
-      if (isRichCell(row.cells[column] ?? "")) {
+      const rich = previewHtml(row.cells[column] ?? "");
+      if (rich) {
         box.dataset.rich = "1";
-        view.innerHTML = cellHtml(row.cells[column]);
+        view.innerHTML = rich;
       }
       fields[index][column] = input;
       cells[index][column] = cell;

@@ -1271,12 +1271,17 @@ test('WP25-6 표와 긴 문서 · 역방향 선택과 스크롤 복귀',async({}
     await p.keyboard.press('Control+f');
     await query.fill('가나');
     await expect(bar.locator('output')).toHaveText('1/3');
+    // Closing the bar stays on the match, as in Word and VS Code. It used to jump back to the old place.
+    await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const found=await scroll();
+    expect(found).not.toBe(before);
     await query.press('Escape');
-    await expect.poll(scroll).toBe(before);
-    expect(await target.evaluate(el=>{
+    await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await scroll()).toBe(found);
+    expect(await pane.evaluate(()=>{
       const s=document.getSelection()!;
-      return [el.contains(s.anchorNode),s.anchorOffset,s.focusOffset];
-    })).toEqual([true,5,1]);
+      return [document.activeElement?.matches('.le'),s.isCollapsed,s.anchorNode?.textContent?.slice(s.anchorOffset,s.anchorOffset+2)];
+    })).toEqual([true,true,'가나']);
     const field=pane.locator('textarea.note-table-cell').last();
     await field.dblclick();
     await p.keyboard.press('Control+f');

@@ -122,6 +122,7 @@ export class ColumnSession {
     }
     if (choice === 'mine') await this.data.commit('노트 초안 저장',[{path:this.path,expected:actual,text:mine}]);
     if (choice === 'both') await copy!(mine,actual);
+    if (choice === 'outside') await this.data.keepVersion?.(this.path,mine);
     if (this.text !== mine) throw Error('초안이 바뀌었어요. 다시 확인하세요.');
     if (!await this.refresh(true,mine)) throw Error('원문이 없어요. 초안을 확인하고 내 글로 저장하세요.');
   }
@@ -344,10 +345,10 @@ export class ColumnSession {
 
   async refresh(force = false, confirmed = force ? this.text : undefined, prepare?: (text:string)=>boolean) {
     await this.drain();
-    const pending = this.queue;
+    const pending = this.queue, frame = this.frame;
     const text = await this.readCurrent();
     // Never adopt bytes from a read that overlapped a local write.
-    if (pending !== this.queue || text === null || this.retired) return false;
+    if (pending !== this.queue || frame !== this.frame || text === null || this.retired) return false;
     if (force && this.text !== confirmed) throw Error('초안이 바뀌었어요. 다시 확인하세요.');
     // The save of the previous pane can arrive after this one restored its draft. Then nothing is in conflict.
     if (!force && !(this.conflict && text === this.text)) {

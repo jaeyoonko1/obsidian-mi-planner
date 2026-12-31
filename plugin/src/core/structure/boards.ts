@@ -52,7 +52,7 @@ function checkCycles(placements: Record<string, Placement>, members: Set<string>
   }
 }
 
-export function parseBoard(text: string | null, id: string): Board {
+export function parseBoard(text: string | null, id: string, mode: "validate" | "display" = "validate"): Board {
   boardPath(id);
   if (text === null) {
     if (id === "default") return { name: "전체 이슈", placements: {} };
@@ -60,7 +60,7 @@ export function parseBoard(text: string | null, id: string): Board {
   }
   const invalid = () => new Error("보드 파일 형식이 올바르지 않아요. 이름·멤버십·배치를 확인하세요.");
   let value: unknown;
-  try { value = JSON.parse(text); }
+  try { value = JSON.parse(text.replace(/^\uFEFF/, "")); }
   catch { throw invalid(); }
   if (!record(value) || typeof value.name !== "string" || !record(value.placements)) throw invalid();
   const entries: [string, Placement][] = [];
@@ -72,7 +72,7 @@ export function parseBoard(text: string | null, id: string): Board {
   const placements = Object.fromEntries(entries);
   if (id === "default") {
     if (value.issueIds !== undefined || value.scope !== undefined) throw invalid();
-    checkCycles(placements, undefined);
+    if (mode === "validate") checkCycles(placements, undefined);
     return { ...value, name: value.name, placements };
   }
   const { scope, issueIds } = value;
@@ -81,7 +81,7 @@ export function parseBoard(text: string | null, id: string): Board {
   if (new Set(issueIds.map(member => member.toLowerCase())).size !== issueIds.length) {
     throw new Error("보드에 중복된 이슈 ID가 있어요. 멤버 목록을 확인하세요.");
   }
-  checkCycles(placements, new Set(issueIds));
+  if (mode === "validate") checkCycles(placements, new Set(issueIds));
   return { ...value, name: value.name, scope, issueIds, placements };
 }
 

@@ -1,3 +1,4 @@
+import { issueDate } from '../core/issueDate';
 import { otherTitle, otherTitles } from '../data/vaultTitles';
 import type { Context, Note } from '../contract';
 import { matchQuality } from '../core/tocSlash';
@@ -145,7 +146,7 @@ export function previewLink(ctx: Context, target: string): { title: string; deta
   const outside = otherTitle(ctx.data,target);
   if (outside) return {title:outside.title,detail:'노트 · '+outside.path};
   const issue = linkedIssue(ctx,target);
-  if (issue) return { title: issue.title, detail: [target, issue.due && '납기 ' + issue.due].filter(Boolean).join(' · ') };
+  if (issue) return { title: issue.title, detail: [target, issue.due && '납기 ' + issueDate(issue.due,ctx.today,issue.status === 'done' ? 'done' : 'list')].filter(Boolean).join(' · ') };
   if (/^MI\/첨부\/[^/\\]+$/.test(target)) return {title:target.split('/').pop()!,detail:'첨부 파일'};
   const date = journalDate(ctx, target);
   if (date) return { title: date, detail: '일지 · ' + ctx.data.journals.get(date) };

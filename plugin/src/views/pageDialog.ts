@@ -1,5 +1,6 @@
 import { createIssuePage, quickFields } from '../actions';
 import { taskPreview } from '../core/journal/promote';
+import { fieldDraft } from '../data/plans';
 import { bufferFirstInput, focusStart } from '../editor/newNoteFocus';
 import type { Context, Issue, Note, RecordFields } from '../contract';
 import { addDays } from '../core/dates';
@@ -313,7 +314,8 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
           generated.push(dir);
         }
       }
-      if (!existing && state.kind === 'note') buffer = bufferFirstInput(input,message=>ctx.notify(message));
+      if (!existing && state.kind === 'note') buffer = bufferFirstInput(input,message=>ctx.notify(message),
+        fieldDraft(doc,ctx,target,title,'newNoteBody',''));
       if (data.tree?.kind(selected) === 'file') target = await ensureFolderNote(ctx, selected);
       let note: Note | undefined;
       if (presentation) {
@@ -329,6 +331,11 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
         note = await createIssuePage(ctx, title, target, issue?.id ?? (create ? draft() : ''),
           state.kind === 'html' ? 'html' : undefined, state.kind === 'table' ? tableBody() : '');
       }
+      if (buffer && note) {
+        dialog.close();
+        buffer.open(note.path);
+        void Promise.resolve(ctx.open('note', note.id)).catch(error=>{ buffer?.failed(); pageError(ctx,error); });
+      }
       if (generated.length) {
         const folders = new Set([...data.state<string[]>('autoPageFolders',[]), ...generated]);
         await data.remember('autoPageFolders',[...folders]).catch(error => pageError(ctx,error));
@@ -338,12 +345,10 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
       if (open) await data.remember('navigationOpen', [...open]).catch(error => pageError(ctx, error));
       ctx.refresh();
       if (!note) return;
-      if (buffer) {
-        dialog.close();
-        buffer.open(note.path);
-        ctx.open('note', note.id);
-      } else if (existing || note.page === 'html') ctx.open('note',note.id);
-      else void focusCreatedNote(host,ctx,note.id).catch(error=>pageError(ctx,error));
+      if (!buffer) {
+        if (existing || note.page === 'html') ctx.open('note',note.id);
+        else void focusCreatedNote(host,ctx,note.id).catch(error=>pageError(ctx,error));
+      }
       if (!existing) ctx.notify((note.issue ? note.issue + ' · ' : '') + '페이지를 만들었어요.');
     } catch (error) {
       buffer?.failed();

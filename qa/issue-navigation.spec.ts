@@ -82,8 +82,9 @@ test('WP38 palette and restore', async ({}, info) => {
     await expect.poll(kanbanRefs).toEqual([ref]);
     await restartBoards(page, vault, info, async restarted => {
       await expect(restarted.locator('.workspace-leaf-content[data-type=mi-kanban]:visible')).toBeVisible();
-      await expect.poll(() => restarted.evaluate(() =>
-        window.app!.workspace.getLeavesOfType('mi-kanban').map(leaf => leaf.getViewState().state?.ref))).toEqual([ref]);
+      // The board restores its own filter with its scroll position, so the tab no longer carries it.
+      await expect(restarted.locator('.workspace-leaf-content[data-type=mi-kanban]:visible textarea[aria-label="고급 조건식"]'))
+        .toHaveValue('status = "doing" ORDER BY due ASC');
       await nav(restarted).locator('[data-nav=structure]').click();
       const restored = boardUI(restarted);
       await expect(restored.current(id)).toBeVisible();

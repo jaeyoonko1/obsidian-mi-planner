@@ -112,7 +112,7 @@ for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 
     const guide = p.locator('.mi-guide');
     await expect(guide).toBeVisible();
     await expect(guide.locator('input,select')).toHaveCount(0);
-    await expect.poll(async () => JSON.parse(await readFile(join(root,'.obsidian/plugins/mi-planner/data.json'),'utf8')))
+    await expect.poll(async () => JSON.parse(await readFile(join(root,'.obsidian/plugins/mi-planner/data.json'),'utf8').catch(() => 'null')))
       .toMatchObject({name:'나',firstRunDone:true,density:'compact',start:'today'});
     const counts = () => p.evaluate(() => {
       const data = (window.app!.plugins.plugins['mi-planner'] as any).host.context.data;

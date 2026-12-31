@@ -1,3 +1,4 @@
+import { frameResize } from '../util/frameResize';
 import { gridEntry } from './gridEntry';
 import { tomorrowKey } from './issueMenu';
 import { emptyAction } from '../ui/empty';
@@ -6,7 +7,7 @@ import { stringifyYaml } from "obsidian";
 import { listContext } from '../actions';
 import { bodyShortcut } from '../editor/keys';
 import { replay } from '../ui/undoToast';
-import { keyboard, restoreFocus, type Data, type Issue, type Plan, type Render, type Step, type Write } from "../contract";
+import { keyboard, restoreFocus, type Context, type Data, type Issue, type Plan, type Render, type Step, type Write } from "../contract";
 import { nextIssueId } from "../data/stateFiles";
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS, issueToFrontmatter } from "../core/model";
 import {
@@ -27,6 +28,18 @@ import { scaled, tableWidths } from "./tableWidths";
 import { allIssueColumns, boardColumns, splitRoots, attachMembers, boardState, boardView, columns, moveBoard, type BoardView, type Mode } from "./structureBoards";
 import { addRow, bindInline, editCell, newIssueFill } from "./issueInline";
 
+// Undo and redo keys keep their order, also when the undo draws the view again.
+const histories = new WeakMap<Data,Promise<void>>();
+function inTurn(ctx: Context, step: () => Promise<void> | void): void {
+  histories.set(ctx.data,(histories.get(ctx.data) ?? Promise.resolve()).then(step).catch(error => notifyError(ctx,error)));
+}
+export function replayStructure(ctx: Context, root: HTMLElement, redo: boolean): void {
+  inTurn(ctx, async () => {
+    await replay(ctx,root,{list:true},redo);
+    ctx.refresh();
+  });
+}
+
 export { icon };
 export { notifyError, offerUndo, showDialog } from "./structure/dialogs";
 export { jsonObject, readDefinitions, stepRefs, trashBranch } from "./structure/records";
@@ -43,6 +56,8 @@ const otherKey = ":unclassified";
 
 export const structureJumps = new WeakMap<HTMLElement, (id: string) => void>();
 export const newChildEdit = new WeakMap<Data, Issue>();
+
+const rowMarkup = new WeakMap<Issue,{key:string; html:string}>();
 
 export const renderStructure: Render = (host, owner, ref) => {
   const ctx = listContext(owner);
@@ -96,10 +111,12 @@ export const renderStructure: Render = (host, owner, ref) => {
   let windowStart = 0;
   let windowSize = 0;
   let measured = false;
+  let renderedRows = "", renderedBar = "", renderedToolbar = "";
   let stale = false;
   const slots: HTMLElement[] = [];
   let detail: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
+  let idle: (() => void) | undefined;
   let keyboardMove = Promise.resolve();
   let drag = "";
   let highlight: HTMLElement | null = null;
@@ -206,7 +223,14 @@ export const renderStructure: Render = (host, owner, ref) => {
     const summary = stats.get(issue.id);
     const linked = links.get(issue.step);
     const selected = view.selected.has(issue.id);
-    return '<div class="str lv' + (level ? levels.indexOf(level) : 3) + (selected ? " sel" : "") +
+    const tone = issueTone(data,issue);
+    const key = JSON.stringify([issue.id,issue.title,issue.status,issue.assignee,issue.priority,issue.requester,
+      issue.due,issue.mark,issue.step,issue.level,ctx.today,tone,depth,level,level ? levels.indexOf(level) : 3,parentLevel?.rank,
+      actualPath.map(item=>item.title),kids,folds.has(issue.id),summary,linked?.plan.plan,linked?.step.code,
+      selected,view.cursor===issue.id,fill.mark(issue.id),view.columns.includes(7),view.columns.includes(8)]);
+    const cached = rowMarkup.get(issue);
+    if (cached?.key === key) return cached.html;
+    const html = '<div class="str lv' + (level ? levels.indexOf(level) : 3) + (selected ? " sel" : "") +
       (view.cursor === issue.id ? " cur" : "") + (issue.status === "done" ? " done" : "") +
       '"' + fill.mark(issue.id) + ' data-issue="' + esc(issue.id) + '" draggable="true" style="--mi-lvl:' + depth + '">' +
       '<button type="button" class="grip" data-action="grip" draggable="true" aria-label="' + esc(issue.id) + ' 배치 이동">' + icon("grip") + '</button><div class="nm">' +
@@ -218,7 +242,7 @@ export const renderStructure: Render = (host, owner, ref) => {
         '<span class="inv" title="상위보다 수준이 높거나 같아요" aria-label="역순 수준">⤴</span>' : "") +
       '<span class="mi-inline-fields mi-structure-inline-fields">' + editCell(issue, "assignee") + editCell(issue, "priority") + '</span></div>' +
       '<div class="meta clv">' + esc(level?.name ?? issue.level) + '</div><div class="mi-structure-status"><button type="button" class="stc" style="width:auto;flex:none" data-action="status" aria-label="' +
-      esc(issue.id) + (issue.status === "done" ? ' 완료 해제' : ' 완료') + '" aria-pressed="' + (issue.status === "done") + '">' + statusRing(issue.status, issueTone(data, issue)) +
+      esc(issue.id) + (issue.status === "done" ? ' 완료 해제' : ' 완료') + '" aria-pressed="' + (issue.status === "done") + '">' + statusRing(issue.status, tone) +
       '</button>' + editCell(issue, "status", ISSUE_STATUS_LABELS[issue.status] + " ▾") +
       (summary ? '<span class="meta tnum">' + summary.done + '/' + summary.total + '</span>' : "") +
       '</div><div class="path cpath">' + esc(actualPath.map(item => item.title).join(" › ") || "최상위") + '</div>' +
@@ -230,6 +254,8 @@ export const renderStructure: Render = (host, owner, ref) => {
         esc(issue.id) + ' 중요도 ' + ISSUE_PRIORITY_LABELS[issue.priority] + '" data-priority="' + issue.priority + '">' +
         ISSUE_PRIORITY_LABELS[issue.priority] + '</button></div>' : "") +
       (view.columns.includes(8) ? '<div class="mi-board-code meta">' + esc(issue.id) + '</div>' : "") + '</div>';
+    rowMarkup.set(issue,{key,html});
+    return html;
   }
 
   function drawRows(force = false): void {
@@ -262,6 +288,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     // A circular pool preserves overlapping rows. Flex order and reading-flow
     // keep visual, keyboard and accessibility order aligned across wraparound.
     if (reuse) {
+      renderedRows = "";
       const lo = first > previous ? previous + size : first;
       const hi = first > previous ? last : previous;
       const batch = body.ownerDocument.createElement("div");
@@ -279,20 +306,32 @@ export const renderStructure: Render = (host, owner, ref) => {
       (body.lastElementChild as HTMLElement).style.setProperty("--mi-count", String(entries.length - last));
       return;
     }
-    const focused = body.ownerDocument.activeElement;
-    if (focused?.matches(".str[data-issue]") && body.contains(focused)) restoreFocus(scroller);
-    body.classList.toggle("mi-structure-window", dense);
     const spacer = (count: number) => dense ? '<div class="mi-structure-spacer" aria-hidden="true" style="--mi-count:' + count + '"></div>' : "";
-    groupController?.abort();
-    body.innerHTML = entries.length ? spacer(first) + rowsHtml(first, last) + spacer(entries.length - last)
+    const markup = entries.length ? spacer(first) + rowsHtml(first, last) + spacer(entries.length - last)
       : loadError || (!all && !boardReady)
         ? '<div class="empty">' + esc(loadError || "구조를 불러오는 중이에요.") + '</div>'
         : view.query || view.incomplete ? emptyAction('검색 조건에 맞는 이슈가 없어요.', '조건 해제', 'data-action="clear-filter"')
         : view.focus ? emptyAction('하위 이슈가 없어요.', '필터 해제', 'data-action="focus"')
         : !all && data.issues.size ? emptyAction('이 구조에 연결할 이슈를 고르세요.', '이슈 불러오기', 'data-action="import"')
         : emptyAction('첫 이슈를 추가해 구조를 만드세요.', '이슈 추가', 'data-action="add"');
+    const stamp = JSON.stringify([view.mode,grouping,boardId,view.focus]) + markup;
+    if (stamp === renderedRows && body.childElementCount) return;
+    renderedRows = stamp;
+    const focused = body.ownerDocument.activeElement;
+    const retained = focused && body.contains(focused) && focused.closest<HTMLElement>("[data-issue]");
+    const action = retained && focused?.getAttribute("data-action");
+    const field = retained && focused?.getAttribute("data-inline-field");
+    if (retained) restoreFocus(scroller);
+    body.classList.toggle("mi-structure-window", dense);
+    groupController?.abort();
+    body.innerHTML = markup;
     bindIcons(body);
     table.ready();
+    if (retained) {
+      const row = body.querySelector<HTMLElement>('[data-issue="'+CSS.escape(retained.dataset.issue!)+'"]');
+      const selector = action ? '[data-action="'+CSS.escape(action)+'"]' : field ? '[data-inline-field="'+CSS.escape(field)+'"]' : '';
+      if (row && selector) restoreFocus(row.querySelector<HTMLElement>(selector));
+    }
     if (view.mode === "class") {
       groupController = new AbortController();
       const key = grouping;
@@ -319,8 +358,9 @@ export const renderStructure: Render = (host, owner, ref) => {
   function drawBar(): void {
     const scope = board.scope ?? createScope ?? session.scope;
     const search = bar.querySelector<HTMLInputElement>("[data-board-search]");
-    if (!search || host.ownerDocument.activeElement !== search) {
-      bar.innerHTML = boardBarHtml(all, scope, view);
+    const markup = boardBarHtml(all, scope, view);
+    if (!search || host.ownerDocument.activeElement !== search && (markup !== renderedBar || search.value !== view.query)) {
+      bar.innerHTML = renderedBar = markup;
       bindFilterEscape(bar.querySelector<HTMLInputElement>("[data-board-search]")!, scroller);
     }
     scroller.classList.add("mi-board-grid");
@@ -499,7 +539,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     drawBar();
     const missing = board.issueIds?.filter(id => !data.issues.has(id)) ?? [];
     const draft = pending.get(boardId);
-    toolbar.innerHTML = '<div class="vh"><h1' + (boardReady ? ' data-board-current="' + esc(boardId) + '"' : "") + '>' + esc(all ? "구조" : boardReady ? board.name : "구조 불러오는 중") + '</h1><span class="sub tnum">이슈 ' + issues.length + ' · 하위가 있는 이슈 ' + count +
+    const tools = '<div class="vh"><h1' + (boardReady ? ' data-board-current="' + esc(boardId) + '"' : "") + '>' + esc(all ? "구조" : boardReady ? board.name : "구조 불러오는 중") + '</h1><span class="sub tnum">이슈 ' + issues.length + ' · 하위가 있는 이슈 ' + count +
       '</span><span class="sp"></span><div class="seg" aria-label="구조 보기">' +
       (Object.keys(modeLabel) as Mode[]).map(mode => '<button type="button" data-mode="' + mode + '" aria-pressed="' +
         (mode === view.mode) + '" class="' + (mode === view.mode ? "on" : "") + '">' + modeLabel[mode] + '</button>').join("") +
@@ -513,16 +553,20 @@ export const renderStructure: Render = (host, owner, ref) => {
       tool("delete", all ? "휴지통으로 옮기기" : "원본 휴지통으로 옮기기", "trash", "danger") +
       tool("undo", "되돌리기", "undo") + '<button class="btn" type="button" data-action="redo">다시 실행</button><span class="sp"></span><span class="meta" data-selected-count></span></div>' +
       (missing.length ? '<div class="banner" role="alert">원본을 찾지 못했어요. 휴지통을 확인하세요. ' + esc(missing.slice(0, 5).join(", ")) + ' · ' + missing.length + '건</div>' : "") +
+      (tree.cycles.length ? '<div class="banner" role="status">상위 이슈가 순환해요. 화면에서만 연결을 끊었어요. ' +
+        esc(tree.cycles.map(ids => ids.join(", ")).join(" / ")) + '</div>' : "") +
       (boardMessage ? '<div class="banner" role="status">' + esc(boardMessage) + '</div>' : "") +
       (draft ? '<div class="banner" role="alert">다른 변경이 있습니다. 최신 배치를 읽고 다시 적용하세요. · ' + esc(draft.label) +
         (reviewed ? tool("reapply", "다시 적용", "ok") : tool("review", "최신 배치 읽기", "tree")) + tool("discard", "초안 버리기", "x") + '</div>' : "") +
       (loadError && entries.length ? '<div class="banner" role="alert">' + esc(loadError) + '</div>' : "");
+    if (tools !== renderedToolbar) {
+      toolbar.innerHTML = renderedToolbar = tools;
+      bindIcons(toolbar);
+    }
     toolbar.querySelector<HTMLButtonElement>('[data-action="definitions"]')!.disabled = !configReady;
-    bindIcons(toolbar);
     updateSelection();
     inlineArea.hidden = !boardReady || view.mode === "class" && entries.some(entry => "footer" in entry);
-    // For the first large board, let ResizeObserver supply the actual viewport
-    // before paint. Explicit jumps and scroll restoration need the spacers now.
+    // Wait for the first viewport measurement on large boards unless a jump needs spacers now.
     if (measured || entries.length <= 200 || direct || view.scroll || view.left || body.childElementCount) drawRows(true);
     if (keepRow && contiguous.includes(view.cursor)) {
       reveal(view.cursor);
@@ -677,6 +721,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     } finally {
       busy = false;
       scroller.removeAttribute("aria-busy");
+      idle?.();
     }
   }
 
@@ -727,7 +772,7 @@ export const renderStructure: Render = (host, owner, ref) => {
 
   async function reloadBoard(): Promise<void> {
     const ticket = ++loading;
-    const text = await data.read(boardPath(boardId));
+    const text = all ? null : await data.read(boardPath(boardId));
     if (!active() || ticket !== loading) return;
     if (!all && text === null) {
       session.lastBoardId = "default";
@@ -735,7 +780,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       ctx.open("structure", jump ? "board:default:" + jump : "board:default");
       return;
     }
-    board = parseBoard(text, boardId);
+    board = parseBoard(text, boardId, "display");
     if (!all && jump && !board.issueIds?.includes(jump)) {
       ctx.open("structure", "board:default:" + jump);
       return;
@@ -778,13 +823,13 @@ export const renderStructure: Render = (host, owner, ref) => {
   async function catalog(): Promise<Array<{ id: string; value: Board }>> {
     const ids = await data.listBoardIds();
     return Promise.all(ids.filter(id => id !== "default").map(async id =>
-      ({ id, value: parseBoard(await data.read(boardPath(id)), id) })));
+      ({ id, value: parseBoard(await data.read(boardPath(id)), id, "display") })));
   }
 
   async function switchScope(scope: BoardScope): Promise<void> {
     const last = session.lastByScope[scope];
     const ids = await data.listBoardIds();
-    const matches = last && ids.includes(last) && parseBoard(await data.read(boardPath(last)), last).scope === scope
+    const matches = last && ids.includes(last) && parseBoard(await data.read(boardPath(last)), last, "display").scope === scope
       ? [{ id: last }] : (await catalog()).filter(entry => entry.value.scope === scope);
     if (!active()) return;
     const id = matches.find(entry => entry.id === last)?.id ?? matches[0]?.id ?? "default";
@@ -1060,8 +1105,25 @@ export const renderStructure: Render = (host, owner, ref) => {
   }
 
   function history(redo = false, cancel?: () => Promise<void>): void {
-    void run(async () => {
-      if (!active() || !host.getClientRects().length) return;
+    const pane = host.closest(".workspace-leaf");
+    // The file can disappear before the board and definitions finish reloading,
+    // and an undo may draw the whole view again. The next key waits for both.
+    inTurn(ctx, async () => {
+      while (busy && active()) await new Promise<void>(resolve => { idle = resolve; });
+      if (active()) return replayHere(redo,cancel);
+      const next = [...pane?.querySelectorAll<HTMLElement>(".mi-structure") ?? []].find(el => el.getClientRects().length);
+      if (!next) return ctx.notify("작업한 구조를 열고 다시 시도하세요.");
+      await (cancel ? cancel() : replay(ctx,next,{list:true},redo));
+      ctx.refresh();
+    });
+  }
+
+  function replayHere(redo: boolean, cancel?: () => Promise<void>): Promise<void> {
+    return run(async () => {
+      if (!active() || !host.getClientRects().length) {
+        ctx.notify("작업한 구조를 열고 다시 시도하세요.");
+        return;
+      }
       if (cancel) await cancel();
       else await replay(ctx,host,{list:true},redo);
       if (!active()) return;
@@ -1306,7 +1368,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     }
   }, options);
   scroller.addEventListener("scroll", () => { view.scroll = scroller.scrollTop; view.left = scroller.scrollLeft; persist(); drawRows(); }, options);
-  const resize = new ResizeObserver(([entry]) => {
+  const resize = frameResize(scroller, ([entry]) => {
     measured = entry.contentRect.height > 0;
     if (!measured) return;
     if (stale && !busy && !inline.busy()) redraw();

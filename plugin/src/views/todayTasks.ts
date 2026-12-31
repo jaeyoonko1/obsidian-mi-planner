@@ -1,3 +1,4 @@
+import { isMine } from '../core/today';
 import { guardFieldHistory, keyboard, restoreFocus } from '../contract';
 import { Menu } from 'obsidian';
 import { quickAdd } from '../actions';
@@ -35,13 +36,13 @@ function pop(row: HTMLElement) {
 
 function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context, step: string, done: boolean, tone: number) {
   const status = ISSUE_STATUS_LABELS[done ? 'done' : issue.status];
-  const meta = [!done && issue.status !== 'todo' && status, issue.assignee !== ctx.me && issue.assignee,
+  const meta = [!done && issue.status !== 'todo' && status, !isMine(issue.assignee,ctx.me) && issue.assignee,
     issue.requester && issue.requester + ' 요청', step].filter(Boolean).join(' · ');
   const mark = issue.mark && ISSUE_MARK_LABELS[issue.mark];
   const date = done ? '' : when(issue,ctx.today);
   const carry = !done && issue.planned && issue.planned < ctx.today ? shortDate(issue.planned) : '';
   row.title = [issue.id, issue.title, issue.planned && '할 날 ' + shortDate(issue.planned),
-    issue.due && '납기 ' + shortDate(issue.due)].filter(Boolean).join(' · ');
+    issue.due && '납기 ' + issueDate(issue.due,ctx.today,done ? 'done' : 'list')].filter(Boolean).join(' · ');
   row.ariaLabel = [issue.title, status, mark, issue.assignee, issue.requester && issue.requester+' 요청', step,
     carry && '이월 '+carry, date || (!carry && titles[bucket])].filter(Boolean).join(', ');
   row.classList.toggle('done',done);
@@ -50,7 +51,7 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
   row.dataset.planned = issue.planned;
   row.draggable = true;
   row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-tooltip-position="left" data-a="toggle" tabindex="-1" aria-label="${esc(issue.id)} ${done?'완료 해제':'완료'}">${ring(done ? 'done' : issue.status, tone)}</button></span>
-    <span class="today-text" role="gridcell"><span class="today-name"><span class="today-title">${taskTitle(issue.title)}</span>
+    <span class="today-text" role="gridcell"><span class="today-name"><span class="today-title" title="${esc(issue.title)}">${taskTitle(issue.title)}</span>
       ${mark ? `<span class="today-mark ${issue.mark}" role="img" aria-label="${mark}" title="${mark}">${issue.mark === 'star' ? '★' : '!'}</span>` : ''}</span>
       ${meta ? `<small>${esc(meta)}</small>` : ''}</span>
     <span class="today-end" role="gridcell"><span class="today-actions">
@@ -125,7 +126,9 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     row.scrollIntoView({block:'nearest'});
     if (inspect && ctx.selection.issue !== selected) ctx.select({issue:selected});
   }
+  let finishRows: (()=>void) | undefined;
   list.closest('.jr-list')?.addEventListener('mi-restore-task',event=>{
+    if (!nodes.has((event as CustomEvent<string>).detail)) finishRows?.();
     const row = nodes.get((event as CustomEvent<string>).detail);
     if (row && row.getClientRects().length) select(row,false);
   },{signal});
@@ -156,8 +159,10 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const groups = todayGroups(issues,ctx.today,ctx.me,scope,completed);
     const summary = todaySummary(todayCounts(all, ctx.today, ctx.me, scope));
     scopeButton.title = summary;
+    finishRows = undefined;
+    const laterRows: (()=>void)[] = [];
     const keep = new Set<string>();
-    const label = (scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
+    const label = (scope.all ? '모두' : '나와 미지정') + (scope.marked ? ' · 중요' : '');
     const caption = scopeButton.querySelector('span')!;
     if (caption.textContent !== label) caption.textContent = label;
     view.querySelector('.today-scroll')!.classList.toggle('today-marked',scope.marked);
@@ -180,13 +185,15 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
         if (child !== editing && !wanted.has(child.dataset.iss!)) child.remove();
       }
       let cursor = grid.firstElementChild;
-      for (const issue of visible) {
+      // Only defer the new suffix. Existing controls, inline drafts and focus stay mounted.
+      let eager = visible.length;
+      while (eager > 24 && !nodes.has(visible[eager-1].id)) eager--;
+      const insert = (issue: Issue) => {
         const id = issue.id;
-        keep.add(id);
         let row = nodes.get(id);
         if (row && row === editing) {
           if (held) cursor = row.nextElementSibling;
-          continue;
+          return;
         }
         if (!row) {
           row = doc.createElement('div');
@@ -206,7 +213,25 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
         }
         if (cursor !== row) grid.insertBefore(row,cursor);
         cursor = row.nextElementSibling;
-      }
+      };
+      visible.forEach((issue,i)=>{
+        keep.add(issue.id);
+        if (i < eager) insert(issue);
+        else laterRows.push(()=>insert(issue));
+      });
+    }
+    if (laterRows.length) {
+      let start = 0;
+      const append = (all = false) => {
+        if (signal.aborted || finishRows !== finish) return;
+        const end = all ? laterRows.length : Math.min(start+16,laterRows.length);
+        while (start < end) laterRows[start++]();
+        if (start < laterRows.length) doc.defaultView!.requestAnimationFrame(()=>append());
+        else finishRows = undefined;
+      };
+      const finish = () => append(true);
+      finishRows = finish;
+      doc.defaultView!.requestAnimationFrame(()=>append());
     }
     for (const [id,row] of nodes) {
       if (keep.has(id) || row === editing) continue;
@@ -216,9 +241,9 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     }
     empty.hidden = buckets.some(key => groups[key].length);
     if (!empty.hidden) {
-      const finished = all.some(i=>i.level==='issue' && i.status==='done' && (scope.all || !i.assignee || i.assignee===ctx.me));
+      const finished = all.some(i=>i.level==='issue' && i.status==='done' && (scope.all || isMine(i.assignee,ctx.me,true)));
       empty.innerHTML = scope.marked ? '<p>중요하거나 긴급한 일이 없어요</p>' : finished ?
-        icon('sun') + '<p>오늘 할 일을 모두 마쳤어요</p>' : '<p>아직 할 일이 없어요</p><small>Alt+N으로 이슈와 노트를 만들어요</small>';
+        icon('sun') + '<p>오늘 할 일을 모두 마쳤어요</p>' : '<p>아직 할 일이 없어요</p><p>할 일은 이슈예요. 일지와 할 일 목록에 함께 보여요.</p><small>Alt+N으로 이슈와 노트를 만들어요</small>';
       icons(empty);
     }
     if (!nodes.has(selected)) selected = '';
@@ -257,7 +282,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   }
   scopeButton.addEventListener('click', () => {
     const menu = new Menu();
-    command(menu, '내 담당', () => { scope.all = !ctx.me; remember(); }, { checked: !scope.all });
+    command(menu, '나와 미지정', () => { scope.all = !ctx.me; remember(); }, { checked: !scope.all });
     command(menu, '모두', () => { scope.all = true; remember(); }, { checked: scope.all });
     menu.addSeparator();
     command(menu, '중요·긴급만 보기', () => { scope.marked = !scope.marked; remember(); }, { checked: scope.marked });
@@ -267,7 +292,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const bucket = todayBucket(issue,ctx.today);
     if (bucket === 'later') later = true;
     if (bucket === 'late') more = true;
-    if (!scope.all && issue.assignee && issue.assignee !== ctx.me) {
+    if (!scope.all && !isMine(issue.assignee,ctx.me,true)) {
       scope.all = true;
       remember();
     } else draw();
@@ -405,6 +430,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const row = eventTarget(event,'[data-iss]');
     if (event.target !== root && (!row || event.target !== row || !list.contains(row))) return;
     const key = event.key.toLowerCase();
+    if (key === 'end' || (key === 'arrowdown' || key === 'j') && row && !row.nextElementSibling) finishRows?.();
     const order = rows();
     if (!order.length) return;
     const current = row ?? nodes.get(selected);

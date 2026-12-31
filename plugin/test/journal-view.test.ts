@@ -94,3 +94,11 @@ test('journal motion follows periods, retaining the selected date inside a week 
   assert.equal(transition(month, { ...month, date: '2026-12-31' }), undefined);
   assert.deepEqual(transition(week, { ...week, date: '2026-12-28' }), ['slide', 1]);
 });
+
+test('weekly cards distinguish my assignee from unassigned work without hiding journal text',()=>{
+  const { plannedTasks } = load<typeof import('../src/views/journalDayTasks')>('journalDayTasks');
+  const date='2027-01-01';
+  const issues=['나','','팀원'].map((assignee,id)=>({id:String(id),planned:date,assignee}));
+  assert.deepEqual(plannedTasks(issues,date,new Set(),'나'),issues.slice(0,1));
+  assert.deepEqual(plannedTasks(issues,date,new Set()),issues);
+});

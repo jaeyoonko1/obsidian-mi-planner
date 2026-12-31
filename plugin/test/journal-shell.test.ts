@@ -88,6 +88,9 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
   await select('week');
   await view.locator('.jr-sheet.mi-ghost').first().waitFor({state:'detached'});
   const x = () => page.locator('.jr-seg').evaluate(el => el.getBoundingClientRect().x);
+  await t.test('opening week focuses the selected editor',async()=>{
+    assert.ok(await editor.evaluate(el=>el===document.activeElement));
+  });
   const initial = await x();
   await page.locator('.jr-fmt').evaluateAll(nodes => nodes.forEach(n => n.removeAttribute('hidden')));
   assert.equal(await x(), initial);
@@ -99,8 +102,25 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
       const box=el.getBoundingClientRect(), rects=cols.map(col=>col.getBoundingClientRect());
       return {right:box.right, friday:rects[4].right, widths:rects.map(r=>r.width)};
     });
+    assert.ok(await page.locator('.jr-days:not(.mi-ghost)').evaluate(el=>el.scrollWidth<=el.clientWidth+1),JSON.stringify(ends));
     assert.ok(ends.friday<=ends.right+1,JSON.stringify(ends));
     assert.ok(Math.max(...ends.widths)/Math.min(...ends.widths)<=1.15,JSON.stringify(ends));
+  });
+  await t.test('a linked journal title drags its issue without moving the editable text',async()=>{
+    const row=page.locator('.jr-day[data-day="2026-12-31"] .le-l').first();
+    await row.evaluate(el=>{
+      el.insertAdjacentHTML('beforeend','<button class="tchip" contenteditable="false" draggable="true" data-issue="T-0000">T-0000</button>');
+      document.addEventListener('dragstart',event=>{
+        (window as any).dragIssue=event.dataTransfer?.getData('application/x-mi-issue');
+        event.preventDefault();
+      },{once:true});
+    });
+    const line=row.locator('.le-t');
+    const before=await line.textContent();
+    await line.dragTo(page.locator('.jr-day[data-day="2027-01-01"] .jr-day-head'));
+    assert.equal(await page.evaluate(()=>(window as any).dragIssue),'T-0000');
+    assert.equal(await line.textContent(),before);
+    await page.locator('.jr-day[data-day="2026-12-28"] .le').focus();
   });
   await select('month');
   assert.equal(await x(), initial);
