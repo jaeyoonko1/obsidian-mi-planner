@@ -96,7 +96,7 @@ for(const theme of ['dark','light'])for(const density of ['compact','normal','co
         await record('plan');
         await openNote(p);
         if(width>=1180) {
-          await main(p).locator('[data-page-issue]').first().click();
+          await main(p).locator('[data-note-action=detail]').first().click();
           await expect(p.locator('.notice:visible')).toHaveCount(0);
           await p.locator('.mi-peek-close').click();
           await expect(p.locator('.mi-peek-close')).toBeHidden();

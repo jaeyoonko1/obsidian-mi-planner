@@ -5,6 +5,7 @@ import type { Context, Data, HistoryDetail, Write } from '../contract';
 
 export type TableReplay = 'undo' | 'redo';
 export interface EditorData extends Data {
+  columnText?(): string;
   columnInput?(draft: Draft | undefined, state: SaveStatus): void;
   commit(label: string, writes: Write[], replay?: TableReplay | HistoryDetail): Promise<void>;
 }
@@ -115,6 +116,23 @@ export class EditorSave {
     } catch {
       if (this.dirty && !this.running) this.setState('failed');
     }
+  }
+
+  async commitTogether(after: string, commit: () => Promise<void>, merge: () => string): Promise<void> {
+    if (this.running || this.dirty || this.state !== 'saved' || this.closed) throw Error('본문이 바뀌었어요. 다시 선택하세요.');
+    this.checkVersion++;
+    this.setState('saving');
+    const write = Promise.resolve().then(commit);
+    // Hold ordinary flushes until the link is merged into any newer typing.
+    this.running = write.then(() => {
+      this.before = after;
+      this.text = merge();
+      this.checkpoints.length = 0;
+      this.version++;
+    }, () => { /* The caller receives the rejection while newer edits still drain. */ })
+      .then(() => this.drain()).finally(() => { this.running = undefined; });
+    await this.running;
+    await write;
   }
 
   flush(overwrite = false): Promise<boolean> {

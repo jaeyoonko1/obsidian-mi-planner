@@ -36,7 +36,9 @@ test('page menu uses ordered siblings, folder bodies and protected descendants',
   assert.equal(pageFamily(nodes,root + '가/나.md').outdent,false);
   assert.equal(pageFamily(nodes,root + '가/다/라.md').outdent,true);
   assert.equal(pageFamily(nodes,root + '가').count,3);
-  assert.match(pageFamily(nodes,root + '가').blocked,/T-0003/);
+  assert.equal(pageFamily(nodes,root + '가').blocked,'');
+  assert.equal(pageFamily(nodes,root + '가').linked,true);
+  assert.equal(pageFamily(nodes,root + '가/나.md').linked,false);
   assert.match(pageFamily(nodes,root + '일지').blocked,/시스템/);
   assert.match(pageFamily(noteTree([], {}, {files:[],folders:[root+'한 개']}),root + '한 개').blocked,/하나/);
   assert.throws(() => pageFamily(nodes,root + '없음'),/이동/);

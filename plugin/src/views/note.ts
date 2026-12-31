@@ -14,6 +14,7 @@ import { renameEntry, watchNote } from '../data/folderNotes';
 import { pageName, systemRoot } from './pageModel';
 import { showIssuePage } from './pageDialog';
 import { mountMentions } from './mentions';
+import { mountNoteIssue } from './noteIssue';
 
 export const renderNote: Render = async (host, ctx, ref) => {
   const issue = ctx.data.issues.get(ref);
@@ -35,12 +36,12 @@ export const renderNote: Render = async (host, ctx, ref) => {
   const title = escapeHtml(record.title);
   const step = record.step && '<button type="button" class="chip" data-note-step="' + escapeHtml(record.step) + '">' +
     escapeHtml(record.step) + '</button>';
-  host.innerHTML = '<div class="view mi-note"><div class="vh"><div class="mi-note-info"><div class="crumb">' + crumb + '</div>' +
+  host.innerHTML = '<div class="view mi-note"><div class="vh"><div class="mi-note-info' + (note ? ' mi-note-links' : '') + '"><div class="crumb">' + crumb + '</div>' +
     (note ? '<div class="mi-note-heading"><button type="button" class="ib" data-choose-icon aria-label="노트 아이콘 변경" title="노트 아이콘 변경" aria-haspopup="dialog">' +
       noteGlyph(note.id, note.page === 'table' ? 'table' : 'file') + '</button>' : '') +
     '<input class="ititle" data-note-title aria-label="' + (note ? '노트 제목' : '이슈 제목') + '" value="' + title +
     '">' + (note ? '</div>' : '') + '<div class="tb">' + (step || '') +
-    (note?.issue ? '<button type="button" class="chip" data-page-issue title="이슈 상세">이슈 ' + escapeHtml(note.issue) + '</button>' : '') +
+    (note ? '<div class="mi-note-issue" role="group" aria-label="이슈 연결"></div>' : '') +
     (issue ? '<button type="button" class="chip" data-expand-issue>페이지로 확장</button>' : '') +
     '<span class="meta" data-note-meta></span>' +
     '<span class="meta"><kbd>Ctrl</kbd>+클릭으로 링크 열기</span>' + '</div></div>' +
@@ -59,7 +60,6 @@ export const renderNote: Render = async (host, ctx, ref) => {
     button.addEventListener('click', () => openNoteIconPicker(ctx, note.id, button), { signal: abort.signal });
   }
   input.readOnly = systemRoot(nodePath(path));
-  shell.querySelector('[data-page-issue]')?.addEventListener('click', () => ctx.open('inspector', note!.issue), { signal: abort.signal });
   shell.querySelector('[data-expand-issue]')?.addEventListener('click', () => showIssuePage(ctx, issue, false, host.ownerDocument), { signal: abort.signal });
   input.disabled = true;
   let cleanup = () => {};
@@ -78,6 +78,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   }, { signal: abort.signal });
   let savedTitle = record.title;
   let savedPath = path;
+  if (note) mountNoteIssue(ctx,shell.querySelector<HTMLElement>('.mi-note-issue')!,note.id,() => savedPath,abort.signal);
   const mentions = note && mountMentions(ctx, host.ownerDocument, note.id, () => savedPath);
   const meta = shell.querySelector<HTMLElement>('[data-note-meta]')!;
   const status = host.ownerDocument.querySelector('.mi-status');

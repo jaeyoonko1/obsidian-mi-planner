@@ -6,7 +6,8 @@ import { IssueEdit } from '../actions';
 import { chooseIssueValue } from './issueConflict';
 import { noteGlyph } from "../util/dom";
 import { dirname, nodePath, notesRoot } from '../core/noteTree';
-import { showIssuePage } from './pageMenu';
+import { showIssuePage } from './pageDialog';
+import { openLinkedNote } from './noteIssue';
 import { bindDateInputs, bindPanelPopovers } from "./panelPopover";
 import { newChild } from '../data/folderNotes';
 import { stringifyYaml } from "obsidian";
@@ -667,8 +668,7 @@ export const renderInspector: Render = (host, ctx) => {
     const current = issue;
     const related = current ? links.get(current.step) : step;
     if (!current && !related) return;
-    const linked = current ? [...data.notes.values()].find(note => note.issue === current.id) : undefined;
-    if (linked) { ctx.open("note", linked.id); return; }
+    if (current && openLinkedNote(ctx,current,host.ownerDocument)) return;
     const parents = current ? ancestors(buildTree(data.issues.values()), current.id) : [];
     const values = {
       ...Object.fromEntries(Object.entries(current?.fields ?? {}).map(([key, value]) => [key, String(value ?? "")])),
@@ -755,7 +755,7 @@ export const renderInspector: Render = (host, ctx) => {
         if (note) run(() => newChild(ctx, nodePath(note.path)));
         break;
       }
-      case "issue-page": if (issue) showIssuePage(ctx, issue); break;
+      case "issue-page": if (issue) showIssuePage(ctx, issue, false, host.ownerDocument); break;
       case "create-note": makeNote(); break;
       case "undo": run(async () => { await data.undo(); ctx.refresh(); }); break;
       case "child": {

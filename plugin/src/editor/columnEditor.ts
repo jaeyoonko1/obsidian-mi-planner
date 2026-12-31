@@ -177,13 +177,16 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const data: EditorData = {
       ...ctx.data,
       drafts: undefined,
+      columnText: () => session.text,
       columnInput: (draft,state) => {
         if (!alive) return;
         session.input(id,draft,state);
         if (session.conflict || session.failed) message('');
       },
       read: async file => file === path ? session.frame.columns.parts[session.frame.ids.indexOf(id)] ?? null : ctx.data.read(file),
-      commit: (label, writes, replay) => alive ? session.commit(id, label, writes, typeof replay === 'string' ? replay : undefined) : Promise.reject(new Error('편집기를 닫았어요.')),
+      commit: (label, writes, replay) => alive ? session.commit(id, label, writes,
+        typeof replay === 'string' ? replay : undefined, typeof replay === 'object' ? replay : undefined)
+        : Promise.reject(new Error('편집기를 닫았어요.')),
       state: (name, fallback) => ctx.data.state(key(name), fallback),
       remember: (name, value) => ctx.data.remember(key(name), value),
       subscribe: listener => {

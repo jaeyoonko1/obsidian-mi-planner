@@ -143,7 +143,7 @@ test('page dialog · preview, cancel, note, HTML and editable table', async ({},
   });
 });
 
-test('page task · single commit, guarded issue root and relocation preserving identity', async ({},info) => {
+test('page task · single commit, linked issue warning and relocation preserving identity', async ({},info) => {
   await desktop(info,'light',async (p,vault) => {
     await nav(p).locator('[data-action=newpage]').click();
     await dialog(p).locator('[data-new-task]').click();
@@ -162,12 +162,17 @@ test('page task · single commit, guarded issue root and relocation preserving i
     expect(task).toContain('f_area: "시험"');
     const day = /planned: "(\d{4}-\d{2}-\d{2})"/.exec(task)![1];
     expect(await read('MI/일지/' + day.slice(0,4) + '/' + day + '.md')).toContain('[[' + issue + ']]');
-    await expect(note(p).locator('[data-page-issue]')).toContainText(issue);
-    await right(p,'연구 개발');
-    await expect(command(p,'휴지통으로 이동')).toBeDisabled();
-    await p.keyboard.press('Escape');
+    await expect(note(p).locator('[data-note-action=detail]')).toContainText(issue);
+    for (const path of ['연구 개발',file]) {
+      await right(p,path);
+      await command(p,'휴지통으로 이동').click();
+      const confirm = p.getByRole('dialog',{name:'휴지통으로 이동'});
+      await expect(confirm).toContainText('연결된 이슈는 그대로 남아요.');
+      await confirm.getByRole('button',{name:'취소'}).click();
+      expect(await read(root + file)).toBe(bytes);
+      expect(await read('MI/이슈/' + issue + '.md')).toBe(task);
+    }
     await right(p,file);
-    await expect(command(p,'휴지통으로 이동')).toBeDisabled();
     await command(p,'페이지 위치 변경').click();
     await button(p,'폴더 지정').click();
     await dialog(p).locator('[data-folder="MI/노트/메뉴"]').click();
@@ -195,10 +200,10 @@ test('page task · Alt+N, existing issue expansion, no duplicate on reopen', asy
     await button(p,'일지 아래').click();
     await expect(dialog(p).locator('.page-preview')).toContainText('일지/2026/2026-12/연결 페이지.md');
     await button(p,'페이지 만들기').click();
-    await expect(note(p).locator('[data-page-issue]')).toContainText('T-0509');
+    await expect(note(p).locator('[data-note-action=detail]')).toContainText('T-0509');
     const ids = () => readFile(join(vault,'MI/.mi/ids.json'),'utf8');
     const after = await ids();
-    await note(p).locator('[data-page-issue]').click();
+    await note(p).locator('[data-note-action=detail]').click();
     await expand.click();
     await expect(note(p).locator('[data-note-title]')).toHaveValue('연결 페이지');
     await expect(dialog(p)).toHaveCount(0);

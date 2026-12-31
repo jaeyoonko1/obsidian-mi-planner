@@ -4,6 +4,7 @@ import type { Context, Issue } from '../contract';
 import { addDays, dDay } from '../core/dates';
 import { taskPreview } from '../core/journal/promote';
 import { ISSUE_MARK_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
+import { openLinkedNote } from './noteIssue';
 import { todayBucket, todayCounts, todayGroups, todaySummary, type TodayBucket } from '../core/today';
 import { ring } from '../ui/ring';
 import { issueTone } from '../ui/tones';
@@ -406,8 +407,9 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       const run = actions(current,issue);
       if (key === 'f10' && event.shiftKey) openMenu(current,issue);
       else if (key === 'f2') run.edit('title');
-      else if (key === 'enter' && event.shiftKey) ctx.open('note',[...ctx.data.notes.values()].find(n=>n.issue===issue.id)?.id ?? issue.id);
-      else if (key === 'enter') run.inspect();
+      else if (key === 'enter' && event.shiftKey) {
+        if (!openLinkedNote(ctx,issue,view.ownerDocument)) ctx.open('note',issue.id);
+      } else if (key === 'enter') run.inspect();
       else if (key === ' ' || key === 'x') { if (!event.repeat) run.toggle(); }
       else if (key === 't' || event.code === 'KeyT') { if (!event.repeat) run.tomorrow(issue); }
       else if (key === 'delete') { if (!event.repeat) run.remove(); }

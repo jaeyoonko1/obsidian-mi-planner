@@ -8,6 +8,7 @@ import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from
 import { draftPath } from './drafts';
 import { backupPath, BackupWindow } from './backup';
 import { inNoteTree } from '../core/noteTree';
+import { separateFrontmatter } from '../core/markdown/serialize';
 import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
@@ -31,13 +32,25 @@ function writing(entry: HistoryEntry): boolean {
 }
 
 function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistoryScope): number {
-  if (path === undefined) return stack.length - 1;
   const later = new Set<string>();
   const folders = new Set<string>();
   for (let i = stack.length - 1; i >= 0; i--) {
-    const paths = historyPaths(stack[i]);
-    if (typeof path === 'string' ? paths.includes(path) : 'list' in path ? stack[i].listAction :
-      !writing(stack[i]) || paths.every(target => path.open.includes(target))) {
+    const entry = stack[i];
+    const paths = historyPaths(entry);
+    let matches = entry.note !== undefined ? typeof path === 'object' && 'note' in path && path.note === entry.note :
+      path === undefined ? true : typeof path === 'string' ? paths.includes(path) : 'list' in path ? entry.listAction :
+      'open' in path && (!writing(entry) || paths.every(target => path.open.includes(target)));
+    if (typeof path === 'object' && 'text' in path && path.text !== undefined) {
+      const joint = 'note' in path;
+      const change = entry.changes.find(c => c.path === (joint ? path.note : path.path));
+      if (change && change.before !== null && change.after !== null) {
+        const bodyChanged = separateFrontmatter(change.before).body !== separateFrontmatter(change.after).body;
+        if (joint && matches && !bodyChanged) throw Error('이 뒤에 이슈 연결을 바꿨어요. 연결부터 확인하세요.');
+        matches = bodyChanged && (backwards ? change.before : change.after) === path.text &&
+          (joint ? matches : !entry.note && paths.length === 1);
+      } else matches = false;
+    }
+    if (matches) {
       if (backwards && typeof path === 'string' && stack[i].changes.some(change =>
         change.path !== path && change.before === null && journalFile.test(change.path))) return -1;
       // A later edit may have restored identical bytes or moved a containing folder.
@@ -440,7 +453,7 @@ export class Store {
       this.typing.saved(changes[0].path,changes[0].after,archived);
     if (trash) this.future.length = 0;
     else if (changes.length || moves?.length) {
-      this.past.push({ label, changes, moves, listAction: detail?.listAction });
+      this.past.push({ label, changes, moves, listAction: detail?.listAction, note: detail?.note });
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
       this.future.length = 0;
     }
@@ -552,11 +565,12 @@ export class Store {
 
   private replay(from: HistoryEntry[], to: HistoryEntry[], backwards: boolean, expected?: HistoryEntry, path?: HistoryScope): Promise<void> {
     return this.enqueue(async () => {
-      const index = replayIndex(from, backwards, path);
+      const index = expected ? from.length - 1 : replayIndex(from, backwards, path);
       const entry = from[index];
       if (expected && entry !== expected) throw new Error('그 뒤에 편집한 내용이 있어요. 최근 변경부터 되돌리세요.');
       if (!entry) {
-        if (path !== undefined) this.historyNotice?.(backwards ? '여기서 되돌릴 변경이 없어요.' : '여기서 다시 실행할 변경이 없어요.');
+        if (path !== undefined && !(typeof path === 'object' && 'text' in path))
+          this.historyNotice?.(backwards ? '여기서 되돌릴 변경이 없어요.' : '여기서 다시 실행할 변경이 없어요.');
         return;
       }
       const id = randomUUID();

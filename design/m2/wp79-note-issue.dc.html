@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>직접 눌러 보기</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face{font-family:Pretendard;font-weight:400;src:url(/_blob/86597a3c27b72041bc1e525f6876b960) format("woff2")}
+@font-face{font-family:Pretendard;font-weight:500;src:url(/_blob/60f3c268d0be849c109828ca29f6283f) format("woff2")}
+@font-face{font-family:Pretendard;font-weight:600;src:url(/_blob/c9a438548d18de1f7e074b1a1ce0615a) format("woff2")}
+body{margin:0} a{color:#0a66d6} a:hover{color:#063f87}
+.app{--bg:#fff;--side:#f5f5f7;--pop:#fff;--line:rgba(0,0,0,.085);--line2:rgba(0,0,0,.15);--tx:#1d1d1f;--tx2:#48484c;--mu:#66666b;--ac:#0a66d6;--acs:#0a66d6;--sel:rgba(10,102,214,.1);--hv:rgba(0,0,0,.045);--seg:rgba(0,0,0,.06);--segon:#fff;--red:#c4001d;--gr:#14804c;--sh:0 12px 36px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.14);background:var(--bg);color:var(--tx);font:400 13px/1.5 Pretendard,"Segoe UI","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.005em}
+.app.dk{--bg:#1c1c1e;--side:#252528;--pop:#2c2c2f;--line:rgba(255,255,255,.095);--line2:rgba(255,255,255,.2);--tx:#f2f2f4;--tx2:#c7c7cc;--mu:#a3a3aa;--ac:#6cb0ff;--acs:#376ee8;--sel:rgba(88,166,255,.18);--hv:rgba(255,255,255,.06);--seg:rgba(255,255,255,.08);--segon:#48484d;--red:#ff8a81;--gr:#64e4ae;--sh:0 16px 44px rgba(0,0,0,.55),0 0 0 .5px rgba(255,255,255,.18)}
+.app button,.app input{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0;margin:0;outline:none;text-align:left}
+.app button{cursor:pointer;border-radius:6px} .app button:hover{background:var(--hv)} .app button:active{transform:scale(.985)}
+.app button:focus-visible{box-shadow:0 0 0 2px var(--ac)}
+.app .row,.app .row:hover{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:0 10px;box-sizing:border-box} .app .row.on{background:var(--sel)}
+.app .pri,.app .pri:hover{background:var(--acs);color:#fff} .app .sg{padding:2px 9px;color:var(--mu)} .app .sg.on{background:var(--segon);color:var(--tx);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.app .bd:hover{background:none} .app .el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ring{box-sizing:border-box;flex:none;width:14px;height:14px;border-radius:50%;display:inline-block} .ring.todo{border:1.5px dashed var(--mu)} .ring.doing{border:1.5px solid var(--ac);background:linear-gradient(90deg,transparent 50%,var(--ac) 50%) content-box;padding:1.5px} .ring.done{background:var(--gr);box-shadow:inset 0 0 0 3.5px var(--gr),inset 0 0 0 9px var(--bg)}
+.pop{animation:pop .16s cubic-bezier(.2,.8,.2,1);transform-origin:20px 0} @keyframes pop{from{opacity:0;transform:scale(.97) translateY(-4px)}}
+.task .up{opacity:0} .task:hover .up,.task:focus-within .up{opacity:1}
+@media(hover:none){.task .up{opacity:1}} @media(max-width:860px){.nav{display:none!important}.insp{position:absolute!important;right:0;top:40px;bottom:0;box-shadow:var(--sh)}.note{padding-inline:16px!important}}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}}
+</style>
+</helmet>
+<div class="{{ rootCls }}" style="position: relative; min-height: 640px; display: flex; overflow: hidden">
+  <nav class="nav" aria-label="화면" style="width: 208px; flex: none; box-sizing: border-box; background: var(--side); border-right: 1px solid var(--line); padding: 12px 10px; display: flex; flex-direction: column; gap: 1px">
+    <button type="button" style="display: flex; justify-content: space-between; padding: 5px 10px; background: var(--seg); color: var(--mu); margin-bottom: 8px"><span>찾기</span><span>Ctrl K</span></button>
+    <sc-for list="{{ nav }}" as="n" hint-placeholder-count="10">
+      <sc-if value="{{ n.head }}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; color: var(--mu); padding: 14px 10px 4px">{{ n.t }}</div></sc-if>
+      <sc-if value="{{ n.item }}" hint-placeholder-val="{{ true }}"><button type="button" class="{{ n.cls }}" style="min-height: 28px"><span class="el" style="flex: 1">{{ n.t }}</span><span style="color: var(--mu); font-size: 12px">{{ n.c }}</span></button></sc-if>
+    </sc-for>
+  </nav>
+
+  <main style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+    <div style="height: 40px; flex: none; display: flex; align-items: center; padding: 0 16px 0 28px; border-bottom: 1px solid var(--line); color: var(--mu); font-size: 12px"><span class="el" style="flex: 1">노트 › MI 공정업무 › 설비사 평가</span><button type="button" onClick="{{ toggleDark }}" style="padding: 3px 9px">{{ modeLabel }}</button><button type="button" onClick="{{ reset }}" style="padding: 3px 9px">처음부터</button></div>
+    <div class="note" style="flex: 1; padding: 22px 28px; position: relative">
+      <h1 style="margin: 0; font-size: 20px; line-height: 1.35; font-weight: 600; letter-spacing: -.02em">TSV Reveal 외곽 오검출 정리</h1>
+
+      <div style="position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; min-height: 26px">
+        <sc-if value="{{ notLinked }}" hint-placeholder-val="{{ true }}">
+          <button type="button" onClick="{{ openNote }}" aria-haspopup="dialog" class="{{ linkCls }}" style="display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; background: var(--seg); color: var(--tx2)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span style="font-weight: 500">이슈 연결</span><span style="color: var(--mu)">Alt I</span></button>
+        </sc-if>
+        <sc-if value="{{ isLinked }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; align-items: center; height: 26px; background: var(--seg); border-radius: 6px">
+            <button type="button" onClick="{{ openStatus }}" aria-haspopup="menu" title="상태 바꾸기" style="display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 7px 0 8px"><span class="{{ L.ring }}"></span>{{ L.status }}</button>
+            <button type="button" onClick="{{ toggleInsp }}" title="이슈 상세" style="height: 26px; padding: 0 7px; display: flex; gap: 6px; align-items: center; min-width: 0"><span style="color: var(--ac); font-weight: 500">{{ L.id }}</span><span class="el" style="max-width: 220px">{{ L.short }}</span><span style="color: var(--mu); white-space: nowrap">{{ L.when }}</span></button>
+            <button type="button" onClick="{{ openMore }}" aria-label="이슈 연결 메뉴" aria-haspopup="menu" style="width: 26px; height: 26px; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+          </div>
+        </sc-if>
+        <span style="color: var(--mu); padding-left: 4px">12월 31일 수정 · 저장됨</span>
+
+        <sc-if value="{{ statusOpen }}" hint-placeholder-val="{{ false }}">
+          <div class="pop" role="menu" style="position: absolute; z-index: 6; top: 32px; left: 0; width: 148px; padding: 5px; background: var(--pop); border-radius: 10px; box-shadow: var(--sh); font-size: 13px">
+            <sc-for list="{{ statuses }}" as="s" hint-placeholder-count="3"><button type="button" role="menuitem" onClick="{{ s.pick }}" class="{{ s.cls }}" style="min-height: 30px"><span class="{{ s.ring }}"></span>{{ s.name }}</button></sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ moreOpen }}" hint-placeholder-val="{{ false }}">
+          <div class="pop" role="menu" style="position: absolute; z-index: 6; top: 32px; left: 60px; width: 210px; padding: 5px; background: var(--pop); border-radius: 10px; box-shadow: var(--sh); font-size: 13px">
+            <button type="button" role="menuitem" class="row" onClick="{{ openInsp }}" style="min-height: 30px">이슈 상세 열기</button>
+            <button type="button" role="menuitem" class="row" onClick="{{ openNote }}" style="min-height: 30px"><span style="flex: 1">다른 이슈로 바꾸기</span><span style="color: var(--mu); font-size: 12px">Alt I</span></button>
+            <button type="button" role="menuitem" class="row" onClick="{{ unlink }}" style="min-height: 30px">연결 해제</button>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="font-size: 14px; line-height: 1.6; margin-top: 26px; max-width: 760px">
+        <h2 style="font-size: 15px; font-weight: 600; margin: 0 0 4px">배경</h2>
+        <p style="margin: 0">같은 시편인데 외곽 5mm 링에서만 설비 B 검출이 38% 많다. 중심부는 차이가 없다.</p>
+        <p style="margin: 0">설비사 비교 요청은 <span style="color: var(--ac)">T-0509</span>에서 진행 중.</p>
+        <h2 style="font-size: 15px; font-weight: 600; margin: 22px 0 4px">확인할 것</h2>
+        <sc-for list="{{ tasks }}" as="t" hint-placeholder-count="3">
+          <div class="task" style="display: flex; align-items: center; gap: 9px; min-height: 30px">
+            <span class="{{ t.ring }}"></span><span style="flex: 1; min-width: 0">{{ t.t }}</span>
+            <sc-if value="{{ t.id }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ t.show }}" style="font-size: 12px; color: var(--ac); padding: 3px 7px">{{ t.id }}</button></sc-if>
+            <sc-if value="{{ t.free }}" hint-placeholder-val="{{ true }}"><button type="button" class="up" onClick="{{ t.make }}" title="Ctrl+Shift+Enter" style="font-size: 12px; color: var(--mu); padding: 3px 7px; white-space: nowrap">할 일로</button></sc-if>
+          </div>
+        </sc-for>
+        <sc-for list="{{ inserted }}" as="p" hint-placeholder-count="0"><p style="margin: 6px 0 0">{{ p.text }} <span style="color: var(--ac)">{{ p.id }}</span> <span style="color: var(--mu)">{{ p.title }}</span></p></sc-for>
+        <div ref="{{ lineRef }}" style="margin-top: 6px">
+          <input aria-label="이어서 쓰기" value="{{ draft }}" onChange="{{ onDraft }}" onKeyDown="{{ onKey }}" placeholder="이어서 쓰기. /이슈 를 치면 이 자리에서 찾거나 만들어요" style="width: 100%; height: 30px">
+        </div>
+      </div>
+
+      <sc-if value="{{ pickerOpen }}" hint-placeholder-val="{{ false }}">
+        <div class="pop" role="dialog" aria-label="{{ pickerLabel }}" style="{{ popStyle }}">
+          <sc-if value="{{ hasField }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; align-items: center; gap: 9px; padding: 0 14px; height: 44px; border-bottom: 1px solid var(--line)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--mu)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input ref="{{ field }}" aria-label="이슈 찾기 또는 새 제목" value="{{ q }}" onChange="{{ onQ }}" onKeyDown="{{ onKey }}" placeholder="이슈 찾기 또는 새 제목" style="flex: 1; min-width: 0; font-size: 14px; height: 40px"></div>
+          </sc-if>
+          <div style="padding: 6px">
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="5">
+              <sc-if value="{{ r.group }}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; color: var(--mu); padding: 8px 10px 3px">{{ r.group }}</div></sc-if>
+              <button type="button" onClick="{{ r.pick }}" onMouseEnter="{{ r.hover }}" class="{{ r.cls }}">
+                <sc-if value="{{ r.isNew }}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ac)" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M12 5v14M5 12h14"/></svg><span class="el" style="flex: 1"><span style="font-weight: 500">새 이슈</span>&nbsp; {{ r.title }}</span></sc-if>
+                <sc-if value="{{ r.old }}" hint-placeholder-val="{{ true }}"><span class="{{ r.ring }}"></span><span style="color: var(--mu); font-size: 12px; flex: none">{{ r.id }}</span><span class="el" style="flex: 1">{{ r.title }}</span><span style="color: var(--mu); font-size: 12px; flex: none">{{ r.meta }}</span></sc-if>
+              </button>
+            </sc-for>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 7px 10px 7px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mu)"><span>{{ outcome }}</span><sc-if value="{{ newSel }}" hint-placeholder-val="{{ true }}"><div role="group" aria-label="할 날" style="display: flex; padding: 2px; border-radius: 7px; background: var(--seg)"><sc-for list="{{ days }}" as="d" hint-placeholder-count="3"><button type="button" onClick="{{ d.pick }}" aria-pressed="{{ d.on }}" class="{{ d.cls }}">{{ d.name }}</button></sc-for></div></sc-if><span style="flex: 1"></span><button type="button" class="pri" onClick="{{ commit }}" style="padding: 5px 11px; font-weight: 500; white-space: nowrap">{{ verb }} &nbsp;↵</button></div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ anyOpen }}" hint-placeholder-val="{{ false }}"><button type="button" class="bd" tabindex="-1" aria-label="닫기" onClick="{{ close }}" style="position: absolute; inset: 0; z-index: 4; cursor: default; transform: none"></button></sc-if>
+    </div>
+  </main>
+
+  <sc-if value="{{ inspOpen }}" hint-placeholder-val="{{ false }}">
+    <aside class="insp" aria-label="이슈 상세" style="width: 288px; flex: none; box-sizing: border-box; background: var(--side); border-left: 1px solid var(--line); padding: 14px 18px; z-index: 5">
+      <div style="display: flex; align-items: center; color: var(--mu); font-size: 12px"><span style="flex: 1">{{ I.id }}</span><button type="button" onClick="{{ closeInsp }}" aria-label="상세 닫기" style="width: 26px; height: 26px; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div style="font-size: 15px; font-weight: 600; line-height: 1.4; margin: 4px 0 14px">{{ I.title }}</div>
+      <sc-for list="{{ I.fields }}" as="f" hint-placeholder-count="4"><div style="display: flex; min-height: 28px; align-items: center"><span style="width: 74px; flex: none; color: var(--mu)">{{ f.k }}</span><span>{{ f.v }}</span></div></sc-for>
+      <div style="font-size: 12px; color: var(--mu); margin: 18px 0 4px; padding-top: 14px; border-top: 1px solid var(--line)">노트 {{ I.noteCount }}</div>
+      <sc-for list="{{ I.notes }}" as="m" hint-placeholder-count="1"><div style="min-height: 28px; display: flex; align-items: center">{{ m.t }}</div></sc-for>
+      <sc-if value="{{ I.hasKids }}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; color: var(--mu); margin: 14px 0 4px">하위 이슈 {{ I.kidCount }}</div><sc-for list="{{ I.kids }}" as="k" hint-placeholder-count="1"><div style="min-height: 28px; display: flex; align-items: center; gap: 8px"><span class="{{ k.ring }}"></span><span class="el" style="flex: 1">{{ k.title }}</span><span style="font-size: 12px; color: var(--mu)">{{ k.id }}</span></div></sc-for></sc-if>
+    </aside>
+  </sc-if>
+
+  <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+    <div class="pop" role="status" style="position: absolute; z-index: 8; bottom: 22px; left: 50%; margin-left: -170px; width: 340px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; background: var(--pop); border-radius: 10px; box-shadow: var(--sh)"><span style="flex: 1">{{ toast }}</span><button type="button" onClick="{{ undo }}" style="color: var(--ac); font-weight: 600; padding: 4px 8px; white-space: nowrap">되돌리기</button></div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scene":{"editor":"enum","options":["start","open","search","linked","slash"],"default":"start"},"dark":{"editor":"boolean","default":false},"$preview":{"width":1180,"height":640}}'>
+const NAMES = { todo: '할 일', doing: '진행', done: '완료' };
+const TITLE = 'TSV Reveal 외곽 오검출 정리';
+const SEED = [
+  { id: 'T-0509', title: '설비사 간 검출력 비교', st: 'doing', due: '12/31', who: '정TD', notes: 1 },
+  { id: 'T-0510', title: '외곽 오검출 원인 분류', st: 'todo', due: '1/2', who: '정TD', notes: 0 },
+  { id: 'T-0511', title: '임계값 28→35 검증', st: 'todo', due: '1/5', who: '', notes: 0 },
+  { id: 'T-0512', title: 'MT-03 반복도 평가', st: 'doing', due: '1/6', who: '김도윤', notes: 2 },
+  { id: 'T-0518', title: '조명 방향별 차이 검토', st: 'todo', due: '1/8', who: '이서진', notes: 0 },
+];
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.input = null;
+    this.lineEl = null;
+    this.lineRef = (el) => { this.lineEl = el; };
+    this.field = (el) => { this.input = el; };
+    this.state = this.initial(props.scene ?? 'start');
+  }
+  initial(scene) {
+    const s = { issues: SEED, linked: '', open: '', q: '', sel: null, day: '오늘', insp: '', toast: '', draft: '', inserted: [], dark: null, prev: null,
+      tasks: [{ t: 'Pad 가장자리 반사 사진 다시 찍기', id: '' }, { t: '설비 B 밝기 균일도 기록 받기', id: '' }] };
+    if (scene === 'open') s.open = 'note';
+    if (scene === 'search') { s.open = 'note'; s.q = '검출'; }
+    if (scene === 'slash') { s.open = 'line'; s.draft = '분류 기준은 여기서 정리 /이슈 외곽'; s.q = '외곽'; }
+    if (scene === 'linked') {
+      s.issues = [...SEED, { id: 'T-0522', title: TITLE, st: 'todo', due: '', day: '오늘', who: '', notes: 0 }, { id: 'T-0523', title: s.tasks[0].t, st: 'todo', due: '', day: '오늘', who: '', notes: 0, parent: 'T-0522' }];
+      s.linked = 'T-0522'; s.insp = 'T-0522'; s.tasks = [{ ...s.tasks[0], id: 'T-0523' }, s.tasks[1]]; s.toast = 'T-0523 할 일로 만들었어요.';
+      s.prev = { issues: s.issues.slice(0, 6), linked: 'T-0522', tasks: [{ ...s.tasks[0], id: '' }, s.tasks[1]], inserted: [], draft: '', insp: 'T-0522' };
+    }
+    return s;
+  }
+  componentDidUpdate(p) { if (p.scene !== this.props.scene) this.setState(this.initial(this.props.scene ?? 'start')); }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  snap() { const { issues, linked, tasks, inserted, draft, insp } = this.state; return { issues, linked, tasks, inserted, draft, insp }; }
+  act(patch, toast) {
+    clearTimeout(this.timer);
+    this.setState({ ...patch, prev: this.snap(), toast, open: '', q: '', sel: null });
+    this.timer = setTimeout(() => this.setState({ toast: '' }), 7000);
+  }
+  nextId() { return 'T-0' + (Math.max(521, ...this.state.issues.map((i) => +i.id.slice(2))) + 1); }
+  norm(s) { return s.replace(/\s/g, '').toLowerCase(); }
+  list() {
+    const { issues, q, open, linked } = this.state;
+    const query = q.trim();
+    const pool = issues.filter((i) => i.id !== linked || open === 'line');
+    if (!query) {
+      const near = pool.filter((i) => i.id === 'T-0509');
+      return [{ isNew: true, title: open === 'line' ? '제목을 이어서 입력하세요' : TITLE, empty: open === 'line' },
+        ...near.map((i, n) => ({ ...i, group: n ? '' : '이 글에 적은 이슈' })),
+        ...pool.filter((i) => i.id !== 'T-0509').slice(-4).map((i, n) => ({ ...i, group: n ? '' : '최근 이슈' }))];
+    }
+    const hits = pool.filter((i) => this.norm(i.id + i.title).includes(this.norm(query))).slice(0, 5);
+    return [{ isNew: true, title: query }, ...hits.map((i, n) => ({ ...i, group: n ? '' : '있는 이슈' }))];
+  }
+  cur(rows) { const { sel, q } = this.state; return sel !== null ? Math.min(sel, rows.length - 1) : (q.trim() && rows.length > 1 ? 1 : 0); }
+  choose(r) {
+    if (r.empty) return;
+    const st = this.state, make = r.isNew, id = make ? this.nextId() : r.id;
+    const parent = st.open === 'line' ? st.linked : '';
+    const issues = make ? [...st.issues, { id, title: r.title, st: 'todo', due: '', day: st.day, who: '', notes: 0, parent }] : st.issues;
+    if (st.open === 'line') {
+      const text = st.draft.replace(/\/이슈.*$/, '').trim();
+      this.act({ issues, draft: '', inserted: [...st.inserted, { text, id, title: r.title }] }, make ? id + ' 만들고 글에 넣었어요.' : id + ' 글에 넣었어요.');
+    } else this.act({ issues, linked: id, insp: st.insp ? id : '' }, make ? id + ' 만들고 연결했어요.' : id + '에 연결했어요.');
+  }
+  renderVals() {
+    const s = this.state, rows = this.list(), at = this.cur(rows), sel = rows[at];
+    const ring = (x) => 'ring ' + x;
+    const byId = (id) => s.issues.find((i) => i.id === id);
+    const when = (i) => i.due ? '납기 ' + i.due : i.day && i.day !== '없음' ? '할 날 ' + i.day : '';
+    const L = byId(s.linked), I = byId(s.insp);
+    const dark = s.dark ?? this.props.dark ?? false;
+    const line = s.open === 'line';
+    const kids = I ? s.issues.filter((i) => i.parent === I.id) : [];
+    const mine = I && (I.id === s.linked || s.tasks.some((t) => t.id === I.id) || s.inserted.some((p) => p.id === I.id));
+    const notes = I ? [...(mine ? [{ t: TITLE }] : []), ...(I.id === 'T-0509' ? [{ t: '설비사 비교 회의 메모' }] : []), ...(I.id === 'T-0512' ? [{ t: '반복도 측정 조건' }, { t: 'MT-03 점검 기록' }] : [])] : [];
+    const show = (id) => () => this.setState({ insp: s.insp === id ? '' : id, open: '' });
+    return {
+      rootCls: 'app' + (dark ? ' dk' : ''), modeLabel: dark ? '라이트로 보기' : '다크로 보기',
+      toggleDark: () => this.setState({ dark: !dark }),
+      reset: () => { clearTimeout(this.timer); this.setState({ ...this.initial('start'), dark: s.dark }); },
+      nav: [['일지', ''], ['할 일', 4 + s.issues.filter((i) => i.day === '오늘' && i.st !== 'done').length], ['이슈'], ['검색', ''], ['칸반', ''], ['구조', 21 + s.issues.length - SEED.length], ['노트'], ['설비사 비교 회의 메모', ''], [TITLE, '', 1], ['반복도 측정 조건', '']].map(([t, c, on]) => ({ t, c: c ?? '', head: c === undefined, item: c !== undefined, cls: 'row' + (on ? ' on' : '') })),
+      notLinked: !L, isLinked: !!L, linkCls: '',
+      L: L ? { id: L.id, ring: ring(L.st), status: NAMES[L.st], short: L.title === TITLE ? '' : L.title, when: when(L) } : {},
+      openNote: () => { this.setState({ open: 'note', q: '', sel: null, day: '오늘' }); setTimeout(() => this.input && this.input.focus({ preventScroll: true }), 30); },
+      openStatus: () => this.setState({ open: 'status' }), openMore: () => this.setState({ open: 'more' }),
+      openInsp: () => this.setState({ insp: s.linked, open: '' }), toggleInsp: show(s.linked), closeInsp: () => this.setState({ insp: '' }),
+      statusOpen: s.open === 'status', moreOpen: s.open === 'more',
+      statuses: Object.keys(NAMES).map((k) => ({ name: NAMES[k], ring: ring(k), cls: 'row' + (L && L.st === k ? ' on' : ''), pick: () => this.act({ issues: s.issues.map((i) => i.id === s.linked ? { ...i, st: k } : i) }, s.linked + ' 상태를 ' + NAMES[k] + (k === 'done' ? '로' : k === 'todo' ? '로' : '으로') + ' 바꿨어요.') })),
+      unlink: () => this.act({ linked: '', insp: '' }, '연결을 풀었어요. 이슈는 그대로 있어요.'),
+      tasks: s.tasks.map((t, n) => ({ ...t, free: !t.id, ring: ring((byId(t.id) || { st: 'todo' }).st), show: show(t.id), make: () => { const id = this.nextId(); this.act({ issues: [...s.issues, { id, title: t.t, st: 'todo', due: '', day: '오늘', who: '', notes: 0, parent: s.linked }], tasks: s.tasks.map((x, m) => m === n ? { ...x, id } : x) }, id + ' 할 일로 만들었어요.'); } })),
+      inserted: s.inserted, draft: s.draft,
+      onDraft: (e) => { const draft = e.target.value, m = /\/이슈\s?(.*)$/.exec(draft); this.setState({ draft, open: m ? 'line' : '', q: m ? m[1] : '', sel: null, day: '오늘' }); },
+      onQ: (e) => this.setState({ q: e.target.value, sel: null }),
+      onKey: (e) => {
+        if (e.nativeEvent && e.nativeEvent.isComposing) return;
+        if (s.open !== 'note' && s.open !== 'line') return;
+        const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (step) { e.preventDefault(); this.setState({ sel: (at + step + rows.length) % rows.length }); }
+        else if (e.key === 'Enter') { e.preventDefault(); this.choose(sel); }
+        else if (e.key === 'Escape') this.setState({ open: '' });
+      },
+      field: this.field, lineRef: this.lineRef, q: s.q, hasField: !line, pickerOpen: s.open === 'note' || line, pickerLabel: line ? '이슈 넣기' : '이슈 연결',
+      popStyle: { position: 'absolute', zIndex: 6, top: line ? (this.lineEl ? this.lineEl.offsetTop + this.lineEl.offsetHeight + 4 : 332) : 92, left: 28, width: 'min(440px, calc(100% - 32px))', background: 'var(--pop)', borderRadius: 12, boxShadow: 'var(--sh)', overflow: 'hidden' },
+      rows: rows.map((r, n) => ({ ...r, group: r.group || '', isNew: !!r.isNew, old: !r.isNew, ring: ring(r.st), meta: r.due ? '납기 ' + r.due : when(r), cls: 'row' + (n === at ? ' on' : ''), pick: () => this.choose(r), hover: () => this.setState({ sel: n }) })),
+      newSel: !!sel && !!sel.isNew && !sel.empty, days: ['오늘', '내일', '없음'].map((name) => ({ name, on: s.day === name, cls: 'sg' + (s.day === name ? ' on' : ''), pick: () => this.setState({ day: name, sel: 0 }) })),
+      verb: sel && sel.isNew ? (line ? '만들고 넣기' : '만들고 연결') : line ? '글에 넣기' : '연결',
+      outcome: !sel || sel.empty ? '제목을 치면 만들거나 찾아요' : sel.isNew ? this.nextId() + ' · 할 날' : (line ? '이 줄에 ' : '이 노트에 ') + sel.id + (line ? ' 넣기' : ' 연결'),
+      commit: () => this.choose(sel), close: () => this.setState({ open: '' }), anyOpen: !!s.open,
+      inspOpen: !!I,
+      I: I ? { id: I.id, title: I.title, fields: [['상태', NAMES[I.st]], ['할 날', I.day && I.day !== '없음' ? I.day : '정하지 않음'], ['납기', I.due || '정하지 않음'], ['요청자', I.who || '없음'], ...(I.parent ? [['상위 이슈', I.parent]] : [])].map(([k, v]) => ({ k, v })), notes, noteCount: notes.length, hasKids: kids.length > 0, kidCount: kids.length, kids: kids.map((k) => ({ ...k, ring: ring(k.st) })) } : { fields: [], notes: [], kids: [] },
+      toast: s.toast, undo: () => { clearTimeout(this.timer); if (s.prev) this.setState({ ...s.prev, prev: null, toast: '' }); },
+    };
+  }
+}
+</script>
+</body>
+</html>

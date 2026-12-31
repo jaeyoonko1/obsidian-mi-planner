@@ -6,7 +6,7 @@ import { addDays } from '../../core/dates';
 import { appendLines, joinDocument, journalDate, journalPath, newJournal, splitDocument, taskLines } from '../../core/journal/link';
 import { inlineToHtml, plainText } from '../../core/markdown/inline';
 import { physicalLines } from '../../core/markdown/blocks';
-import { physicalIndex, writeDocument, type DocumentModel, type EditableRow, type Row } from '../../core/markdown/serialize';
+import { physicalIndex, rowSource, writeDocument, type DocumentModel, type EditableRow, type Row } from '../../core/markdown/serialize';
 import { issueFromFrontmatter, issueMetadata } from '../../core/model';
 import { readIssueHeader } from '../../data/workspace';
 import { ring } from '../../ui/ring';
@@ -16,7 +16,8 @@ import { editable, type EditorSelection } from '../keys';
 import { promoteLine } from '../ribbonPromote';
 import { renderReadonly } from '../readonlyBlocks';
 import { imageBox } from './imageMarkup';
-import { lineIssue } from '../../core/markdown/lines';
+import { adoptTaskLink, buildLine, lineIssue } from '../../core/markdown/lines';
+import { completeLink } from '../links';
 import { button } from './markup';
 
 const marks = { '': 'none', ' ': 'todo', x: 'done', '*': 'star', '!': 'urgent' };
@@ -56,6 +57,26 @@ export function promotionTargets(rows: Row[], shown: ReturnType<typeof foldPlan>
 export function noteTask(row: EditableRow, planned: string): Partial<Issue> {
   return { title:plainText(row.text).trim(), planned,
     mark:row.mark === '*' ? 'star' : row.mark === '!' ? 'urgent' : '', status:row.mark === 'x' ? 'done' : 'todo' };
+}
+
+export function withIssueLinks(model: DocumentModel, targets: Row[], ids: string[], range?: {start:number; end:number}) {
+  const links = new Map(targets.map((row,i)=>[row,ids[i]]));
+  const rows = model.rows.map(row=>{
+    const id = links.get(row);
+    if (!id || !editable(row)) return row;
+    const next = {...row};
+    if (range) {
+      next.text = completeLink(row.text,range.start,range.end,{target:id,label:id}).text;
+    } else {
+      const suffix = ' [['+id+']]';
+      next.src = rowSource(row)+suffix;
+      next.text += suffix;
+    }
+    adoptTaskLink(next);
+    if (!range) next.sig = buildLine(next);
+    return next;
+  });
+  return {...model,rows};
 }
 
 export function promoteRows(ctx: Context, path: string | undefined, rows: Row[], targets: EditableRow[], original: string) {

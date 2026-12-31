@@ -1,12 +1,17 @@
 import { pushScope } from '../util/keyScope';
+import { drawIcons } from '../util/dom';
 import { hideWithMotion, openWithMotion } from '../ui/motion';
 import { findShortcut } from './findBar';
 import { editorsFor, lineEditors, registerFindEditor, stale, type FindEditor } from './findDocuments';
 import { textRange } from './selection';
 import { Menu, Scope, type App } from 'obsidian';
 import { command, showMenu } from '../ui/menu';
-import { commitJournal } from '../actions';
+import { afterActions, commitJournal, type NoteDay } from '../actions';
 import type { Context } from '../contract';
+import { prepareChildIssues } from '../data/noteIssue';
+import type { IssueChoice } from '../core/noteIssue';
+import { pickerFoot, pickerRows } from '../views/issuePicker';
+import { issueSlash, nextIssueId, slashFields } from './lineEditor/issueSlash';
 import { journalPath, newJournal } from '../core/journal/link';
 import { addDays } from '../core/dates';
 import { issueTone, loadTones } from '../ui/tones';
@@ -40,7 +45,7 @@ import { closedSave, closingSave, EditorSave, recoverEditorDraft, type EditorDat
 import { atVisualEdge, followRows, placeSelection, readSelection, rowText, withFocus } from './selection';
 import { button, completionMarkup, editorMarkup } from './lineEditor/markup';
 import { changeJournalRows, noteTask, promoteButton, promoteRows, promotionTargets, renderEditorRows, richText,
-  taskMarker, type JournalRowAction } from './lineEditor/rows';
+  taskMarker, withIssueLinks, type JournalRowAction } from './lineEditor/rows';
 import { registerStart } from './newNoteFocus';
 export { focusStart } from './newNoteFocus';
 import { TypingHistory, closeMarkup } from './lineEditor/typing';
@@ -104,7 +109,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let markedLine: HTMLElement | null = null;
   let plainRow = -1;
   let typingStyle: { row: EditableRow; offset: number; style: Style } | undefined;
-  let completion: { start: number; end: number; index: number; entries: (LinkCandidate | SlashCommand)[]; active: number } | null = null;
+  let completion: { start: number; end: number; index: number; entries: (LinkCandidate | SlashCommand | IssueChoice)[];
+    active: number; picker?: {day:NoteDay; nextId:string} } | null = null;
+  let dismissed: {row:number; start:number} | undefined;
+  let makingIssue = false;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let slowSaveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastStatus: SaveStatus | undefined;
@@ -494,6 +502,12 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   view.addEventListener('scroll',repositionCompletion,{...bind,capture:true});
   view.addEventListener('resize',repositionCompletion,bind);
   abort.signal.addEventListener('abort',hideCompletion,{once:true});
+  function issueFoot() {
+    if (!completion?.picker) return;
+    const {picker,active,entries} = completion;
+    choices.querySelector('.mi-issue-foot')!.innerHTML =
+      pickerFoot(entries[active] as IssueChoice,picker.day,'insert',picker.nextId);
+  }
   function selectOption(index: number, scroll = true) {
     if (!completion || !completion.entries[index]) return;
     choices.querySelector('[aria-selected=true]')?.setAttribute('aria-selected','false');
@@ -501,11 +515,23 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const active = choices.querySelector<HTMLElement>('[data-option="' + index + '"]')!;
     active.setAttribute('aria-selected','true');
     root.setAttribute('aria-activedescendant',active.id);
+    issueFoot();
     if (scroll) active.scrollIntoView({block:'nearest'});
   }
   choices.addEventListener('mousemove',event => {
     const option = dndFix(event)?.closest<HTMLElement>('[data-option]');
-    if (option && !composing && !composingRelease) selectOption(Number(option.dataset.option),false);
+    if (option && !composing && !composingRelease && Number(option.dataset.option) !== completion?.active)
+      selectOption(Number(option.dataset.option),false);
+  },bind);
+  choices.addEventListener('click',event=>{
+    if (!completion?.picker || composing || composingRelease || !enabled()) return;
+    const button = dndFix(event)?.closest<HTMLButtonElement>('button');
+    if (!button || button.disabled) return;
+    const {day,option,commit} = button.dataset;
+    if (day === 'today' || day === 'tomorrow' || day === 'none') {
+      completion.picker.day = day;
+      issueFoot();
+    } else if (option !== undefined || commit !== undefined) chooseCompletion(Number(option ?? completion.active));
   },bind);
 
   function refreshCompletion(selection: EditorSelection, pending = ''): void {
@@ -516,13 +542,33 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     const prefix = text.slice(0,offset) + pending;
     const link = text && completionQuery(prefix,prefix.length);
     const query = link || (note && text && slashQuery(prefix,prefix.length));
+    if (dismissed) {
+      if (!link && query && dismissed.row === row.id && dismissed.start === query.start) return hideCompletion();
+      dismissed = undefined;
+    }
     const selectionDom = document.getSelection();
     if (!query || !selectionDom?.rangeCount) { hideCompletion(); return; }
     const ppt = !link && /^ppt /i.test(query.query);
-    const entries = ppt ? linkCandidates(ctx,query.query.slice(4),true)
-      : link ? linkCandidates(ctx,query.query) : slashMatches(query.query,preferences?.settings().slashRecent ?? []);
-    if (!entries.length) { hideCompletion(); return; }
-    completion = { ...query, index, end: offset, entries, active: 0 };
+    const issue = !link && /^이슈(?: |$)/.test(query.query);
+    if (issue) {
+      const {choices:entries,active} = issueSlash(owner,query.query,
+        query.query.trim() === '이슈' ? editorData.columnText?.() ?? writeDocument(model) : '');
+      const prior = completion?.index === index && completion.start === query.start && completion.picker;
+      const picker = prior || {day:'today' as const,nextId:''};
+      completion = {...query,index,end:offset,entries,active,picker};
+      choices.innerHTML = '<div class="mi-issue-list" role="listbox">' +
+        pickerRows(entries,active,choices.id,owner.today,item=>issueTone(owner.data,item))+'</div><div class="mi-issue-foot"></div>';
+      drawIcons(choices);
+      if (!prior) void nextIssueId(owner).then(id=>{
+        if (completion?.picker === picker) { picker.nextId = id; issueFoot(); }
+      },error=>notify(error,'번호를 읽지 못했어요. 번호 기록을 확인하세요.'));
+    } else {
+      const entries = ppt ? linkCandidates(ctx,query.query.slice(4),true)
+        : link ? linkCandidates(ctx,query.query) : slashMatches(query.query,preferences?.settings().slashRecent ?? []);
+      if (!entries.length) { hideCompletion(); return; }
+      completion = { ...query, index, end: offset, entries, active: 0 };
+      choices.innerHTML = completionMarkup(entries,choices.id);
+    }
     clearSlashHighlight();
     if (!link && view.CSS.highlights && view.Highlight) {
       const range = textRange(rowText(root,model.rows,index),query.start,offset);
@@ -531,23 +577,41 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         view.CSS.highlights.set('mi-slash-query',slashHighlight);
       }
     }
-    choices.classList.toggle('mi-slash',!link && !ppt);
-    choices.innerHTML = completionMarkup(entries,choices.id);
-    choices.setAttribute('role','listbox');
-    choices.setAttribute('aria-label',ppt ? 'PPT 선택' : link ? '링크 후보' : '넣기');
+    choices.classList.toggle('pop',!issue);
+    choices.classList.toggle('mi-slash',!link && !ppt && !issue);
+    choices.classList.toggle('mi-issue-picker',issue);
+    choices.setAttribute('role',issue ? 'dialog' : 'listbox');
+    choices.setAttribute('aria-label',issue ? '이슈 넣기' : ppt ? 'PPT 선택' : link ? '링크 후보' : '넣기');
     root.setAttribute('aria-controls',choices.id);
-    selectOption(0,false);
+    selectOption(completion.active,false);
     position(choices,caretRect(selectionDom.getRangeAt(0)));
     choices.scrollTop = 0;
   }
 
   function chooseCompletion(index: number): void {
     if (composing || composingRelease || !completion || !completion.entries[index]) return;
-    const { start, end, index: rowIndex, entries } = completion;
+    const { start, end, index: rowIndex, entries, picker } = completion;
     const item = entries[index];
     const row = model.rows[rowIndex];
-    hideCompletion();
     if (!editable(row)) return;
+    if ('kind' in item) {
+      if (item.disabled || makingIssue) return;
+      if (item.issue && !owner.data.issues.has(item.issue.id)) {
+        ctx.notify('이슈가 없어졌어요. 다시 고르세요.');
+        return;
+      }
+      hideCompletion();
+      if (item.issue) {
+        const completed = completeLink(row.text,start,end,{target:item.issue.id,label:item.title});
+        row.text = completed.text;
+        changed(caret(rowIndex,completed.offset),true);
+      } else {
+        dismissed = {row:row.id,start};
+        void createInNote([row],{start,end,choice:item,day:picker!.day});
+      }
+      return;
+    }
+    hideCompletion();
     if ('id' in item) {
       void runSlash(item.id,row,{start:{index:rowIndex,offset:start},end:{index:rowIndex,offset:end}})
         .catch(error => notify(error,'명령을 넣지 못했어요. 본문을 확인하세요.'));
@@ -770,6 +834,59 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     changed(runStructural(action, model, selection, folds),false,undefined,selection);
   }
 
+  async function createInNote(targets: EditableRow[], slash?: {start:number; end:number; choice:IssueChoice; day:NoteDay}) {
+    if (makingIssue) return;
+    makingIssue = true;
+    hideCompletion();
+    const row = targets[0];
+    const prefix = slash && plainText(row.text).slice(0,slash.end);
+    const valid = () => targets.every(item=>model.rows.includes(item)) &&
+      (slash ? plainText(row.text).slice(0,slash.end) === prefix : targets.every(item=>!lineIssue(item)));
+    try {
+      await afterActions(owner.data,async()=>{
+        if (!await flush() || !enabled()) return;
+        const fields = slash ? [slashFields(owner,slash.choice,slash.day)] : targets.map(item=>noteTask(item,owner.today));
+        const {issues,writes} = await prepareChildIssues(owner,path,fields);
+        if ((save.dirty && !await flush()) || !enabled()) return;
+        if (!valid() || composing || composingRelease) throw Error('본문이 바뀌었어요. 넣을 줄을 다시 선택하세요.');
+        const ids = issues.map(issue=>issue.id);
+        const label = slash ? ids[0]+' 만들고 넣기' : (ids.length === 1 ? ids[0] : ids.length+'개')+' 할 일로 만들기';
+        const expected = writeDocument(model);
+        const linked = () => withIssueLinks(model,targets,ids,slash);
+        const text = writeDocument(linked());
+        await save.commitTogether(text,async()=>{
+          await ctx.data.commit(label,[{path,expected,text},...writes],{note:path});
+          if (slash) {
+            const entry = owner.data.captureUndo?.();
+            if (entry?.label === label) undoToast(owner,ids[0]+' 만들고 글에 넣었어요.',entry.run);
+            else owner.notify(ids[0]+' 만들고 글에 넣었어요.');
+          }
+        },()=>{
+          if (composing) settle();
+          if (!valid()) return writeDocument(model);
+          const selection = getSelection();
+          const index = model.rows.indexOf(row);
+          model = linked();
+          if (slash && selection) {
+            const delta = visibleLength(model.rows[index] as EditableRow)-visibleLength(row);
+            for (const point of [selection.start,selection.end]) {
+              if (point.index === index && point.offset >= slash.end) point.offset += delta;
+            }
+          }
+          if (!closed) {
+            if (raw) source.textContent = writeDocument(model);
+            else draw(selection ?? undefined);
+          }
+          return writeDocument(model);
+        });
+      });
+    } catch (error) { notify(error,'이슈를 만들지 못했어요. 본문을 확인하세요.'); }
+    finally {
+      makingIssue = false;
+      if (slash && dismissed?.row === row.id && dismissed.start === slash.start) dismissed = undefined;
+    }
+  }
+
   async function promoteRow(selection: EditorSelection, clicked = false): Promise<void> {
     if (!enabled() || composing || composingRelease || save.state === 'conflict') return;
     const restore = clicked ? getSelection() : selection;
@@ -780,6 +897,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (issue) { ctx.select({issue}); await ctx.open('inspector',issue); return; }
     if (!plainText(row.text).trim()) { ctx.notify('할 일 제목을 먼저 입력하세요.'); return; }
     if (!targets.length && selection.start.index !== selection.end.index) return;
+    if (note && owner !== ctx) return createInNote(targets.length ? targets : [row]);
     busy = true;
     // Keep the selection owner focusable during the asynchronous write.
     root.tabIndex = -1;
@@ -969,7 +1087,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (completionKey && completion) {
       event.preventDefault();
       event.stopPropagation();
-      if (event.key === 'Escape') hideCompletion();
+      if (event.key === 'Escape') {
+        if (completion.picker) dismissed = {row:model.rows[completion.index].id,start:completion.start};
+        hideCompletion();
+      }
       else if (event.key === 'Enter' || event.key === 'Tab') chooseCompletion(completion.active);
       else {
         const { entries, active } = completion;
@@ -1820,7 +1941,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return;
     }
     const point = caret(index,offset);
-    if (id === 'ppt') {
+    if (id === 'issue') {
+      save.checkpoint();
+      insertText(range,'/이슈 ');
+    } else if (id === 'ppt') {
       if (ctx.officeEnabled === false) { ctx.notify('설정에서 PPT 편집기를 켠 뒤 다시 시도하세요.'); return; }
       if (!linkCandidates(ctx,'',true).length) { ctx.notify('PPT가 없어요. 볼트에 .pptx 파일을 넣어 주세요.'); return; }
       save.checkpoint();
@@ -1844,8 +1968,6 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       } else if (id === 'math') {
         const next = insertMathBlock(model,point);
         if (next) changed(next);
-      } else if (id === 'issue') {
-        insertText(point,'[[T-');
       } else if (id === 'h1' || id === 'h2' || id === 'h3') {
         changed(runStructural(id,model,point,folds));
       } else if (id === 'bullet' || id === 'number' || id === 'check') {
@@ -1885,6 +2007,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   function updateSelection() {
     if (!enabled()) { hideWithMotion(toolbar); return; }
     const selection = getSelection();
+    if (dismissed && !composing && (!selection || model.rows[selection.start.index]?.id !== dismissed.row ||
+        selection.start.offset <= dismissed.start)) dismissed = undefined;
     if (date) {
       const index = selection && (selection.backward ? selection.start : selection.end).index;
       const row = index !== null ? model.rows[index] : null;

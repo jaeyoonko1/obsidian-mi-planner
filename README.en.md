@@ -140,6 +140,7 @@ The editor cannot open legacy `.ppt` files or files protected by a password or D
 - **Structure** — View the same issues on multiple boards using hierarchies, groupings, or manual placement.
 - **Product Plans and Steps** — Preview and import Excel data, edit steps in a table, and see their linked issues.
 - **Note editor** — Manage child notes, images, formatting, and links. The `[[` link suggestions and **Ctrl+F** results update during Korean IME composition.
+- **Link an issue from a note** — Press **Alt+I** or click **+ 이슈 연결** (Link issue) below the title. Search for an issue or press **Enter** to create one with the note’s title. Type `/이슈` to insert just a reference. Moving the note to the trash keeps the issue.
 - **[PowerPoint editing](#open-and-edit-powerpoint-files)** — Open a presentation from a note, edit slides, and export to PDF or PNG.
 - **Search palette** — Press **Ctrl+K** or **Ctrl+Space** to find issues, notes, and steps.
 - **Appearance** — Adjust text and control size with density and choose compact, normal, or wide line spacing. Set the row height of the note list and journal as a number. Views share one font and use macOS-style hover effects and transitions.

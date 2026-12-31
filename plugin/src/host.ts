@@ -34,6 +34,7 @@ import { renderKanban } from './views/kanban';
 import { renderJournal } from './views/journal';
 import { journalPlace, restoredJournal } from './views/journalDays';
 import { showIssuePage } from './views/pageMenu';
+import { openIssuePicker } from './views/issuePicker';
 import { renderNavigator, updateNavigator } from './views/navigator';
 import { mountHtml, htmlCommand } from './views/htmlPage';
 import { iconStatePath, inNoteTree, isPresentation, treePath } from './core/noteTree';
@@ -568,6 +569,7 @@ const shortcuts: [Hotkey, string, string][] = [
   [{ modifiers: ['Ctrl'], key: 'Space' }, 'palette', '찾기 팔레트'],
   [{ modifiers: [], key: '/' }, 'palette', '찾기 팔레트'],
   [{ modifiers: ['Alt'], key: 'N' }, 'issue-page', '이슈와 노트 만들기'],
+  [{ modifiers: ['Alt'], key: 'I' }, 'note-issue', '이슈 연결'],
   [{ modifiers: [], key: 'N' }, 'quick', '이슈 추가'],
   [{ modifiers: [], key: '[' }, 'left', '왼쪽 사이드바'],
   [{ modifiers: [], key: ']' }, 'right', '오른쪽 상세'],
@@ -668,12 +670,12 @@ export class NativeHost {
     const onWorkspaceKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (this.ready && !event.isComposing && event.keyCode !== 229 && event.altKey &&
-          !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'KeyN' &&
+          !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.code === 'KeyN' || event.code === 'KeyI') &&
           (event.target instanceof Element && event.target.closest('.mi-root') || activeMiTab() && event.target === doc.body) &&
           !doc.querySelector('dialog[open],.modal-container,.prompt,.menu')) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!event.repeat) this.action('issue-page');
+        if (!event.repeat) this.action(event.code === 'KeyI' ? 'note-issue' : 'issue-page');
         return false;
       }
       // Native history restores a leaf with BODY focused after replacing its view.
@@ -825,7 +827,8 @@ export class NativeHost {
         this.pendingNote = leaf.view.file.path;
       if (this.ready && leaf?.view instanceof MiFileView && leaf.view.kind === 'note') {
         const ref = readRef(leaf.getViewState().state ?? {});
-        if (this.context.data.notes.has(ref)) this.selectNote(ref);
+        // Returning focus from the tree can activate the note after its issue peek opens.
+        if (this.peek?.leaf !== leaf && this.context.data.notes.has(ref)) this.selectNote(ref);
       } else if (leaf && this.selection.note && kind && !isDock(kind) && kind !== 'note') {
         this.select(this.priorToNote);
       }
@@ -1592,6 +1595,15 @@ export class NativeHost {
         break;
       }
       case 'issue-page': showIssuePage(ctx,undefined,false,this.viewDocument()); break;
+      case 'note-issue': {
+        const picker = this.viewDocument().querySelector<HTMLElement>('.mi-issue-picker:popover-open');
+        if (picker) { picker.hidePopover(); break; }
+        const note = this.noteButton()?.closest<HTMLElement>('[data-note-id]');
+        const chip = note?.querySelector<HTMLElement>('.mi-note-issue');
+        if (chip && note?.dataset.noteId) openIssuePicker(ctx,note.dataset.noteId,chip);
+        else ctx.notify('노트를 열고 이슈를 연결하세요.');
+        break;
+      }
       case 'child-plain': this.newNote(ref, undefined, true); break;
       case 'newhtml': this.newNote(ref, 'html'); break;
       case 'newnote': this.newNote(ref); break;
@@ -1621,7 +1633,10 @@ export class NativeHost {
         const page = inside ? leaf?.view.containerEl.querySelector<HTMLElement>('.mi-jr:not(.mi-ghost)') : undefined;
         const place = parseJournalRef(page?.dataset.ref ?? '');
         const list = (inside && leaf?.getViewState().type === 'mi-tasks') || page?.dataset.history === 'list';
-        const scope = list ? {list:true} as const : place ? journalPath(place.date) : undefined;
+        const note = inside && leaf?.view instanceof MiFileView && leaf.view.kind === 'note' &&
+          ctx.data.notes.get(readRef(leaf.view.getState()));
+        const scope = list ? {list:true} as const : place ? journalPath(place.date) :
+          note ? {open:this.openPaths(),note:note.path} : undefined;
         const board = inside && leaf?.view.containerEl.querySelector('.mi-kanban');
         this.run(afterActions(ctx.data, async () => {
           const changed = board && name === 'undo' && ctx.data.captureUndo?.();
@@ -1732,6 +1747,7 @@ export class NativeHost {
       command('week-report', '주간 보고로 모으기', 'cal', 'week-report'),
       command('history', '이전 글 보기', 'undo', 'history'),
       command('issue-page', '이슈와 노트 만들기', 'file', 'issue-page', 'Alt N'),
+      command('note-issue', '이슈 연결', 'link', 'note-issue', 'Alt I'),
       { id: 'issues', title: '이슈 검색 열기', glyph: 'search', run: open('issues') },
       { id: 'kanban', title: '칸반 열기', glyph: 'cols', run: open('kanban') },
       command('new-html', '새 HTML 페이지', 'code', 'newhtml'),

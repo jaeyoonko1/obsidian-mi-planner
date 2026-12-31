@@ -66,6 +66,7 @@ export const shortcutHelp:Record<string,string[]> = {
     'J / K · 행 이동', 'X · 완료 전환',
   ],
   '노트와 일지 본문': [
+    'Alt+I · 이슈 연결', '/이슈 · 이 줄에서 이슈 찾기와 만들기',
     'Ctrl+Home / Ctrl+End · 처음 / 끝', 'F11 · HTML 전체 화면',
     'Ctrl+S · HTML 또는 PPT 저장',
     ...editorKeys.map(([key,label])=>key+' · '+(context[key] ?? label)),

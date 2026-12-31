@@ -8,6 +8,7 @@ import { assertMove, dirname, logicalPath, nodePath, notesRoot, noteTree, treePa
 import { DEFINITIONS_PATH, fieldList, type Definitions } from '../core/structure/definitions';
 import { ancestors, buildTree } from '../core/structure/tree';
 import { ensureFolderNote, expanded, moveEntry } from '../data/folderNotes';
+import { issueNotes } from '../data/noteIssue';
 import { serializeExcelTable } from '../editor/excel/bridge.js';
 import { esc } from '../util/dom';
 import { getStepIndex } from './palette';
@@ -86,8 +87,27 @@ export function showPresentationPage(ctx: Context, template?: {path:string; base
   return true;
 }
 
-export function showIssuePage(ctx: Context, issue?: Issue, relocate = false, doc = document): void {
-  const existing = issue && [...ctx.data.notes.values()].find(note => note.issue === issue.id);
+export function chooseIssueNote(ctx: Context, issue: Issue, doc: Document): boolean {
+  const notes = issueNotes(ctx.data,issue.id);
+  if (notes.length < 2) return false;
+  const rows = notes.map(note => '<button type="submit" value="' + esc(note.id) + '">' +
+    esc(note.title) + '<span class="meta">' + esc(note.path) + '</span></button>').join('');
+  const dialog = showDialog(pageHost(doc),'어느 노트를 열까요?','<div class="page-folders">' + rows + '</div>',
+    async (_,button) => {
+      const id = button?.getAttribute('value');
+      if (!id || !issueNotes(ctx.data,issue.id).some(note => note.id === id)) throw Error('연결이 바뀌었어요. 다시 선택하세요.');
+      await ctx.open('note',id);
+    });
+  dialog.querySelector('.mf [type=submit]')!.remove();
+  dialog.querySelector<HTMLButtonElement>('.page-folders button')!.focus();
+  return true;
+}
+
+export function showIssuePage(ctx: Context, issue?: Issue, relocate = false, doc = document, note?: Note): void {
+  const notes = issue ? issueNotes(ctx.data,issue.id) : [];
+  if (issue && !relocate && notes.length > 1) { chooseIssueNote(ctx,issue,doc); return; }
+  const existing = relocate && note ? note : notes[0];
+  if (relocate && !note && notes.length > 1) { ctx.notify('옮길 노트를 다시 선택하세요.'); return; }
   if (existing && !relocate) { ctx.open('note', existing.id); return; }
   void openSheet(ctx, { issue, existing, task: true },doc).catch(error => pageError(ctx, error));
 }
@@ -261,10 +281,10 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
       let target = pageFolder(destination().folder);
       const selected = state.mode === 'folder' && selectedPath ? selectedPath :
         !data.tree?.kind(target) && nodes.has(target + '.md') ? target + '.md' : target;
-      const current = issue && [...data.notes.values()].find(n => n.issue === issue.id);
       if (issue && !data.issues.has(issue.id)) throw Error('이슈가 사라졌어요. 구조에서 다시 확인하세요.');
-      if (current && !existing) { ctx.open('note',current.id); return; }
-      if (existing && current?.path !== existing.path) throw Error('페이지가 이동했어요. 다시 선택하세요.');
+      const linked = issue ? issueNotes(data,issue.id) : [];
+      if (issue && !existing && linked.length) { showIssuePage(ctx,issue,false,doc); return; }
+      if (existing && linked.find(n => n.id === existing.id)?.path !== existing.path) throw Error('페이지가 이동하거나 연결이 바뀌었어요. 다시 선택하세요.');
       if (!presentation && !existing && selected === target + '.md' && selected.endsWith('/' + title + '.md')) {
         throw Error('상위 노트와 다른 제목을 입력하세요.');
       }

@@ -7,6 +7,8 @@ import { ensureFolderNote, moveEntry, newChild, renameEntry, trashEntry } from '
 import type { MiIcon } from '../ui/icons';
 import { drawIcons, esc, icon } from '../util/dom';
 import { pageError, pageHost, pageNodes, showIssuePage, showNewPage } from './pageDialog';
+import { openIssuePicker } from './issuePicker';
+import { parentId } from '../core/noteIssue';
 import { pageFamily, pageName, systemRoot } from './pageModel';
 import { offerUndo, showDialog } from './structure';
 
@@ -164,8 +166,10 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
       disabled: journal ? '일지 페이지의 이름은 날짜로 정해져요.' : '',
       run: async () => editTitle(ctx, await liveRow(), path) });
     if (moves.length) items.push({ title: '이동', glyph: 'move', items: moves });
-    const issue = note?.issue && ctx.data.issues.get(note.issue);
-    if (issue) items.push({ title: '페이지 위치 변경', glyph: 'folder', run: () => showIssuePage(ctx, issue, true) });
+    if (note) items.push({title:note.issue ? '다른 이슈로 바꾸기' : '이슈 연결',glyph:'link',
+      run:async () => openIssuePicker(ctx,note.id,await liveRow())});
+    const issue = note?.issue && ctx.data.issues.get(parentId(note.issue));
+    if (issue) items.push({ title: '페이지 위치 변경', glyph: 'folder', run: () => showIssuePage(ctx, issue, true, doc, note) });
     items.push({ title: '경로 복사', glyph: 'copy', run: async () => {
       await win.navigator.clipboard.writeText(journal ? ctx.data.journals.get(journal) ?? path : path);
       ctx.notify('페이지 경로를 복사했어요.');
@@ -173,10 +177,11 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
     if (!detached) items.push({ shortcut: 'Delete', title: '휴지통으로 이동', glyph: 'trash', disabled: family?.blocked ?? '일지 페이지는 지울 수 없어요.',
       run: () => showDialog(root, '휴지통으로 이동', '<p>‘' + esc(family!.node.name) + '’ 페이지' +
         (family!.count ? '와 하위 ' + family!.count + '개' : '') + '를 휴지통으로 옮겨요.</p>' +
+        (family!.linked ? '<p>연결된 이슈는 그대로 남아요.</p>' : '') +
         (family!.files.length ? '<p>파일 ' + family!.files.length + '개가 포함돼요. 복구하려면 휴지통에서 꺼내세요.</p>' : ''), async () => {
         const fresh = pageFamily(await pageNodes(ctx), path);
         if (fresh.blocked) throw Error(fresh.blocked);
-        if (fresh.count !== family!.count || fresh.node.note?.id !== note?.id) throw Error('페이지가 바뀌었어요. 트리에서 다시 확인하세요.');
+        if (fresh.count !== family!.count || fresh.linked !== family!.linked || fresh.node.note?.id !== note?.id) throw Error('페이지가 바뀌었어요. 트리에서 다시 확인하세요.');
         if (await trashEntry(ctx, path, family!.files)) offerUndo(root, ctx, '페이지를 휴지통으로 옮겼어요.');
         else ctx.notify('휴지통으로 옮겼어요. 복구하려면 휴지통에서 꺼내세요.');
       }, '휴지통으로 이동') });

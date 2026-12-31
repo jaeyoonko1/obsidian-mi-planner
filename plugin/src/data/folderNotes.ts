@@ -16,7 +16,7 @@ export function watchNote(data:Data, editor:OpenNote) {
   entries.add(editor);
   return () => entries.delete(editor);
 }
-async function saveOpenNotes(data:Data, ...paths:string[]) {
+export async function saveOpenNotes(data:Data, ...paths:string[]) {
   for (const editor of [...editors.get(data) ?? []]) {
     const file = editor.path();
     if (paths.some(path => path === file || file.startsWith(path + '/')) && !await editor.flush()) {

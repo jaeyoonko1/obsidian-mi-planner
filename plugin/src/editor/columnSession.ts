@@ -1,5 +1,6 @@
 // Document and layout queues adapted from MI_Planner f04aa8c, web/js/note-columns.js:13-18,69-225,598-664.
-import type { Data, Write } from '../contract';
+import type { Data, HistoryDetail, Write } from '../contract';
+import { separateFrontmatter } from '../core/markdown/serialize';
 import { rowsOf } from '../core/markdown/columns';
 import { columnDocument, columnText, layoutFor, layoutMeta, verified, type Columns, type Layout, type LayoutMeta } from '../core/markdown/columnLayout';
 import { recoverEditorDraft, type Draft, type SaveStatus, type TableReplay } from './save';
@@ -11,6 +12,7 @@ export interface Frame {
   focus: number;
 }
 type Meta = LayoutMeta & { ids?: number[] };
+type HistoryFrame = Frame & { store?: boolean };
 
 export const boundaryError = '열린 코드 블록이나 주석을 닫고 단 구분선을 확인하세요.';
 
@@ -22,8 +24,8 @@ export class ColumnSession {
   private readonly live = new Map<number,string>();
   outside: string | null = null;
   private readonly drafts = new Map<number, string>();
-  private readonly past: Frame[] = [];
-  private readonly future: Frame[] = [];
+  private readonly past: HistoryFrame[] = [];
+  private readonly future: HistoryFrame[] = [];
   private queue: Promise<void> = Promise.resolve();
   private lastLayout: string;
   private serial = 0;
@@ -127,9 +129,10 @@ export class ColumnSession {
   }
 
   // Resolve each part against the latest committed parent, never the snapshot at mount time.
-  commit(id: number, label: string, writes: Write[], replay?: TableReplay) {
+  commit(id: number, label: string, writes: Write[], replay?: TableReplay, detail?: HistoryDetail) {
     const write = writes[0];
-    if (writes.length !== 1 || !('text' in write) || write.path !== this.path) {
+    const joint = writes.length > 1;
+    if (!write || !('text' in write) || write.path !== this.path || (joint && (replay || writes.slice(1).some(w=>w.path === this.path)))) {
       return Promise.reject(new Error('단 편집의 저장 대상을 확인하세요.'));
     }
     const run = this.queue.then(async () => {
@@ -137,6 +140,7 @@ export class ColumnSession {
       const { columns } = this.frame;
       if (index < 0) throw new Error('편집할 단이 바뀌었어요. 다시 여세요.');
       if (columns.parts[index] !== write.expected) {
+        if (joint) throw Error('단의 내용이 바뀌었어요. 올릴 줄을 다시 선택하세요.');
         if (columns.parts[index] === write.text) return;
         this.drafts.set(id, write.text);
         this.conflict = true;
@@ -147,13 +151,13 @@ export class ColumnSession {
       parts[index] = write.text;
       try {
         if (!replay || !await this.replay(replay === 'undo', { index, text: write.text })) {
-          await this.apply({ ...this.frame, columns: { ...columns, parts } }, label);
+          await this.apply({ ...this.frame, columns: { ...columns, parts } }, label, true, writes.slice(1), detail);
         }
         this.drafts.delete(id);
         this.unsaved = false;
         this.status('');
       } catch (error) {
-        this.drafts.set(id, write.text);
+        if (!joint) this.drafts.set(id, write.text);
         this.status(error instanceof Error ? error.message : '저장하지 못했어요. 다시 시도하세요.');
         throw error;
       } finally { this.recover(); }
@@ -163,16 +167,24 @@ export class ColumnSession {
     return run;
   }
 
-  async apply(next: Frame, label: string, history = true) {
+  async apply(next: Frame, label: string, history = true, extra: Write[] = [], detail?: HistoryDetail): Promise<void> {
     if (this.conflict) throw new Error('다른 곳에서 바뀌었어요. 초안을 복사하고 최신 본문을 여세요.');
     if (!verified(next.columns)) throw new Error(boundaryError);
-    const text = columnText(this.header, next.columns);
+    let text = columnText(this.header, next.columns);
+    const joint = extra.length > 0;
+    if (joint && text === this.expected) throw Error('넣을 줄이 바뀌었어요. 다시 선택하세요.');
     if (text !== this.expected) {
+      const commit = () => this.data.commit(label, [{path:this.path,text,expected:this.expected},...extra],
+        joint ? {...detail,note:this.path} : detail);
       try {
-        await this.data.commit(label, [{ path: this.path, text, expected: this.expected }]);
+        await commit();
       } catch (error) {
+        if (joint) throw error;
         const actual = await this.data.read(this.path);
-        if (actual !== text) {
+        if (actual !== null && actual !== this.expected && this.acceptHeader(actual)) {
+          text = columnText(this.header,next.columns);
+          await commit();
+        } else if (actual !== text) {
           this.outside = actual;
           this.conflict = actual !== this.expected;
           throw error;
@@ -181,7 +193,7 @@ export class ColumnSession {
       this.expected = text;
     }
     if (history) {
-      this.past.push(this.frame);
+      this.past.push(joint ? {...this.frame,store:true} : this.frame);
       if (this.past.length > 20) this.past.shift();
       this.future.length = 0;
     }
@@ -205,16 +217,45 @@ export class ColumnSession {
     if (grid) {
       for (; i >= 0; i--) {
         const frame = from[i];
-        if (frame.ids !== current.ids || frame.layout !== current.layout ||
+        if (frame.store || frame.ids !== current.ids || frame.layout !== current.layout ||
             frame.columns.parts.some((part, j) => j !== grid.index && part !== current.columns.parts[j])) return false;
         if (frame.columns.parts[grid.index] === grid.text) break;
       }
     }
     if (i < 0) return false;
-    // The global Store history may now belong to another tab. Replay only this note under CAS.
+    const target = from[i];
+    const wanted = columnText(this.header,target.columns);
+    // A fresh text commit would clear the Store redo stack or fence off the joint undo.
+    if (target.store || (!grid && wanted !== this.expected && (from.some(f=>f.store) || to.some(f=>f.store)))) {
+      const scope = target.store ? {note:this.path,text:wanted} : {path:this.path,text:wanted};
+      if (undo) await this.data.undo(scope); else await this.data.redo(scope);
+      const actual = await this.data.read(this.path);
+      if (actual === wanted) {
+        this.moveFrame(from,to,wanted);
+        return true;
+      }
+      if (actual !== this.expected) throw Error('다른 곳에서 바뀌었어요. 최신 본문을 확인하세요.');
+      if (target.store) return false;
+    }
     await this.apply(from[i], undo ? '노트 되돌리기' : '노트 다시 실행', false);
     to.push(current, ...from.splice(i + 1).reverse());
     from.pop();
+    return true;
+  }
+
+  private moveFrame(from: HistoryFrame[], to: HistoryFrame[], text: string) {
+    const {store,...frame} = from.pop()!;
+    to.push({...this.frame,store});
+    this.frame = frame;
+    this.expected = text;
+  }
+
+  private acceptHeader(text: string) {
+    const {header,body} = separateFrontmatter(text);
+    if (body !== separateFrontmatter(this.expected).body) return false;
+    this.header = header;
+    this.expected = text;
+    this.recover();
     return true;
   }
 
@@ -233,7 +274,17 @@ export class ColumnSession {
     const text = await this.data.read(this.path);
     // Never adopt bytes from a read that overlapped a local write.
     if (pending !== this.queue || text === null || this.retired) return false;
-    if (!force && (this.conflict || this.failed || text === this.expected)) return false;
+    if (!force) {
+      if (text === this.expected || this.acceptHeader(text) || this.conflict || this.failed) return false;
+      for (const [from,to] of [[this.past,this.future],[this.future,this.past]]) {
+        const target = from.at(-1);
+        if (target?.store && columnText(this.header,target.columns) === text) {
+          this.moveFrame(from,to,text);
+          this.recover();
+          return true;
+        }
+      }
+    }
     this.expected = text;
     this.frame = this.parse(text);
     this.lastLayout = JSON.stringify(this.meta());

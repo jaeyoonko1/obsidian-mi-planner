@@ -71,7 +71,7 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
           :disabled, [aria-disabled=true], .on, .sel, [aria-pressed=true], [aria-selected=true],
           .lk, .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
           .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
-          .str *, .grr *, tbody > tr *, .mi-icon-colors button
+          .str *, .grr *, tbody > tr *, .mi-icon-colors button, .mi-issue-option
         ) {
     :hover& { background-color: var(--mi-hover) !important; }
     /* Press must win over the enclosing row's accessory reveal. */

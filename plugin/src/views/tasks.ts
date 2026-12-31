@@ -11,6 +11,7 @@ import { splitDocument } from '../core/journal/link';
 import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
 import { addRow, bindInline, newIssueFill } from './issueInline';
 import { offerUndo } from './structure/dialogs';
+import { openLinkedNote } from './noteIssue';
 
 const FILTERS = { open: '열림', today: '오늘', week: '7일 내 납기', over: '지남', mark: '★ !', done: '완료' } as const;
 type Filter = keyof typeof FILTERS;
@@ -224,8 +225,7 @@ export const renderTasks: Render = (host, owner) => {
       void toggleIssue(ctx, current, view).then(draw, report).finally(() => { pending = false; });
     } else if (key === 'enter' && current) {
       if (event.shiftKey) {
-        const note = [...ctx.data.notes.values()].find(note => note.issue === current.id);
-        ctx.open('note', note?.id ?? current.path);
+        if (!openLinkedNote(ctx,current,host.ownerDocument)) ctx.open('note',current.path);
       } else inspect(ctx, current);
     } else return;
     event.preventDefault();

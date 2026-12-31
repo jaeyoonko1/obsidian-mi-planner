@@ -8,6 +8,7 @@ import { isDateKey } from './core/dates';
 import { Conflict } from './data/conflict';
 import { sha256 } from './core/hash';
 import { nextSequentialId } from './core/ids';
+import { parentId } from './core/noteIssue';
 import { appendLines, issueLine, joinDocument, journalDate, journalPath, linkedText, newJournal, splitDocument, taskLines, unlinkText, type Document } from './core/journal/link';
 import { parentTask, parseTaskTokens, type TaskTokens } from './core/journal/promote';
 import { addIssueLink, changedIssueFields, rewriteLinks, syncLinkedLine, takeLinks } from './core/journal/sync';
@@ -45,10 +46,6 @@ function titleOf(title: string): string {
 
 function customFields(fields?: RecordFields): RecordFields {
   return Object.fromEntries(Object.entries(fields ?? {}).filter(([key, value]) => /^f_[\w-]+$/u.test(key) && value !== undefined));
-}
-
-function parentId(value: string): string {
-  return /^\[\[(T-\d{4,})\]\]$/.exec(value)?.[1] ?? value;
 }
 
 function issueFields(prev: Issue | null, issue: Issue, changed: Partial<Issue>): RecordFields {
@@ -260,7 +257,9 @@ async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<
   return { path: prev.path, fields, expected: sha256(bytes) };
 }
 
-async function writePatch(ctx: Context, id: string, change: Partial<Issue>, source?: IssueSource, list = false): Promise<void> {
+type ActionOrigin = 'list' | { note: string };
+
+async function writePatch(ctx: Context, id: string, change: Partial<Issue>, source?: IssueSource, origin?: ActionOrigin): Promise<void> {
   const { data } = ctx;
   let prev = data.issues.get(id);
   if (!prev) throw new Error('이슈를 찾을 수 없어요. 목록을 다시 여세요.');
@@ -312,12 +311,12 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
     }
     writes.push(...journalWrites(entries.values()));
   }
-  const listAction = !list ? undefined : change.status === 'done' ? '할 일 완료' :
+  const listAction = origin !== 'list' ? undefined : change.status === 'done' ? '할 일 완료' :
     change.status !== undefined ? (prev.status === 'done' ? '할 일 완료 해제' : '할 일 상태 변경') :
     change.planned !== undefined || change.due !== undefined ? '할 일 날짜 변경' :
     change.order !== undefined ? '할 일 순서 변경' : change.title !== undefined ? '할 일 제목 변경' :
     change.mark !== undefined ? '할 일 표시 변경' : '할 일 수정';
-  await data.commit(`${id} 수정`, writes, listAction ? {listAction} : undefined);
+  await data.commit(`${id} 수정`, writes, origin === 'list' ? {listAction} : origin);
 }
 
 export type Change = Partial<Pick<Issue, 'status' | 'assignee' | 'priority' | 'due' | 'labels' | 'mark'>>;
@@ -525,7 +524,7 @@ export async function commitJournal(ctx: Context, path: string, before: string |
   });
 }
 
-async function issueWithJournal(ctx: Context, fields: Partial<Issue>) {
+export async function issueWithJournal(ctx: Context, fields: Partial<Issue>) {
   const prepared = await prepareIssue(ctx, fields);
   const { issue, writes } = prepared;
   if (issue.planned) {
@@ -593,17 +592,23 @@ export function actions(ctx: Context): Pick<Context, 'levels' | 'createIssue' | 
 
 // Bind the origin at dispatch, before asynchronous saves and focus changes.
 export function listContext(ctx: Context): Context {
-  return Object.assign(Object.create(ctx), issueActions(ctx, true));
+  return Object.assign(Object.create(ctx), issueActions(ctx, 'list'));
 }
 
-function issueActions(ctx: Context, list = false): Pick<Context, 'createIssue' | 'patchIssue' | 'trashIssue'> {
+export type NoteDay = 'today' | 'tomorrow' | 'none';
+
+export function noteContext(ctx: Context, path: string): Context {
+  return Object.assign(Object.create(ctx), issueActions(ctx, {note:path}));
+}
+
+function issueActions(ctx: Context, origin?: ActionOrigin): Pick<Context, 'createIssue' | 'patchIssue' | 'trashIssue'> {
   return {
     createIssue: fields => serial(ctx.data, async () => {
       const { issue, writes } = await issueWithJournal(ctx, fields);
-      await ctx.data.commit(`${issue.id} 추가`, writes, list ? {listAction:'할 일 추가'} : undefined);
+      await ctx.data.commit(`${issue.id} 추가`, writes, origin === 'list' ? {listAction:'할 일 추가'} : origin);
       return issue;
     }),
-    patchIssue: (id, fields, source) => serial(ctx.data, () => writePatch(ctx, id, fields, source, list)),
+    patchIssue: (id, fields, source) => serial(ctx.data, () => writePatch(ctx, id, fields, source, origin)),
     trashIssue: id => serial(ctx.data, async () => {
       const issue = ctx.data.issues.get(id);
       if (!issue) return;
@@ -611,7 +616,7 @@ function issueActions(ctx: Context, list = false): Pick<Context, 'createIssue' |
       if (bytes === null) return;
       const entries = await journals(ctx.data, issue.planned);
       for (const entry of entries.values()) rewriteLinks(entry.doc, issue, issue.title, true);
-      await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(entries.values())], list ? {listAction:'할 일 삭제'} : undefined);
+      await ctx.data.commit(`${id} 휴지통`, [{ path: issue.path, trash: true, expected: sha256(bytes) }, ...journalWrites(entries.values())], origin === 'list' ? {listAction:'할 일 삭제'} : origin);
     }),
   };
 }

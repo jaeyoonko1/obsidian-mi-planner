@@ -13,13 +13,12 @@ export function pageFamily(nodes: Map<string, TreeNode>, path: string) {
   const root = parent.path === notesRoot;
   const descendants: TreeNode[] = [...node.children];
   for (const child of descendants) descendants.push(...child.children);
-  const linked = [node, ...descendants].find(item => item.note?.issue);
+  const linked = [node, ...descendants].some(item => item.note?.issue);
   const blocked = systemRoot(path) ? '시스템 트리는 지울 수 없어요.' :
-    linked ? linked.note!.issue + ' 이슈 페이지는 구조에서 관리하세요.' :
     root && node.file !== path && parent.children.every(child => child === node || child.file === child.path) ? '최상위 트리를 하나 이상 남기세요.' : '';
   return { node, parent, root, prev: parent.children[at - 1], next: parent.children[at + 1],
     outdent: !root && (node.file === path || dirname(parent.path) !== notesRoot), count: descendants.length,
-    files: [node,...descendants].flatMap(child => child.file ? [child.file] : []), blocked };
+    files: [node,...descendants].flatMap(child => child.file ? [child.file] : []), blocked, linked };
 }
 
 export function pageName(value: string) {
