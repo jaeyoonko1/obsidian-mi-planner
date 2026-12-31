@@ -33,7 +33,7 @@ export function weekReport(date:string, issues:Iterable<Issue>, journals:Readonl
   const nextWeek = (key:string) => key > sunday && key <= end;
   const done:Section = new Map(), open:Section = new Map(), blocked:Section = new Map(), next:Section = new Map();
   const todo:Section = new Map();
-  const excluded = new Set<string>();
+  let excluded = 0;
   const days = Array.from({length:7}, (_,i)=>addDays(monday,i)).map(day=>{
     const { lines } = splitDocument(journals.get(day) ?? '');
     return { day, lines, tasks:taskLines(lines) };
@@ -41,34 +41,37 @@ export function weekReport(date:string, issues:Iterable<Issue>, journals:Readonl
   const linked = new Set(days.flatMap(({tasks})=>[...tasks.values()].map(task=>task.id).filter(Boolean)));
   for (const issue of issues) {
     const { id, title, planned, due, status, step } = issue;
-    // An issue made in the journal has no assignee. It is the writer's until someone else gets it.
-    if (me && issue.assignee && issue.assignee !== me) { excluded.add(id); continue; }
     const timestamp = issue.updated || issue.created || '';
     const at = Date.parse(timestamp);
     // The file format has no separate completion timestamp.
     const touched = Number.isFinite(at) && thisWeek(todayInSeoul(at));
+    const current = status === 'done' ? touched || (linked.has(id) && !timestamp)
+      : touched || thisWeek(planned) || linked.has(id) || (status === 'hold' && thisWeek(due));
+    const upcoming = status !== 'done' && (nextWeek(planned) || nextWeek(due));
+    if (!current && !upcoming) continue;
+    if (me && issue.assignee && issue.assignee !== me) { excluded++; continue; }
     const product = products.get(step) ?? '';
     const text = title + ' [[' + id + ']]' + (me && issue.assignee ? '' : ' · ' + (issue.assignee || '담당 미지정'));
     if (status === 'done') {
-      if (!touched && !(linked.has(id) && !timestamp)) continue;
       append(done,product,text);
       continue;
     }
     const details = text + ' · ' + ISSUE_STATUS_LABELS[status] + ' · 납기 ' + (due || '미정');
-    if (touched || thisWeek(planned) || linked.has(id) || status === 'hold' && thisWeek(due)) {
+    if (current && !(status === 'todo' && upcoming)) {
       append(status === 'hold' ? blocked : status === 'doing' ? open : todo,product,details);
     }
-    if (nextWeek(planned) || nextWeek(due)) {
+    if (upcoming) {
       append(next,product,details + (planned ? ' · 할 날 ' + planned : ''));
     }
   }
   const records:string[] = [];
-  for (const {day,lines,tasks} of days) {
+  for (const {day,lines} of days) {
     // Copy physical lines as one block. Re-listing a line loses indentation and splits tables.
-    const items = lines.filter((_,index) => !excluded.has(tasks.get(index)?.id ?? '')).map(line => line.text);
+    const items = lines.map(line => line.text);
     if (items.some(line => line.trim())) records.push('### [[' + day + ']]\n' + items.join('\n'));
   }
-  return ['## 한 일\n' + sectionText(done), '## 진행 중\n' + sectionText(open),
+  const summary = excluded ? '다른 담당자 이슈 ' + excluded + '개 제외 · 내 일지 기록은 모두 포함\n\n' : '';
+  return summary + ['## 한 일\n' + sectionText(done), '## 진행 중\n' + sectionText(open),
     '## 할 일\n' + sectionText(todo), '## 막힌 일\n' + sectionText(blocked), '## 다음 주\n' + sectionText(next),
     '## 이번 주 기록\n' + (records.join('\n\n') || '없음')].join('\n\n') + '\n';
 }

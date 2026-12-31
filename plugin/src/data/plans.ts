@@ -2,7 +2,7 @@ import type { Step as ViewStep } from '../contract';
 import { isStage, type Step } from '../core/model';
 import { PLAN_COLUMNS, parsePlanRows, parsePlanTable, withStepGuide, type PlanTable } from '../core/plan/table';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
-import type { Store } from './store';
+import { HISTORY_LIMIT, type Store } from './store';
 import { Conflict } from './conflict';
 
 type Loaded = {
@@ -84,6 +84,7 @@ function serializeTsv(table: PlanTable): string {
 
 type Pending = {
   rows: ViewStep[];
+  versions: ViewStep[][];
   base: Promise<Loaded>;
   timer: ReturnType<typeof setTimeout>;
   waiters: Array<{ resolve: () => void; reject: (cause: unknown) => void }>;
@@ -183,7 +184,12 @@ export class Plans {
     void base.catch(() => undefined);
     const promise = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
     const timer = setTimeout(() => this.flush(planId), 500);
-    this.pending.set(planId, { rows: submitted, base, timer, waiters });
+    const versions = draft?.versions ?? [];
+    if (draft && previous) {
+      versions.push(draft.rows);
+      if (versions.length > HISTORY_LIMIT) versions.shift();
+    }
+    this.pending.set(planId, { rows: submitted, versions, base, timer, waiters });
     return promise;
   }
 
@@ -200,6 +206,7 @@ export class Plans {
       let base: Loaded;
       let table: PlanTable;
       let text: string;
+      let stepVersions: string[];
       try {
         base = await draft.base;
         if (base.path !== this.planPath(planId)) throw new Error('Plan 경로가 바뀌었어요. 다시 연 뒤 저장하세요.');
@@ -209,6 +216,7 @@ export class Plans {
         }
         table = rowsAsTable(base.table, draft.rows);
         text = serializeTsv(table);
+        stepVersions = draft.versions.map(rows => serializeTsv(rowsAsTable(base.table, rows)));
       } catch (error) {
         await this.store.saveDraft('Plan 저장', { planId, rows: draft.rows });
         throw error;
@@ -219,7 +227,7 @@ export class Plans {
         await this.store.commitQueued('Plan 저장', [
           { path: base.writePath, text, expected: base.original },
           ...(document === base.document ? [] : [{ path: base.path, text: document, expected: base.document }]),
-        ]);
+        ], undefined, undefined, { stepVersions });
         updated = { ...base, original: text, table, document };
       } else {
         const writePath = base.path.replace(/\.md$/i, '.steps.tsv');
@@ -230,7 +238,7 @@ export class Plans {
         await this.store.commitQueued('Plan Step 파일 전환', [
           { path: writePath, text, expected: null },
           { path: base.path, text: document, expected: base.document },
-        ]);
+        ], undefined, undefined, { stepVersions });
         updated = { path: base.path, writePath, original: text, document, prefix: '', table, tsv: true };
       }
       this.loaded.set(planId, updated);

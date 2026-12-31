@@ -467,6 +467,9 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     syncTimer = setTimeout(() => {
       changed = false;
       void run(async () => {
+        // A notification for our own periodic save must not force another flush of newer typing.
+        await session.drain();
+        if (await ctx.data.read(path)===session.savedText || composing || !await flush()) return;
         const here = doc.activeElement;
         const owner = cellIndex(here);
         const selected = here?.closest('td,th');
@@ -498,13 +501,17 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
           if (target) target.focus({ preventScroll: true });
           else focus(active());
         }
-      });
+      },true);
     }, 0);
   }
 
   const unsubscribe = ctx.data.subscribe(file => { if (file === path) scheduleSync(); });
   root.addEventListener('compositionstart', () => { composing = true; }, capture);
-  root.addEventListener('compositionend', () => { composing = false; if (changed) scheduleSync(); }, capture);
+  const endComposition = () => { composing = false; if (changed) scheduleSync(); };
+  root.addEventListener('compositionend', endComposition, capture);
+  root.addEventListener('beforeinput', event => {
+    if (composing && !event.isComposing && event.inputType==='insertText') endComposition();
+  }, capture);
   root.addEventListener('focusin', event => {
     const index = cellIndex(event.target as Element);
     if (index >= 0) activate(index);

@@ -107,7 +107,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     if (!view.clientWidth) return;
     const unit = parseFloat(win.getComputedStyle(view).fontSize) / 14;
     const next = view.clientWidth < 1040 * unit;
-    if (narrow !== next) overlay = false;
+    if (narrow !== next) overlay = next && el('.jr-pane').contains(doc.activeElement);
     narrow = next;
     view.classList.toggle('jr-overlay', narrow);
     updateList();
@@ -115,7 +115,6 @@ export const renderJournal: Render = (host, ctx, ref) => {
   const observer = new ResizeObserver(resize);
   observer.observe(view);
   observer.observe(el('.jr-top'));
-  resize();
   doc.addEventListener('pointerdown', event => {
     if (overlay && !eventTarget(event, '.jr-pane, [data-jr-todo], .menu, :popover-open')) toggleList(false);
   }, { capture: true, signal });

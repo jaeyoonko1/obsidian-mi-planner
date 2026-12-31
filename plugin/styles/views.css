@@ -307,7 +307,7 @@
   content:""; grid-area:1/1; width:var(--mi-px-14); height:var(--mi-px-14);
   border:var(--mi-px-1-5) solid var(--mi-muted); border-radius:var(--mi-r-ctl);
 }
-.mi-root .mi-editor button.mbox.done::before {background:var(--le-done,var(--mi-green));border-color:transparent}
+.mi-root .mi-editor button.mbox.done::before {background:var(--mi-green);border-color:transparent}
 .mi-root .mi-editor button.mbox svg{grid-area:1/1;position:relative}
 .workspace-leaf-content[data-type^="mi-"] > .view-header{display:none}
 .workspace-leaf-content[data-type^="mi-"] > .view-content{padding:0;overflow:hidden}

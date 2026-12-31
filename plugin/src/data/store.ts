@@ -76,7 +76,7 @@ function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistorySc
 // The adapter has no create-if-absent primitive. Serialize state creation across views of the same vault.
 const stateWrites = new WeakMap<App['vault']['adapter'], Promise<void>>();
 export const SAMPLE_CLEANUP = '예시 데이터 치우기';
-const HISTORY_LIMIT = 50;
+export const HISTORY_LIMIT = 50;
 const RECOVERY_PATH = 'MI/.mi/recovery.json';
 
 function hidden(path: string): boolean {
@@ -399,7 +399,8 @@ export class Store {
   }
 
   /** Called by jobs already inside the store queue. */
-  async commitQueued(label: string, writes: Write[], moves?: TreeMove[], trash?: () => Promise<void>, detail?: HistoryDetail): Promise<void> {
+  async commitQueued(label: string, writes: Write[], moves?: TreeMove[], trash?: () => Promise<void>,
+    detail?: HistoryDetail & { stepVersions?: string[] }): Promise<void> {
     if (!writes.length && !moves?.length && !trash) return;
     const paths = new Set<string>();
     for (const write of writes) {
@@ -454,9 +455,29 @@ export class Store {
     if (typing && changes.length && changes[0].after !== null)
       this.typing.saved(changes[0].path,changes[0].after,archived);
     if (trash) this.future.length = 0;
-    else if (changes.length || moves?.length) {
-      this.past.push({ label, changes, moves, listAction: detail?.listAction, note: detail?.note, isSourceOpen: detail?.isSourceOpen });
-      if (this.past.length > HISTORY_LIMIT) this.past.shift();
+    else if (changes.length || moves?.length || detail?.stepVersions?.length) {
+      // One physical Plan write can contain several separately confirmed cells.
+      // Keep the guide or legacy table conversion in the first logical edit.
+      const versions = detail?.stepVersions;
+      const table = writes[0];
+      if (versions?.length && 'text' in table) {
+        const rest = changes.filter(change => change.path !== table.path);
+        let before = snapshots[0];
+        for (const after of [...versions,table.text]) {
+          const group = rest.splice(0);
+          if (before !== after) group.push({ path:table.path, before, after });
+          if (group.length) this.past.push({ label, changes:group });
+          before = after;
+        }
+      } else {
+        const group = changes.length === 1 && !moves ? detail?.typingGroup : undefined;
+        const previous = this.past.at(-1);
+        // A periodic save may split one typing group. Never cross a different writer or a joint edit.
+        if (group && previous?.typingGroup === group && previous.changes[0].path === changes[0].path &&
+            previous.changes[0].after === changes[0].before) previous.changes[0].after = changes[0].after;
+        else this.past.push({ label, changes, moves, typingGroup:group, listAction: detail?.listAction, note: detail?.note, isSourceOpen: detail?.isSourceOpen });
+      }
+      if (this.past.length > HISTORY_LIMIT) this.past.splice(0,this.past.length - HISTORY_LIMIT);
       this.future.length = 0;
     }
     for (const change of changes) this.changed(change.path, change.after, change.iconKey);

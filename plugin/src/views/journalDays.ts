@@ -194,13 +194,15 @@ export function mountJournalDays(options: {
     for (let i = 0; i < 7; i++) {
       const key = addDays(monday, i);
       const button = buttons[i] ?? strip.appendChild(doc.createElement('button'));
-      button.type = 'button';
-      button.dataset.jrOpen = key;
-      button.dataset.day = key;
-      button.ariaLabel = journalTitle({ view: 'day', date: key });
+      if (button.dataset.jrOpen !== key) {
+        button.type = 'button';
+        button.dataset.jrOpen = key;
+        button.dataset.day = key;
+        button.ariaLabel = journalTitle({ view: 'day', date: key });
+        button.innerHTML = `<small>${dayName(key)}</small><b>${+key.slice(8)}</b><i></i>`;
+      }
       button.ariaPressed = String(key === date);
       button.classList.toggle('now', key === ctx.today);
-      button.innerHTML = `<small>${dayName(key)}</small><b>${+key.slice(8)}</b><i></i>`;
       if (key === date) thumb.style.transform = `translateX(calc(var(--jr-u) * ${i * 40}))`;
       void record(key).then(info => {
         if (!signal.aborted && button.dataset.jrOpen === key) button.classList.toggle('written', info.hasText);
@@ -266,7 +268,8 @@ export function mountJournalDays(options: {
     refresh();
     host.scrollTop = 0;
     if (view === 'week' && getComputedStyle(host).flexDirection !== 'column') {
-      selected.section.scrollIntoView({ block:'nearest', inline:'nearest' });
+      if (date <= addDays(monday, 4)) host.scrollLeft = 0;
+      else selected.section.scrollIntoView({ block:'nearest', inline:'nearest' });
     } else if (view === 'week') {
       const scroll = () => {
         if (request !== generation || signal.aborted || current.date !== date) return;

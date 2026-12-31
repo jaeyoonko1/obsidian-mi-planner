@@ -231,7 +231,8 @@ export const renderKanban: Render = (host, ctx, ref) => {
     search.disabled = !valid || invalidRef || !!missingUser(withQuick(query, active), ctx.me);
   }
   bar.addEventListener('mi-query-validity', event => syncSearch((event as CustomEvent).detail.valid), { signal });
-  const filters = mountFilters(bar, ctx, { results: grid, initial: query, invalidRef, rows: () => rows, apply: q => {
+  const filters = mountFilters(bar, ctx, { results: grid, initial: query, invalidRef, rows: () => rows, apply: (q, reset) => {
+    if (reset) active.clear();
     invalidRef = false;
     savedId = announcement = '';
     query = q;

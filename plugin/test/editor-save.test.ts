@@ -88,6 +88,39 @@ test('a slash command preserves its undo boundary even as typing continues durin
   assert.equal(env.file, '## 앞 제목');
 });
 
+test('a periodic write leaves newer keystrokes pending without forcing a write for every key',async ()=>{
+  const env = fixture({commit:async (_,after)=>{
+    if (after==='first') env.save.edit('second');
+    env.file=after;
+  }});
+  env.save.edit('first');
+  await env.save.flush(false,true);
+  assert.equal(env.file,'first');
+  assert.equal(env.save.state,'pending');
+  assert.deepEqual(env.recovery,{before:'first',text:'second'});
+  assert.ok(await env.save.close());
+  assert.equal(env.file,'second');
+});
+
+test('IME recovery is current while the pending file save waits for commit or cancellation', async () => {
+  const env = fixture({delay:5});
+  env.save.edit('본문');
+  env.save.compose('본문ㅎ');
+  env.save.compose('본문한');
+  await new Promise(resolve=>setTimeout(resolve,25));
+  assert.equal(await env.save.flush(),false);
+  assert.equal(env.file,'원본');
+  assert.deepEqual(env.recovery,{before:'원본',text:'본문한'});
+  env.save.compose();
+  env.save.edit('본문한');
+  assert.ok(await env.save.flush());
+  assert.deepEqual(env.writes,[{before:'원본',text:'본문한'}]);
+  env.save.compose('본문한글');
+  env.save.compose();
+  assert.equal(env.recovery,undefined);
+  assert.equal(env.writes.length,1);
+});
+
 test('conflict compares bytes and deliberate overwrite still checks the observed external version', async () => {
   const env = fixture();
   env.save.edit('내 초안');

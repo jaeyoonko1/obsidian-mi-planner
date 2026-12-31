@@ -133,6 +133,7 @@
   --mi-px-52: calc(52px * var(--mi-wide));
   --mi-px-54: calc(54px * var(--mi-wide));
   --mi-px-60: calc(60px * var(--mi-wide));
+  --mi-px-64: calc(64px * var(--mi-wide));
   --mi-px-72: calc(72px * var(--mi-wide));
   --mi-px-74: calc(74px * var(--mi-wide));
   --mi-px-78: calc(78px * var(--mi-wide));

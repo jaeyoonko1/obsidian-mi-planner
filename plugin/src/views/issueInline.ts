@@ -44,19 +44,19 @@ function labelOf(field: InlineField, value: string): string {
   return value || (field === 'assignee' ? '미지정' : '—');
 }
 
-function control(field: InlineField, value?: string): string {
-  const attrs = ` data-inline-input="${field}" aria-label="${labels[field]}"`;
+function control(field: InlineField, value?: string, label = labels[field]): string {
+  const attrs = ` data-inline-input="${field}" aria-label="${esc(label)}"`;
   if (field === 'status' || field === 'priority') {
     const options = Object.entries(choices[field]).map(([key, label]) =>
       `<option value="${key}"${key === value ? ' selected' : ''}>${label}</option>`).join('');
     return `<select${attrs}>${value === undefined ? `<option value="">${labels[field]} 기본값</option>` : ''}${options}</select>`;
   }
   return `<input type="${field === 'due' || field === 'planned' ? 'date' : 'text'}"${attrs} value="${esc(value ?? '')}"` +
-    (value === undefined && field !== 'due' ? ` placeholder="${labels[field]}"` : '') +
+    (value === undefined && field !== 'due' ? ` placeholder="${esc(label)}"` : '') +
     (value !== undefined ? ` class="edit-in"${field === 'title' ? ' data-title-input' : ''}` : '') + '>';
 }
 
-export function addRow(label: string, compact?: { extra?: string; hint?: string }): string {
+export function addRow(label: string, compact?: { extra?: string; hint?: string }, titleLabel = labels.title): string {
   if (compact) return `<div class="mi-inline-add mi-inline-compact" data-inline-add role="group" aria-label="${esc(label)}">
     <button type="button" class="btn ghost" data-inline-open${compact.hint ? ` title="${esc(compact.hint)}"` : ''}>+ 이슈 만들기</button>
     <div class="mi-inline-compose" hidden>
@@ -70,18 +70,26 @@ export function addRow(label: string, compact?: { extra?: string; hint?: string 
     </div>
   </div>`;
   return `<div class="mi-inline-add" data-inline-add role="group" aria-label="${esc(label)}">
-    ${control('title')}${control('status')}${control('assignee')}${control('due')}${control('priority')}
+    ${control('title', undefined, titleLabel)}${control('status')}${control('assignee')}${control('due')}${control('priority')}
     <button type="button" class="btn" data-inline-create>${esc(label)}</button>
     <span class="mi-inline-feedback" role="status" data-inline-message hidden></span>
   </div>`;
 }
 
-export function editCell(issue: Issue, field: InlineField, display?: string): string {
+// Keep the distinguishing round visible even when a long explanation follows it.
+export function taskTitle(title: string): string {
+  const match = /^(.*?)(\s*(?<!\d)\d+차)(?=\s|$)(.*)$/u.exec(title);
+  if (!match) return `<span class="mi-title-start">${esc(title)}</span>`;
+  return `<span class="mi-title-start">${esc(match[1])}</span><span class="mi-title-end">${esc(match[2])}</span>` +
+    (match[3] ? `<span class="mi-title-extra">${esc(match[3])}</span>` : '');
+}
+
+export function editCell(issue: Issue, field: InlineField, display?: string, keepEnd = false): string {
   const value = valueOf(issue, field);
   return `<button type="button" class="mi-inline-cell${field === 'title' ? ' tt' : ''}" data-inline-id="${esc(issue.id)}"` +
     ` data-inline-field="${field}" data-inline-value="${esc(value)}" aria-keyshortcuts="F2"` +
     ` title="${esc(labels[field] + ' · ' + labelOf(field, value))}"${field === 'title' ? '' :
-      ` aria-label="${esc(labels[field] + ' · ' + labelOf(field, value))}"`}>${esc(display ?? labelOf(field, value))}</button>`;
+      ` aria-label="${esc(labels[field] + ' · ' + labelOf(field, value))}"`}>${keepEnd ? taskTitle(value) : esc(display ?? labelOf(field, value))}</button>`;
 }
 
 async function readSnapshot(data: Context['data'], id: string, path: string, field: InlineField): Promise<Snapshot> {
@@ -97,8 +105,8 @@ async function readSnapshot(data: Context['data'], id: string, path: string, fie
   return { path, text, value: typeof value === 'string' ? value : field === 'priority' ? 'normal' : '' };
 }
 
-function singleLine(value: string): string {
-  if (!value.trim() || /[\r\n]/.test(value)) throw new Error('이슈 제목을 한 줄로 입력하세요.');
+function singleLine(value: string, label = labels.title): string {
+  if (!value.trim() || /[\r\n]/.test(value)) throw new Error(label + '을 한 줄로 입력하세요.');
   return value.trim();
 }
 
@@ -351,8 +359,9 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     const trigger = row.querySelector<HTMLButtonElement>('[data-inline-create]');
     let values: Partial<Issue>;
     try {
-      const quick = quickFields(ctx,singleLine(title.value));
-      values = { ...options.defaults(), ...quick, title: singleLine(quick.title ?? '') };
+      const label = title.ariaLabel ?? labels.title;
+      const quick = quickFields(ctx,singleLine(title.value, label));
+      values = { ...options.defaults(), ...quick, title: singleLine(quick.title ?? '', label) };
       for (const input of controls) {
         const field = input.dataset.inlineInput as InlineField;
         if (field === 'title' || !fields.includes(field)) continue;

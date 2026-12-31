@@ -1,3 +1,5 @@
+import { Menu } from 'obsidian';
+import { command, showMenu } from '../ui/menu';
 import { tomorrowKey } from './issueMenu';
 import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
@@ -6,14 +8,14 @@ import { closeWithMotion, openWithMotion } from '../ui/motion';
 import type { Issue, Render } from '../contract';
 import { dDay } from '../core/dates';
 import { counts } from './statusbar';
-import { todaySummary } from '../core/today';
+import { inScope, todaySummary, todayCounts } from '../core/today';
 import { splitDocument } from '../core/journal/link';
 import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, loadSteps, notifyError, stepNames, toggleIssue, typing, viewRoot } from './today';
 import { addRow, bindInline, newIssueFill } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { openLinkedNote } from './noteIssue';
 
-const FILTERS = { open: '열림', today: '오늘 전체', week: '7일 내 납기', over: '지남 전체', mark: '★ !', done: '완료' } as const;
+const FILTERS = { open: '열림', today: '오늘', week: '7일 내 납기', over: '지남', mark: '★ !', done: '완료' } as const;
 type Filter = keyof typeof FILTERS;
 
 // Native history replaces the view, but the leaf still owns its list position.
@@ -42,13 +44,14 @@ export const renderTasks: Render = (host, owner) => {
   let names = new Map<string, string>();
   let list: Issue[] = [];
   let rendered = '';
+  let finishRows: (() => void) | undefined;
   let pending = false;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let hoverRow: HTMLElement | null = null;
   let preview: HTMLElement | null = null;
-  view.innerHTML = `<div class="vh"><h1>할 일</h1><span class="sub"></span><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할 일<kbd>N</kbd></button></div>
+  view.innerHTML = `<div class="vh"><h1>할 일</h1><span class="sub"></span><button type="button" class="btn" data-task-scope aria-haspopup="menu">범위${icon('chevd')}</button><span class="sp"></span><button type="button" class="btn pri" data-a="add">${icon('plus')}할 일<kbd>N</kbd></button></div>
     <div class="tb"><div class="seg" id="fseg"></div><span class="sp"></span><label class="srch">${icon('search')}<input id="tq" type="search" placeholder="제목·번호·요청자·Step" aria-label="할 일 찾기"></label></div>
-    ${addRow('이슈 추가')}
+    ${addRow('할 일 추가', undefined, '할 일 제목')}
     <div class="pscroll" id="tl2" tabindex="0" aria-label="할 일 목록"></div><div class="hint"><span><kbd>J</kbd><kbd>K</kbd>이동</span><span><kbd>X</kbd>완료</span><span><kbd>Enter</kbd>상세</span><span><kbd>N</kbd>빠른 추가</span><span><kbd>/</kbd>찾기</span></div>`;
   icons(view);
   const box = view.querySelector<HTMLElement>('#tl2')!;
@@ -88,25 +91,70 @@ export const renderTasks: Render = (host, owner) => {
     rendered = key;
     dismissPreview();
     const spacer = (rows: number) => rows > 0 ? `<div class="mi-virtual-space" style="--mi-virtual-rows:${rows}" aria-hidden="true"></div>` : '';
-    const markup = list.slice(first, end).map(issue => issueRow(ctx, issue, { planned: true, stepName: names.get(issue.step) })).join('');
-    box.classList.toggle('mi-long-list', list.length > 60 && list.length <= 200);
-    box.innerHTML = list.length ? spacer(first) + markup + spacer(list.length - end) :
+    const markup = (start: number, stop: number) => list.slice(start, stop).map(issue =>
+      issueRow(ctx, issue, { planned: true, stepName: names.get(issue.step) })).join('');
+    const decorate = (part: HTMLElement) => {
+      part.querySelectorAll<HTMLElement>('[data-iss]').forEach(row => row.classList.toggle('sel', row.dataset.iss === selected));
+      icons(part);
+    };
+    // Keep all titles searchable and printable. Seed the viewport plus
+    // overscan, then attach the distant rows as one skippable subtree.
+    const win = view.ownerDocument.defaultView!;
+    const medium = list.length > 60 && list.length <= 200;
+    const split = medium && !scrollTop && !query.value ? 60 : end;
+    finishRows = undefined;
+    box.classList.toggle('mi-long-list', medium);
+    box.innerHTML = list.length ? spacer(first) + markup(first, split) + spacer(list.length - split) :
       query.value.trim() || filter!=='open'
         ? emptyAction('조건에 맞는 할 일이 없어요.','조건 해제','data-clear-tasks')
         : emptyAction('할 일이 없어요. 첫 할 일을 적어 보세요.','할 일 추가','data-start-task');
-    box.querySelectorAll<HTMLElement>('[data-iss]').forEach(row => row.classList.toggle('sel', row.dataset.iss === selected));
-    icons(box);
+    decorate(box);
+    if (split < end) {
+      const tail = box.lastElementChild as HTMLElement;
+      const finish = () => {
+        if (signal.aborted || finishRows !== finish) return;
+        finishRows = undefined;
+        tail.removeAttribute('aria-hidden');
+        tail.className = 'mi-task-tail';
+        tail.innerHTML = markup(split, end);
+        decorate(tail);
+      };
+      finishRows = finish;
+      win.requestAnimationFrame(finish);
+    }
   };
+  const scopeButton = view.querySelector<HTMLButtonElement>('[data-task-scope]')!;
+  const currentScope = () => ctx.data.state('todayScope', {all:false, marked:false});
+  scopeButton.addEventListener('click', () => {
+    const menu = new Menu();
+    const scope = currentScope();
+    const choose = (next: typeof scope) => {
+      void ctx.data.remember('todayScope', next).then(() => {
+        box.scrollTop = 0;
+        draw();
+        ctx.refresh();
+      }).catch(report);
+    };
+    for (const all of [false,true]) {
+      const next = {...scope, all};
+      const totals = todayCounts(ctx.data.issues.values(), ctx.today, ctx.me, next);
+      command(menu, (all ? '모두' : '내 담당') + ' · 지남 ' + totals.overdue, () => choose(next),
+        { checked: all === (!ctx.me || scope.all), disabled: !all && !ctx.me });
+    }
+    menu.addSeparator();
+    command(menu, '중요·긴급만 보기', () => choose({...scope, marked:!scope.marked}), { checked: scope.marked });
+    showMenu(menu, scopeButton);
+  }, {signal});
   const draw = () => {
     if (signal.aborted) return;
-    const all = [...ctx.data.issues.values()].filter(issue => issue.level === 'issue');
+    const scope = currentScope();
+    const all = [...ctx.data.issues.values()].filter(issue => inScope(issue,ctx.me,scope));
     const buckets = groups(ctx.today, all);
     const term = query.value.trim().toLocaleLowerCase('ko');
     const focused = (view.ownerDocument.activeElement as HTMLElement | null)?.dataset.f;
-    const scope = ctx.data.state('todayScope',{all:false,marked:false});
     const label = (!ctx.me || scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
     const totals = counts(ctx);
-    view.querySelector('.vh .sub')!.textContent = '이슈 수준 '+all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
+    view.querySelector('.vh .sub')!.textContent = all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
     if (focused && Object.prototype.hasOwnProperty.call(FILTERS, focused)) seg.querySelector<HTMLElement>(`[data-f="${focused}"]`)?.focus();
     list = (buckets[filter] ?? buckets.open).filter(issue => !term || [issue.title, issue.id, issue.requester, issue.step, names.get(issue.step) ?? ''].join(' ').toLocaleLowerCase('ko').includes(term)).sort(dueOrder);
@@ -116,7 +164,8 @@ export const renderTasks: Render = (host, owner) => {
   bindIssueList(box, ctx, draw, signal, id => { selected = id; });
   const inline = bindInline(view, ctx, {
     titleFocus: box,
-    defaults: () => ({ level: 'issue', status: filter === 'done' ? 'done' : 'todo', planned: filter === 'today' ? ctx.today : '' }),
+    defaults: () => ({ level: 'issue', status: filter === 'done' ? 'done' : 'todo', planned: filter === 'today' ? ctx.today : '',
+      ...(currentScope().marked || filter === 'mark' ? { mark: 'star' as const } : {}) }),
     create: values => ctx.createIssue(values),
     saved(id, created) {
       offerUndo(view, ctx, id + ' 저장');
@@ -186,6 +235,7 @@ export const renderTasks: Render = (host, owner) => {
   }, { signal });
   root.addEventListener('keydown', event => {
     if (typing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+    finishRows?.();
     if (event.code === 'KeyN' || event.key.toLowerCase() === 'n') {
       event.preventDefault();
       event.stopPropagation();
@@ -234,7 +284,7 @@ export const renderTasks: Render = (host, owner) => {
     event.preventDefault();
     event.stopPropagation();
   }, { signal });
-  box.addEventListener('scroll', () => { scrollTop = box.scrollTop; dismissPreview(); renderRows(); }, { signal, passive: true });
+  box.addEventListener('scroll', () => { scrollTop = box.scrollTop; finishRows?.(); dismissPreview(); renderRows(); }, { signal, passive: true });
   box.addEventListener('pointerover', event => {
     const row = eventTarget(event, '[data-iss]');
     if (!row || hoverRow === row || box.querySelector('.edit-in')) return;

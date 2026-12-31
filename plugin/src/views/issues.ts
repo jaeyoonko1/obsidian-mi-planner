@@ -23,7 +23,6 @@ const columns: readonly { field: Sort['field'] | 'labels'; name: string }[] = [
   { field: 'project', name: '프로젝트' }, { field: 'product', name: '제품' },
   { field: 'created', name: '생성' }, { field: 'updated', name: '수정' },
 ];
-const columnCount = columns.length + 1;
 const overscan = 6;
 const filterPath = 'MI/.mi/issue-filters.json';
 const isoTime = new Intl.DateTimeFormat('ko', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -150,6 +149,9 @@ export const renderIssues: Render = (host, ctx, ref) => {
   let createdId = '';
   let outside: string[] = [];
 
+  const dates = ['created', 'updated'] as const;
+  const saved = ctx.data.state<string[]>('issueColumns', []);
+  const shown = new Set(dates.filter(field => Array.isArray(saved) && saved.includes(field)));
   view.classList.add('mi-issues');
   view.innerHTML = `
     <div class="vh"><h1>이슈 검색</h1><span class="sub" aria-live="polite" data-issue-count></span><span class="sp"></span>
@@ -157,6 +159,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
         <button type="button" class="btn" data-issues="bulk">일괄 변경</button>
         <button type="button" class="btn ghost" data-issues="deselect">선택 해제</button>
       </div>
+      <button type="button" class="btn" data-issues="columns" aria-haspopup="menu">열 설정</button>
       <button type="button" class="btn" data-issues="kanban">칸반에서 보기</button>
     </div>
     <div data-issue-filters></div>
@@ -192,6 +195,12 @@ export const renderIssues: Render = (host, ctx, ref) => {
   const scroll = inlineRoot.querySelector<HTMLElement>('.mi-issues-scroll')!;
   const measure = scroll.querySelector<HTMLElement>('.mi-issues-measure')!;
   const table = scroll.querySelector('table')!;
+  const columnCount = () => columns.length + 1 - dates.length + shown.size;
+  function showDates() {
+    for (const cell of table.querySelectorAll<HTMLTableCellElement>('.mi-issues-spacer td')) cell.colSpan = columnCount();
+    for (const field of dates) table.classList.toggle('mi-show-' + field, shown.has(field));
+  }
+  showDates();
   const head = table.tHead!;
   const body = table.tBodies[0];
   const all = head.querySelector<HTMLInputElement>('[data-issue-all]')!;
@@ -277,7 +286,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     return `<tr${fill.mark(issue.id)} data-issue="${esc(issue.id)}" aria-rowindex="${index + 2}"${issue.id === focusId ? ' aria-current="true"' : ''}>
       <td><input type="checkbox" data-issue-pick="${esc(issue.id)}" aria-label="${esc(issue.id)} 선택"></td>
       <td><button type="button" class="mi-issues-key" data-issue-detail="${esc(issue.id)}">${esc(issue.id)}</button></td>
-      <td>${editCell(issue, 'title')}</td>
+      <td>${editCell(issue, 'title', undefined, true)}</td>
       <td>${editCell(issue, 'status')}</td>
       <td>${editCell(issue, 'due')}</td>
       <td>${editCell(issue, 'assignee', issue.assignee || '—')}</td>
@@ -287,7 +296,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
       <td>${cell((issue.labels ?? []).join(', '))}</td>
       <td>${cell(projectName || projectId, [projectName, projectId].filter(Boolean).join(' · '))}</td>
       <td>${cell(step?.productName || step?.productId || '', step ? `${step.productName} · ${step.productId}` : '')}</td>
-      <td>${instant(issue.created)}</td><td>${instant(issue.updated)}</td>
+      <td data-field="created">${instant(issue.created)}</td><td data-field="updated">${instant(issue.updated)}</td>
     </tr>`;
   }
 
@@ -311,7 +320,7 @@ export const renderIssues: Render = (host, ctx, ref) => {
     const focused = oldCell?.closest<HTMLTableRowElement>('tr[data-issue]')?.dataset.issue;
     const cellIndex = oldCell?.cellIndex ?? 1;
     const spacer = (length: number) => length <= 0 ? ''
-      : `<tr class="mi-issues-spacer" aria-hidden="true"><td colspan="${columnCount}" style="--mi-virtual-rows:${length}"></td></tr>`;
+      : `<tr class="mi-issues-spacer" aria-hidden="true"><td colspan="${columnCount()}" style="--mi-virtual-rows:${length}"></td></tr>`;
     body.innerHTML = spacer(first) + results.slice(first, end).map((row, index) => renderRow(row, first + index)).join('') + spacer(results.length - end);
     table.setAttribute('aria-rowcount', String(results.length + 1));
     icons(body);
@@ -338,6 +347,12 @@ export const renderIssues: Render = (host, ctx, ref) => {
   function evaluate(resetScroll = false) {
     const evaluable = ready && !refError && !missingUser(query, ctx.me);
     results = evaluable ? runQuery(rows, query, { me: ctx.me, nowMs: Date.now() }) : [];
+    for (const field of ['requester', 'assignee', 'mark', 'labels', 'project', 'product'] as const) {
+      const populated = results.some(({issue, projectId, projectName, ref}) =>
+        field === 'project' ? projectId || projectName : field === 'product' ? ref?.productId :
+        field === 'labels' ? issue.labels?.length : issue[field]);
+      table.querySelector(`col[data-field="${field}"]`)!.classList.toggle('mi-empty-col', !populated);
+    }
     const resultIds = new Set(results.map(row => row.issue.id));
     for (const id of selected) if (!resultIds.has(id)) selected.delete(id);
     if (evaluable && !readError && pendingSaved.size) {
@@ -585,6 +600,16 @@ export const renderIssues: Render = (host, ctx, ref) => {
   view.addEventListener('click', event => {
     const action = eventTarget(event, 'button[data-issues]')?.dataset.issues;
     switch (action) {
+      case 'columns': {
+        const menu = new Menu();
+        for (const field of dates) command(menu, field === 'created' ? '생성' : '수정', () => {
+          if (!shown.delete(field)) shown.add(field);
+          showDates();
+          void ctx.data.remember('issueColumns', [...shown]).catch(error => ctx.notify(String(error)));
+        }, { checked: shown.has(field) });
+        showMenu(menu, view.querySelector<HTMLElement>('[data-issues=columns]')!);
+        return;
+      }
       case 'kanban': if (filterValid()) ctx.open('kanban', queryRef(query)); return;
       case 'retry': queueLoad(); return;
       case 'reset': filterEl.querySelector<HTMLButtonElement>('[data-if=reset]')?.click(); return;

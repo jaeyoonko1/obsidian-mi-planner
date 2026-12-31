@@ -18,7 +18,7 @@ interface Host {
   redraw(): void;
   notify(message: string): void;
   history(undo: boolean): void;
-  leave(index: number): void;
+  leave(index: number, direction?: number): void;
 }
 interface Entry {
   row: RawRow;
@@ -276,7 +276,7 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
         dialog.showModal();
       },
       changed: replay => sync(row, el.dataset.src!, replay), toast, registerContext,
-      removeBlock: () => remove(row), leave: (_, dir) => host.leave(host.model().rows.indexOf(row) + dir),
+      removeBlock: () => remove(row), leave: (_, dir) => host.leave(host.model().rows.indexOf(row) + dir,dir),
       inMenu: node => popup.contains(node),
       pasteClipboard: plain => {
         if (!doc.execCommand(plain ? 'pasteAndMatchStyle' : 'paste')) toast('클립보드에 접근할 수 없어요. Ctrl+V로 붙여넣으세요.');
@@ -370,6 +370,25 @@ export function excelEditor(shell: HTMLElement, root: HTMLElement, host: Host, s
     if (target.closest('.mi-editor') !== shell || !target.closest(slot)) return false;
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || searchKey(event) || !host.enabled()) return true;
     const k = event.key.toLowerCase();
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        (k==='arrowup' || k==='arrowdown')) {
+      const cell = target.closest<HTMLTableCellElement>('td,th');
+      const table = cell?.closest('table');
+      const row = cell?.parentElement as HTMLTableRowElement | undefined;
+      const block = target.closest<Grid>('[data-excel-id],.note-table');
+      const direction = k==='arrowup' ? -1 : 1;
+      if (cell && table && row && block && !block._tableHistory?.editing() &&
+          (direction<0 ? row.rowIndex===0 : row.rowIndex+cell.rowSpan===table.rows.length)) {
+        const entry = own.find(item=>item.el.contains(block));
+        const index = entry ? host.model().rows.indexOf(entry.row) : -1;
+        if (index>=0) {
+          event.preventDefault();
+          event.stopPropagation();
+          host.leave(index+direction,direction);
+          return true;
+        }
+      }
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && (k === 'z' || k === 'y')) {
       const history = target.closest<Grid>('[data-excel-id],.note-table')?._tableHistory;
       if (history?.editing()) return true;

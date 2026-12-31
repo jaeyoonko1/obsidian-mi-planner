@@ -127,3 +127,13 @@
 .mi-root .jr-list :is(.stall-more,.stall-empty,.panel-foot,[data-a=settings]) {
   margin-inline: calc(var(--jr-u) * 10); color: var(--mi-muted); font-size: var(--mi-today-small);
 }
+
+.mi-root :is(.jr-list .today-title, .mi-issues .tt) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  white-space: pre;
+}
+.mi-root :is(.mi-title-start, .mi-title-extra) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mi-root .mi-title-end { flex: none; white-space: pre; }
+.mi-root .mi-title-extra { flex-shrink: 1000; }

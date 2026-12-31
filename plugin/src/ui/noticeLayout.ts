@@ -10,6 +10,10 @@ function arrange(doc:Document, stack:HTMLElement | null) {
   const bar = doc.querySelector('.status-bar')?.getBoundingClientRect();
   const gap = 'var(--mi-px-8)';
   let inset = bar?.height ? win.innerHeight - bar.top : 0;
+  for (const hint of doc.querySelectorAll('.mod-root .mi-root .hint')) {
+    const rect = hint.getBoundingClientRect();
+    if (rect.height && rect.top > win.innerHeight / 2) inset = Math.max(inset, win.innerHeight - rect.top);
+  }
   while (stack && stack.childElementCount > (visible ? 1 : 2)) stack.firstElementChild!.remove();
   const spacing = parseFloat(win.getComputedStyle((visible ?? stack)!).getPropertyValue('--mi-px-8')) || 0;
   const height = (visible?.offsetHeight ?? 0) + (stack?.offsetHeight ?? 0) + 2*spacing;

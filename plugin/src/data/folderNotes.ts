@@ -209,10 +209,17 @@ export async function ensureFolderNote(ctx:Context, path:string):Promise<string>
 
 export async function newChild(ctx:Context, path:string):Promise<void> {
   const tree = files(ctx.data);
-  const convert = tree.kind(path) === 'file';
-  const folder = convert ? await ensureFolderNote(ctx,path) : path;
-  if (!convert && managed(folder)) await refresh(ctx,folder,folder,folder);
-  ctx.action(managed(folder) || folder === notesRoot ? 'newnote' : 'child-plain', folder);
+  if (tree.kind(path)==='file' && managed(path) && ![...ctx.data.notes.values()].some(note=>note.path===path))
+    throw Error('일반 파일에는 하위 페이지를 넣을 수 없어요. 폴더를 선택하세요.');
+  ctx.action(managed(path) || path === notesRoot ? 'child-note' : 'child-plain', path);
+}
+
+export async function childFolder(ctx:Context,path:string):Promise<string> {
+  const kind = files(ctx.data).kind(path);
+  if (kind === 'file') return ensureFolderNote(ctx,path);
+  if (!kind && path !== notesRoot) throw Error('상위 노트가 이동했어요. 위치를 다시 확인하세요.');
+  if (managed(path)) await refresh(ctx,path,path,path);
+  return path;
 }
 
 export async function renameEntry(ctx:Context,path:string,title:string):Promise<string> {

@@ -41,6 +41,9 @@ export function readSelection(root: HTMLElement, rows: readonly Row[]): EditorSe
   const selection = root.ownerDocument.getSelection();
   if (!selection?.rangeCount) return null;
   const range = selection.getRangeAt(0);
+  // Replacing the focused row collapses Chromium's selection onto the root at offset zero.
+  // Only explicit ranges (e.g. Select All) have meaningful root boundaries.
+  if (range.collapsed && range.startContainer === root) return null;
   if (rows.length && !range.collapsed && range.startContainer === root && range.startOffset === 0 &&
       range.endContainer === root && range.endOffset === root.childNodes.length) {
     const last = rows[rows.length-1];

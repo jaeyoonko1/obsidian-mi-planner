@@ -1,10 +1,10 @@
 # MI-Planner for Obsidian
 
-Manage issues, journals, notes, and product plans in your Obsidian vault, and open and edit PowerPoint files in a tab.
+Write notes in Obsidian, create issues as you write, and manage them in Kanban, Structure, and the journal.
 
-![Dark Kanban board with status columns, issue cards, and quick filters](design/screens/08-칸반-다크.png)
+![Note editor with formatting and a table](design/screens/04-노트-다크.png)
 
-[한국어](README.md) · **English** · [Install](#install) · [PowerPoint](#open-and-edit-powerpoint-files) · [Screenshots](#screenshots) · [FAQ](#faq)
+[한국어](README.md) · **English** · [Install](#install) · [Edit notes](#edit-notes) · [Manage issues](#manage-issues) · [Journal](#journal) · [FAQ](#faq)
 
 ## Install
 
@@ -115,13 +115,127 @@ The script uses the plugin and MI Aurora theme from the extracted folder. Online
 
 </details>
 
-## Open and edit PowerPoint files
+## Quick start
 
-![A slide preview in an MI note and the same presentation open for editing in the right pane](design/screens/12-PPT-라이트.png)
+The interface is in Korean.
+
+1. Click **새 노트** (New note) next to **노트** (Notes) in the sidebar. Type `/` in the note to open the Insert menu.
+2. Press **Alt+I**. Find and link an existing issue, or press **Enter** in the empty search box to create one with the note’s title.
+3. Open **칸반** (Kanban) and drag the issue card to another status column.
+4. In **일지** (Journal), type “Review the measurements”. Press **Ctrl+Shift+Enter** on that line to create a linked issue.
+5. Press **Ctrl+K** to find the issue by title. Press **Esc** to close the search.
+
+## Edit notes
+
+1. In the note tree, click **하위 페이지 추가** (Add child page) beside a note to create a note under it.
+2. Type `/` to insert an image, a table of contents, or an equation. Use **Ctrl+B** for bold text. **이 노트를 언급한 곳** (Mentions of this note) lists incoming links below the note.
+3. Drag a bullet to move the line and its nested lines together.
+4. Use `/표` or **삽입 → 일반 표** (Insert → Standard table) for a Markdown table. Choose **Excel 표** (Excel table) for merged cells or formulas.
+5. Press **Alt+Shift+← / →** to add a column on either side. Use **Alt+← / →** to switch columns and **Ctrl+Alt+← / →** to move the current line to the adjacent column.
+6. Type `[[` to insert a link. Press **Ctrl+F** to search the note. Link suggestions and search results update during Korean IME composition.
+7. Click **+ 이슈 연결** (Link issue) below the title to open the same picker as **Alt+I**. Type `/이슈` to insert just an issue reference. Moving the note to the trash keeps the issue.
+
+## Manage issues
+
+Create issues inline with **+ 이슈 만들기** (Create issue) in lists, on the Kanban board, or in issue details. In Structure, use **이슈 추가** (Add issue). In issue details, create child issues, assign people, and add labels.
+
+### Kanban
+
+![Dark Kanban board with status columns, issue cards, and quick filters](design/screens/08-칸반-다크.png)
+
+Drag from anywhere on a card to move it between status columns. Press **Esc** to cancel. Use swimlanes to group cards and quick filters to narrow the view. Set a work-in-progress (WIP) limit per column in **열 설정** (Column settings) to get a warning when it is exceeded. **필터 초기화** (Reset filters) also clears the quick filters.
+
+<details>
+<summary>Kanban keyboard moves and settings recovery</summary>
+
+- Focus the card handle or issue key. Press **Space** to start moving, use the arrow keys to choose a position, then press **Enter** to confirm or **Esc** to cancel. To reorder cards within a column, choose **수동 순서** (Manual order).
+- WIP warnings count the whole column before quick filters are applied. You can still add cards after exceeding a limit.
+- Saved filters live in `MI/.mi/issue-filters.json`. Board settings and card order live in `MI/.mi/kanban.json`. To recover either file, compare the original in `MI/보관/<date>/` with the current file.
+
+</details>
+
+### Structure
+
+![Selected issue in the Structure hierarchy](design/screens/02-구조-다크.png)
+
+Open **구조** (Structure) to view the same issues on multiple boards by hierarchy, grouping, or manual placement. Click a title to select its row. Press **F2** or **Enter**, or click the title again to rename it. Use **↑ / ↓** to move between issues and set deadlines in the details panel. Double-click an empty part of a row to open details. Grouping also works by assignee, product, or due date.
+
+### Issue search
+
+![Advanced query and issue results table](design/screens/09-이슈검색-라이트.png)
+
+Search issue fields in your vault with basic filters or JQL-style queries. Save filters, sort results, or edit selected issues in bulk. Turn on the created and updated dates in **열 설정** (Column settings). Jira integration and full-text search of issue bodies are unavailable.
+
+Open **이슈 → 검색 → 고급** (Issues → Search → Advanced) and run one query at a time.
+
+| Find issues | Query |
+| :--- | :--- |
+| To-do or in-progress issues due on or after Monday of this week | `status IN (todo, doing) AND due >= startOfWeek() ORDER BY due ASC` |
+| Issues assigned to you with ‘검토’ (review) in the title | `assignee = currentUser() AND title ~ "검토"` |
+| Unfinished issues past their deadlines | `status != done AND due < now() ORDER BY due ASC` |
+
+| Use | Operators and functions |
+| :--- | :--- |
+| Values and text | `=`, `!=`, `IN`, `~` (contains) |
+| Date comparisons | `<`, `<=`, `>`, `>=` |
+| Conditions and sorting | `AND`, `OR`, `NOT`, parentheses, `ORDER BY … ASC/DESC` |
+| Assignee and requester | `currentUser()` uses **내 이름** (My name) in settings |
+| Due, created, and updated | `now()`, `startOfWeek()` (calendar dates use Seoul time) |
+
+## Journal
+
+| Day | Week |
+| :--- | :--- |
+| ![Today's journal and tasks](design/screens/05-오늘-라이트.png) | ![Journal and plans by weekday](design/screens/07-주간-다크.png) |
+| **Month · weekdays across** | **Month · weekdays down** |
+| ![Monthly journal with weekdays across the top and today's entries](design/screens/10-월간가로-다크.png) | ![Monthly journal with weekdays on the left and the day panel open](design/screens/11-월간세로-라이트.png) |
+
+1. **Switch views** — Open **일지** (Journal) in the sidebar and use `일 | 주 | 월` (day, week, month) at the top, or `Alt+1`, `Alt+2`, `Alt+3`. `PageUp` and `PageDown` move by one period. `T` returns to today. While editing, use `Alt+PageUp` or `Alt+PageDown` to change dates. Cycle line marks with `Ctrl+1`. In notes, `Alt+1` also cycles marks.
+2. **Switch layouts** — In the month view, weekdays start across the top. Press `V` to put them on the left. The journal remembers your choice. Hiding weekends also affects the week view.
+3. **Read and write** — In month view, select a day to open a panel you can type in right away. Double-click to open the day view. `Esc` saves and closes. If saving fails, the draft stays open.
+4. **Make a task** — Right-click a line and choose **할 일로 만들기** (Make task), or press `Ctrl+Shift+Enter`.
+5. **Reschedule a task** — In week view, drag a task to another day. Its planned date and linked journal line move together. The deadline stays the same. Press **Ctrl+Z** to undo.
+6. **Weekly report** — In week view, **주간 보고로 모으기** (Collect weekly report) gathers your journal and issues into one note. Every line of your own journal is kept, even with **내 일** (Mine) selected. If the week already has several reports, choose one by scope and creation time.
+
+## Product Plan
+
+![Step table and details](design/screens/03-제품Plan-다크.png)
+
+Set **내 이름** (My name) in settings first. If you have no products, choose **제품 추가** (Add product) to start with an empty one or **엑셀에서 가져오기** (Import from Excel) to preview and import data. You can also try the [sample data](#sample-data).
+
+Open a plan in the sidebar and select a step to edit it in the table. Click the issue count or press **Enter** in the issue cell to see linked issues. Click **+** or press **Shift+Enter** to link an existing issue or create one.
+
+## Search and shortcuts
+
+In MI views, including input fields and Product Plan, press **Ctrl+K** or **Ctrl+Space** to find notes, journal entries, issues, and steps. Title searches ignore spaces and accept Korean initial consonants. Open a text match to jump to the matching line. The palette stays closed in dialogs and during Korean IME composition. In Obsidian’s default editor, **Ctrl+K** inserts a link.
+
+Leave the search box empty to see recently opened or edited notes and journal entries below the commands. The current document is excluded. Choose 5, 10, or 20 entries per device. To find MI commands in Obsidian, press **Ctrl+P** and search for `MI:`.
+
+<details>
+<summary>Common shortcuts · Press ? in an MI view for the full list.</summary>
+
+- Use the mouse back and forward buttons to navigate in the same tab. Alt+← / Alt+→ do the same when the view has no other action assigned. Ctrl+click in the note tree or press Ctrl+Enter in recent notes to open a new tab.
+- In the journal, Alt+Home returns to today while typing. F2 edits a day in month view. On a journal task row, T moves the task to tomorrow and Shift+F10 opens its menu.
+- In the task list, / searches, J / K move between rows, X toggles completion, F2 edits the title, Enter opens details, and Shift+Enter opens the note.
+- In a note, Ctrl+Shift+Enter turns a line into a task or opens its linked issue. In notes and journals, Ctrl+Enter marks a task complete, Ctrl+F searches, and F3 / Shift+F3 move to the next or previous match.
+- In Structure, Alt+← / Alt+→ outdent or indent the selected row.
+- In the PowerPoint editor, Ctrl+K edits a link while you’re editing text or have an object selected. With no selection, it opens MI search. Ctrl+Space clears formatting. Alt+← / → rotate the selected object.
+- Outside text fields, N adds a task or issue. Alt+N creates an issue and a note together. Ctrl+Z undoes a change. Ctrl+Shift+Z or Ctrl+Y redoes it. See shortcut help for formatting, table, and Plan shortcuts.
+
+</details>
+
+## Extras
+
+### PowerPoint
 
 You can open and edit `.pptx` files without installing PowerPoint.
 
-1. Drop a `.pptx` file from your PC into a note. **원본에 링크만 연결** links to the original file. **노트에 복사하고 링크 연결** copies the deck and shows its first slide in the note. **노트에 복사하고 하위 PPT로 만들기** adds a child presentation and leaves the note body unchanged. To choose the folder yourself, drop the file in Obsidian’s file explorer.
+<details>
+<summary>Open, edit, and present slides · File limitations</summary>
+
+![A slide preview in an MI note and the same presentation open for editing in the right pane](design/screens/12-PPT-라이트.png)
+
+1. Drop a `.pptx` file from your PC into a note. **원본에 링크만 연결** (Link to original) inserts a link to the file. **노트에 복사하고 링크 연결** (Copy and link) copies the deck and shows its first slide in the note. **노트에 복사하고 하위 PPT로 만들기** (Copy as child presentation) adds a child presentation and leaves the note body unchanged. To choose the folder yourself, drop the file in Obsidian’s file explorer.
 2. For a presentation already in your vault, type `[[` in a note and pick it. A line with only `[[주간 보고.pptx]]` shows the first slide, and `[[주간 보고.pptx#3]]` shows slide 3. Click the card to open that slide.
 3. Edit text, shapes, pictures, tables, and equations. Press **Ctrl+S** to save. Before the first save, MI-Planner backs up the original in `MI/보관/`.
 4. Copy and paste slides and shapes between the editor and PowerPoint. Copy a range in Excel and paste it as a table.
@@ -130,84 +244,31 @@ You can open and edit `.pptx` files without installing PowerPoint.
 
 The editor cannot open legacy `.ppt` files or files protected by a password or DRM in a tab. When you drop a protected file on a note, you can link to it, or let PowerPoint save a copy if your company’s protection policy allows it. To disable it, turn off **프레젠테이션 편집기** (Presentation editor) in MI-Planner settings, then turn the plugin off and back on.
 
-## Features
-
-- **Jira-style issue search** — Basic filters, JQL-style advanced queries, saved filters, sorting, and bulk editing of selected issues.
-- **Kanban** — Status columns, work-in-progress (WIP) warnings, swimlanes, quick filters, and drag or keyboard moves.
-- **Inline issue creation** — Use **+ 이슈 만들기** (Create issue) in lists, on boards, and in details, or **이슈 추가** (Add issue) in Structure. Create child issues in details and organize issues with assignees and labels.
-- **Day, week, and month journal** — Switch views on one page. Turn a journal line into a task and manage planned dates and deadlines separately.
-- **HTML and file drop** — Drop HTML, PPT, or PDF files from Windows Explorer anywhere in the note tree. HTML fills the tab and keeps the values it saves.
-- **Structure** — View the same issues on multiple boards using hierarchies, groupings, or manual placement.
-- **Product Plans and Steps** — Preview and import Excel data, edit steps in a table, and see their linked issues.
-- **Note editor** — Manage child notes, images, formatting, and links. The `[[` link suggestions and **Ctrl+F** results update during Korean IME composition.
-- **Link an issue from a note** — Press **Alt+I** or click **+ 이슈 연결** (Link issue) below the title. Search for an issue or press **Enter** to create one with the note’s title. Type `/이슈` to insert just a reference. Moving the note to the trash keeps the issue.
-- **[PowerPoint editing](#open-and-edit-powerpoint-files)** — Open a presentation from a note, edit slides, and export to PDF or PNG.
-- **Search palette** — Press **Ctrl+K** or **Ctrl+Space** to find issues, notes, and steps.
-- **Recent notes** — Leave the search box empty to see recently opened or edited notes and journal days below commands. The current document is omitted. Choose 5, 10, or 20 entries per device.
-- **Appearance** — Adjust text and control size with density and choose compact, normal, or wide line spacing. Set the row height of the note list and journal as a number. Views share one font and use macOS-style hover effects and transitions.
-- **New version notices** — Git installs show updates in the status bar and apply them with the **업데이트** (Update) button in plugin settings.
-
-## Screenshots
-
-Every screenshot was captured in Obsidian using synthetic DEMO data.
-
-| Issue search | Product Plan |
-| :--- | :--- |
-| ![Advanced query and issue results table](design/screens/09-이슈검색-라이트.png) | ![Step table and details](design/screens/03-제품Plan-다크.png) |
-| **Today** | **Weekly journal** |
-| ![Today's journal and tasks](design/screens/05-오늘-라이트.png) | ![Journal and plans by weekday](design/screens/07-주간-다크.png) |
-| **Structure** | **Notes** |
-| ![Issue hierarchy and details](design/screens/02-구조-다크.png) | ![Note editor with formatting and a table](design/screens/04-노트-다크.png) |
-
-## Using the journal
-
-| Weekdays across | Weekdays down |
-| :--- | :--- |
-| ![Monthly journal with weekdays across the top and today's entries](design/screens/10-월간가로-다크.png) | ![Monthly journal with weekdays on the left and the day panel open](design/screens/11-월간세로-라이트.png) |
-
-1. **Switch views** — Open **Journal (일지)** in the sidebar and use `일 | 주 | 월` (day, week, month) at the top, or `Alt+1`, `Alt+2`, `Alt+3`. `PageUp` and `PageDown` move by one period. `T` returns to today. While editing, use `Alt+PageUp` or `Alt+PageDown` to change dates. Cycle line marks with `Ctrl+1`. In notes, `Alt+1` also cycles marks.
-2. **Switch layouts** — In the month view, weekdays start across the top. Press `V` to put them on the left. The journal remembers your choice. Hiding weekends also affects the week view.
-3. **Read and write** — Select a day to open a panel you can type in right away. Double-click to open the day view. `Esc` saves and closes. If saving fails, the draft stays open.
-4. **Make a task** — Right-click a line and choose **할 일로 만들기**, or press `Ctrl+Shift+Enter`.
-5. **Move plans** — Drag a task to another day. Its planned date and linked journal line move. Its deadline stays. Use undo to restore it.
-
-## Advanced search examples
-
-Open **이슈 → 이슈 검색 → 고급** (Issues → Issue search → Advanced) and run one query at a time.
-
-| Find issues | Query |
-| :--- | :--- |
-| To-do or in-progress issues due on or after Monday of this week | `status IN (todo, doing) AND due >= startOfWeek() ORDER BY due ASC` |
-| Issues assigned to you with ‘검토’ (review) in the title | `assignee = currentUser() AND title ~ "검토"` |
-| Unfinished issues past their deadlines | `status != done AND due < now() ORDER BY due ASC` |
-
-- **Operators** — `=`, `!=`, `IN`, text contains `~`, date comparisons `<`, `<=`, `>`, `>=`, `AND`, `OR`, `NOT`, parentheses, and `ORDER BY … ASC/DESC`.
-- **Functions** — Assignee and requester support `currentUser()` (the **내 이름** setting). Due, created, and updated support `now()` and `startOfWeek()`. Calendar dates use Seoul time.
-
-Search covers fields on issues in the vault. Jira integration and full-text search of issue bodies are unavailable.
-
-<details>
-<summary>Kanban keyboard moves and settings recovery</summary>
-
-- Focus a card handle or key. Press **Space** to start moving, use the arrow keys to choose a position, then press **Enter** to confirm or **Esc** to cancel. To reorder cards within a column, choose **수동 순서** (Manual order).
-- WIP warnings count the whole column before quick filters are applied. You can still add cards after exceeding a limit.
-- Saved filters live in `MI/.mi/issue-filters.json`. Board settings and card order live in `MI/.mi/kanban.json`. To recover either file, compare the original in `MI/보관/<date>/` with the current file.
-
 </details>
 
-## Quick start
+### HTML and file drops
 
-The interface is in Korean. Follow the labels in parentheses as you try this workflow.
+Drag HTML, PPT, or PDF files from File Explorer to the desired position in the note tree. HTML pages fill the tab and retain the values they save.
 
-1. **Journal (일지)** — Write “Review the measurements”. With the cursor on that line, press **Ctrl+Shift+Enter** to create a linked issue.
-2. **Week (주)** — Switch to the week view and drag the task to the day you plan to work on it. Use **Ctrl+Z** to undo the move.
-3. **Structure (구조)** — Select the issue. Set a deadline in the details panel, then use **↑** and **↓** to inspect nearby issues.
-4. **Product Plan (제품 Plan)** — If you have a plan, open it in the sidebar and select a step to review its linked issues. In an empty vault, try the sample data below.
-5. **Command palette** — Press **Ctrl+P** in Obsidian and search for `MI-Planner`. In an MI view, use **Ctrl+K** to find the issue by title and **Esc** to return.
+### Connect AI tools
+
+In **Settings → MI-Planner → AI 도구 연결 → 연결하기** (Connect AI tools → Connect), review the proposed changes to `AGENTS.md` and `CLAUDE.md` at the vault root. Click **적용** (Apply) and open the vault folder in your AI tool. Put new Markdown files in `MI/노트/`. Right-click a file in the tree and choose **MI 노트로 바꾸기** (Convert to MI note) to give it a number.
+
+**연결 해제** (Disconnect) removes only guidance sections you haven’t edited. If MI-Planner created a file and nothing else remains in it, the file moves to the trash.
+
+Anything the connected AI reads goes to its server. Use only company-approved AI tools for work notes. The instructions cannot restrict file access.
+
+### New version notices
+
+Git installs show new versions in the status bar. Click **업데이트** (Update) in the plugin settings to install one.
+
+## Appearance
+
+Adjust text and control size with density and choose compact, normal, or wide line spacing. Set the row height of the note list and journal as a number. Views share one font and use macOS-style hover effects and transitions.
 
 ## Sample data
 
-All products, plans, steps, equipment, people and recipe IDs in the examples are fictional. See the [sample data guide](docs/sample-data.md) for the step codes and how they vary by plan.
+The screenshots show synthetic DEMO data in Obsidian. All products, plans, steps, equipment, people and recipe IDs in the examples are fictional. See the [sample data guide](docs/sample-data.md) for the step codes and how they vary by plan.
 
 ## Privacy
 

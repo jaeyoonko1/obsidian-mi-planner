@@ -5,6 +5,10 @@
 .mi-root #tl2 {border-top:var(--mi-px-1) solid var(--mi-line)}
 /* Leave all titles searchable and printable while skipping distant row layout. */
 @media screen {
+  .mi-root #tl2 .mi-task-tail:not(:has([data-inline-editor])) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: calc(var(--mi-virtual-rows) * var(--mi-row));
+  }
   .mi-root #tl2.mi-long-list .ir:not(:has([data-inline-editor])) {
     content-visibility: auto;
     contain-intrinsic-block-size: var(--mi-row);

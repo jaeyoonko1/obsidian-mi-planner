@@ -3,6 +3,7 @@ import { samePoint, type EditorSelection } from '../keys';
 import type { EditorSave } from '../save';
 
 type Group = {
+  id: symbol;
   before: string | null; after: string;
   start: EditorSelection; end: EditorSelection;
   count: number; time: number; typing: boolean; cycle: boolean;
@@ -22,8 +23,8 @@ export class TypingHistory {
     const count = typing ? Array.from(typed).length : 0;
     // A rapid marker cycle is one edit. Saving the transient "done" or
     // "urgent" mark also changes the issue that survives a final unlink.
-    const join = prev && prev.after === save.draft && save.dirty && time-prev.time < 700 && (
-      cycle && prev.cycle && samePoint(start.start,prev.end.start) && samePoint(start.end,prev.end.end) ||
+    const join = prev && prev.after === save.draft && time-prev.time < 700 && (
+      save.dirty && cycle && prev.cycle && samePoint(start.start,prev.end.start) && samePoint(start.end,prev.end.end) ||
       typed !== '' && typing && prev.typing && samePoint(start.start,prev.end.end) &&
         samePoint(start.start,start.end) && prev.count+count <= 40 && !(prev.count >= 32 && /^\s/.test(typed)));
     if (join) {
@@ -33,11 +34,11 @@ export class TypingHistory {
       prev.count += count;
     } else {
       save.checkpoint();
-      this.current = {before:save.draft,after:bytes,start,end,count,time,typing,cycle};
+      this.current = {id:Symbol(),before:save.draft,after:bytes,start,end,count,time,typing,cycle};
       this.groups.push(this.current);
       if (this.groups.length > 20) this.groups.shift();
     }
-    save.edit(bytes);
+    save.edit(bytes,undefined,typing ? this.current?.id : undefined);
   }
 
   restore(from: string | null, to: string | null) {

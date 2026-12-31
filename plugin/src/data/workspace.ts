@@ -738,7 +738,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       if (!record || ('kind' in record && record.kind === 'duplicate')) return;
       const { file, title, search } = record;
       const duplicate = 'kind' in record && record.kind === 'note' && (noteTitles.get(title) ?? 0) > 1;
-      return { title, search, recent: recentTime(file), duplicate };
+      return { title, search, recent: recentTime(file), created:file.stat.ctime, duplicate };
     },
     async listBoardIds() {
       const folder = 'MI/.mi/boards';

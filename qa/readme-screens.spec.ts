@@ -3,7 +3,7 @@ import type { Page } from '../plugin/node_modules/@playwright/test/index.js';
 import { openZip, writeZip } from '../plugin/src/office/ooxml/zip';
 import { join } from 'node:path';
 import { repo } from '../tools/vault-fixtures.mjs';
-import { desktop, issued, main, nav, note, openNote, setup, tick } from './auroraHarness';
+import { desktop, main, nav, note, openNote, setup, tick } from './auroraHarness';
 import { openJournal, closeTrustSettings, openInspectorDock, expect, test, withIsolatedVault } from './harness';
 
 // Set MI_README_SCREENSHOTS=1 to refresh tracked images during release preparation.
@@ -25,12 +25,15 @@ function captureFor(p: Page) {
     });
     await p.mouse.move(parking.x, parking.y);
     await p.waitForTimeout(400);
-    await expect(p.locator('.notice:visible, .tooltip:visible, [role=tooltip]:visible')).toHaveCount(0, { timeout: 15_000 });
+    const popups = p.locator('.notice:visible, .tooltip:visible, [role=tooltip]:visible');
+    await expect(popups).toHaveCount(0, { timeout: 15_000 });
     await tick(p);
     await p.screenshot({
       path: join(repo, 'design/screens', name + '.png'),
       animations: 'disabled', scale: 'css',
     });
+    // Obsidian can raise its indexing notice between the check and the shot.
+    expect(await popups.count()).toBe(0);
   };
 }
 
@@ -87,14 +90,15 @@ for (const theme of ['dark', 'light']) {
         await main(p).locator(`[data-issue="${issue}"] button[aria-expanded="true"]`).click();
       }
       await main(p).locator('.str[data-issue="T-0509"] .lvi').click();
-      await openInspectorDock(p);
-      await expect(issued(p)).toBeVisible();
+      await expect(main(p).locator('.str.sel[data-issue="T-0509"]')).toBeVisible();
       await capture('02-구조-다크');
 
       await openNote(p);
+      await p.evaluate(() => window.app!.workspace.rightSplit.collapse());
       await sidebar.locator('[data-nav=today]').scrollIntoViewIfNeeded();
       await capture('04-노트-다크');
 
+      await openInspectorDock(p);
       await sidebar.getByText('R12A', { exact: true }).click();
       await main(p).locator('.grr[data-step="S-28JT97"] .c-name').click();
       await expect(p.locator('.mi-native-inspector:visible')).toContainText('300010');

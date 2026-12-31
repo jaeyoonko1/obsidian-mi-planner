@@ -91,6 +91,15 @@ export class CaretPainter {
 		if (!range.collapsed) return null;
 		if (!box.contains(range.startContainer)) return null;
 
+		const parent = range.startContainer;
+		const before = parent.childNodes[range.startOffset - 1];
+		const after = parent.childNodes[range.startOffset];
+		const math = (node?: Node) => node?.instanceOf(HTMLElement) && node.classList.contains("pptx-math");
+		if (math(before) || math(after)) {
+			const trailing = math(before);
+			const rect = ((trailing ? before : after) as HTMLElement).getBoundingClientRect();
+			return { left: trailing ? rect.right : rect.left, top: rect.top, height: rect.height };
+		}
 		const rects = range.getClientRects();
 		const rect = rects.length > 0 ? rects[rects.length - 1] : null;
 		if (rect && rect.height > 0) return { left: rect.left, top: rect.top, height: rect.height };

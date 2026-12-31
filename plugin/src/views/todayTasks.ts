@@ -9,7 +9,7 @@ import { todayBucket, todayCounts, todayGroups, todaySummary, type TodayBucket }
 import { ring } from '../ui/ring';
 import { issueTone } from '../ui/tones';
 import { M, motionOff, play } from '../ui/spring';
-import { addRow, bindInline, editCell, type InlineField } from './issueInline';
+import { addRow, bindInline, editCell, taskTitle, type InlineField } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { dateLabel, escapeHTML as esc, eventTarget, icon, icons, inspect, typing, shortDate } from './today';
 import { command, showMenu } from '../ui/menu';
@@ -48,7 +48,7 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
   row.dataset.planned = issue.planned;
   row.draggable = true;
   row.innerHTML = `<span role="gridcell"><button type="button" class="today-check" data-tooltip-position="left" data-a="toggle" tabindex="-1" aria-label="${done?'완료 해제':'완료'}">${ring(done ? 'done' : issue.status, tone)}</button></span>
-    <span class="today-text" role="gridcell"><span class="today-name"><span class="today-title">${esc(issue.title)}</span>
+    <span class="today-text" role="gridcell"><span class="today-name"><span class="today-title">${taskTitle(issue.title)}</span>
       ${mark ? `<span class="today-mark ${issue.mark}" role="img" aria-label="${mark}" title="${mark}">${issue.mark === 'star' ? '★' : '!'}</span>` : ''}</span>
       ${meta ? `<small>${esc(meta)}</small>` : ''}</span>
     <span class="today-end" role="gridcell"><span class="today-actions">
@@ -64,8 +64,13 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   const doc = view.ownerDocument;
   const list = view.querySelector<HTMLElement>('[data-tasks]')!;
   const scopeButton = view.querySelector<HTMLButtonElement>('[data-a=scope]')!;
-  const saved = ctx.data.state('todayScope', {all:false, marked:false});
-  const scope = {all:!ctx.me || !!saved?.all, marked:!!saved?.marked};
+  const readScope = () => {
+    const saved = ctx.data.state('todayScope', {all:false, marked:false});
+    return {all:!ctx.me || !!saved?.all, marked:!!saved?.marked};
+  };
+  let scope = readScope();
+  // A journal can stay mounted while another tab changes the shared scope.
+  view.addEventListener('mi-journal-refresh', () => { scope = readScope(); }, {capture:true, signal});
   let later = false;
   let more = false;
   let selected = '';
@@ -83,7 +88,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     <input id="qa" placeholder="새 할 일" aria-label="새 할 일" autocomplete="off" aria-describedby="today-hint">
     <button type="button" data-a="details" aria-haspopup="menu" aria-label="추가 옵션" title="추가 옵션">${icon('more')}</button>
     <div id="today-hint" class="today-hint" role="status">${guide}</div></div>
-    <div class="today-compose" hidden>${addRow('이슈 추가')}<button type="button" data-a="close-add">접기</button></div>
+    <div class="today-compose" hidden>${addRow('할 일 추가', undefined, '할 일 제목')}<button type="button" data-a="close-add">접기</button></div>
     <div class="today-empty" hidden></div>`;
   list.innerHTML = buckets.map(key => `<section data-group="${key}">
     <div class="today-section"><span>${titles[key]}</span>

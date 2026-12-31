@@ -18,7 +18,7 @@ interface SaveOptions {
   initial: FileText;
   draft?: Draft;
   read(): Promise<FileText>;
-  commit(before: FileText, after: string, replay?: TableReplay): Promise<void>;
+  commit(before: FileText, after: string, replay?: TableReplay, group?: symbol): Promise<void>;
   apply(text: FileText): void;
   status(state: SaveStatus): void;
   recover(draft?: Draft, state?: SaveStatus): void;
@@ -29,8 +29,12 @@ export class EditorSave {
   private before: FileText;
   private text: FileText;
   private replay?: TableReplay;
-  private readonly checkpoints: {text:string; version:number}[] = [];
+  private group?: symbol;
+  private readonly checkpoints: {text:string; version:number; group?:symbol}[] = [];
   private timer?: ReturnType<typeof setTimeout>;
+  private due?: number;
+  private periodicThrough?: number;
+  private composing?: string;
   private running?: Promise<boolean>;
   private version = 0;
   private checkVersion = 0;
@@ -55,7 +59,8 @@ export class EditorSave {
 
   private setState(state: SaveStatus): void {
     this.state = state;
-    this.options.recover(this.dirty || state === 'conflict' ? { before: this.before, text: this.text! } : undefined,state);
+    const text = this.composing ?? this.text;
+    this.options.recover(text !== this.before || state === 'conflict' ? { before: this.before, text: text! } : undefined,state);
     if (!this.closed) this.options.status(state);
   }
 
@@ -78,14 +83,36 @@ export class EditorSave {
   // Preserve the pre-command bytes without holding the caret hostage to vault I/O.
   checkpoint(): void {
     if (!this.dirty || this.state === 'conflict' || this.text === null) return;
-    this.checkpoints.push({text:this.text,version:this.version});
+    this.checkpoints.push({text:this.text,version:this.version,group:this.group});
     if (this.checkpoints.length > 20) this.checkpoints.shift();
   }
 
-  edit(text: string, replay?: TableReplay): void {
+  // Keep the IME preedit in recovery only. Its replacement or cancellation is not an undo step.
+  compose(text?: string): void {
+    this.composing = text;
+    if (text !== undefined) this.checkVersion++;
+    this.setState(this.state);
+    this.schedule();
+  }
+
+  private schedule(): void {
+    clearTimeout(this.timer);
+    if (!this.dirty || this.running || this.state !== 'pending') {
+      this.due = undefined;
+      return;
+    }
+    this.due ??= performance.now()+2000;
+    if (this.composing !== undefined) return;
+    const delay = this.options.delay ?? 400;
+    const remaining = this.due-performance.now();
+    this.timer = setTimeout(() => void this.flush(false,remaining<delay), Math.min(delay,remaining));
+  }
+
+  edit(text: string, replay?: TableReplay, group?: symbol): void {
     if (this.text === text) return;
     this.text = text;
     this.replay = replay;
+    this.group = group;
     this.version++;
     clearTimeout(this.timer);
     if (this.state === 'conflict') {
@@ -98,11 +125,11 @@ export class EditorSave {
       return;
     }
     this.setState(this.dirty ? 'pending' : 'saved');
-    if (this.dirty) this.timer = setTimeout(() => { void this.flush(); }, this.options.delay ?? 400);
+    this.schedule();
   }
 
   async changedOutside(): Promise<void> {
-    if (this.closed || this.running) return;
+    if (this.closed || this.running || this.composing !== undefined) return;
     const check = ++this.checkVersion;
     try {
       const actual = await this.options.read();
@@ -136,8 +163,11 @@ export class EditorSave {
     await write;
   }
 
-  flush(overwrite = false): Promise<boolean> {
+  flush(overwrite = false, periodic = false): Promise<boolean> {
     clearTimeout(this.timer);
+    if (this.composing !== undefined) return Promise.resolve(false);
+    this.due = undefined;
+    if (!periodic) this.periodicThrough = undefined;
     if (this.running) return this.running;
     if (this.state === 'conflict' && !overwrite) return Promise.resolve(false);
     if (overwrite && this.state === 'conflict') this.before = this.outside;
@@ -147,12 +177,21 @@ export class EditorSave {
     }
     this.checkVersion++;
     // Start on a microtask so synchronous change notifications see the in-flight promise.
-    this.running = Promise.resolve().then(() => this.drain()).finally(() => { this.running = undefined; });
+    if (periodic) this.periodicThrough = this.version;
+    this.running = Promise.resolve().then(() => this.drain()).finally(() => {
+      this.running = undefined;
+      this.periodicThrough = undefined;
+      if (this.state==='pending') this.schedule();
+    });
     return this.running;
   }
 
   private async drain(): Promise<boolean> {
     while (this.dirty) {
+      if (this.composing !== undefined) {
+        this.setState('pending');
+        return false;
+      }
       const before = this.before;
       const checkpoint = this.checkpoints.shift();
       const after = checkpoint?.text ?? this.text!;
@@ -162,17 +201,23 @@ export class EditorSave {
       this.setState('saving');
       let committed = false;
       try {
-        await this.options.commit(before, after, replay);
+        await this.options.commit(before, after, replay, checkpoint ? checkpoint.group : this.group);
         committed = true;
         this.before = after;
         const actual = await this.options.read();
         if (actual !== after) {
-          if (this.version !== version && this.text !== actual) {
+          if (this.composing !== undefined || this.version !== version && this.text !== actual) {
             this.conflict(actual);
             return false;
           }
           this.adopt(actual);
           return true;
+        }
+        // Under slow I/O, chasing every new character here would keep the vault busy indefinitely.
+        // Explicit flushes (blur, undo, close) still drain all the way to the latest version.
+        if (this.dirty && this.periodicThrough !== undefined && version>=this.periodicThrough) {
+          this.setState('pending');
+          return false;
         }
       } catch {
         // A rejected acknowledgement can arrive after the write. Reconcile bytes before retrying.

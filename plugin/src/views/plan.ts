@@ -33,7 +33,6 @@ const oversize = 'Plan이 4MB를 넘어요. Plan을 나눈 뒤 저장하세요.'
 type Filter = keyof typeof filters;
 type StepChanges = Partial<Step>;
 type Cursor = { id: string; col: number };
-type LocalChange = { id: string; before: StepChanges; after: StepChanges };
 type Editor = { id: string; col: number; value: string; error?: boolean };
 type ViewRow = { step: Step; group?: { total: number; ready: number } };
 type ViewState = { filter: Filter; query: string; folded: Set<string>; cursor?: Cursor; scroll: number; left: number };
@@ -100,8 +99,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
   let risks = new Map<string, StepRisk>();
   let parent = new Map<string, string>();
   let editor: Editor | undefined;
-  let history: LocalChange[] = [];
-  const future: LocalChange[] = [];
+  let revealed = '';
+  let replay = Promise.resolve();
   let submittedRows: Step[] = [];
   let toastTimer = 0;
   let savedRows: Step[] = [];
@@ -356,8 +355,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
       if (attention) counts.warn++;
       counts.all++;
       if (/^[1-6]$/.test(row.stage)) segments[Number(row.stage) - 1]++;
-      if ((state.filter === 'warn' && !attention) || (state.filter === 'mine' && !mine) || (state.filter === 'iss' && !linked)) continue;
-      if (query && ![row.code, row.name, row.tool_group, row.tool, row.ppid, row.owner, row.method, current?.step.name]
+      if (row.id !== revealed && ((state.filter === 'warn' && !attention) || (state.filter === 'mine' && !mine) || (state.filter === 'iss' && !linked))) continue;
+      if (row.id !== revealed && query && ![row.code, row.name, row.tool_group, row.tool, row.ppid, row.owner, row.method, current?.step.name]
         .some(value => value?.toLowerCase().includes(query))) continue;
       groupRows.push({ step: row });
     }
@@ -379,6 +378,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
     filterBar.innerHTML = (Object.keys(filters) as Filter[]).map(key => '<button type="button" class="chip'
       + (key === state.filter ? ' on' : '') + '" data-f="' + key + '" aria-pressed="' + (key === state.filter) + '">'
       + filters[key] + ' <span class="n">' + counts[key] + '</span></button>').join('');
+    if (revealed && positions.has(revealed)) filterBar.insertAdjacentHTML('beforeend',
+      '<button type="button" class="chip" data-a="hide-replay">' + h(rows[positions.get(revealed)!].code) + ' 임시 표시 해제</button>');
     grid.setAttribute('aria-rowcount', String(shown.length + 1));
     empty.hidden = shown.length > 0;
     if (loaded && !shown.length) empty.innerHTML = counts.all
@@ -622,9 +623,9 @@ export const renderPlan: Render = (host, ctx, requested) => {
       const owner = parent.get(selected);
       if (owner) state.folded.delete(owner);
       state.cursor = { id: selected, col: state.cursor?.col ?? 0 };
-      if (state.filter !== 'all' || state.query) {
+      if (!loaded && (state.filter !== 'all' || state.query)) {
         build();
-        if (!locations.has(selected)) { state.filter = 'all'; state.query = ''; search.value = ''; }
+        if (!locations.has(selected)) revealed = selected;
       }
     }
     loaded = true;
@@ -680,8 +681,6 @@ export const renderPlan: Render = (host, ctx, requested) => {
       const same = rows.length === next.length && rows.every((row, index) =>
         Object.keys(row).length === Object.keys(next[index]).length && Object.keys(row).every(key => row[key] === next[index][key]));
       if (force || !loaded || !same) {
-        history = [];
-        future.length = 0;
         clearToast();
         if (editor && loaded) {
           failed = '편집 중에 Plan이 바뀌었어요. 편집을 끝내거나 바깥 값을 다시 불러오세요.';
@@ -731,56 +730,81 @@ export const renderPlan: Render = (host, ctx, requested) => {
     host.querySelector('.toast')?.remove();
   }
 
-  function undoCell(redo = false): void {
+  function undoCell(redo = false, importUndo?: () => Promise<void>): void {
     if (!canWrite()) { readOnly(); return; }
     if (failed) { ctx.notify('저장 상태를 먼저 확인하세요.'); return; }
     clearToast();
-    const source = redo ? future : history;
-    const previous = source.at(-1);
-    if (previous) {
-      if (change(previous.id, redo ? previous.after : previous.before, false)) {
-        source.pop();
-        (redo ? history : future).push(previous);
+    replay = replay.then(async () => {
+      if (saving) await saving;
+      if (failed || editor || !canWrite()) { ctx.notify('편집을 마치고 저장 상태를 확인하세요.'); return; }
+      const before = rows.slice();
+      if (importUndo) await importUndo();
+      else await ctx.data[redo ? 'redo' : 'undo'](sidecarPath || plan.path);
+      if (signal.aborted) {
+        if (importUndo) ctx.notify(plan.plan + ' 엑셀 가져오기를 되돌렸어요.');
+        return;
       }
-    } else if (history.length || future.length) {
-      ctx.notify(redo ? '다시 실행할 셀 변경이 없어요.' : '되돌릴 셀 변경이 없어요.');
-    } else void ctx.data[redo ? 'redo' : 'undo'](sidecarPath || plan.path)
-      .then(() => { ctx.refresh(); return reload(); }, error => ctx.notify(message(error)));
+      await reload();
+      if (signal.aborted || failed || editor || saving) return;
+      const action = redo ? '다시 실행' : '되돌림';
+      let missingChanged = false;
+      for (const previous of before) {
+        const index = positions.get(previous.id);
+        if (index === undefined) { ctx.notify(action + ' · ' + previous.code + ' Step 제거'); return; }
+        const next = rows[index];
+        if (previous.stale !== next.stale) missingChanged = true;
+        const key = Object.keys(previous).find(k => (previous[k] || '') !== (next[k] || '') && k !== 'stale');
+        if (!key) continue;
+        const col = columnFor(key);
+        revealed = '';
+        state.folded.delete(parent.get(next.id) ?? '');
+        build();
+        if (!locations.has(next.id)) { revealed = next.id; build(); }
+        const at = locations.get(next.id);
+        if (at !== undefined) choose(at, Math.max(0,col));
+        ctx.notify(action + ' · ' + changeText(previous,next,key));
+        return;
+      }
+      if (rows.length > before.length) ctx.notify(action + ' · Step ' + (rows.length - before.length) + '개 추가');
+      else if (missingChanged || importUndo) ctx.notify(action + ' · ' + plan.plan + ' 엑셀 가져오기');
+    }).catch(error => ctx.notify(message(error)));
+  }
+
+  function columnFor(key: string): number {
+    return columns.findIndex(([name]) => name === (key === 'method' ? 'meth' : key === 'next_lot' ? 'lot'
+      : key === 'tool_group' ? 'tool' : key));
+  }
+
+  function changeText(previous: Step, next: Step, key: string): string {
+    const label = columns[columnFor(key)]?.[1] ?? key;
+    const value = (row: Step) => (key === 'stage' ? stages[Number(row.stage) - 1] : row[key]) || '—';
+    return previous.code + ' ' + label + ' ' + value(previous) + ' → ' + value(next);
   }
 
   function showChange(previous: Step, next: Step, key: string): void {
     clearToast();
-    const label = columns.find(([name]) => name === (key === 'method' ? 'meth' : key === 'next_lot' ? 'lot'
-      : key === 'tool_group' ? 'tool' : key))?.[1];
-    const value = (row: Step) => (key === 'stage' ? stages[Number(row.stage) - 1] : row[key]) || '—';
     const toast = doc.createElement('div');
     toast.className = 'toast show';
     toast.setAttribute('role', 'status');
-    toast.innerHTML = '<span>' + h(previous.code + ' ' + label + ' ' + value(previous) + ' → ' + value(next))
+    toast.innerHTML = '<span>' + h(changeText(previous,next,key))
       + '</span><button type="button" class="btn" data-a="undo-cell">되돌리기</button>';
     host.append(toast);
     placeUndo(toast);
     toastTimer = win.setTimeout(clearToast, 4000);
   }
 
-  function change(id: string, patch: StepChanges, record = true, save = true): boolean {
+  function change(id: string, patch: StepChanges, save = true): boolean {
     if (!canWrite()) { readOnly(); return false; }
     if (failed && save) { ctx.notify('저장 상태를 먼저 확인하세요.'); return false; }
     const index = positions.get(id);
     if (index === undefined) return false;
     const previous = rows[index];
-    const before: StepChanges = {};
-    for (const key of Object.keys(patch)) if (patch[key] !== previous[key]) before[key] = previous[key];
-    if (!Object.keys(before).length) return true;
+    const key = Object.keys(patch).find(key => patch[key] !== previous[key]);
+    if (!key) return true;
     const next = { ...previous, ...patch } as Step;
     const nextSize = size + lineBytes(Object.values(next)) - lineBytes(Object.values(previous));
     if (nextSize > planSizeLimit) { ctx.notify(oversize); return false; }
-    if (record && save && !signal.aborted) {
-      future.length = 0;
-      history.push({ id, before, after: patch });
-      if (history.length > 50) history.shift();
-      showChange(previous, next, Object.keys(before)[0]);
-    }
+    if (save && !signal.aborted) showChange(previous, next, key);
     size = nextSize;
     rows[index] = next;
     risks.set(id, status(rows[index], ctx.today));
@@ -823,7 +847,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       body.querySelector('[data-edit]')?.setAttribute('aria-invalid', 'true');
       return false;
     }
-    if (key === 'lot' && value && !isDateKey(value)) {
+    if (key === 'lot' && value && !isDateKey(value) && value !== rows[positions.get(edit.id)!].next_lot) {
       ctx.notify('다음 Lot 날짜는 YYYY-MM-DD 형식으로 입력하세요.');
       edit.error = true;
       body.querySelector('[data-edit]')?.setAttribute('aria-invalid', 'true');
@@ -834,7 +858,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       patch = split < 0 ? { tool: value } : { tool_group: value.slice(0, split).trim(), tool: value.slice(split + 1).trim() };
     } else patch = { [key === 'meth' ? 'method' : key === 'lot' ? 'next_lot' : key]: value };
     editor = undefined;
-    if (!change(edit.id, patch, true, !failed)) { editor = edit; return false; }
+    if (!change(edit.id, patch, !failed)) { editor = edit; return false; }
     lastRange = '';
     drawVisible();
     return true;
@@ -959,8 +983,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
         ui.busy(false);
         ui.close();
         if (signal.aborted) return;
-        history = [];
-        future.length = 0;
+        revealed = '';
         clearToast();
         state.filter = 'all';
         state.query = search.value = '';
@@ -983,7 +1006,9 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const target = event.target as HTMLElement;
     const button = target.closest<HTMLButtonElement>('button');
     const action = button?.dataset.a;
+    if (action === 'hide-replay') { revealed = ''; build(); grid.focus(); return; }
     if (action === 'clear-filter') {
+      revealed = '';
       state.filter = 'all';
       search.value = state.query = '';
       grid.scrollTop = 0;
@@ -1002,7 +1027,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       const activate = () => {
         if (signal.aborted) return;
         if (button?.dataset.plan) ctx.open('plan', button.dataset.plan);
-        else if (action === 'import') openImport(ctx, ref);
+        else if (action === 'import') openImport(ctx, ref, run => undoCell(false,run));
         else if (action === 'add-step') addStep();
         else openPack(ctx, action === 'packin' ? 'in' : 'out', ref);
       };
@@ -1012,6 +1037,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     }
     if (button?.dataset.f) {
       if (!commitEditor()) return;
+      revealed = '';
       state.filter = button.dataset.f as Filter;
       grid.scrollTop = 0;
       remember();
@@ -1043,12 +1069,13 @@ export const renderPlan: Render = (host, ctx, requested) => {
   search.addEventListener('input', event => {
     if ((event as InputEvent).isComposing) return;
     if (!commitEditor()) return;
+    revealed = '';
     state.query = search.value;
     grid.scrollTop = 0;
     build();
   }, { signal });
   search.addEventListener('compositionend', () => {
-    state.query = search.value; grid.scrollTop = 0; build();
+    revealed = ''; state.query = search.value; grid.scrollTop = 0; build();
   }, { signal });
   search.addEventListener('change', remember, { signal });
   grid.addEventListener('input', event => {

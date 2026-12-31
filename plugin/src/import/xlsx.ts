@@ -5,6 +5,7 @@ import { readZip, safeSegment } from './zip';
 export interface Sheet {
   name: string;
   rows: string[][];
+  display?: Record<number,string[]>;
   rowNumbers: number[];
   date1904?: boolean;
 }
@@ -47,6 +48,30 @@ function columnIndex(reference: string): number {
 const rowLimit = 100_000;
 const columnLimit = 16_384;
 
+// Integer identifier masks only. Date serials, percentages and formulas without
+// a cached number must still reach the existing field-specific converters.
+function identifierMask(format: string) {
+  const positive = format.split(';',1)[0];
+  if (!positive || positive.length > 255 || !/^(?:[0 ()-]|"[^"]*"|\\.)+$/.test(positive)) return;
+  const parts = positive.match(/0+|"(?:[^"]*)"|\\.|[- ()]+/g)!;
+  const first = parts.findIndex(part => part.startsWith('0'));
+  if (first < 0 || positive === '0') return;
+  return (value:string) => {
+    if (!/^\d+(?:\.0+)?$/.test(value)) return;
+    let digits = value.split('.')[0];
+    const formatted = parts.slice();
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const part = parts[i];
+      if (part.startsWith('0')) {
+        formatted[i] = (i === first ? digits : digits.slice(-part.length)).padStart(part.length,'0');
+        digits = digits.slice(0,-part.length);
+      } else if (part.startsWith('"')) formatted[i] = part.slice(1,-1);
+      else if (part.startsWith('\\')) formatted[i] = part.slice(1);
+    }
+    return formatted.join('');
+  };
+}
+
 export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMParser()): Promise<Sheet[]> {
   const entries = await readZip(bytes);
   const workbook = xml(entries.get('xl/workbook.xml'), '통합 문서', parser).documentElement;
@@ -59,6 +84,13 @@ export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMPa
   const shared = entries.has(stringsPath)
     ? children(xml(entries.get(stringsPath), '공유 문자열', parser).documentElement, 'si').map(richText)
     : [];
+  const stylesRel = [...relations.values()].find(rel => rel.getAttribute('Type')?.endsWith('/styles'));
+  const stylesPath = stylesRel ? sheetPath(stylesRel.getAttribute('Target') ?? '') : 'xl/styles.xml';
+  const styles = entries.has(stylesPath) ? xml(entries.get(stylesPath), '셀 서식', parser).documentElement : undefined;
+  const formats = new Map(styles && children(styles,'numFmts').flatMap(list => children(list,'numFmt'))
+    .map(fmt => [fmt.getAttribute('numFmtId'),identifierMask(fmt.getAttribute('formatCode') ?? '')] as const));
+  const masks = styles && children(styles,'cellXfs').flatMap(list => children(list,'xf'))
+    .map(xf => formats.get(xf.getAttribute('numFmtId')));
   const date1904 = /^(1|true)$/.test(children(workbook, 'workbookPr')[0]?.getAttribute('date1904') ?? '');
   const descriptors = children(workbook, 'sheets').flatMap(sheets => children(sheets, 'sheet'));
   const results: Sheet[] = [];
@@ -93,6 +125,9 @@ export async function parseXlsx(bytes: Uint8Array, parser: DOMParser = new DOMPa
           value = value === '1' ? 'TRUE' : 'FALSE';
         } else if (type === 'e') {
           value = '';
+        } else if (!type || type === 'n') {
+          const display = masks?.[Number(cell.getAttribute('s'))]?.(value);
+          if (display !== undefined) ((sheet.display ??= {})[sheet.rows.length] ??= [])[col] = display;
         }
         cells[col] = value;
       }

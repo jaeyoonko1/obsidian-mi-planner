@@ -14,7 +14,8 @@ const labels: Record<Result, string> = { new: '새로', changed: '바뀜', same:
 const categories = Object.keys(labels) as Result[];
 const pageSize = 50;
 
-function showImportResult(ctx: Context, doc: Document, plan: Plan, counts: Pending['preview']['counts']): void {
+type ImportUndo = (run: () => Promise<void>) => void;
+function showImportResult(ctx: Context, doc: Document, plan: Plan, counts: Pending['preview']['counts'], onUndo?: ImportUndo): void {
   const root = doc.createElement('div');
   root.className = 'mi-root mi-overlay-root';
   root.innerHTML = '<div class="toast show mi-import-toast" role="status"><span>'
@@ -39,7 +40,11 @@ function showImportResult(ctx: Context, doc: Document, plan: Plan, counts: Pendi
       ctx.notify('최근 변경이 달라졌어요. Plan에서 변경 내역을 확인하세요.');
       return;
     }
-    void undo.run().then(() => ctx.refresh(), error => ctx.notify(message(error)));
+    if (onUndo) return onUndo(undo.run);
+    void undo.run().then(() => {
+      ctx.refresh();
+      ctx.notify(plan.productName + ' · ' + plan.plan + ' 엑셀 가져오기를 되돌렸어요.');
+    }, error => ctx.notify(message(error)));
   }, { once: true });
 }
 
@@ -128,7 +133,7 @@ export function emptyProduct(host: HTMLElement, ctx: Context, evaluation = false
   });
 }
 
-export function openImport(ctx: Context, planId?: string): void {
+export function openImport(ctx: Context, planId?: string, onUndo?: ImportUndo): void {
   const initial = planId ? ctx.data.plans.get(planId) : undefined;
   if (!ctx.me.trim()) { ctx.notify('설정에서 내 이름을 입력한 뒤 가져오세요.'); return; }
   if (initial && initial.owner !== ctx.me) { ctx.notify('다른 담당자의 Plan이에요. 팩 가져오기를 사용하세요.'); return; }
@@ -167,6 +172,10 @@ export function openImport(ctx: Context, planId?: string): void {
     const sheet = current();
     const headers = controls();
     const preview = pending?.preview;
+    const destination = pending?.plan;
+    const subtitle = ui.overlay.querySelector<HTMLElement>('.mh .meta')!;
+    subtitle.textContent = destination ? destination.productName + ' · ' + destination.plan
+      : !sheet && initial ? initial.productName + ' · ' + initial.plan : '';
     const result = preview?.results ?? [];
     const counts = pending?.preview.counts ?? { new: 0, changed: 0, same: 0, missing: 0, review: 0 };
     const edits = counts.new + counts.changed;
@@ -206,7 +215,7 @@ export function openImport(ctx: Context, planId?: string): void {
           ['method', '방식 열이 채워진 행은 MI Step'], ['all-mi', '모든 행을 MI Step으로 가져오기'], ['group-code', '코드가 000으로 끝나는 행은 공정 묶음'],
         ].map(([key, title]) => '<option value="' + key + '"' + (rule === key ? ' selected' : '') + '>' + title + '</option>').join('') + '</select></div></div>'
         + '<div class="mrow"><label for="mi-import-product">제품·Plan</label><div class="cnts">'
-        + '<input id="mi-import-product" data-product data-focus="product" placeholder="기본 제품 이름" value="' + h(productDefault) + '">'
+        + '<input id="mi-import-product" data-product data-focus="product" aria-label="기본 제품 이름" placeholder="기본 제품 이름" value="' + h(productDefault) + '">'
         + (targets.size > 1 ? '<select data-source data-focus="source" aria-label="가져올 행"><option value="">가져올 행 선택</option>'
           + [...targets].map(([key, value]) => '<option value="' + h(key) + '"' + (key === sourceKey ? ' selected' : '') + '>'
             + h(value.product + ' · ' + value.plan) + '</option>').join('') + '</select>' : '')
@@ -216,6 +225,8 @@ export function openImport(ctx: Context, planId?: string): void {
           + '<option value="new"' + (target === 'new' ? ' selected' : '') + '>새 Plan</option></select>'
           + (target === 'new' ? '<input data-new-plan data-focus="new-plan" aria-label="새 Plan 이름" placeholder="새 Plan 이름" maxlength="140" value="' + h(newName) + '">' : '')
           + (choices.suggestion && choices.existing.get(target) !== choices.suggestion ? '<span class="meta" data-suggestion>시트와 이름이 같은 ' + h(choices.suggestion) + ' Plan도 있어요.</span>' : '') : '')
+        + (source && productDefault && source.product !== productDefault
+          ? '<span class="meta">파일의 제품 ' + h(source.product) + '에 반영해요. 기본 제품을 쓰지 않아요.</span>' : '')
         + '</div></div>'
         + (preview?.unmatched.length ? '<div class="mrow"><span>셋업 확인</span><div class="cnts">'
           + preview.unmatched.map((raw, i) => '<label>' + h(raw)
@@ -234,9 +245,12 @@ export function openImport(ctx: Context, planId?: string): void {
         + '<div class="mrow"><span>결과</span><div class="cnts">' + categories.map(key =>
           '<button type="button" class="chip' + (category === key ? ' on' : '') + '" data-category="' + key + '" data-focus="result-' + key
           + '" aria-pressed="' + (category === key) + '">' + labels[key] + ' ' + counts[key] + '</button>').join('') + '</div></div>'
-        + (result.length ? '<table class="dt"><thead><tr><th>Step</th><th>이름</th><th>바뀌는 값</th><th>결과</th></tr></thead><tbody>'
-          + pageRows.map(item => '<tr><td class="tnum">' + h(item.code) + '</td><td>' + h(item.name) + '</td><td class="mi-import-detail">'
-            + h(item.detail || '—') + '</td><td>' + labels[item.result] + '</td></tr>').join('') + '</tbody></table>' : '')
+        + (result.length && destination ? '<table class="dt"><thead><tr><th>제품 · Plan</th><th>Step</th><th>이름</th><th>PPID</th><th>바뀌는 값</th><th>결과</th></tr></thead><tbody>'
+          + pageRows.map(item => '<tr><td class="mi-import-detail">' + h(destination.productName + ' · ' + destination.plan)
+            + '</td><td class="mi-import-detail tnum">' + h(item.code) + '</td><td class="mi-import-detail">' + h(item.name)
+            + '</td><td class="mi-import-detail">' + h(item.ppid || '—') + '</td><td class="mi-import-detail">'
+            + h(item.detail || '—') + (item.display ? '<div class="meta">표시값 · ' + h(item.display) + '</div>' : '')
+            + '</td><td>' + labels[item.result] + '</td></tr>').join('') + '</tbody></table>' : '')
         + (entries.length > pageSize ? '<div class="cnts mi-product-pages"><button type="button" class="btn" data-page="-1"'
           + (page ? '' : ' disabled') + '>이전</button><span class="meta">' + (page + 1) + ' / ' + Math.ceil(entries.length / pageSize)
           + '</span><button type="button" class="btn" data-page="1"' + ((page + 1) * pageSize >= entries.length ? ' disabled' : '') + '>다음</button></div>' : '') : '')
@@ -393,7 +407,7 @@ export function openImport(ctx: Context, planId?: string): void {
       await ctx.data.commit('엑셀에서 Step 가져오기', writes);
       ui.busy(false);
       ui.close();
-      showImportResult(ctx, ui.overlay.ownerDocument, job.plan, job.preview.counts);
+      showImportResult(ctx, ui.overlay.ownerDocument, job.plan, job.preview.counts, initial?.id === job.plan.id ? onUndo : undefined);
       // The active Plan already subscribes to the committed table and metadata.
       if (initial?.id !== job.plan.id) ctx.open('plan', job.plan.id);
     } catch (failure) {

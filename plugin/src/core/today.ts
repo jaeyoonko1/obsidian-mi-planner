@@ -10,7 +10,7 @@ export function issueDueDays(issue: Pick<Issue, 'due' | 'status'>, today: string
   return issue.status === 'done' ? null : dDay(issue.due, today);
 }
 
-function inScope(issue:Issue, me:string, scope?:Scope):boolean {
+export function inScope(issue:Issue, me:string, scope?:Scope):boolean {
   return issue.level === 'issue' && (!scope?.marked || !!issue.mark) &&
     (!scope || scope.all || !me || !issue.assignee || issue.assignee === me);
 }

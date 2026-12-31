@@ -151,6 +151,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
   }
   const modeLabel = { tree: "이슈 계층", class: "분류 기준", free: "자유 배치" };
   const fieldNames = () => new Map([["status", "상태"], ["priority", "우선순위"], ["level", "수준"], ["requester", "요청자"],
+    ["assignee", "담당자"], ["product", "제품"], ["due", "납기"],
     ...fields.map(field => [field.key, field.name] as [string, string])]);
 
   function rowHtml({ issue, depth }: Row): string {
@@ -360,7 +361,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
           folds = new Set(view.folded[view.mode]);
           boardMessage = "이슈 위치를 보려고 하위 필터를 해제했어요.";
         }
-        if (view.mode === "class") folds.delete(bucket(issue, grouping));
+        if (view.mode === "class") folds.delete(bucket(issue, grouping, links));
         else for (const item of ancestors(tree, direct)) folds.delete(item.id);
         if (view.focus) view.branchFolds = folds;
         else view.folded[view.mode] = [...folds];
@@ -387,11 +388,11 @@ export const renderStructure: Render = (host, ctx, ref) => {
       const scoped = view.focus ? visibleRows(tree, new Set(), view.focus).map(row => row.issue) : issues;
       for (const issue of scoped) {
         if (!matches(issue)) continue;
-        const key = bucket(issue, grouping);
+        const key = bucket(issue, grouping, links);
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key)!.push(issue);
       }
-      entries = groupOptions(grouping, levels, fields, issues).flatMap(([group, label]): typeof entries => {
+      entries = groupOptions(grouping, levels, fields, issues, links).flatMap(([group, label]): typeof entries => {
         const rows = (groups.get(group) ?? []).sort(compare);
         if (!rows.length && (query || view.incomplete)) return [];
         return [{ group, label, count: rows.length }, ...(folds.has(group) ? [] :
@@ -776,6 +777,23 @@ export const renderStructure: Render = (host, ctx, ref) => {
     return issue;
   }
 
+  // Product is derived from Step. Never pick a plan or replace a link implicitly.
+  async function chooseProductStep(product: string): Promise<string> {
+    const options = [...links.values()].filter(({ plan, step }) => plan.productId === product && step.kind === "mi")
+      .map(({ plan, step }) => '<option value="' + esc(step.id) + '">' +
+        esc(plan.plan + " · " + step.code + " " + step.name) + '</option>').join("");
+    const chosen = await new Promise<string | null>(resolve => {
+      const dialog = showDialog(host, "제품 연결", product
+        ? '<label class="mi-dialog-label">Step<select required name="step"><option value="">선택</option>' + options + '</select></label>'
+        : "현재 Step 연결을 해제할까요?", async form => resolve(String(new FormData(form).get("step") ?? "")));
+      dialog.addEventListener("close", () => resolve(null), { once: true });
+    });
+    if (chosen === null || !active()) throw new Error("제품 연결을 취소했어요.");
+    if (product && (await stepRefs(data)).get(chosen)?.plan.productId !== product)
+      throw new Error("제품이 바뀌었어요. Step을 다시 선택하세요.");
+    return chosen;
+  }
+
   async function createInline(values: Partial<Issue>, parentId: string, group?: { key: string; value: string }): Promise<Issue> {
     if (!boardReady || busy) throw new Error("구조를 저장 중이에요. 완료 후 다시 추가하세요.");
     const parent = parentId ? tree.nodes.get(parentId) : undefined;
@@ -784,7 +802,9 @@ export const renderStructure: Render = (host, ctx, ref) => {
       throw new Error("분류 기준이 바뀌었어요. 기존 분류로 돌아가거나 Esc로 초안을 취소하세요.");
     }
     const placed = !all || view.mode === "free";
-    const grouped = group ? groupPatch({ fields: values.fields ?? {} } as Issue, group.key, group.value, fields, levels) : {};
+    const grouped = !group ? {} : group.key === "product"
+      ? { step: group.value ? await chooseProductStep(group.value) : "" }
+      : groupPatch({ fields: values.fields ?? {} } as Issue, group.key, group.value, fields, levels);
     const draft: Partial<Issue> = {
       level: childLevel(levels, parent), ...grouped, ...values, parent: placed ? "" : parentId,
     };
@@ -805,14 +825,15 @@ export const renderStructure: Render = (host, ctx, ref) => {
     const order = before === undefined ? (after ?? 1) - 1 : after === undefined ? before + 1 : before / 2 + after / 2;
     const level = sibling && source ? source.level : childLevel(levels, data.issues.get(parent));
     const values: Partial<Issue> = { title: "새 이슈", parent, level, order };
-    if (view.mode === "class" && source) Object.assign(values, groupPatch(source, grouping, bucket(source, grouping), fields, levels));
+    if (view.mode === "class" && source) Object.assign(values, grouping === "product"
+      ? { step: source.step } : groupPatch(source, grouping, bucket(source, grouping, links), fields, levels));
     const placed = !all || (view.mode === "free" && source && where !== "root");
     const added = placed ? await addMember(values, source, where) : await ctx.createIssue(values);
     if (!active()) return;
     if (view.query) { view.query = ""; persist(); }
     if (where === "child" && source) setFolded(new Set([...folds].filter(id => id !== source.id)));
     if (all && placed && view.sort) { view.sort = ""; persist(); }
-    if (view.mode === "class") setFolded(new Set([...folds].filter(key => key !== bucket(added, grouping))));
+    if (view.mode === "class") setFolded(new Set([...folds].filter(key => key !== bucket(added, grouping, links))));
     redraw();
     choose(added.id, true);
     showCreated(added.id);
@@ -1098,7 +1119,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       case "add": void run(() => add("after"), false); return;
       case "definitions": requestConfig(); return;
       case "expand": setFolded(new Set()); return;
-      case "collapse": setFolded(new Set(view.mode === "class" ? groupOptions(grouping, levels, fields, [...tree.nodes.values()]).map(([key]) => key) :
+      case "collapse": setFolded(new Set(view.mode === "class" ? groupOptions(grouping, levels, fields, [...tree.nodes.values()], links).map(([key]) => key) :
         [...tree.children.keys()].filter(Boolean))); return;
       case "focus": focusBranch(); return;
       case "move": requestMove(); return;
@@ -1280,8 +1301,15 @@ export const renderStructure: Render = (host, ctx, ref) => {
     scroller.focus({ preventScroll: true });
     void run(async () => {
       const issue = data.issues.get(source);
-      if (group !== undefined && issue && bucket(issue, grouping) !== group) {
-        await ctx.patchIssue(issue.id, groupPatch(issue, grouping, group, fields, levels));
+      if (group !== undefined && issue && bucket(issue, grouping, links) !== group) {
+        const before = await snapshotIssue(data, issue);
+        if (grouping === "product" || grouping === "assignee" || grouping === "due") {
+          const field = grouping === "product" ? "step" : grouping;
+          if ((before.fields[field] ?? "") !== (issue[field] ?? "")) throw new Error("이슈가 바뀌었어요. 다시 확인하세요.");
+        }
+        const change = grouping === "product" ? { step: await chooseProductStep(group) }
+          : groupPatch(issue, grouping, group, fields, levels);
+        await ctx.patchIssue(issue.id, change, { path: issue.path, text: before.text });
         offerUndo(stateRoot, ctx, "묶음을 바꿨어요.");
         ctx.refresh();
       } else if (target) await move(view.selected.has(source) ? contiguous.filter(id => view.selected.has(id)) : [source], target, hit.zone);
@@ -1345,7 +1373,10 @@ export const renderStructure: Render = (host, ctx, ref) => {
   if (data.plans.size > 0) void stepRefs(data).then(result => {
     if (!active()) return;
     links = result;
-    // The step lookup only changes the trailing text, never the row or its controls.
+    if (view.mode === "class" && grouping === "product" && !inline.busy() && !body.querySelector("[data-inline-held]")) {
+      redraw();
+      return;
+    }
     for (const button of body.querySelectorAll<HTMLElement>('[data-action="step"]')) {
       const link = links.get(button.title);
       if (link && button.lastChild?.nodeType === Node.TEXT_NODE)

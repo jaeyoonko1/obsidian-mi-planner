@@ -12,7 +12,7 @@ import {
 import { loadFilters, saveFilters } from '../data/index';
 import { bindTopLayerMotion } from '../ui/motion';
 
-export type FilterHost = { results: HTMLElement; initial: Query; invalidRef?: boolean; rows: () => readonly Row[]; apply: (q: Query) => void };
+export type FilterHost = { results: HTMLElement; initial: Query; invalidRef?: boolean; rows: () => readonly Row[]; apply: (q: Query, reset: boolean) => void };
 
 const facets: Record<Facet, string> = {
   project: '프로젝트', product: '제품', status: '상태', assignee: '담당자',
@@ -253,7 +253,7 @@ export function mountFilters(
     }
     validation(null);
     // An explicit apply also recovers a view opened from an invalid reference.
-    if (changed || source !== 'basic') host.apply(query);
+    if (changed || source !== 'basic') host.apply(query, source === 'reset');
   }
 
   function applyBasic() {

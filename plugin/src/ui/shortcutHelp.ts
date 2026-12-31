@@ -33,7 +33,9 @@ const context:Record<string,string> = {
 
 export const shortcutHelp:Record<string,string[]> = {
   '찾기와 이동': [
-    'Ctrl+K · 찾기 팔레트', 'Ctrl+Space · 찾기 팔레트', '/ · 찾기 팔레트',
+    'Ctrl+K / Ctrl+Space · MI 화면에서 찾기 팔레트', '/ · MI 화면에서 입력 밖의 찾기 팔레트',
+    'Ctrl+P · PDF 등 모든 탭에서 명령 팔레트 → MI: 찾기 팔레트',
+    '설정 → 단축키 · MI: 찾기 팔레트에 원하는 키를 지정하세요.',
     '명령 정렬 · Ctrl+K에서 고른 순서가 노트와 일지의 / 메뉴에도 적용돼요.',
     'Ctrl+F · 본문 찾기', 'F3 / Shift+F3 · 다음 / 이전 결과',
     'Enter / Shift+Enter · 찾기에서 다음 / 이전 결과',

@@ -43,22 +43,30 @@ export function childLevel(levels: readonly Level[], parent?: Issue): string {
   return levels[index + 1]?.key ?? levels[levels.length - 1]?.key ?? parent.level;
 }
 
-export function bucket(issue: Issue, key: string): string {
+type StepLinks = ReadonlyMap<string, { plan: { productId: string; productName: string } }>;
+
+export function bucket(issue: Issue, key: string, links?: StepLinks): string {
+  if (key === "product") return links?.get(issue.step)?.plan.productId ?? "";
+  if (key === "assignee" || key === "due") return issue[key] ?? "";
   if (key === "status" || key === "priority" || key === "level" || key === "requester") return issue[key];
   const value = issue.fields[key];
   return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
 }
 
-export function groupOptions(key: string, levels: Level[], fields: FieldDefinition[], issues: Issue[]): [string,string][] {
+export function groupOptions(key: string, levels: Level[], fields: FieldDefinition[], issues: Issue[], links?: StepLinks): [string,string][] {
   const options = key === "status" ? Object.entries(ISSUE_STATUS_LABELS)
     : key === "priority" ? Object.entries(ISSUE_PRIORITY_LABELS)
     : key === "level" ? levels.map(level => [level.key, level.name] as [string,string])
     : (fields.find(field => field.key === key)?.options ?? []).map(value => [value, value] as [string,string]);
   const choices = new Map(options);
   for (const issue of issues) {
-    const value = bucket(issue, key);
-    if (!choices.has(value)) choices.set(value, value || "미지정");
+    const value = bucket(issue, key, links);
+    if (choices.has(value)) continue;
+    if (key === "product") choices.set(value, links?.get(issue.step)?.plan.productName || value || "미연결");
+    else choices.set(value, value || "미지정");
   }
+  if (key === "due" || key === "product") return [...choices].sort(([a, name], [b, other]) =>
+    Number(!a) - Number(!b) || name.localeCompare(other));
   return [...choices];
 }
 
@@ -66,7 +74,7 @@ export function groupPatch(issue: Issue, key: string, value: string, fields: Fie
   if (key === "status" && Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS, value)) return { status: value as Issue["status"] };
   if (key === "priority" && Object.prototype.hasOwnProperty.call(ISSUE_PRIORITY_LABELS, value)) return { priority: value as Issue["priority"] };
   if (key === "level" && levels.some(level => level.key === value)) return { level: value };
-  if (key === "requester") return { requester: value };
+  if (key === "requester" || key === "assignee" || key === "due") return { [key]: value };
   const field = fields.find(item => item.key === key);
   if (!field) throw new Error("분류 필드를 찾을 수 없어요. 묶기 기준을 확인하세요.");
   const current = issue.fields[key];

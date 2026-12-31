@@ -146,8 +146,11 @@ test('carry dates and the scope of task totals stay explicit',async({},info)=>{
     const summary=await list.locator('[data-group=today] .today-section').innerText();
     await nav(p).locator('[data-nav=tasks]').click();
     await expect(main(p).locator('.vh .sub')).toContainText('내 담당 · '+summary);
-    await expect(main(p).locator('[data-f=today]')).toContainText('오늘 전체');
-    await expect(main(p).locator('[data-f=over]')).toContainText('지남 전체');
+    for (const [key,label] of [['today','오늘'],['over','지남']]) {
+      const filter=main(p).locator('[data-f='+key+']');
+      await expect(filter).toContainText(label);
+      await expect(main(p).locator('.vh .sub')).toContainText(label+' '+await filter.locator('.n').innerText());
+    }
   });
 });
 

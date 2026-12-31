@@ -101,6 +101,18 @@ test('Excel header aliases, carry-forward and first row of a new product', () =>
   assert.equal(rows[0].patch.next_lot, '2026-12-15');
 });
 
+test('identifier display values follow column mapping without changing date serials or numeric stages', () => {
+  const input = sheet([['Step','제품','PPID','Lot','셋업'],['14','71','1234','32','2']]);
+  input.display = {1:['000014','000071','001234','000032','000002']};
+  const columns = guessColumns(input.rows[0]);
+  const [row] = mapRows(input,0,columns,'기본','all-mi');
+  assert.deepEqual([row.code,row.product,row.patch.ppid,row.patch.next_lot,row.patch.stage],
+    ['000014','000071','001234','000032','2']);
+  assert.match(previewImport([row],[]).results[0].display!,/PPID 1234 → 001234/);
+  const [remapped] = mapRows(input,0,{code:2,ppid:0,stage:4},'기본','all-mi');
+  assert.deepEqual([remapped.code,remapped.patch.ppid,remapped.product],['001234','000014','기본']);
+});
+
 test('Excel preview classifies changes and keeps stable IDs, local fields and absent rows', () => {
   const current = [step('01', { ppid: 'A' }), step('02', { ppid: 'B' }), step('03')];
   const input = sheet([

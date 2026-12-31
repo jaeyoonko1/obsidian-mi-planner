@@ -182,14 +182,19 @@
   .mi-root .mi-jr [data-layout=day] .jr-day:not(.selected) { grid-column: 1; grid-row: calc(var(--jr-row) + 1); }
   .mi-root .mi-jr [data-layout=day] .jr-day.first-past { border-top: 1px solid var(--mi-line); padding-top: calc(var(--jr-u) * 24); }
 }
-/* Seven days no longer fit here. The week scrolls sideways, so each day can be wide enough to read. */
-@container jr-main (width < calc(980em / 14)) {
-  .mi-root .mi-jr [data-layout=week] .jr-day { min-width: max(var(--mi-px-176), calc(var(--jr-u) * 176)); }
-  .mi-root .mi-jr [data-layout=week] .jr-day.selected { min-width: max(var(--mi-px-190), calc(var(--jr-u) * 190)); }
+/* Five weekdays fit, the selected one is wide enough to write in, and a slice of Saturday stays visible. */
+@container jr-main (calc(760em / 14) <= width < calc(1040em / 14)) {
+  .mi-root .mi-jr .jr-days[data-layout=week] { --jr-wide: calc(var(--jr-u) * 190); --jr-slice: 0px; }
+  .mi-root .mi-jr .jr-days.jr-seven[data-layout=week] { --jr-slice: calc(var(--jr-u) * 30); }
+  .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day] {
+    flex: 0 0 calc((100% - var(--jr-wide) - var(--jr-slice)) / 4);
+    min-width: 0;
+  }
+  .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day].selected { flex-basis: var(--jr-wide); }
 }
-@container jr-main (width < max(800px, calc(810em / 14))) {
+@container jr-main (width < calc(760em / 14)) {
   .mi-root .mi-jr .jr-days[data-layout=week] { flex-direction: column; overflow: auto; }
-  .mi-root .mi-jr [data-layout=week] .jr-day[data-day] { flex: none; min-width: 0; padding: calc(var(--jr-u) * 10) calc(var(--jr-u) * 16); }
+  .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day] { flex: none; min-width: 0; padding: calc(var(--jr-u) * 10) calc(var(--jr-u) * 16); }
   .mi-root .mi-jr [data-layout=week] .jr-day:not([hidden], .selected) + .jr-day:not(.selected)::before {
     left: calc(var(--jr-u) * 16); right: calc(var(--jr-u) * 16); top: 0; bottom: auto; width: auto; height: 1px;
   }

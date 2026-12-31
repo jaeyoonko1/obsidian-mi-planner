@@ -462,6 +462,15 @@ test('Plan panes cannot overwrite another pending or just-saved table from a sta
   await Promise.all([pending, data.writeSteps(id, [{ ...edit[0], owner: '담당' }], edit)]);
   await assert.rejects(stale(), /다른 화면/);
   assert.match(setup.files.get(sidecar)!, /첫 편집.*담당/);
+  await data.undo(sidecar);
+  assert.match(setup.files.get(sidecar)!, /첫 편집/);
+  assert.doesNotMatch(setup.files.get(sidecar)!, /담당/);
+  await data.undo(sidecar);
+  assert.doesNotMatch(setup.files.get(sidecar)!, /첫 편집/);
+  await data.redo(sidecar);
+  assert.match(setup.files.get(sidecar)!, /첫 편집/);
+  await data.redo(sidecar);
+  assert.match(setup.files.get(sidecar)!, /첫 편집.*담당/);
 });
 
 test('Attachments stay inside the vault attachment directory and keep both colliding files', async t => {

@@ -167,6 +167,7 @@ test('Chromium drives a 9,549-row Plan, keyboard editing, lock and Excel preview
         method: index ? '검사' : '', ppid: '', note: '',
       });
       let rows = Array.from({ length: 9549 }, (_, index) => row(index));
+      const history: Step[][] = [];
       const owner = { owner: '테스트', ver: 1, exported: '2026-12-01' };
       const plan: Plan = { id: 'PL-000001', path, productId: 'P-000001', productName: '합성', plan: 'Plan 1', owner: owner.owner, packVer: owner.ver };
       const text = '---\nmi_type: "plan"\nmi_id: "PL-000001"\nproduct: "P-000001"\nplan: "Plan 1"\nmi_pack: '
@@ -185,7 +186,8 @@ test('Chromium drives a 9,549-row Plan, keyboard editing, lock and Excel preview
         data: {
           plans: new Map([[plan.id, plan]]), issues: new Map(),
           steps: async () => rows.slice(),
-          writeSteps: async (_: string, next: Step[]) => { rows = next; },
+          writeSteps: async (_: string, next: Step[]) => { history.push(rows); rows = next; },
+          undo: async () => { rows = history.pop()!; },
           read: async (path: string) => docs.get(path) ?? null,
           commit: async (label: string, bundle: Write[]) => { writes.push({ label, bundle }); },
           subscribe: () => () => undefined, state: (_: string, fallback: unknown) => fallback, remember: async () => undefined,

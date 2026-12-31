@@ -1,11 +1,12 @@
 import { createIssuePage, listContext } from '../actions';
 import type { Context } from '../contract';
-import { addDays, isoWeek, isDateKey } from '../core/dates';
+import { addDays, isoWeek, isDateKey, todayInSeoul } from '../core/dates';
 import { eventTarget, loadSteps, notifyError, shortDate } from './today';
 import { offerUndo, showDialog } from './structure';
 import { journalPath } from '../core/journal/link';
 import { reportFolder, reportTitle, weekReport } from '../core/weekReport';
 import { focusCreatedNote } from './pageDialog';
+import { escapeValue } from '../core/markdown/sanitize';
 
 const DRAG_TYPE = 'application/x-mi-issue';
 
@@ -73,6 +74,9 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
 export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me = ctx.me) {
   const { data } = ctx;
   const path = (n:number) => reportFolder + '/' + reportTitle(date,n) + '.md';
+  const scope = me ? '내 일' : '모두';
+  const clock = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const stamp = (at:number) => todayInSeoul(at) + ' ' + clock.format(at);
   async function openReport(id:string) {
     await focusCreatedNote(host,ctx,id);
     const doc = host.ownerDocument;
@@ -90,23 +94,50 @@ export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me
       loadSteps(ctx),
     ]);
     const products = new Map(steps.map(({step,plan})=>[step.id,plan.productName]));
-    const body = weekReport(date,data.issues.values(),new Map(entries),products,me);
+    const body = '보고 범위 · ' + scope + ' · 작성 ' + stamp(Date.now()) + '\n\n'
+      + weekReport(date,data.issues.values(),new Map(entries),products,me);
     const note = await createIssuePage(ctx,reportTitle(date,n),reportFolder,'',undefined,body);
     await openReport(note.id);
   }
-  if (await data.read(path(1)) === null) return create(1);
-  let n = 2;
-  while (await data.read(path(n)) !== null) n++;
-  const dialog = showDialog(host,'이번 주 보고가 있어요','<p>' + reportTitle(date) + '</p>',
-    async (_,button) => {
+  // Reports can have gaps after a move or deletion. Read only this week's candidates.
+  const base = path(1).slice(0,-3);
+  const numbers = new Set<number>([1]);
+  for (const note of data.notes.values()) {
+    if (!note.path.startsWith(base)) continue;
+    const number = Number(/^ \((\d+)\)\.md$/.exec(note.path.slice(base.length))?.[1]);
+    if (Number.isSafeInteger(number) && number > 1) numbers.add(number);
+  }
+  const reports: { number:number; file:string; id?:string; scope:string; time:string }[] = [];
+  for (const number of numbers) {
+    const file = path(number);
+    const text = await data.read(file);
+    if (text === null) continue;
+    const mark = /^보고 범위 · (내 일|모두) · 작성 (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)$/m.exec(text);
+    const created = data.linkInfo(file)?.created;
+    reports.push({ number, file, id:data.noteIdAt?.(file), scope:mark?.[1] ?? '범위 미상',
+      time:mark?.[2] ?? (created ? stamp(created) : '시간 미상') });
+  }
+  if (!reports.length) return create(1);
+  reports.sort((a,b)=>Number(b.scope === scope) - Number(a.scope === scope)
+    || b.time.localeCompare(a.time) || b.number - a.number);
+  const used = new Set(reports.map(report=>report.number));
+  let n = 1;
+  while (used.has(n)) n++;
+  const dialog = showDialog(host,'이번 주 보고가 있어요','<p>' + reportTitle(date) + '</p>'
+    + '<label class="mi-dialog-label">보고 범위 · 작성 시각<select name="report" size="' + Math.min(6,reports.length) + '">'
+    + reports.map(({number,scope,time},i)=>'<option value="' + i + '"' + (i ? '' : ' selected') + '>'
+      + escapeValue(scope + ' · ' + time + ' · ' + number + '번') + '</option>').join('') + '</select></label>',
+    async (form,button) => {
       if (button?.hasAttribute('data-copy')) {
         dialog.close();
         await create(n).catch(error=>notifyError(ctx,error));
       } else {
-        const id = data.noteIdAt?.(path(1));
+        const {file,id} = reports[Number(new FormData(form).get('report'))];
+        if (data.noteIdAt?.(file) !== id || await data.read(file) === null)
+          throw new Error('보고가 바뀌었어요. 목록을 다시 여세요.');
         dialog.close();
         if (id) await openReport(id);
-        else ctx.source(path(1));
+        else ctx.source(file);
       }
     },'기존 보고 열기');
   dialog.classList.add('mi-week-report');

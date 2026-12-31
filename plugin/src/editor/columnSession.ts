@@ -26,6 +26,7 @@ export class ColumnSession {
   private readonly drafts = new Map<number, string>();
   private readonly past: HistoryFrame[] = [];
   private readonly future: HistoryFrame[] = [];
+  private typingGroup?: symbol;
   private queue: Promise<void> = Promise.resolve();
   private lastLayout: string;
   private serial = 0;
@@ -68,6 +69,7 @@ export class ColumnSession {
   get undoable() { return this.past.length > 0; }
   get failed() { return this.unsaved || this.drafts.size > 0; }
   get prefix() { return this.header; }
+  get savedText() { return this.expected; }
   get text() {
     const { columns, ids } = this.frame;
     const parts = columns.parts.map((part, i) => this.live.get(ids[i]) ?? this.drafts.get(ids[i]) ?? part);
@@ -192,11 +194,12 @@ export class ColumnSession {
       }
       this.expected = text;
     }
-    if (history) {
+    if (history && (!detail?.typingGroup || detail.typingGroup !== this.typingGroup)) {
       this.past.push(joint ? {...this.frame,store:true} : this.frame);
       if (this.past.length > 20) this.past.shift();
       this.future.length = 0;
     }
+    this.typingGroup = detail?.typingGroup;
     this.frame = next;
     if (!this.retired) this.status('');
   }

@@ -11,9 +11,9 @@ export const defaultRule = (columns: Columns): KindRule => columns.method === un
 export type Result = 'new' | 'changed' | 'same' | 'missing' | 'review';
 type ImportRow = {
   row: number; product: string; plan: string; group: string; code: string; kind: 'proc' | 'mi';
-  patch: Partial<Step>; problem?: string; unknownStage?: string;
+  patch: Partial<Step>; problem?: string; unknownStage?: string; display?: string;
 };
-interface PreviewRow { result: Result; code: string; name: string; detail: string }
+interface PreviewRow { result: Result; code: string; name: string; ppid?: string; detail: string; display?: string }
 export const targetKey = (product: string, plan: string): string => JSON.stringify([product, plan]);
 
 type Destination = { productName: string; plan: string };
@@ -47,7 +47,15 @@ export function mapRows(
   for (let index = headerIndex + 1; index < sheet.rows.length; index++) {
     const cells = sheet.rows[index];
     if (!cells.some(cell => cell.trim())) continue;
-    const get = (field: Field) => (cells[columns[field] ?? -1] ?? '').trim();
+    const changes: string[] = [];
+    const get = (field: Field) => {
+      const col = columns[field] ?? -1;
+      const raw = (cells[col] ?? '').trim();
+      if (field !== 'code' && field !== 'product' && field !== 'ppid' && field !== 'next_lot') return raw;
+      const displayed = sheet.display?.[index]?.[col] ?? raw;
+      if (displayed !== raw) changes.push(fields[field] + ' ' + raw + ' → ' + displayed);
+      return displayed;
+    };
     const nextProduct = get('product');
     if (nextProduct && nextProduct !== product) {
       product = nextProduct;
@@ -75,7 +83,8 @@ export function mapRows(
           if (!value) continue;
         }
       }
-      if (field === 'next_lot') value = excelDate(raw, sheet.date1904);
+      if (field === 'next_lot' && sheet.display?.[index]?.[columns[field]!] === undefined)
+        value = excelDate(raw, sheet.date1904);
       if (raw && !value && (field === 'stage' || field === 'next_lot')) problem = fields[field] + ' 값을 확인하세요.';
       patch[field] = value;
     }
@@ -86,7 +95,8 @@ export function mapRows(
     }
     if (!code) problem = 'Step 코드가 비어 있어요.';
     if (!product || !(plan || sheet.name)) problem = '제품과 Plan을 확인하세요.';
-    parsed.push({ row: sheet.rowNumbers[index] ?? index + 1, product, plan: plan || sheet.name, group, code, kind, patch, unknownStage: unknownStage || undefined, problem: problem || undefined });
+    parsed.push({ row: sheet.rowNumbers[index] ?? index + 1, product, plan: plan || sheet.name, group, code, kind, patch,
+      display: changes.join('\n'), unknownStage: unknownStage || undefined, problem: problem || undefined });
   }
   const seen = new Map<string, number>();
   for (const row of parsed) {
@@ -165,7 +175,8 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
     const problem = input.problem || (duplicated.has(code) ? '기존 Plan에 같은 코드가 여러 개 있어요.' : '')
       || (current && current.kind !== kind ? '기존 행과 공정/MI 구분이 달라요. 열 지정에서 구분을 확인하세요.' : '');
     if (problem) {
-      results.push({ result: 'review', code, name: patch.name || current?.name || '', detail: input.row + '행 · ' + problem });
+      results.push({ result: 'review', code, name: patch.name || current?.name || '', ppid:patch.ppid ?? current?.ppid,
+        display:input.display, detail: input.row + '행 · ' + problem });
       continue;
     }
     const id = current?.id ?? nextRandomId('S', candidate => rows.has(candidate));
@@ -235,7 +246,8 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
     }
     const result = !current ? 'new' : differences.length ? 'changed' : 'same';
     if (result !== 'same') affected++;
-    results.push({ result, code, name: row.name, detail: placement || differences.join('\n') || (current ? '' : '새 행') });
+    results.push({ result, code, name: row.name, ppid:row.ppid, display:input.display,
+      detail: placement || differences.join('\n') || (current ? '' : '새 행') });
   }
   // A new sheet can define the chosen group after its first unassigned rows.
   if (fallback && awaitingGroup.length) {
@@ -257,7 +269,7 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
       if (seen.has(row.code)) continue;
       if (row.stale !== 'true') affected++;
       rows.get(row.id)!.stale = 'true';
-      results.push({ result: 'missing', code: row.code, name: row.name, detail: '기존 행을 유지해요.' });
+      results.push({ result: 'missing', code: row.code, name: row.name, ppid:row.ppid, detail: '기존 행을 유지해요.' });
     }
   }
   const destinations: { label:string; before:number; after:number }[] = [];

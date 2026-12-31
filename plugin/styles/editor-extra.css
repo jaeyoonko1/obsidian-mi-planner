@@ -13,6 +13,7 @@ textarea.mi-first-input {
   width: var(--mi-px-1); height: var(--mi-px-1);
 }
 textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var(--layer-modal); }
+.mi-root .mi-editor .le button.mbox::before { border-radius: var(--mi-px-3); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);
   color: var(--mi-check-ink);
@@ -171,7 +172,7 @@ textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var
   font-size: inherit;
 }
 .mi-root .mi-jr .le .jr-check .mi-ring { font-size: 1.13em; }
-.mi-root .mi-jr .mi-editor .le button.mbox::before { width: 1.13em; height: 1.13em; border-radius: 50%; }
+.mi-root .mi-jr .mi-editor .le button.mbox::before { width: 1.13em; height: 1.13em; }
 /* A table at rest shows only its text and lines. */
 .mi-root .mi-jr .le .note-table:not(:hover, :focus-within) [data-sort] { opacity: 0; }
 .mi-root .mi-jr .le .note-table:not(:focus-within) [data-selected] { background: transparent; box-shadow: none; }

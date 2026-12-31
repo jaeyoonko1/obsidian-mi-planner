@@ -19,6 +19,21 @@ test('H1 keeps journal Markdown together with a single day link', () => {
   assert.equal(report.split('하위').length,2);
 });
 
+test('P4 keeps personal journal lines, counts only relevant omissions and lists next-week tasks once', () => {
+  const linked = '- [ ] 내 기록 [[T-1002]]\n  - ![[사진.png]]';
+  const issues = [{...people[0],planned:'2027-01-04',updated:date},people[1],
+    {...issue('T-1004','다른 사람'),planned:'2026-12-01',due:''}];
+  const journals = new Map([[date,linked]]);
+  const mine = weekReport(date,issues,journals,new Map(),'나');
+  assert.ok(mine.includes(linked));
+  assert.match(mine,/다른 담당자 이슈 1개 제외/);
+  assert.equal(mine.match(/\[\[T-1001\]\]/g)?.length,1);
+  assert.match(mine,/## 다음 주\n[^#]*T-1001/);
+  const all = weekReport(date,issues,journals);
+  assert.doesNotMatch(all,/제외/);
+  assert.equal(all.match(/\[\[T-1001\]\]/g)?.length,1);
+});
+
 test('H1 scopes work and separates untouched tasks from progress', () => {
   const mine = weekReport(date,people,new Map(),new Map(),'나');
   assert.doesNotMatch(mine,/수연|1002/);

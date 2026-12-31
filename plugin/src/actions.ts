@@ -483,7 +483,7 @@ export async function promote(ctx: Context, path: string, index: number): Promis
 }
 
 export async function commitJournal(ctx: Context, path: string, before: string | null, after: string,
-  mode: 'edit' | 'body' = 'edit'): Promise<void> {
+  mode: 'edit' | 'body' = 'edit', typingGroup?: symbol): Promise<void> {
   return serial(ctx.data, async () => {
     if (before === after) return;
     const { data } = ctx;
@@ -547,7 +547,7 @@ export async function commitJournal(ctx: Context, path: string, before: string |
       }
       writes.push(...journalWrites(entries.values()));
     }
-    await data.commit('일지 편집', writes, otherTitles ? {otherTitles} : undefined);
+    await data.commit('일지 편집', writes, otherTitles ? {otherTitles} : typingGroup ? {typingGroup} : undefined);
   });
 }
 
@@ -564,13 +564,18 @@ export async function issueWithJournal(ctx: Context, fields: Partial<Issue>) {
 }
 
 // A new issue, journal line, page and both ID counters share one guarded commit.
+export function noteTitle(title: string): string {
+  title = titleOf(title);
+  if (/[\\/:*?"<>|\u0000-\u001f]/.test(title) || /^\.|[. ]$/.test(title) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(title)) {
+    throw new Error('파일 이름으로 사용할 수 있는 제목을 입력하세요.');
+  }
+  return title;
+}
+
 export function createIssuePage(ctx: Context, title: string, folder: string,
   issueOrDraft: string | Partial<Issue> = '', page?: 'html', body = ''): Promise<Note> {
   return serial(ctx.data, async () => {
-    title = titleOf(title);
-    if (/[\\/:*?"<>|\u0000-\u001f]/.test(title) || /^\.|[. ]$/.test(title) || /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(title)) {
-      throw new Error('파일 이름으로 사용할 수 있는 제목을 입력하세요.');
-    }
+    title = noteTitle(title);
     const relative = folder.replace(/^MI\/노트(?:\/|$)/, '').replace(/\/$/, '');
     if (relative && relative.split('/').some(part => !part || part === '.' || part === '..' || /[\\:*?"<>|]/.test(part))) {
       throw new Error('노트 폴더 경로를 확인하세요.');

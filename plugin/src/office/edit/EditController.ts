@@ -436,6 +436,28 @@ export class EditController {
 			return;
 		}
 		if (altKey) return;
+		if (!mod && (key === "Home" || key === "End")) {
+			// Chromium can treat both edges of an uneditable formula as the
+			// beginning of the line. Use the actual run boundary, never a spacer
+			// character that could be committed to the presentation.
+			const selection = box.ownerDocument.getSelection();
+			const node = selection?.focusNode;
+			const runs = (node?.instanceOf(Element) ? node : node?.parentElement)?.closest(".pptx-runs");
+			const last = key === "End";
+			const edge = last ? runs?.lastChild : runs?.firstChild;
+			if (selection && runs && box.contains(runs) && edge?.instanceOf(HTMLElement) && edge.classList.contains("pptx-math")) {
+				const range = box.ownerDocument.createRange();
+				range.selectNodeContents(runs);
+				const math = edge.getBoundingClientRect();
+				if (Array.from(range.getClientRects()).every(r => r.bottom > math.top && r.top < math.bottom)) {
+					event.preventDefault();
+					const offset = last ? runs.childNodes.length : 0;
+					if (shiftKey) selection.extend(runs, offset);
+					else selection.collapse(runs, offset);
+					return;
+				}
+			}
+		}
 		if (cell && !mod && !shiftKey && (key === "ArrowUp" || key === "ArrowDown")) {
 			const delta = key === "ArrowUp" ? -1 : 1;
 			if (this.atEdge(box, delta) && this.moveCell(cell, delta, true)) event.preventDefault();

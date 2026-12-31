@@ -26,7 +26,7 @@
 
 .mi-root .mi-issues table {
   width: 100%;
-  min-width: calc(var(--mi-px-780) + var(--mi-px-200));
+  min-width: calc(var(--mi-px-1040) - var(--mi-px-30) + var(--mi-created, 0px) + var(--mi-updated, 0px));
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -34,13 +34,20 @@
 }
 
 .mi-root .mi-issues col[data-field=select] { width: var(--mi-px-36); }
-.mi-root .mi-issues col[data-field=key] { width: 6.5%; }
+.mi-root .mi-issues col { width: var(--mi-px-60); }
+.mi-root .mi-issues col[data-field=key] { width: var(--mi-px-72); }
 .mi-root .mi-issues col[data-field=title] { width: auto; }
-.mi-root .mi-issues col:is([data-field=status], [data-field=priority], [data-field=mark]) { width: 6%; }
-.mi-root .mi-issues col:is([data-field=assignee], [data-field=requester]) { width: 6%; }
-.mi-root .mi-issues col:is([data-field=labels], [data-field=project], [data-field=product]) { width: 7%; }
-.mi-root .mi-issues col[data-field=due] { width: 9%; }
-.mi-root .mi-issues col:is([data-field=created], [data-field=updated]) { width: 8.5%; }
+.mi-root .mi-issues col[data-field=priority] { width: var(--mi-px-64); }
+.mi-root .mi-issues col[data-field=status] { width: var(--mi-px-54); }
+.mi-root .mi-issues col[data-field=labels] { width: var(--mi-px-48); }
+.mi-root .mi-issues col[data-field=mark] { width: var(--mi-px-48); }
+.mi-root .mi-issues col:is([data-field=project], [data-field=product]) { width: var(--mi-px-72); }
+.mi-root .mi-issues col:is([data-field=due], [data-field=created], [data-field=updated]) { width: var(--mi-px-100); }
+.mi-root .mi-issues col.mi-empty-col:not([data-field=mark]) { width: var(--mi-px-48); }
+.mi-root .mi-issues .mi-show-created { --mi-created: var(--mi-px-100); }
+.mi-root .mi-issues .mi-show-updated { --mi-updated: var(--mi-px-100); }
+.mi-root .mi-issues table:not(.mi-show-created) :is([data-field=created], [data-issue-head=created]),
+.mi-root .mi-issues table:not(.mi-show-updated) :is([data-field=updated], [data-issue-head=updated]) { display: none; }
 
 /* Keep the whole date on one line and reveal the clock when the column has room. */
 .mi-root .mi-issues td time {
@@ -96,6 +103,8 @@
 .mi-root .mi-issues tbody tr[data-issue]:hover {
   background: var(--mi-hover);
 }
+
+.mi-root .mi-issues tbody td > span { padding-inline: var(--mi-px-4); }
 
 .mi-root .mi-issues tbody td > :is(span, button) {
   max-inline-size: 100%;

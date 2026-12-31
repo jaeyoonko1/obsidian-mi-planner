@@ -14,7 +14,8 @@ import { FileView, Modal, Scope, ItemView, TextFileView, WorkspaceLeaf, type Fil
 import { dismissUndo, undoToast } from './ui/undoToast';
 import { closeWithMotion, openWithMotion } from './ui/motion';
 import { pageMotion } from './ui/pageMotion';
-import { actions, afterActions, assignNumber } from './actions';
+import { actions, afterActions, assignNumber, noteTitle } from './actions';
+import { childFolder } from './data/folderNotes';
 import { FindController, findShortcut } from './editor/findBar';
 import type { Cleanup, Context, Data, Kind, Render, Selection } from './contract';
 import { isDateKey, todayInSeoul } from './core/dates';
@@ -606,6 +607,7 @@ export class NativeHost {
   private pendingPalette = false;
   private pendingNote?: string;
   private lastMain?: WorkspaceLeaf;
+  private readonly switching = new WeakMap<WorkspaceLeaf, { ready: Promise<void>; queued: number }>();
   private pressedPane: Element | null = null;
   private lastJournal?: { ref: string; on: string };
 
@@ -1089,6 +1091,14 @@ export class NativeHost {
       return;
     }
     const recent = this.mainLeaf();
+    // Obsidian exposes the new file view before setViewState finishes loading it.
+    // A second replacement during that interval can be silently ignored.
+    const pending = !newTab && recent && this.switching.get(recent);
+    if (pending) {
+      const request = ++pending.queued;
+      try { await pending.ready; } catch { /* The initiating open reports the load error. */ }
+      if (pending.queued !== request || this.disposed || this.mainLeaf() !== recent) return;
+    }
     recent?.view.containerEl.ownerDocument.dispatchEvent(new Event('mi-navigation'));
     const surface = (item: WorkspaceLeaf) => item.view.containerEl.querySelector<HTMLElement>(
       '.mi-host-content > .mi-root > #host > .view:not(.mi-ghost)');
@@ -1107,7 +1117,11 @@ export class NativeHost {
     const existing = leaf.getViewState();
     const live = page && leaf.view instanceof MiView && isJournal(leaf.view.kind) ? leaf.view.mount : undefined;
     if (!live && (existing.type !== viewType(kind) || existing.state?.ref !== ref || existing.state?.file !== state.file)) {
-      await leaf.setViewState({ type: viewType(kind), state });
+      const change = { ready: leaf.setViewState({ type: viewType(kind), state }), queued: 0 };
+      this.switching.set(leaf, change);
+      try { await change.ready; }
+      finally { this.switching.delete(leaf); }
+      if (change.queued || this.disposed) return;
       // Replacing the view in the active leaf doesn't emit active-leaf-change.
       // Rebind the word counter so it releases the previous editor immediately.
       if (reuse && workspace.activeLeaf === leaf) this.paintStatus();
@@ -1650,7 +1664,8 @@ export class NativeHost {
         else ctx.notify('노트를 열고 이슈를 연결하세요.');
         break;
       }
-      case 'child-plain': this.newNote(ref, undefined, true); break;
+      case 'child-plain': this.newNote(ref, undefined, true, true); break;
+      case 'child-note': this.newNote(ref, undefined, false, true); break;
       case 'newhtml': this.newNote(ref, 'html'); break;
       case 'newnote': this.newNote(ref); break;
       case 'note-tab': if (ref) this.run(this.open('note',ref,true)); break;
@@ -1710,7 +1725,7 @@ export class NativeHost {
     return (ws.activeLeaf ?? ws.getMostRecentLeaf(ws.rootSplit))?.view.containerEl.ownerDocument ?? ws.containerEl.ownerDocument;
   }
 
-  private newNote(folder?: string, page?: 'html', plain = false): void {
+  private newNote(folder?: string, page?: 'html', plain = false, child = false): void {
     const doc = this.viewDocument();
     const existing = doc.querySelector<HTMLInputElement>('.mi-new-note input');
     if (existing) { existing.focus(); return; }
@@ -1724,8 +1739,19 @@ export class NativeHost {
     const cancel = footer.createEl('button',{text:'취소',attr:{type:'button'}});
     cancel.onclick = () => { if (!button.disabled) modal.close(); };
     const button = footer.createEl('button', { text: '만들기', cls: 'mod-cta', attr: { type: 'submit' } });
+    const parent = child && [...this.context.data.notes.values()].find(note=>note.path===folder);
+    const destination = async (title:string) => {
+      if (!child || !folder) return folder;
+      if (parent && this.context.data.notes.get(parent.id)?.path !== folder)
+        throw Error('상위 노트가 바뀌었어요. 위치를 다시 확인하세요.');
+      if (parent && title.toLowerCase()===parent.title.toLowerCase())
+        throw Error('상위 노트와 다른 제목을 입력하세요.');
+      folder = await childFolder(this.context,folder);
+      return folder;
+    };
     form.addEventListener('submit', event => {
       event.preventDefault();
+      if (button.disabled) return;
       button.disabled = true;
       if (plain && folder && this.context.data.tree) {
         const name = input.value.trim();
@@ -1734,8 +1760,10 @@ export class NativeHost {
           button.disabled = false;
           return;
         }
-        const path = folder + '/' + name + '.md';
-        this.run(this.context.data.tree.plain(path).then(async () => {
+        const tree = this.context.data.tree;
+        this.run(destination(name).then(async target => {
+          const path = target + '/' + name + '.md';
+          await tree.plain(path);
           modal.close();
           const file = this.app.vault.getFileByPath(path);
           if (file) await this.app.workspace.getLeaf().openFile(file);
@@ -1743,7 +1771,12 @@ export class NativeHost {
         return;
       }
       const buffer = !page ? bufferFirstInput(input,message=>this.context.notify(message)) : undefined;
-      this.run(this.context.newNote(input.value, undefined, folder, page).then(note => {
+      const title = input.value;
+      const create = async () => {
+        const target = child ? await destination(noteTitle(title)) : folder;
+        return this.context.newNote(title, undefined, target, page);
+      };
+      this.run(create().then(note => {
         modal.close();
         buffer?.open(note.path);
         this.context.open('note', note.id);

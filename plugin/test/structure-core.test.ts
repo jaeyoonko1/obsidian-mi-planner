@@ -92,3 +92,15 @@ test("a 1,000-row index and projection compute without a depth limit", () => {
   assert.equal(rollups(tree).get("T-1000")?.total, 999);
   assert.ok(time < 150, "1,000-row projection took " + time + " ms");
 });
+
+test("classification uses issue fields and the linked product, including missing values", () => {
+  const a = issue("T-0001", "", 0, { assignee: "동료", due: "2027-01-02", step: "S-1" });
+  const b = issue("T-0002");
+  const links = new Map([["S-1", { plan: { productId: "P-1", productName: "합성 제품" } }]]);
+  assert.equal(bucket(b, "assignee"), "");
+  assert.equal(bucket(a, "assignee"), "동료");
+  assert.deepEqual(groupOptions("product", [], [], [a,b], links), [["P-1","합성 제품"], ["","미연결"]]);
+  assert.deepEqual(groupOptions("due", [], [], [b,a]), [["2027-01-02","2027-01-02"], ["","미지정"]]);
+  assert.deepEqual(groupPatch(a, "assignee", "", [], []), { assignee: "" });
+  assert.deepEqual(groupPatch(b, "due", a.due, [], []), { due: a.due });
+});

@@ -15,7 +15,7 @@ export interface Step { [key:string]:string; id:string; code:string; name:string
 export interface Level { key:string; name:string; icon:string; color:string; rank:number }
 export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
 export type HistoryScope = string | { list: true } | { open: string[]; note?: string } | { note: string; text?: string } | { path: string; text: string };
-export interface HistoryDetail { listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean }
+export interface HistoryDetail { listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean; typingGroup?: symbol }
 export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
 export type Write = {path:string; text:string; expected:string|null; iconKey?:string} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
@@ -67,7 +67,7 @@ export interface Data {
  duplicateTitle?(path:string):string|undefined;
  documentIdAt?(path:string):string|undefined;
  noteIdAt?(path:string):string|undefined;
- linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
+ linkInfo(path:string):{ title:string; search:string; recent:number; created?:number; duplicate:boolean } | undefined;
  archives?(path:string,id:string):Promise<ReturnType<typeof import('./data/backup').archiveVersions>>;
  read(path:string):Promise<string|null>;
  steps(planId:string):Promise<Step[]>;
