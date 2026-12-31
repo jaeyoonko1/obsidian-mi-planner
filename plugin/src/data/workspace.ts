@@ -130,8 +130,12 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   let startupReads: Set<string> | undefined = new Set();
   let cacheTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
-  const store = new Store(app, (path, text, iconKey) => {
-    if (iconKey && text) state[iconKey] = JSON.parse(text)[iconKey];
+  const store = new Store(app, (path, text, iconKeys) => {
+    const saved = iconKeys && JSON.parse(text ?? '{}');
+    for (const key of iconKeys ?? []) {
+      if (saved[key] === undefined) delete state[key];
+      else state[key] = saved[key];
+    }
     if (text === null) seenContent.delete(path);
     else if (indexable(path)) seenContent.set(path, sha256(text));
     const file = app.vault.getFileByPath(path);
@@ -674,6 +678,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
 
   // NativeHost wraps Data with a spread but retains the original issue map.
   workspaceYaml.set(issues, yaml);
+  await store.recoverInterrupted().catch(error => console.error('MI Planner could not check the last save.', error));
   const pendingCopies = new Set<string>();
   return {
     issues, notes, plans, journals, html, problems, drafts,
@@ -723,8 +728,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         if (path === excludePath || (filter === 'documents' ? kind === 'issue' : filter && filter !== kind)) continue;
         const recent = recentTime(file);
         if (top.length === limit && recent <= top[limit - 1].recent) continue;
-        if (filter === 'documents' && (path.includes('/휴지통/') || path.includes('/보관/') ||
-            (kind === 'journal' && journals.get(id) !== path) || !app.vault.getFileByPath(path))) continue;
+        if (filter === 'documents' && ((kind === 'journal' && journals.get(id) !== path) || !app.vault.getFileByPath(path))) continue;
         let at = top.length;
         while (at && top[at - 1].recent < recent) at--;
         const title = kind === 'issue' ? issues.get(id)?.title : kind === 'note' ? notes.get(id)?.title : id;

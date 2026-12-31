@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { build } from '../plugin/node_modules/esbuild/lib/main.js';
 import { chromium, type Browser, type Page, type TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
@@ -208,7 +208,7 @@ test('S16/S17 Data conflict, normal restart, interrupted group and explicit repl
     expect(await disk(vault, issuePath)).toBe(updatedIssue);
     expect(await disk(vault, journalPath)).toBe(journal);
     expect(Object.values(JSON.parse(await disk(vault, recoveryPath)))).toContainEqual({
-      label: '중단할 저장', writes, before: [external, journal],
+      label: '중단할 저장', writes, before: [external, journal], saving: true, finish: true,
     });
   } finally {
     // The real isolated process is terminated after storing the journal intent,
@@ -219,19 +219,15 @@ test('S16/S17 Data conflict, normal restart, interrupted group and explicit repl
   const recovered = await start(vault, info, 'cold-restart-replay');
   try {
     expect(await recovered.page.evaluate(() => window.miStorageQa!.data.state('storage-qa-session', null))).toEqual(session);
-    const pending = Object.values(JSON.parse(await disk(vault, recoveryPath))) as Array<{ label: string; writes: typeof writes; before: string[] }>;
-    const entry = pending.find(record => record.label === '중단할 저장');
-    expect(entry?.before).toEqual([external, journal]);
-    expect(pending.find(record => record.label === '충돌 초안')?.writes[0].text).toBe(draft);
-    const replay = [];
-    for (const [index, write] of entry!.writes.entries()) {
-      const current = await recovered.page.evaluate(path => window.miStorageQa!.data.read(path), write.path);
-      if (current === write.text) continue;
-      expect(current).toBe(entry!.before[index]);
-      replay.push(write);
-    }
-    expect(replay.map(write => write.path)).toEqual([journalPath]);
-    await commit(recovered.page, '명시적 재시도', replay);
+    // The next start finishes the joint save by itself. The refused draft waits in the archive.
+    await expect.poll(async () => JSON.parse(await disk(vault, recoveryPath))).toEqual({});
+    expect(await disk(vault, issuePath)).toBe(updatedIssue);
+    expect(await disk(vault, journalPath)).toBe(journal + link);
+    await expect(recovered.page.locator('.notice', { hasText: '저장 중에 꺼진 글 1개를 마저 저장했어요' })).toBeVisible();
+    const kept = await Promise.all((await readdir(join(vault, 'MI/보관'), { recursive: true, withFileTypes: true }))
+      .filter(entry => entry.isFile()).map(entry => readFile(join(entry.parentPath, entry.name), 'utf8')));
+    expect(kept).toContain(draft);
+    const replay = [writes[1]];
     await expect.poll(async () => (await disk(vault, journalPath)).split(link).length - 1).toBe(1);
     await expect(commit(recovered.page, '같은 기대값으로 중복 시도', replay)).rejects.toThrow(/Conflict/);
     expect(await disk(vault, journalPath)).toBe(journal + link);

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Page, TestInfo } from '../plugin/node_modules/@playwright/test/index.mjs';
 import { repo } from '../tools/vault-fixtures.mjs';
 import { onRendererError, closeTrustSettings, copyBuiltPlugin, expect, test, withIsolatedVault } from './harness';
@@ -344,5 +344,42 @@ test('page rename · a file held by another program delays or names the folder r
     } finally { brief.kill(); }
     expect(await readFile(join(vault,root,'l1 관리 이슈 이력/l1 관리 이슈 이력.md'),'utf8')).toContain('본문');
     expect(await readFile(join(vault,root,'l1 관리 이슈 이력/hbm-c.md'),'utf8')).toContain('하위');
+  });
+});
+
+test('page menu · Windows Explorer selects the note file, its folder or the opened file', async ({},info) => {
+  await desktop(info,'light',async (p,vault) => {
+    const dir = join(vault,root,'탐색기 시험');
+    await mkdir(join(dir,'빈 폴더'),{recursive:true});
+    await writeFile(join(dir,'탐색기 시험.md'),'---\nmi_type: note\nmi_id: N-9510\n---\n본문\n');
+    await writeFile(join(dir,'하위 #1.md'),'---\nmi_type: note\nmi_id: N-9511\n---\n하위\n');
+    await writeFile(join(dir,'자료.pdf'),'%PDF-1.4\n');
+    await expect(row(p,'탐색기 시험')).toBeVisible();
+    // Record the request instead of opening windows on the test PC.
+    await p.evaluate(() => {
+      const w = window as any;
+      w.__shown = [];
+      w.require('electron').shell.showItemInFolder = (path:string) => { w.__shown.push(path); };
+    });
+    const twisty = row(p,'탐색기 시험').locator('.tw');
+    if (await row(p,'탐색기 시험').getAttribute('aria-expanded') !== 'true') await twisty.click();
+    for (const [node,file] of [['탐색기 시험','탐색기 시험/탐색기 시험.md'],['탐색기 시험/하위 #1.md','탐색기 시험/하위 #1.md'],
+      ['탐색기 시험/자료.pdf','탐색기 시험/자료.pdf'],['탐색기 시험/빈 폴더','탐색기 시험/빈 폴더/빈 폴더.md']]) {
+      await right(p,node);
+      await command(p,'Windows 탐색기에서 열기').click();
+      await expect.poll(() => p.evaluate(() => (window as any).__shown.at(-1))).toBe(resolve(vault,root,file));
+    }
+    // Deleted from outside while the menu is open.
+    await right(p,'탐색기 시험/하위 #1.md');
+    await p.screenshot({path:info.outputPath('explorer-menu.png')});
+    const { rm } = await import('node:fs/promises');
+    await rm(join(dir,'하위 #1.md'));
+    await p.waitForTimeout(1500);
+    const item = command(p,'Windows 탐색기에서 열기');
+    if (await item.isVisible()) {
+      await item.click();
+      await expect(p.locator('.notice').filter({hasText:'파일을 찾지 못했어요'})).toBeVisible();
+    }
+    expect(await p.evaluate(() => (window as any).__shown.length)).toBe(4);
   });
 });

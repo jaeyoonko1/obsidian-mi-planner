@@ -17,7 +17,7 @@ export interface Selection { note?:string; issue?:string; step?:string; plan?:st
 export type HistoryScope = string | { list: true } | { open: string[]; note?: string } | { note: string; text?: string } | { path: string; text: string };
 export interface HistoryDetail { listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean; typingGroup?: symbol }
 export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
-export type Write = {path:string; text:string; expected:string|null; iconKey?:string} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
+export type Write = {path:string; text:string; expected:string|null; iconKeys?:string[]} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
 export interface DropResult { path:string; warning?:string; undo():Promise<void> }
 export type TreeDrop = (ctx:Context,source:{name:string;path:string},target:string,
@@ -104,6 +104,7 @@ export interface Context {
  open(view:Kind,ref?:string):void|Promise<void>; source(path:string):void; select(value:Selection):void;
  assignNumber(path:string,duplicate?:string):void;
  openFile(path:string,external?:boolean):void;
+ showInFolder(path:string):void;
  htmlAction(path:string,action:'edit'|'reload'):void;
  activeTreeItem?():string;
  activeHtml(host:HTMLElement):boolean;

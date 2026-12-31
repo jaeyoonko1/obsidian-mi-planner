@@ -61,7 +61,7 @@ export async function isolatedBoards(
     await monitorPageErrors(page, errors);
     await preparePage(page);
     await page.getByRole('button', { name: trustName }).click();
-    await expect(nav(page).locator('[data-nav=structure]')).toBeVisible();
+    await expect(nav(page).locator('[data-nav=structure]')).toBeVisible({ timeout: 20000 }); // Start-up on a busy PC.
     await closeTrustSettings(page);
     await checkVersions(page);
     await exercise(page, vault);

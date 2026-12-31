@@ -6,7 +6,7 @@ export type FolderOrder = Record<string, number>;
 export type Zone = 'in' | 'b' | 'a';
 export interface TreeNode { path: string; name: string; note?: Note; file?: string; children: TreeNode[]; order: number }
 export const inNoteTree = (path:string) => path.startsWith(notesRoot + '/') &&
-  path.split('/').every(part => part && !part.startsWith('.') && part !== '휴지통' && part !== '보관');
+  path.split('/').every(part => part && !part.startsWith('.'));
 export const extension = (path:string) => path.match(/\.[^./]+$/)?.[0] ?? '';
 export const isPresentation = (path: string) => /\.pptx$/i.test(path);
 export const isBranch = (node: TreeNode) => node.file !== node.path && node.note?.path !== node.path;

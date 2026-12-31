@@ -169,6 +169,9 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
       {title:'새로고침',glyph:'undo',run:()=>ctx.htmlAction(html,'reload')});
     if (file && ctx.data.canConvert?.(file)) items.push({title:'MI 노트로 바꾸기',glyph:'file',run:()=>ctx.assignNumber(file)});
     if (file) items.push({ title: '기본 앱으로 열기', glyph: 'open', run: () => ctx.openFile(file,true) });
+    // The note file when there is one, otherwise the folder. A journal day that was never written has neither.
+    const onDisk = file ?? note?.path ?? (journal ? ctx.data.journals.get(journal) : ctx.data.tree?.kind(path) && path);
+    if (onDisk) items.push({ title: 'Windows 탐색기에서 열기', glyph: 'folder', run: () => ctx.showInFolder(onDisk) });
     if (!leaf && !detached) items.push(
       { title: '새 하위 노트', glyph: 'plus', run: () => newChild(ctx, path) },
       { title: '새 하위 페이지', glyph: 'sub', run: () => showNewPage(ctx, path, doc) },

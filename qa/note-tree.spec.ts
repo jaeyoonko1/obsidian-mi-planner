@@ -60,7 +60,7 @@ async function desktop(info: TestInfo, exercise: (p: Page, vault: string) => Pro
     phase = 'enable plugin';
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
     try {
-      await expect(nav(p).locator('[data-node]').first()).toBeVisible();
+      await expect(nav(p).locator('[data-node]').first()).toBeVisible({ timeout: 20000 }); // Start-up on a busy PC.
       await closeTrustSettings(p);
       await expect(p.locator('body')).toHaveClass(new RegExp('theme-' + theme));
       phase = 'exercise';
@@ -767,7 +767,7 @@ async function restartPlanner(p: Page) {
     await plugins.disablePlugin('mi-planner');
     await plugins.enablePlugin('mi-planner');
   });
-  await expect(nav(p).locator('[data-node]').first()).toBeVisible();
+  await expect(nav(p).locator('[data-node]').first()).toBeVisible({ timeout: 20000 }); // Start-up on a busy PC.
 }
 
 test('WP25-4 전체 접기 복원', async ({}, info) => {

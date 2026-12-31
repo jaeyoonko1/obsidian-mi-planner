@@ -238,7 +238,7 @@ for (const theme of ['dark', 'light']) test('7 · 주간 여백 ' + theme, async
     await p.setViewportSize({ width: 1440, height: 900 });
     await p.clock.setFixedTime(new Date('2026-12-15T09:10:00+09:00'));
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-    await expect(nav(p).locator('[data-nav=today]')).toBeVisible();
+    await expect(nav(p).locator('[data-nav=today]')).toBeVisible({ timeout: 20000 }); // Start-up on a busy PC.
     await closeTrustSettings(p);
     await openJournal(p, 'week');
     const week = main(p).locator('.jr-main');

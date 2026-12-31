@@ -1,9 +1,9 @@
 import { objectParticle } from '../core/korean';
-import { lstat, readdir, rename } from 'node:fs/promises';
+import { lstat, open, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { App, TAbstractFile } from 'obsidian';
+import type { App, TAbstractFile, TFile } from 'obsidian';
 import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from '../contract';
 import { draftPath } from './drafts';
 import { backupPath, BackupWindow } from './backup';
@@ -13,7 +13,7 @@ import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 
-type Change = { path: string; iconKey?: string; before: string | null; after: string | null };
+type Change = { path: string; iconKeys?: string[]; before: string | null; after: string | null };
 type HistoryEntry = HistoryDetail & { sourcePath?: string; label: string; changes: Change[]; moves?: TreeMove[] };
 
 function historyPaths(entry: HistoryEntry): string[] {
@@ -83,6 +83,10 @@ function hidden(path: string): boolean {
   return path.split('/').some(part => part.startsWith('.'));
 }
 
+// A power cut can leave a file empty or full of zero bytes. It holds nothing to keep.
+const blank = (text: string) => /^[\uFEFF\s\0]*$/.test(text);
+const busy = (error: unknown) => ['EPERM','EBUSY','EACCES'].includes((error as NodeJS.ErrnoException)?.code ?? '');
+
 const bare = <T extends string | null>(text: T) => (text?.startsWith('\ufeff') ? text.slice(1) : text) as T;
 
 export class Store {
@@ -94,7 +98,7 @@ export class Store {
 
   constructor(
     private readonly app: App,
-    private readonly changed: (path: string, text: string | null, iconKey?: string) => void,
+    private readonly changed: (path: string, text: string | null, iconKeys?: string[]) => void,
     private readonly yaml: Yaml,
     private readonly historyNotice?: HistoryNotice,
   ) {}
@@ -109,7 +113,8 @@ export class Store {
     assertVaultPath(path);
     if (hidden(path)) {
       const { adapter } = this.app.vault;
-      return await adapter.exists(path) ? adapter.read(path) : null;
+      const text = await adapter.exists(path) ? await adapter.read(path) : null;
+      return text !== null && path.endsWith('.json') && blank(text) ? null : text;
     }
     const file = this.app.vault.getFileByPath(path);
     return file ? this.app.vault.read(file) : null;
@@ -196,14 +201,43 @@ export class Store {
     return new Uint8Array(await this.app.vault.readBinary(file));
   }
 
+  /** Swap a finished copy into place, so a crash or power cut leaves the old or the new text, never half of one. */
+  private async writeHidden(path: string, update: (current: string | null) => string): Promise<void> {
+    const { adapter } = this.app.vault;
+    if (!('getFullPath' in adapter) || typeof adapter.getFullPath !== 'function') {
+      if (await adapter.exists(path)) await adapter.process(path, update);
+      else await adapter.write(path, update(null));
+      return;
+    }
+    const disk: string = adapter.getFullPath(path);
+    const load = async () => await adapter.exists(path) ? adapter.read(path) : null;
+    // OneDrive leaves .tmp files alone.
+    const copy = disk + '.tmp';
+    for (let attempt = 0; ; attempt++) {
+      const before = await load();
+      const file = await open(copy, 'w');
+      try {
+        await file.writeFile(update(before), 'utf8');
+        await file.sync();
+      } finally { await file.close(); }
+      if (await load() !== before && attempt < 5) continue;
+      try { return await rename(copy, disk); }
+      catch (error) {
+        if (!busy(error)) throw error;
+        // A sync client or virus scan holds the file for a moment.
+        if (attempt < 5) { await new Promise(resolve => setTimeout(resolve, 50 << attempt)); continue; }
+        await adapter.process(path, update);
+        return;
+      }
+    }
+  }
+
   async saveInternal(path: string, value: unknown): Promise<void> {
     assertVaultPath(path);
     await this.ensureParent(path);
     const text = JSON.stringify(value);
     if (hidden(path)) {
-      const { adapter } = this.app.vault;
-      if (await adapter.exists(path)) await adapter.process(path, () => text);
-      else await adapter.write(path, text);
+      await this.writeHidden(path, () => text);
       return;
     }
     const file = this.app.vault.getFileByPath(path);
@@ -218,11 +252,8 @@ export class Store {
 
   async updateInternal(path: string, update: (current: unknown) => unknown): Promise<void> {
     assertVaultPath(path);
-    const { adapter } = this.app.vault;
-    const transform = (text: string) => JSON.stringify(update(JSON.parse(text)));
     await this.ensureParent(path);
-    if (await adapter.exists(path)) await adapter.process(path, transform);
-    else await adapter.write(path, transform('{}'));
+    await this.writeHidden(path, text => JSON.stringify(update(text === null || blank(text) ? {} : JSON.parse(text))));
   }
 
   enqueueState(work: () => Promise<void>): Promise<void> {
@@ -256,7 +287,7 @@ export class Store {
     if (hidden(path)) {
       const { adapter } = this.app.vault;
       if (before !== null && after !== null && await adapter.exists(path)) {
-        await adapter.process(path, current => {
+        await this.writeHidden(path, current => {
           assertExact(path, before, current);
           return after;
         });
@@ -265,7 +296,7 @@ export class Store {
         if (after !== null) {
           await this.ensureParent(path);
           assertExact(path, null, await this.read(path));
-          await adapter.write(path, after);
+          await this.writeHidden(path, () => after);
         } else if (before !== null && !await adapter.trashSystem(path)) {
           await adapter.trashLocal(path);
         }
@@ -285,6 +316,7 @@ export class Store {
       // Some desktop builds resolve without a boolean even after moving the file.
       if (!removed && (this.app.vault.getFileByPath(path) || await this.app.vault.adapter.exists(path))) throw new Error(`휴지통 이동을 확인하세요. (${path})`);
     } else {
+      await this.assertUtf8(file, before);
       // Obsidian's read() drops a leading BOM but process() passes it through.
       await this.app.vault.process(file, current => {
         assertExact(path, bare(before), bare(current));
@@ -300,15 +332,33 @@ export class Store {
   }
 
   private async recordRecovery(id: string, entry: unknown): Promise<void> {
-    await this.updateInternal(RECOVERY_PATH, records => {
-      if (!records || typeof records !== 'object' || Array.isArray(records)) {
-        throw new Error('저장 복구 기록의 형식을 확인하세요.');
+    // This record only guards a save in progress. A damaged one must never stop every later save.
+    const saved = await this.read(RECOVERY_PATH);
+    if (saved !== null) {
+      let valid = false;
+      try {
+        const records: unknown = JSON.parse(saved);
+        valid = !!records && typeof records === 'object' && !Array.isArray(records);
+      } catch { /* Kept in the archive below. */ }
+      if (!valid) {
+        await this.backup(RECOVERY_PATH, saved, id);
+        await this.replace(RECOVERY_PATH, saved, '{}');
+        this.historyNotice?.('저장 복구 기록이 깨져 보관에 복사하고 새로 시작했어요.');
       }
+    }
+    await this.updateInternal(RECOVERY_PATH, records => {
       const entries = records as Record<string, unknown>;
       if (entry === null) delete entries[id];
       else entries[id] = entry;
       return entries;
     });
+  }
+
+  /** An old Korean encoding reads as replacement characters. Writing them back would destroy the original text. */
+  private async assertUtf8(file: TFile, text: string | null): Promise<void> {
+    if (!text?.includes('\uFFFD')) return;
+    try { new TextDecoder('utf-8', { fatal: true }).decode(await this.app.vault.readBinary(file)); }
+    catch { throw new Error('UTF-8이 아닌 파일이라 저장하지 않았어요. 메모장에서 UTF-8로 다시 저장한 뒤 여세요. (' + file.path + ')'); }
   }
 
   private async apply(write: Write, before: string | null): Promise<string | null> {
@@ -320,29 +370,19 @@ export class Store {
     const file = this.app.vault.getFileByPath(write.path);
     if (!file || before === null) throw new Conflict(write.path, before, null);
     const snapshot = splitDocument(before, this.yaml).fields;
-    const patch = (fields: Record<string, unknown>) => {
-      for (const [key, value] of Object.entries(write.fields)) {
-        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
-          throw new Error('파일 속성 이름을 확인하세요.');
-        }
-        if (value === undefined) delete fields[key];
-        else fields[key] = value;
+    const fields = { ...snapshot };
+    for (const [key, value] of Object.entries(write.fields)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        throw new Error('파일 속성 이름을 확인하세요.');
       }
-    };
-    if (write.expected !== undefined) {
-      return bare(await this.app.vault.process(file, current => {
-        assertExact(write.path, bare(before), bare(current));
-        const fields = { ...snapshot };
-        patch(fields);
-        return replaceFrontmatter(current, fields, this.yaml);
-      }));
+      if (value === undefined) delete fields[key];
+      else fields[key] = value;
     }
-    assertExact(write.path, before, await this.app.vault.read(file));
-    await this.app.fileManager.processFrontMatter(file, (fields: Record<string, unknown>) => {
-      if (!isDeepStrictEqual(fields, snapshot)) throw new Conflict(write.path, before, null);
-      patch(fields);
-    });
-    return this.app.vault.read(file);
+    await this.assertUtf8(file, before);
+    return bare(await this.app.vault.process(file, current => {
+      assertExact(write.path, bare(before), bare(current));
+      return replaceFrontmatter(current, fields, this.yaml);
+    }));
   }
 
   commit(label: string, writes: Write[], detail?: HistoryDetail): Promise<void> {
@@ -423,6 +463,9 @@ export class Store {
           throw error;
         }
       }
+      const file = this.app.vault.getFileByPath(write.path);
+      // Check before the archive copy, which would keep the same broken letters.
+      if (file && !('trash' in write)) await this.assertUtf8(file, before);
       return before;
     }));
     const typing = writes.length === 1 && !trash && !moves && (label === '노트 편집' || label === '일지 편집')
@@ -437,18 +480,22 @@ export class Store {
         archived = true;
       }
     }
-    await this.recordRecovery(id, { label, writes, before: snapshots });
+    await this.recordRecovery(id, { label, writes, before: snapshots, saving: true,
+      // Moves and trash are not in the record, so a restart cannot finish those.
+      finish: !moves && !trash && writes.every(write => 'text' in write) || undefined });
     const changes: Change[] = [];
     try {
       for (const [index, write] of writes.entries()) {
         const before = snapshots[index];
         const after = await this.apply(write, before);
         if (before !== after) changes.push({ path: write.path, before, after,
-          iconKey: 'text' in write ? write.iconKey : undefined });
+          iconKeys: 'text' in write ? write.iconKeys : undefined });
       }
       await trash?.();
     } catch (error) {
       await this.rollback(changes,error);
+      // The files are back to a known state. A restart must not finish this save.
+      await this.recordRecovery(id, { label, writes, before: snapshots });
       if (error instanceof Conflict && error.actual !== null) await this.backup(error.path,error.actual,id);
       throw error;
     }
@@ -480,12 +527,70 @@ export class Store {
       if (this.past.length > HISTORY_LIMIT) this.past.splice(0,this.past.length - HISTORY_LIMIT);
       this.future.length = 0;
     }
-    for (const change of changes) this.changed(change.path, change.after, change.iconKey);
+    for (const change of changes) this.changed(change.path, change.after, change.iconKeys);
     await this.clearRecovery(id);
     if (changes.length && detail?.otherTitles) {
       const undo = this.captureUndo()!;
       this.historyNotice?.('다른 날 ' + detail.otherTitles + '곳도 바꿨어요.', { label: '되돌리기', run: undo.run });
     }
+  }
+
+  /** After a crash or a power cut in the middle of a save: put back a note that was left empty or cut short. */
+  async recoverInterrupted(): Promise<void> {
+    const text = await this.read(RECOVERY_PATH);
+    if (text === null || text === '{}') return;
+    let records: Record<string, { saving?: boolean; finish?: boolean; changes?: unknown; writes?: unknown; before?: unknown[] }>;
+    try { records = JSON.parse(text); } catch { return; }
+    if (!records || typeof records !== 'object' || Array.isArray(records)) return;
+    const kept: Record<string, unknown> = {};
+    let restored = 0, unsaved = 0, finished = 0;
+    for (const [id, entry] of Object.entries(records).reverse()) {
+      const steps = (Array.isArray(entry?.changes) ? entry.changes : Array.isArray(entry?.writes) ?
+        entry.writes.map((write, i) => ({ path: write?.path, before: entry.before?.[i], after: write?.text })) : undefined) as
+        { path: string; before?: string | null; after?: string | null }[] | undefined;
+      if (!steps) { kept[id] = entry; continue; }
+      try {
+        // Nobody touched these files since. Write the rest, or an issue would stay without its journal line.
+        const now = entry.finish ? await Promise.all(steps.map(step => this.read(step.path))) : [];
+        if (entry.finish && steps.every(({ before, after }, i) => typeof after === 'string' &&
+            (now[i] === null ? before === null : now[i] === after || now[i] === before || blank(now[i]) || after.startsWith(now[i]!.replace(/[\0\uFFFD]+$/, ''))))) {
+          for (const [i, { path, after }] of steps.entries()) if (now[i] !== after) {
+            await this.replace(path, now[i], after!);
+            this.changed(path, after!);
+            if (!hidden(path)) finished++;
+          }
+          continue;
+        }
+        for (const { path, before, after } of steps) {
+          if (typeof path !== 'string' || hidden(path)) continue;
+          // A property edit records no text. The version before it is the best copy left.
+          const full = typeof after === 'string' ? bare(after) : after === undefined && typeof before === 'string' ? bare(before) : '';
+          if (blank(full)) continue;
+          const current = await this.read(path);
+          if (current !== null && bare(current) === full) continue;
+          const file = this.app.vault.getFileByPath(path);
+          const left = bare(current ?? '').replace(/[\0\uFFFD]+$/, '');
+          if (file && current !== null && (blank(current) || entry.saving && full.startsWith(left))) {
+            await this.app.vault.process(file, latest => {
+              if (bare(latest) !== bare(current)) throw new Conflict(path, current, latest);
+              return full;
+            });
+            this.changed(path, full);
+            restored++;
+          } else if (typeof after === 'string') {
+            await this.backup(path, after, id);
+            if (entry.saving) unsaved++;
+          }
+        }
+      } catch (error) {
+        kept[id] = entry;
+        console.error('MI Planner kept an interrupted save for the next start.', error);
+      }
+    }
+    await this.saveInternal(RECOVERY_PATH, Object.fromEntries(Object.entries(kept).reverse()));
+    if (finished) this.historyNotice?.('저장 중에 꺼진 글 ' + finished + '개를 마저 저장했어요. 내용을 확인하세요.');
+    if (restored) this.historyNotice?.('저장 중에 꺼져 비었던 글 ' + restored + '개를 되살렸어요. 내용을 확인하세요.');
+    if (unsaved) this.historyNotice?.('저장이 끝나기 전에 꺼진 글 ' + unsaved + '개를 보관에 남겼어요. 이전 글 보기에서 확인하세요.');
   }
 
   private async clearRecovery(id: string): Promise<void> {
@@ -501,7 +606,7 @@ export class Store {
     for (const change of [...changes].reverse()) {
       try {
         await this.replace(change.path, change.after, change.before);
-        this.changed(change.path, change.before, change.iconKey);
+        this.changed(change.path, change.before, change.iconKeys);
       } catch (error) {
         errors.push(error);
       }
@@ -514,12 +619,11 @@ export class Store {
   /** Windows refuses to rename a folder while any program holds a file inside it. */
   async renameEntry(entry: TAbstractFile, to: string): Promise<void> {
     const {path} = entry;
-    const locked = (error: unknown) => ['EPERM','EBUSY','EACCES'].includes((error as NodeJS.ErrnoException)?.code ?? '');
     // A virus scan or a sync client lets go within a moment. PowerPoint does not.
     for (const wait of [100, 300, 600, 1000, 2000, 0]) {
       try { return await this.app.fileManager.renameFile(entry, to); }
       catch (error) {
-        if (!locked(error) || !this.app.vault.getAbstractFileByPath(path)) throw error;
+        if (!busy(error) || !this.app.vault.getAbstractFileByPath(path)) throw error;
         if (wait) await new Promise(resolve => setTimeout(resolve, wait));
       }
     }
@@ -531,7 +635,7 @@ export class Store {
       const full = adapter.getFullPath(file.path);
       // Renaming a file to its own name changes nothing and fails only when another program holds it.
       try { await rename(full, full); }
-      catch (error) { if (locked(error)) { holder = file.name; break; } }
+      catch (error) { if (busy(error)) { holder = file.name; break; } }
     }
     throw new Error(holder ? '다른 프로그램이 ' + holder + objectParticle(holder) + ' 열고 있어 이름이나 위치를 바꾸지 못했어요. 그 파일을 닫고 다시 시도하세요.' :
       '다른 프로그램이 이 폴더를 쓰고 있어 이름이나 위치를 바꾸지 못했어요. 폴더를 연 프로그램을 닫고 다시 시도하세요.');
@@ -648,13 +752,14 @@ export class Store {
       const replayWrites = async () => {
         for (const change of desired) {
           const current = await this.read(change.path);
-          const key = change.iconKey;
-          // Navigation and other preferences may have changed since the move.
-          if (key && current && change.before && change.after) {
+          // Navigation and other preferences may have changed since the icons did.
+          if (change.iconKeys && current) {
             const state = JSON.parse(current);
-            if (!isDeepStrictEqual(state?.[key],JSON.parse(change.before)[key]))
-              throw new Conflict(change.path,change.before,current);
-            state[key] = JSON.parse(change.after)[key];
+            const before = JSON.parse(change.before ?? '{}'), after = JSON.parse(change.after ?? '{}');
+            for (const key of change.iconKeys) {
+              if (!isDeepStrictEqual(state?.[key],before[key])) throw new Conflict(change.path,change.before,current);
+              state[key] = after[key];
+            }
             change.before = current;
             change.after = JSON.stringify(state);
           } else assertExact(change.path, change.before, current);
@@ -681,7 +786,7 @@ export class Store {
         if (backwards && entry.moves) for (const move of [...entry.moves].reverse()) {
           if (path === move.to || path.startsWith(move.to + '/')) path = move.from + path.slice(move.to.length);
         }
-        this.changed(path, change.after, change.iconKey);
+        this.changed(path, change.after, change.iconKeys);
       }
       await this.clearRecovery(id);
       // A replay scoped to one file is the page on screen, where the change itself is visible.

@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Context, Data, TreeMove, Write } from '../contract';
 import { sha256 } from '../core/hash';
 import {
   ancestorColor, iconStatePath, noteIconKey, ownNoteIcon, readNoteIcon, assertMove, available, basename, conversion, dirname, extension, folderBody, isBody, isPresentation, join, nodePath,
-  notesRoot, noteTree, remap, treePath, type FolderOrder, type Zone,
+  notesRoot, noteTree, remap, treePath, type FolderOrder, type NoteIcon, type Zone,
 } from '../core/noteTree';
 
 export const pendingChild = new WeakMap<Data, string>();
@@ -176,7 +177,7 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
       if (current?.shape !== own.shape || current.color !== own.color)
         throw Error('다른 창에서 아이콘을 바꿨어요. 다시 열어 확인하세요.');
       state[iconKey] = {...own,color};
-      writes.push({path:iconStatePath,expected,text:JSON.stringify(state),iconKey});
+      writes.push({path:iconStatePath,expected,text:JSON.stringify(state),iconKeys:[iconKey]});
     }
     return writes;
   }, (path === source ? '순서를 바꿨어요 · ' : '옮겼어요 · ') + basename(path).replace(/\.md$/i,''));
@@ -185,6 +186,34 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
   }
   if (managed(source) || managed(path)) await refresh(ctx,source,path,zone === 'in' ? parent : undefined);
   return path;
+}
+
+/** Give a note and every note below it one colour, as a single undo step. Returns how many own colours it replaced. */
+export async function setBranchColor(data:Data, noteId:string, choice:NoteIcon, original:unknown):Promise<number> {
+  const root = data.notes.get(noteId);
+  if (!root) throw new Error('노트를 찾지 못했어요. 탐색기에서 다시 확인하세요.');
+  const branch = nodePath(root.path) + '/';
+  const key = noteIconKey(noteId);
+  const expected = await data.read(iconStatePath);
+  const state = JSON.parse(expected ?? '{}');
+  if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('보기 설정 파일의 형식을 확인한 뒤 다시 시도하세요.');
+  if (!isDeepStrictEqual(state[key] ?? null, original ?? null)) throw new Error('다른 창에서 아이콘을 바꿨어요. 다시 열어 확인하세요.');
+  const iconKeys:string[] = [];
+  // Notes without their own colour already follow the nearest ancestor.
+  for (const note of data.notes.values()) {
+    if (note.id === noteId || !nodePath(note.path).startsWith(branch)) continue;
+    const childKey = noteIconKey(note.id), own = readNoteIcon(state[childKey]);
+    if (!own || own.color === choice.color) continue;
+    state[childKey] = {...own,color:choice.color};
+    iconKeys.push(childKey);
+  }
+  const replaced = iconKeys.length;
+  if (!isDeepStrictEqual(state[key], choice)) {
+    state[key] = choice;
+    iconKeys.push(key);
+  }
+  if (iconKeys.length) await data.commit('노트 아이콘 색',[{path:iconStatePath,expected,text:JSON.stringify(state),iconKeys}]);
+  return replaced;
 }
 
 export async function ensureFolderNote(ctx:Context, path:string):Promise<string> {

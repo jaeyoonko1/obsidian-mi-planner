@@ -132,7 +132,7 @@ test('Recent files rank opens and edits together and filter before limiting', as
 test('palette ranks journal visits, note opens and edits after excluding current, missing and system files', async t => {
   const a = note('Demo A',1), b = note('Demo B',2), gone = note('Gone',3,500);
   const journal = {path:'MI/일지/2026-12-15.md',stat:{mtime:5},frontmatter:{mi_type:'journal',mi_id:'jr/2026-12-15'}};
-  const files = [a,b,gone,journal,{...note('Hidden',4,600),path:'MI/노트/휴지통/Hidden.md'},
+  const files = [a,b,gone,journal,{...note('Hidden',4,600),path:'MI/노트/.휴지통/Hidden.md'},
     {...note('Backup',5,700),path:'MI/보관/Backup.md'},
     {path:'MI/이슈/T-2001.md',stat:{mtime:800},frontmatter:{mi_type:'issue',mi_id:'T-2001',title:'Demo',level:'issue',status:'todo'}}];
   const {ctx:{data},workspace} = await fixture(t,files);

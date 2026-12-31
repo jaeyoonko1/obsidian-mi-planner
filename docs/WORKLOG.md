@@ -1,5 +1,15 @@
 # 작업 기록
 
+## 2026-12-31 · WP-84 · 0.8.21 자료 유실 긴급 수정
+
+- `data/store.ts`: 숨은 JSON은 임시 파일에 쓰고 이름을 바꾼다. 빈 기록과 깨진 `recovery.json`은 보관하고 새로 시작한다. 시작할 때 `recoverInterrupted`가 저장 중 끊긴 글을 되살리거나 보관에 남긴다. UTF-8이 아닌 파일은 보관본을 만들기 전에 거절한다.
+- `data/document.ts`: 바뀐 속성의 줄만 고치고, 다시 읽어 값이 맞는지 확인한다. 맞지 않으면 전처럼 머리말 전체를 쓴다.
+- `core/noteTree.ts`: `보관`과 `휴지통`이라는 이름을 숨기지 않는다. 앱이 쓰는 `MI/보관`은 노트 폴더 밖에 있다.
+- `data/folderNotes.ts` `setBranchColor`, `host.ts` `showInFolder`.
+- 확인: `qa/file-safety.spec.ts`를 실제 앱에서 돌렸다. 저장 중 끊긴 상태의 파일을 놓고 앱을 켜서 되살아나는 것을 봤다. `qa/storage.spec.ts` S16/S17은 두 파일을 저장하는 도중 앱을 강제로 끝내고, 다시 켜면 둘째 파일까지 저장되는지 본다.
+- 단위 916건 중 911 통과, 3 건너뜀. 타자 속도를 재는 `loop1-b` 한 건(묶음까지 2)은 PC가 바쁠 때 실패하고 따로 돌리면 통과한다. 관련 실제 앱 시험 70여 건은 다시 돌린 것까지 모두 통과했다. PC에 부하가 있어 앱 시작을 기다리는 시간을 20초로 늘렸다. 시작 시간은 0.8.20과 번갈아 재서 같은 범위(3.8~7.9초)다.
+- 미실행: 실제 전원 차단, 실제 Windows 탐색기 창(PC 잠금), 실제 한글 입력기.
+
 ## 2026-12-31 · WP-82 · 0.8.20 평가 5회차 지적 수정
 
 - 네 묶음: 편집과 저장(`editor/`, `data/store.ts`, `folderNotes.ts`), Plan과 주간 보고(`views/plan.ts`, `import/`, `core/weekReport.ts`), 속도와 PPT 수식(`host.ts`, `views/tasks.ts`, `office/edit/`), 이슈와 할 일 화면(`issues.ts`, `kanban.ts`, `structure.ts`, `tasks.ts`, `journal.css`).

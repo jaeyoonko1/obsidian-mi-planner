@@ -33,7 +33,7 @@ test('Task Q · 현재 노트 펼치기, 하위 PPT와 아이콘 이동 되돌�
     await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
     const nav = page.locator('[data-type=mi-nav]:visible');
     const row = (path:string) => nav.locator('[data-node="'+path+'"]');
-    await expect(row(parent)).toHaveAttribute('aria-expanded','false');
+    await expect(row(parent)).toHaveAttribute('aria-expanded','false',{timeout:20000}); // Start-up on a busy PC.
     await closeTrustSettings(page);
     await page.evaluate(async file => {
       await window.app!.workspace.getLeaf('tab').setViewState({type:'mi-note',active:true,state:{file,ref:'N-0002'}});
@@ -74,5 +74,60 @@ test('Task Q · 현재 노트 펼치기, 하위 PPT와 아이콘 이동 되돌�
     await expect(from.locator('[data-shape=heart][data-color=pink]')).toBeVisible();
     await from.press('Control+Shift+z');
     await expect(to.locator('[data-shape=heart][data-color=teal]')).toBeVisible();
+  });
+});
+
+test('note colour covers deep children, keeps their shapes and undoes together', async ({},info) => {
+  const own = {'noteIcon:N-0001':{shape:'star',color:'teal'},'noteIcon:N-0002':{shape:'heart',color:'pink'},'noteIcon:N-0003':{shape:'microscope',color:'red'}};
+  let vault = '';
+  await withIsolatedVault('MI-NoteColor',info,async dir => {
+    vault = dir;
+    await mkdir(join(dir,parent,'중간'),{recursive:true});
+    await mkdir(join(dir,'MI/.mi'),{recursive:true});
+    for (const [path,id] of [['모음/모음',1],['모음/중간/중간',2],['모음/중간/깊은',3],['모음/무색',4],['바깥',5]] as const)
+      await writeFile(join(dir,root,path+'.md'),`---\nmi_type: note\nmi_id: N-000${id}\nmi_order: ${id}\n---\n본문\n`);
+    await writeFile(join(dir,'MI/.mi/state.json'),JSON.stringify({navigationOpen:[],...own,'noteIcon:N-0005':{shape:'star',color:'red'}}));
+    await copyBuiltPlugin(dir);
+    await writeFile(join(dir,'.obsidian/community-plugins.json'),'["mi-planner"]');
+    await writeFile(join(dir,'.obsidian/plugins/mi-planner/data.json'),JSON.stringify({firstRunDone:true,updateCheck:false,advancedMotion:false,start:'today'}));
+  },async page => {
+    await page.setViewportSize({width:1440,height:900});
+    await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
+    await closeTrustSettings(page);
+    const nav = page.locator('[data-type=mi-nav]:visible');
+    const row = (path:string) => nav.locator('[data-node="'+root+path+'"]');
+    await row('모음').locator('.tw').click();
+    await row('모음/중간').locator('.tw').click();
+    const shows = async (rows: Record<string,[string,string]>) => {
+      for (const [path,[shape,color]] of Object.entries(rows)) await expect(row(path).locator(`[data-shape=${shape}][data-color=${color}]`)).toBeVisible();
+    };
+    const before = {'모음':['star','teal'],'모음/중간':['heart','pink'],'모음/중간/깊은.md':['microscope','red'],'모음/무색.md':['file-text','teal'],'바깥.md':['star','red']} as Record<string,[string,string]>;
+    const violet = {...before,'모음':['star','violet'],'모음/중간':['heart','violet'],'모음/중간/깊은.md':['microscope','violet'],'모음/무색.md':['file-text','violet']} as typeof before;
+    await shows(before);
+    const picker = page.getByRole('dialog',{name:'노트 아이콘 변경'});
+    const pick = async (path:string,...buttons:string[]) => {
+      await row(path).click({button:'right'});
+      await page.getByRole('menuitem',{name:'노트 아이콘 변경'}).click();
+      for (const name of buttons) await picker.locator(name).click();
+      await picker.locator('[data-apply]').click();
+      await expect(picker).toHaveCount(0);
+    };
+    await pick('모음','[data-color=violet]');
+    await shows(violet);
+    await expect(page.locator('.notice').filter({hasText:'하위 노트 2개의 색도 바꿨어요.'})).toBeVisible();
+    await page.screenshot({path:info.outputPath('note-color.png')});
+    await row('모음').press('Control+z');
+    await shows(before);
+    await row('모음').press('Control+Shift+z');
+    await shows(violet);
+    // A child may differ again, and a new shape alone leaves it alone.
+    await pick('모음/중간','[data-color=lime]');
+    await shows({'모음/중간':['heart','lime'],'모음/중간/깊은.md':['microscope','lime']});
+    await pick('모음','[data-shape=bookmark]');
+    await shows({'모음':['bookmark','violet'],'모음/중간':['heart','lime'],'모음/무색.md':['file-text','violet']});
+    await pick('모음','[data-color=orange]');
+    await page.locator('.notice').filter({hasText:'하위 노트 2개의 색도'}).getByRole('button',{name:'되돌리기'}).click();
+    await shows({'모음':['bookmark','violet'],'모음/중간':['heart','lime'],'모음/중간/깊은.md':['microscope','lime']});
+    await expect.poll(async () => JSON.parse(await readFile(join(vault,'MI/.mi/state.json'),'utf8'))['noteIcon:N-0002']).toEqual({shape:'heart',color:'lime'});
   });
 });

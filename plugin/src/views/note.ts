@@ -12,7 +12,8 @@ import { escapeHtml } from '../core/markdown/sanitize';
 import { mountEditor, flushEditor, resumeNote } from '../editor/LineEditor';
 import { isFindKey } from '../editor/keys';
 import { findShortcut } from '../editor/findBar';
-import { renameEntry, watchNote } from '../data/folderNotes';
+import { undoToast } from '../ui/undoToast';
+import { renameEntry, setBranchColor, watchNote } from '../data/folderNotes';
 import { pageName, systemRoot } from './pageModel';
 import { showIssuePage } from './pageDialog';
 import { mountMentions } from './mentions';
@@ -197,6 +198,7 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
   const original = data.state<unknown>(key, null);
   const initial = noteIcon(data, noteId);
   let choice = ownNoteIcon(data,noteId);
+  let picked = false;
   const inherited = ancestorColor(data,note.path);
   const fallback = note.page === 'html' ? 'code' : note.page === 'table' ? 'table' : 'file';
   const dialog = doc.createElement('div');
@@ -252,7 +254,11 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
     if (dialog.inert) return;
     dialog.inert = true;
     try {
-      await data.remember(key, choice, {expected: original});
+      if (picked && choice) {
+        const replaced = await setBranchColor(data, noteId, choice, original);
+        const undo = replaced && data.captureUndo?.();
+        if (undo) undoToast(ctx, '하위 노트 ' + replaced + '개의 색도 바꿨어요.', undo.run);
+      } else await data.remember(key, choice, {expected: original});
     } catch (error) {
       const latest = noteIcon(data, noteId);
       if (latest?.shape !== initial?.shape || latest?.color !== initial?.color) ctx.action('note-icon-changed', noteId);
@@ -276,9 +282,9 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
     const d = button.dataset;
     if (d.cancel !== undefined) return close();
     if (d.apply !== undefined) { void save(); return; }
-    if (d.reset !== undefined) choice = null;
+    if (d.reset !== undefined) { choice = null; picked = false; }
     if (d.shape) choice = {shape:d.shape, color:choice?.color ?? initial?.color ?? 'blue'};
-    if (d.color) choice = {shape:choice?.shape ?? MI_ICONS[fallback], color:d.color as NoteIcon['color']};
+    if (d.color) { choice = {shape:choice?.shape ?? MI_ICONS[fallback], color:d.color as NoteIcon['color']}; picked = true; }
     select();
   });
   dialog.addEventListener('keydown', event => {

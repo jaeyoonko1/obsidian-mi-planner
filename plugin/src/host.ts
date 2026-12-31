@@ -627,6 +627,7 @@ export class NativeHost {
       source: (path: string) => void host.run(host.source(path)),
       assignNumber: (path:string,duplicate?:string) => void host.run(host.numberFile(path,duplicate)),
       openFile: (path:string,external?:boolean) => void host.run(host.openFile(path,external)),
+      showInFolder: (path:string) => host.showInFolder(path),
       htmlAction: (path,action) => void host.run(host.htmlAction(path,action)),
       activeTreeItem: () => host.activeTreeItem(),
       activeHtml: root => !!host.app.workspace.activeLeaf?.view.containerEl.contains(root),
@@ -1172,6 +1173,11 @@ export class NativeHost {
     if(leaf?.getViewState().state?.file===path && (leaf.view instanceof MiFileView || leaf.view instanceof HtmlFileView)) {
       htmlCommand(leaf.view.contentEl,path,action);
     }
+  }
+
+  private showInFolder(path:string) {
+    if (!this.app.vault.getAbstractFileByPath(path)) throw new Error('파일을 찾지 못했어요. 트리에서 다시 확인하세요.');
+    shell.showItemInFolder((this.app.vault.adapter as FileSystemAdapter).getFullPath(path));
   }
 
   private async openFile(path:string, external=false) {

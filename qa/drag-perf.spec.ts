@@ -49,7 +49,7 @@ for (const { n, gap } of cases) test(`drag perf n=${n} ${gap ? 'gap' : 'contiguo
     await p.waitForFunction(() => window.app!.metadataCache.initialized && window.app!.metadataCache.isCacheClean(), null, { timeout: 120000 });
     await p.setViewportSize({ width: 1440, height: 900 });
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-    await expect(nav(p).locator('[data-node]').first()).toBeVisible();
+    await expect(nav(p).locator('[data-node]').first()).toBeVisible({ timeout: 20000 }); // Start-up on a busy PC.
     await closeTrustSettings(p);
     const src = node(p, name(10) + '.md'), dst = node(p, name(0) + '.md');
     await expect(src).toBeVisible();
