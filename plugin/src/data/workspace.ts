@@ -189,7 +189,8 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
       else delete state[prefix+to];
     }
   }));
-  if (app.workspace) plugin.registerEvent(app.workspace.on('quit',tasks=>{ tasks.add(()=>html.flush()); tasks.add(()=>drafts.flush()); }));
+  if (app.workspace) plugin.registerEvent(app.workspace.on('quit',tasks=>{ tasks.add(()=>html.flush()); tasks.add(()=>drafts.flush());
+    if (cacheTimer !== undefined) tasks.add(saveSnapshot); }));
   const planStore = new Plans(store, id => plans.get(id)?.path, yaml);
   const main = app.workspace?.containerEl?.ownerDocument.defaultView ?? undefined;
 
@@ -422,20 +423,26 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     }
   }
 
+  // Rewriting the whole index after every save makes typing stutter. A stale entry only costs one read at the next start.
+  let snapshotPause = 400;
   function scheduleSnapshot(): void {
     if (disposed) return;
     clearTimeout(cacheTimer);
-    cacheTimer = setTimeout(() => {
-      void store.enqueue(async () => {
-        if (disposed || (startupReads && pendingMetadata.size && !metadata.size)) return;
-        const files: Record<string, SnapshotEntry> = {};
-        for (const [path, fields] of metadata) {
-          const stat = indexed.get(path)?.stat;
-          if (stat) files[path] = { mtime: stat.mtime, size: stat.size, fields };
-        }
-        return store.saveInternal(INDEX, { v: 2, files });
-      }).catch(error => console.warn('MI Planner index snapshot failed.', error));
-    }, 400);
+    cacheTimer = setTimeout(() => void saveSnapshot(), snapshotPause);
+  }
+  function saveSnapshot(): Promise<void> {
+    clearTimeout(cacheTimer);
+    cacheTimer = undefined;
+    return store.enqueue(async () => {
+      if (disposed || (startupReads && pendingMetadata.size && !metadata.size)) return;
+      const files: Record<string, SnapshotEntry> = {};
+      for (const [path, fields] of metadata) {
+        const stat = indexed.get(path)?.stat;
+        if (stat) files[path] = { mtime: stat.mtime, size: stat.size, fields };
+      }
+      snapshotPause = 10_000;
+      return store.saveInternal(INDEX, { v: 2, files });
+    }).catch(error => console.warn('MI Planner index snapshot failed.', error));
   }
 
   function indexFromMetadata(file: TFile): void {

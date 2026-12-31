@@ -21,7 +21,7 @@ for (const delay of [0, 25, 60, 110]) test('새 하위 노트 · 제목 뒤 이�
         const file = files.find(name => name.endsWith('첫 글자 ' + i + '.md'));
         return file ? readFile(join(vault,'MI/노트',file),'utf8') : '';
       };
-      await expect.poll(saved, {timeout:4000}).toContain('first-key-' + i + ' ok');
+      await expect.poll(saved, {timeout:9000}).toContain('first-key-' + i + ' ok');
     }
   }, 'light');
 });

@@ -120,6 +120,59 @@ export function protectFirstInput(field: HTMLTextAreaElement, discard:()=>void, 
   return () => asking;
 }
 
+// The name of a new note can be typed before its title field exists.
+const titles = new WeakMap<Document,{adopt(input:HTMLInputElement):void}>();
+
+export function bufferTitle(doc: Document) {
+  const field = doc.createElement('textarea');
+  field.className = 'mi-first-input mi-root';
+  // Shown only when the note takes long enough to notice.
+  const timer = setTimeout(()=>field.classList.add('mi-note-start','mi-note-opening'),400);
+  field.setAttribute('aria-label','새 노트 제목');
+  field.placeholder = '노트 제목을 입력하세요.';
+  let composing = false, input: HTMLInputElement | undefined;
+  field.addEventListener('compositionstart',()=>{ composing = true; });
+  field.addEventListener('compositionend',()=>{ composing = false; queueMicrotask(deliver); });
+  function deliver() {
+    if (!input?.isConnected || composing || !field.isConnected) return;
+    // Enter ends the name. The rest is already the body.
+    const [title,...body] = field.value.split('\n');
+    const [start,end] = fieldBounds(field);
+    const active = doc.activeElement;
+    const mine = active === field || active === input || active === doc.body;
+    stop();
+    if (title || mine) {
+      input.value = title;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    if (!mine) {
+      if (title) input.dispatchEvent(new Event('change'));
+      return;
+    }
+    input.focus({preventScroll:true});
+    if (!body.length) return selectField(input,start,end);
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    const next = doc.activeElement as HTMLTextAreaElement;
+    if (!next.matches('textarea.mi-first-input')) return;
+    next.value = body.join('\n');
+    selectField(next,next.value.length);
+    next.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  const request = {adopt(target:HTMLInputElement) { input = target; deliver(); }};
+  function stop() {
+    clearTimeout(timer);
+    if (titles.get(doc) === request) titles.delete(doc);
+    field.remove();
+  }
+  titles.set(doc,request);
+  doc.body.append(field);
+  field.focus({preventScroll:true});
+  return stop;
+}
+
+export const titleWaiting = (doc: Document) => titles.has(doc);
+export function adoptTitle(input: HTMLInputElement) { titles.get(input.ownerDocument)?.adopt(input); }
+
 export function bufferFirstInput(input: HTMLInputElement, notify: (message:string)=>void,
   draft?: ReturnType<typeof fieldDraft>) {
   const doc = input.ownerDocument;

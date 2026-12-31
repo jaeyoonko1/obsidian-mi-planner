@@ -13,7 +13,7 @@ import { escapeHtml } from '../core/markdown/sanitize';
 import { mountEditor, flushEditor, resumeNote } from '../editor/LineEditor';
 import { isFindKey } from '../editor/keys';
 import { fieldDraft } from '../data/plans';
-import { bufferFirstInput, focusStart, keyBlocker, readyForFirstInput, takeEarlyKeys, titleFirst } from '../editor/newNoteFocus';
+import { adoptTitle, bufferFirstInput, focusStart, keyBlocker, readyForFirstInput, takeEarlyKeys, titleFirst, titleWaiting } from '../editor/newNoteFocus';
 import { findShortcut } from '../editor/findBar';
 import { undoToast } from '../ui/undoToast';
 import { renameEntry, setBranchColor, watchNote } from '../data/folderNotes';
@@ -106,7 +106,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   if (quick && !titleDraft?.prior) {
     input.placeholder = record.title;
     input.value = '';
-    input.focus({preventScroll:true});
+    if (!titleWaiting(shell.ownerDocument)) input.focus({preventScroll:true});
     input.addEventListener('blur',() => { if (!input.value) input.value = savedTitle; },{signal:abort.signal});
   }
   let cleanup = () => {};
@@ -210,6 +210,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
   }, { signal: abort.signal });
   shell.querySelector('[data-note-step]')?.addEventListener('click', () => ctx.open('inspector', record.step), { signal: abort.signal });
   mounting = mount(savedPath);
+  if (quick) adoptTitle(input);
   cleanup = await mounting;
   ready = true;
   let finding = false;

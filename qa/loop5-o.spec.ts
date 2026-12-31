@@ -96,7 +96,7 @@ test('O3 · continuous input saves mid-group, composition updates only the draft
   await desktop(info,async (p,vault)=>{
     const {editor,read} = await create(p,vault,'Continuous');
     const k = p.keyboard;
-    for (let i=0;i<30;i++) { await k.press('a'); await p.waitForTimeout(100); }
+    for (let i=0;i<30;i++) { await k.press('a'); await p.waitForTimeout(200); }
     expect(await read()).toMatch(/^a+$/);
     await expect.poll(read).toBe('a'.repeat(30));
     await k.press('Control+z');

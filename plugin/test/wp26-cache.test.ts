@@ -170,7 +170,7 @@ test('a stale v2 fallback cannot certify unread fields with the current stat', a
   const saved = await f.saved();
   assert.notEqual(saved.files[a.path]?.mtime, 1234);
   f.metadata.emit('changed', a, source(entry(a).fields), { frontmatter: entry(a).fields });
-  assert.deepEqual((await f.saved()).files[a.path], entry(a));
+  assert.deepEqual((await f.saved(15000)).files[a.path], entry(a));
 });
 
 test('a stat change before the deferred save cannot certify older fields', async t => {

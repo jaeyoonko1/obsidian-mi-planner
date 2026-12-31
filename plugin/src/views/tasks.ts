@@ -36,6 +36,7 @@ function groups(today: string, all: Issue[]): Record<Filter, Issue[]> {
 export const renderTasks: Render = (host, owner) => {
   const ctx = listContext(owner);
   const view = viewRoot(host);
+  view.classList.add('mi-tasks');
   const root = view.closest<HTMLElement>('.mi-root') ?? view;
   const controller = new AbortController();
   const { signal } = controller;

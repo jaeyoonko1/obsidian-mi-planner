@@ -7,7 +7,7 @@
     --mi-inset-link: color-mix(in srgb, var(--mi-link-fg) 82%, var(--mi-text));
   }
 
-  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> [id="tl2"])) {
+  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view.mi-tasks) {
     & .vh, & .seg { flex-wrap: wrap; }
     & .vh h1 { white-space: nowrap; }
     & .hint {

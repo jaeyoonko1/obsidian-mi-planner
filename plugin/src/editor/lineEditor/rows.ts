@@ -292,7 +292,7 @@ export function renderEditorRows(ctx: Context, model: DocumentModel, shown: Retu
     const mark = issue ? taskMarker(issue,tone(ctx.data,issue)) : marker(row, journal);
     // A separate non-editable sibling after the text adds two Chromium caret stops.
     return '<div class="le-l k-' + row.kind + (row.callout && row.kind === 'quote' ? ' le-callout' : '') + ' m-' + marks[row.mark] + '"' + attrs + '>' + foldButton +
-      '<span class="le-m" contenteditable="false">' + mark + (journal ? promoteButton(row) : '') +
+      '<span class="le-m' + ((issue ? issue.status === 'done' : row.mark === 'x') ? ' le-done' : '') + '" contenteditable="false">' + mark + (journal ? promoteButton(row) : '') +
       '</span><div class="le-t">' +
       (richText(row,ctx,path,report) || '<br>') + '</div>' + chip +
       (fold.closed ? '<span class="fcnt" contenteditable="false">+' + fold.count + '</span>' : '') + '</div>';

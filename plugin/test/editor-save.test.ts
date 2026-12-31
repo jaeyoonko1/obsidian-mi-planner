@@ -272,3 +272,36 @@ test('detached editors hand off separate drafts for the same path without steali
   two.update({ before: '둘째', text: '늦은 응답' });
   assert.deepEqual(recoverEditorDraft(scope, path).draft, { before: '', text: '첫째' });
 });
+
+test('typing saves two seconds after a pause and every five seconds without one',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let clock=0;
+  t.mock.method(performance,'now',()=>clock);
+  const pass=async(ms:number)=>{ for(let i=0;i<ms;i+=100){ clock+=100; t.mock.timers.tick(100); await new Promise(r=>setImmediate(r)); } };
+  let file='';
+  const save=new EditorSave({initial:'',read:async()=>file,commit:async(_,text)=>{file=text;},apply(){},status(){},recover(){}});
+  save.edit('a');
+  await pass(1900);
+  assert.equal(file,'');
+  await pass(200);
+  assert.equal(file,'a');
+  for(let i=0;i<48;i++){ save.edit('b'+i); await pass(100); }
+  assert.equal(file,'a');
+  for(let i=48;i<53;i++){ save.edit('b'+i); await pass(100); }
+  assert.match(file,/^b(49|50)$/);
+  assert.ok(await save.close());
+  assert.equal(file,'b52');
+});
+
+test('a draft typed on the text still in the file is saved, not questioned',async()=>{
+  let file:string|null='원본', recovery:Draft|undefined={before:'원본',text:'꺼지기 전 글'};
+  const states:string[]=[];
+  const save=new EditorSave({initial:file,draft:recovery,read:async()=>file,commit:async(_,text)=>{file=text;},
+    apply(){},status:state=>states.push(state),recover:draft=>{recovery=draft;}});
+  assert.equal(save.state,'pending');
+  assert.equal(recovery?.text,'꺼지기 전 글');
+  assert.ok(await save.close());
+  assert.equal(file,'꺼지기 전 글');
+  assert.equal(recovery,undefined);
+  assert.ok(!states.includes('conflict'));
+});

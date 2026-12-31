@@ -656,7 +656,8 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
       try {
         await flush();
         const feedback = conflictFeedback(ctx,session.path,id);
-        await session.resolve(id,feedback.copy);
+        // The status line sits below the comparison, where a refused choice looks like nothing happened.
+        await session.resolve(id,feedback.copy).catch(error=>{ ctx.notify(error instanceof Error ? error.message : '저장하지 못했어요. 다시 시도하세요.'); throw error; });
         feedback.done();
         for (const cell of cells.splice(0)) cell.close();
         await arrange();

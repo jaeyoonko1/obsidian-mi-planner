@@ -24,9 +24,15 @@ for (const theme of ['dark','light']) test('Task R · 외부 편집과 번호 �
     const nav = p.locator('[data-type=mi-nav]:visible');
     const row = (path:string)=>nav.locator('[data-node="'+path+'"]');
     const view = p.locator('[data-type=mi-note]:visible');
+    // Linux file events sometimes never reach Obsidian. One more write tells that apart from a row the plugin lost.
+    const appears = async (path:string,text:string)=>{
+      await write(path,text);
+      await expect(row(path)).toBeVisible({timeout:10000}).catch(()=>write(path,text));
+      await expect(row(path)).toBeVisible({timeout:10000});
+    };
     await nav.locator('[data-nav=tasks]').click();
     // The test runner writes directly on disk, independently of the renderer and Vault API.
-    await write(note,source);
+    await appears(note,source);
     await expect.poll(()=>p.evaluate(()=>(window.app!.plugins.plugins['mi-planner'] as any).host.context.data.notes.get('N-7100')?.path)).toBe(note);
     await row(note).click();
     const line = view.locator('.le-t').first();
@@ -38,8 +44,7 @@ for (const theme of ['dark','light']) test('Task R · 외부 편집과 번호 �
     await expect(view.getByText(/다른 곳에서 바뀌었어요/)).toBeVisible();
     expect(await read(note)).toContain('외부에서 쓴 글');
     await expect(line).toContainText('직접 쓴 글');
-    await write(copy,source);
-    await expect(row(copy)).toBeVisible();
+    await appears(copy,source);
     await expect(line).toContainText('직접 쓴 글');
     await row(copy).click();
     await expect(p.getByText('번호가 다른 노트와 겹쳐요.')).toBeVisible();
@@ -67,7 +72,7 @@ for (const theme of ['dark','light']) test('Task R · 외부 편집과 번호 �
     await expect.poll(()=>p.evaluate(()=>window.app!.vault.getFileByPath('AGENTS.md')===null)).toBe(true);
     await tab.close();
     const raw='\ufeff---\r\n# 합성\r\ntags: ai\r\n---\r\n일반 본문  \r\n';
-    await write(plain,raw);
+    await appears(plain,raw);
     await row(plain).click();
     await p.getByRole('button',{name:'MI 노트로 바꾸기'}).click();
     await expect(view.locator('[data-note-title]')).toHaveValue('합성 일반');

@@ -13,13 +13,16 @@ export interface EditorData extends Data {
 }
 type FileText = string | null;
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'failed' | 'conflict';
+/** Typing saves after this pause, or this long after the first unsaved letter when it never stops. */
+export const SAVE_PAUSE = 2000, SAVE_AT_LEAST = 5000;
 export interface Draft { before: FileText; text: string }
 
 interface SaveOptions {
   initial: FileText;
   draft?: Draft;
   read(): Promise<FileText>;
-  commit(before: FileText, after: string, replay?: TableReplay, group?: symbol): Promise<void>;
+  /** Resolves with the text it wrote when that differs from `after`, such as a restored issue title. */
+  commit(before: FileText, after: string, replay?: TableReplay, group?: symbol): Promise<string | void>;
   apply(text: FileText): void;
   status(state: SaveStatus): void;
   recover(draft?: Draft, state?: SaveStatus): void;
@@ -47,7 +50,11 @@ export class EditorSave {
     const {draft,initial} = options;
     this.text = draft?.text ?? initial;
     this.before = draft && draft.text !== initial ? draft.before : initial;
-    if (draft && draft.text !== initial) this.conflict(initial);
+    // The file is still what the draft was typed on, so a crash or a forced quit only cut the save off.
+    if (draft && draft.text !== initial && draft.before === initial) {
+      this.setState('pending');
+      this.schedule();
+    } else if (draft && draft.text !== initial) this.conflict(initial);
     else if (draft) this.setState('saved');
   }
 
@@ -106,11 +113,11 @@ export class EditorSave {
       this.due = undefined;
       return;
     }
-    this.due ??= performance.now()+2000;
+    this.due ??= performance.now()+SAVE_AT_LEAST;
     if (this.composing !== undefined) return;
-    const delay = this.options.delay ?? 400;
+    const delay = this.options.delay ?? SAVE_PAUSE;
     const remaining = this.due-performance.now();
-    this.timer = setTimeout(() => void this.flush(false,remaining<delay), Math.min(delay,remaining));
+    this.timer = setTimeout(() => void this.flush(false,true), Math.min(delay,remaining));
   }
 
   edit(text: string, replay?: TableReplay, group?: symbol): void {
@@ -212,10 +219,15 @@ export class EditorSave {
       const version = checkpoint?.version ?? this.version;
       this.setState('saving');
       try {
-        await this.options.commit(before, after, replay, checkpoint ? checkpoint.group : this.group);
+        const written = await this.options.commit(before, after, replay, checkpoint ? checkpoint.group : this.group);
         const actual = await this.options.read();
         this.before = after;
         if (actual !== after) {
+          if (actual === written && this.composing === undefined && this.version !== version) {
+            // Our own save adjusted the text. What was typed meanwhile goes on top of it.
+            this.before = actual;
+            continue;
+          }
           if (this.composing !== undefined || this.version !== version && this.text !== actual) {
             this.conflict(actual);
             return false;
@@ -329,12 +341,16 @@ export async function keepBoth(ctx: Context,path: string,mine: string,outside: F
   return ctx.data.read(path);
 }
 
-export function saveLabel(active:string, entries: Iterable<{path:string; state:SaveStatus}>, fallback:string) {
-  let selected: {path:string; state:SaveStatus} | undefined;
+/** `soon` marks typing that saves itself in a moment. Anything else that is unsaved needs the user's eye first. */
+type LabelEntry = {path:string; state:SaveStatus; soon?:boolean};
+export function saveLabel(active:string, entries: Iterable<LabelEntry>, fallback:string) {
+  let selected: LabelEntry | undefined;
   for (const entry of entries) {
     if (entry.state === 'saved') continue;
-    if (!selected || (entry.path === active && selected.path !== active) ||
+    if (selected && !!selected.soon !== !!entry.soon) {
+      if (selected.soon) selected = entry;
+    } else if (!selected || (entry.path === active && selected.path !== active) ||
         (entry.path === selected.path && selected.state === 'saving')) selected = entry;
   }
-  return selected ? (selected.state === 'saving' ? '저장 중' : '저장 안 됨') + ' · ' + selected.path.split('/').pop() : fallback;
+  return selected ? (selected.soon ? '곧 저장' : selected.state === 'saving' ? '저장 중' : '저장 안 됨') + ' · ' + selected.path.split('/').pop() : fallback;
 }

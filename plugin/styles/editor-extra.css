@@ -99,7 +99,7 @@ textarea.mi-note-opening, textarea.mi-first-recovery {
   z-index: var(--layer-popover); background: var(--mi-bg-elev); border: var(--mi-px-1) solid var(--mi-line);
 }
 .mi-root .mi-editor .le-inline-image > [data-editor]:not([aria-pressed="true"]) ~ :is(.blkcap,.le-image-handle) { display: none; }
-.mi-root .mi-editor .note-table-cellbox[data-rich]:not([data-editing]):has(.note-table-view img) {
+.mi-root .mi-editor .note-table-cellbox[data-rich][data-rich=picture]:not([data-editing]) {
   display: grid;
   & :is(.note-table-cell,.note-table-view) { grid-area: 1 / 1; position: relative; min-width: 0; }
 }
@@ -207,7 +207,7 @@ textarea.mi-note-opening, textarea.mi-first-recovery {
 .mi-root .mi-jr .le .mstar { color: var(--mi-orange); }
 .mi-root .mi-jr .le .murg { color: var(--mi-red); }
 .mi-root .mi-jr .le .le-l.m-done > .le-t { color: inherit; text-decoration: none; }
-.mi-root .mi-jr .le .le-l:has(.mi-ring[data-status=done],.mbox.done) > .le-t { color: var(--mi-muted); }
+.mi-root .mi-jr .le .le-l > .le-m.le-done + .le-t { color: var(--mi-muted); }
 .mi-root .mi-jr .le .le-l .tchip {
   margin: 0;
   padding: 0;

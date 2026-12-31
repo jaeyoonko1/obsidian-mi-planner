@@ -261,7 +261,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
         '<div class="mi-link-results" role="group" aria-label="미연결 이슈"></div><p class="meta" role="status"></p>'
         : '<label class="mrow">이슈 제목<input required></label><div class="meta" data-quick-preview role="status"></div>';
       ui.footer.replaceChildren();
-      ui.content.innerHTML = '<form>' + field + '<p class="red" role="alert"></p>' +
+      ui.content.innerHTML = '<form' + (link ? ' class="mi-link-form"' : '') + '>' + field + '<p class="red" role="alert"></p>' +
         '<button class="btn pri" type="submit">' + (link ? '연결하기' : '만들기') + '</button></form>';
       const input = ui.content.querySelector<HTMLInputElement>('input')!;
       const error = ui.content.querySelector('[role=alert]')!;

@@ -33,6 +33,8 @@ export class ColumnSession {
   private lastLayout: string;
   private serial = 0;
   private retired = false;
+  /** A draft cut off by a crash or a forced quit is on its way to the file. */
+  private resuming = false;
   conflict = false;
   layoutFailed = false;
   frame: Frame;
@@ -55,11 +57,25 @@ export class ColumnSession {
     this.key = 'column-layout:' + (this.noteId ?? origin);
     this.recovery = recoverEditorDraft(data, origin, this.noteId);
     const draft = this.recovery.draft;
-    this.conflict = !!draft && draft.text !== text;
+    this.resuming = !!draft && draft.text !== text && draft.before === text;
+    this.conflict = !!draft && draft.text !== text && !this.resuming;
     this.expected = this.conflict ? draft?.before ?? text : text;
     this.outside = text;
     this.frame = this.parse(draft?.text ?? text);
     this.lastLayout = JSON.stringify(this.meta());
+    this.recover();
+    if (this.resuming) this.queue = this.queue.then(() => this.resume());
+  }
+
+  private async resume() {
+    try { await this.apply(this.frame,'노트 편집',false); }
+    catch (error) {
+      console.warn('MI Planner could not save a recovered draft.',error);
+      this.outside = await this.readCurrent().catch(() => null);
+      this.conflict = true;
+      this.status('저장하지 못한 글이 있어요. 두 글을 비교하세요.');
+    }
+    this.resuming = false;
     this.recover();
   }
 
@@ -101,7 +117,7 @@ export class ColumnSession {
 
   private recover(state: SaveStatus = 'pending') {
     if (this.retired) return;
-    const pending = this.failed || this.live.size > 0;
+    const pending = this.failed || this.resuming || this.live.size > 0;
     this.recovery.update(pending ? {before:this.expected,text:this.text} : undefined,
       this.conflict ? 'conflict' : this.failed ? 'failed' : !pending ? 'saved' : state === 'saved' ? 'pending' : state);
   }

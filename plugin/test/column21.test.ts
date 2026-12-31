@@ -288,7 +288,7 @@ test('a draft whose late save arrives after reopening is no longer a conflict', 
   });
   const typed = initial+' 늦게';
   const slot = drafts.open(path,'N-0123');
-  slot.update({before:initial,text:typed},'pending');
+  slot.update({before:'앞선 글',text:typed},'pending');
   slot.retire();
   const session = new ColumnSession(data,path,initial,()=>{});
   assert.equal(session.conflict,true);
@@ -299,6 +299,31 @@ test('a draft whose late save arrives after reopening is no longer a conflict', 
   assert.equal(session.conflict,false);
   assert.equal(session.text,typed);
   assert.equal([...drafts.states].filter(item=>item.draft).length,0);
+});
+
+test('a draft cut off before its save goes on to the file without a question', async () => {
+  for (const broken of [false,true]) {
+    const {data,files,path,initial} = movingNote();
+    const local = new Map<string,unknown>();
+    const drafts = data.drafts = new Drafts({enqueueState:async(run:()=>Promise<void>)=>run(),
+      updateInternal:async()=>{}} as never,()=>{},{
+      loadLocalStorage:key=>local.get(key),saveLocalStorage:(key,value)=>local.set(key,value),
+    });
+    const typed = initial+' 꺼지기 전';
+    const slot = drafts.open(path,'N-0123');
+    slot.update({before:initial,text:typed},'pending');
+    slot.retire();
+    if (broken) data.commit = async()=>{throw Error('disk')};
+    const session = new ColumnSession(data,path,initial,()=>{});
+    assert.equal(session.conflict,false);
+    assert.equal(session.text,typed);
+    assert.equal([...drafts.states].filter(item=>item.draft).length,1);
+    await session.drain();
+    assert.equal(session.conflict,broken);
+    assert.equal(session.text,typed);
+    assert.equal(files.get(path),broken ? initial : typed);
+    assert.equal([...drafts.states].filter(item=>item.draft).length,broken ? 1 : 0);
+  }
 });
 
 test('rename during autosave follows the ID through a missing acknowledgement and more typing', async () => {

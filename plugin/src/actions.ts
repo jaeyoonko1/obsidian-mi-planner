@@ -543,7 +543,7 @@ export async function promote(ctx: Context, path: string, index: number): Promis
 }
 
 export async function commitJournal(ctx: Context, path: string, before: string | null, after: string,
-  mode: 'edit' | 'body' = 'edit', typingGroup?: symbol): Promise<void> {
+  mode: 'edit' | 'body' = 'edit', typingGroup?: symbol): Promise<string | void> {
   return serial(ctx.data, async () => {
     if (before === after) return;
     const { data } = ctx;
@@ -594,7 +594,8 @@ export async function commitJournal(ctx: Context, path: string, before: string |
         changed.set(id, { prev: issue, next: patch(issue, fields), fields });
       }
     }
-    const writes = [textWrite(path, before, joinDocument(doc))];
+    const text = joinDocument(doc);
+    const writes = [textWrite(path, before, text)];
     let otherTitles = 0;
     if (changed.size) {
       const entries = await journals(ctx);
@@ -608,6 +609,7 @@ export async function commitJournal(ctx: Context, path: string, before: string |
       writes.push(...journalWrites(data,entries.values()));
     }
     await data.commit('일지 편집', writes, otherTitles ? {otherTitles} : typingGroup ? {typingGroup} : undefined);
+    return text;
   });
 }
 

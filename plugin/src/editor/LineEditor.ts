@@ -274,15 +274,16 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
 
   const save = new EditorSave({
-    initial, delay: 700, draft: recovery.draft, read: () => ctx.data.read(path),
+    initial, draft: recovery.draft, read: () => ctx.data.read(path),
     commit: async (before,after,replay,typingGroup) => {
       if (!date) return editorData.commit('노트 편집', [{ path, expected: before, text: after }],
         replay ?? (typingGroup ? {typingGroup} : undefined));
-      await commitJournal(ctx,path,before,after,'edit',typingGroup);
+      const written = await commitJournal(ctx,path,before,after,'edit',typingGroup);
       if (detached.size && writeDocument(model) === after) {
         try { await rememberDetached(ctx.data,path,model.rows,detached); }
         catch (error) { notify(error,'연결 정보를 저장하지 못했어요. 이슈 번호를 확인하세요.'); }
       }
+      return written;
     },
     apply: applyFile, status: updateStatus, recover: recovery.update,
   });
@@ -311,6 +312,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const ring = marker.querySelector<HTMLElement>('.mi-ring');
       if (ring?.dataset.status !== issue.status || ring.dataset.tone !== String(tone)) {
         marker.innerHTML = taskMarker(issue,tone);
+        marker.classList.toggle('le-done',issue.status === 'done');
       }
     }
   }
@@ -1729,11 +1731,20 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     else structuralEdit(action,selection);
   }
 
+  /** Where the caret was when a panel opened over the page. */
+  let behind: EditorSelection | undefined;
   // Obsidian consumes its own shortcuts before the DOM keydown reaches the editor.
   root.addEventListener('focus', () => {
     shortcuts = ctx.data.state('shortcuts', true);
     formatEnabled = ctx.data.state('editor-paste-format', true);
-    queueMicrotask(() => { if (root.ownerDocument.activeElement === root && !composing) math.sync(currentSelection()); });
+    queueMicrotask(() => {
+      if (root.ownerDocument.activeElement !== root || composing) return;
+      // Chromium puts the caret at the top of a page that has none. A click still places its own afterwards.
+      if (behind && model.rows[behind.start.index] && model.rows[behind.end.index] && !edge && !selectedImage)
+        place(visibleRange(model.rows,shown,behind));
+      behind = undefined;
+      math.sync(currentSelection());
+    });
   }, bind);
   const app = (view as Window & { app?: App }).app;
   if (app) {
@@ -1900,6 +1911,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
     math.sync(null);
     void flush();
+    queueMicrotask(() => {
+      const to = root.ownerDocument.activeElement;
+      if (closed || composing || !to?.closest('.mi-peek,dialog,.modal-container') || root.contains(to)) return;
+      // Korean input goes to the page's caret, not to the focus, and would write behind the panel.
+      behind = currentSelection() ?? undefined;
+      if (behind) root.ownerDocument.getSelection()?.removeAllRanges();
+    });
   }, { ...bind, capture: false });
 
   registerPptTarget(root,{
@@ -2183,8 +2201,12 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     }
   }, bind);
 
+  /** Where the caret was when a checkbox was pressed. Cancelling the press would keep it, but would stop drags from the mark. */
+  let pressed: EditorSelection | undefined;
   shell.addEventListener('mousedown', event => {
     if (dndFix(event)?.closest('.ftb,.le-link-complete,.le-promote,.le-f')) event.preventDefault();
+    pressed = dndFix(event)?.closest('[data-editor=done]') && root.ownerDocument.activeElement === root
+      ? currentSelection() ?? undefined : undefined;
     if (!date || event.button || event.target !== root || composing || !enabled()) return;
     let index = model.rows.length - 1;
     while (index >= 0 && shown[index]?.hidden) index--;
@@ -2219,9 +2241,26 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         ctx.open('inspector', control.dataset.issue);
         break;
       case 'done':
+        if (pressed && root.ownerDocument.activeElement !== root && enabled() &&
+            model.rows[pressed.start.index] && model.rows[pressed.end.index]) {
+          root.focus({preventScroll:true});
+          place(visibleRange(model.rows,shown,pressed));
+        }
+        pressed = undefined;
         if (date && editable(row) && row.link && control.classList.contains('jr-check')) {
           const id = row.link;
           const done = control.querySelector('.mi-ring')?.getAttribute('data-status') === 'done';
+          const issue = ctx.data.issues.get(id);
+          const mark = !done ? 'x' : issue?.mark === 'star' ? '*' : issue?.mark === 'urgent' ? '!' : ' ';
+          // Saving the line updates the issue too, and the next line takes text meanwhile.
+          if (issue && row.mark !== mark && save.state !== 'conflict' && !pendingTasks.has(row)) {
+            if (!enabled() || composing || composingRelease) break;
+            const at = root.ownerDocument.activeElement === root ? currentSelection() : undefined;
+            row.mark = mark;
+            changed(at ?? undefined);
+            void flush();
+            break;
+          }
           void journalAction(() => ctx.patchIssue(id,{status:done ? 'todo' : 'done'}));
         } else if (enabled() && !composing && !composingRelease) structuralEdit('done',caret(index));
         break;
@@ -2441,6 +2480,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       }) : undefined;
     const restoreSelection = pageEditorMenu(ctx, root, menu, event, !!date, selection, {
       rows: () => model.rows, enabled: () => enabled() && !composing && !composingRelease,
+      pending: model.rows.slice(selection.start.index,selection.end.index+1).some(row=>editable(row) && pendingTasks.has(row)),
       promote: (date || note) && save.state !== 'conflict' && promotionTargets(model.rows,shown,selection).length ?
         () => promoteRow(selection) : undefined,
       checkpoint: () => save.checkpoint(), changed, format: applyFormat, paste: () => ribbonClipboard('paste'),

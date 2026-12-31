@@ -143,7 +143,7 @@
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   height: auto; max-height: 3lh; overflow: hidden; overflow-wrap: anywhere;
 }
-body .mi-root.mi-peek:has(> .mi-native-inspector) > .toast { max-inline-size: min(92vw, var(--mi-px-400)); }
+body .mi-root.mi-peek[data-native-inspector] > .toast { max-inline-size: min(92vw, var(--mi-px-400)); }
 
 .mi-root #insp.mi-issue-mode {
   display: flex; flex-direction: column; overflow: hidden; background: var(--mi-bg);

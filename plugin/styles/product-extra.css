@@ -86,7 +86,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-product-dialog .mi-product-pages {justify-content:flex-end;margin-top:var(--mi-px-8)}
 .mi-product-dialog .banner {margin:var(--mi-px-8) 0 0}
 .mi-product-dialog [data-mi-product-icon],.mi-plan [data-mi-product-icon] {display:inline-flex;flex:none;align-items:center}
-.mi-product-dialog form:has(.mi-link-results) > input[type=search] { width: 100%; box-shadow: none; }
+.mi-product-dialog form.mi-link-form > input[type=search] { width: 100%; box-shadow: none; }
 .mi-product-dialog:has(.mi-link-results) .mf[hidden] { display: none; }
 .mi-product-dialog .mi-link-actions {
   display: flex; align-items: center; justify-content: space-between; gap: var(--mi-px-8);

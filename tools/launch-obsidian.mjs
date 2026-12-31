@@ -38,11 +38,12 @@ async function freeLoopbackPort() {
   throw new Error('격리 시험용 로컬 포트를 할당하지 못했습니다. 동적 포트 범위를 확인하세요.');
 }
 
-export async function launchObsidian(vaultPath) {
+/** A kept profile survives close(), so a test can start the app again after killing it. */
+export async function launchObsidian(vaultPath, keptProfile) {
   const executable = findExecutable();
   const profileRoot = join(repo, 'qa', '.profiles');
   await mkdir(profileRoot, { recursive: true });
-  const profile = await mkdtemp(join(profileRoot, 'obsidian-'));
+  const profile = keptProfile ?? await mkdtemp(join(profileRoot, 'obsidian-'));
   const externalRequests = [];
   const proxy = createServer((request, response) => {
     externalRequests.push(`${request.method} ${request.url}`);
@@ -60,7 +61,7 @@ export async function launchObsidian(vaultPath) {
     if (child?.pid && child.exitCode === null && child.signalCode === null) child.kill();
     await exited;
     if (proxy.listening) await new Promise(resolveClose => proxy.close(resolveClose));
-    await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    if (!keptProfile) await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
   }
 
   try {
@@ -69,7 +70,7 @@ export async function launchObsidian(vaultPath) {
     const proxyAddress = `http://${loopback}:${proxy.address().port}`;
     const roaming = join(profile, 'roaming');
     const local = join(profile, 'local');
-    await Promise.all([mkdir(join(roaming, 'obsidian'), { recursive: true }), mkdir(local)]);
+    await Promise.all([mkdir(join(roaming, 'obsidian'), { recursive: true }), mkdir(local, { recursive: true })]);
     const vaultId = 'a01b51d1a7a10000';
     const registration = JSON.stringify({
       updateDisabled: true,
@@ -81,6 +82,7 @@ export async function launchObsidian(vaultPath) {
       writeFile(join(profile, `${vaultId}.json`), '{}'),
     ]);
 
+    await rm(join(profile, 'DevToolsActivePort'), { force: true });
     const debugPort = await freeLoopbackPort();
     child = spawn(executable, [
       `--user-data-dir=${profile}`,

@@ -138,7 +138,7 @@
     padding: var(--mi-px-9) var(--mi-px-14);
     transition: opacity 200ms var(--mi-ease), transform 250ms var(--mi-ease);
   }
-  body .mi-root:has(> .mi-native-inspector) > .toast {
+  body .mi-root[data-native-inspector] > .toast {
     position: fixed;
     /* Keep centering independent of the popover's animated transform. */
     translate: calc(-1 * var(--mi-pct-50)) 0;
@@ -146,12 +146,12 @@
     inline-size: max-content;
     max-inline-size: calc(min(var(--mi-pct-100), var(--mi-px-300)) - 2 * var(--mi-px-8));
   }
-  body .mi-root:has(> .mi-native-inspector) > .toast > span {
+  body .mi-root[data-native-inspector] > .toast > span {
     min-inline-size: 0;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  body .mi-root:has(> .mi-native-inspector) > .toast > button {
+  body .mi-root[data-native-inspector] > .toast > button {
     flex: none;
     white-space: nowrap;
   }

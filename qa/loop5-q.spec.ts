@@ -10,10 +10,13 @@ const deck = join(repo, 'plugin/test/fixtures/office/basic.pptx');
 test('Q1 · menu clicks paint the first tasks before the tail and keep all titles searchable', async ({}, info) => {
   await desktop(info, async (p, vault) => {
     const issue = await readFile(join(vault, 'MI/이슈/T-0509.md'), 'utf8');
-    await Promise.all(Array.from({length: 110}, (_, i) => {
-      const id = 'T-' + (8800 + i);
-      return writeFile(join(vault, 'MI/이슈', id+'.md'), issue.replaceAll('T-0509', id));
-    }));
+    // Windows drops file events in a burst, and Obsidian then never lists those files. Write them again until it does.
+    await expect.poll(async () => {
+      const seen = new Set(await p.evaluate(() => window.app!.vault.getMarkdownFiles().map(file => file.basename)));
+      const missing = Array.from({length: 110}, (_, i) => 'T-' + (8800 + i)).filter(id => !seen.has(id));
+      await Promise.all(missing.map(id => writeFile(join(vault, 'MI/이슈', id+'.md'), issue.replaceAll('T-0509', id))));
+      return missing.length;
+    }, {intervals:[2000],timeout:30000}).toBe(0);
     const rows = main(p).locator('#tl2 .ir');
     const tasks = nav(p).locator('[data-nav=tasks]');
     await tasks.click();

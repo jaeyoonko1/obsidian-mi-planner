@@ -258,6 +258,7 @@ body.theme-light .mi-root :is(.jr-list .today-mark.star, .mi-jr .jr-day-tasks .j
 .mi-root .mi-plan-empty:has(.mi-empty-action) { padding: 0; }
 .mi-root #side [data-empty-notes] .mi-empty-action { padding-block: var(--mi-px-10); }
 .mi-root.mi-status .dot[data-saved=false] { background: var(--mi-warning-fg); }
+.mi-root.mi-status .dot[data-saved=soon] { background: var(--mi-muted); }
 .status-bar:has(.mi-status [data-words]:not([hidden])) .plugin-word-count { display: none; }
 .mi-root.mi-status [data-words] { white-space: nowrap; color: var(--mi-meta-fg); }
 

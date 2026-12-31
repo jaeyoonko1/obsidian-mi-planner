@@ -11,7 +11,7 @@ import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry, pendingChild } from '../data/folderNotes';
 import { bodyShortcut } from '../editor/keys';
 import { showFileDrop } from './fileDrop';
-import { titleFirst } from '../editor/newNoteFocus';
+import { bufferTitle, titleFirst } from '../editor/newNoteFocus';
 import { quickNoteTarget } from './pageModel';
 import { pageError, showOtherPage } from './pageDialog';
 import { showPageMenu, showNewPage } from './pageMenu';
@@ -610,10 +610,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       const selected = ctx.activeTreeItem ? current : nodePath(data.notes.get(ctx.selection.note ?? '')?.path ?? '');
       const {folder,title} = quickNoteTarget(selected,path => !!data.tree?.kind(path) || nodes.has(path));
       button.setAttribute('aria-busy','true');
+      const stop = bufferTitle(doc);
       void ctx.newNote(title,undefined,folder).then(async note => {
         titleFirst.set(doc,note.id);
         await ctx.open('note',note.id);
-      }).catch(error => ctx.notify(error instanceof Error ? error.message : '새 노트를 열지 못했어요. 트리를 확인하세요.'))
+      }).catch(error => { stop(); ctx.notify(error instanceof Error ? error.message : '새 노트를 열지 못했어요. 트리를 확인하세요.'); })
         .finally(() => button.removeAttribute('aria-busy'));
       return;
     }

@@ -296,10 +296,16 @@ test('12 일·주 할 일 목록 x·폭·압축 밀도 행 높이과 연말 겹�
     near(bounds.x, start.x);
     near(bounds.width, start.width);
     const rows = await list.locator('[data-iss]:visible').evaluateAll(nodes =>
-      nodes.map(el => el.getBoundingClientRect()).sort((a, b) => a.top - b.top).map(r => [r.top, r.bottom]));
+      nodes.map(el => {
+        const { top, bottom } = el.getBoundingClientRect(), title = el.querySelector('.today-title')!;
+        return [top, bottom, Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight))];
+      }).sort((a, b) => a[0] - b[0]));
     expect(rows.length).toBeGreaterThan(1);
-    for (const [index, [top, bottom]] of rows.entries()) {
-      near(bottom - top, 28 * unit);
+    for (const [index, [top, bottom, lines]] of rows.entries()) {
+      // A title that does not fit beside its date takes a second line. The others keep one height.
+      expect(lines).toBeLessThanOrEqual(2);
+      if (lines === 2) expect(bottom - top).toBeGreaterThan(28 * unit);
+      else near(bottom - top, 28 * unit);
       if (index) expect(top).toBeGreaterThanOrEqual(rows[index - 1][1] - 1);
     }
   }

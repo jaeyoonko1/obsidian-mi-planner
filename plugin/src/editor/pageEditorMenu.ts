@@ -52,6 +52,8 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     promote?: () => Promise<void>;
     journalRows?: (action: JournalRowAction, first: number, last: number) => Promise<void>;
     editorOptions: (menu: Menu) => void;
+    /** The line is becoming a task and its issue is still being saved. */
+    pending: boolean;
     unlink: () => void;
     patch: (issue:Issue, fields:Partial<Issue>) => Promise<void>;
     checkpoint: () => void;
@@ -162,7 +164,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   } else if (issue) {
     action(menu,issue + ' 열기',() => { ctx.select({issue}); return ctx.open('inspector',issue); });
     menu.addSeparator();
-  } else if (inText && actions.promote) {
+  } else if (inText && actions.promote && !actions.pending) {
     const label = doc.createDocumentFragment();
     const title = doc.createElement('span');
     title.textContent = journal ? '할 일로 만들기' : '할 일로 추가';
@@ -179,7 +181,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
       if (!actions.enabled() || !root.isConnected) return ctx.notify('일지를 다시 열고 옮길 줄을 선택하세요.');
       void change('move',start.index,last);
     });
-    if (task) action(menu,'할 일 풀기',actions.unlink);
+    if (task || actions.pending) action(menu,'할 일 풀기',actions.unlink);
     else action(menu,'복제',() => change('duplicate',start.index,last));
     menu.addSeparator();
   }

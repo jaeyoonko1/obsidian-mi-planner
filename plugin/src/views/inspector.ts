@@ -300,6 +300,9 @@ export const renderInspector: Render = (host, ctx) => {
     input.blur();
   },{...options,capture:true});
   host.classList.add("mi-native-inspector");
+  // A :has() here would restyle the whole pane on every letter typed in it.
+  const pane = host.parentElement;
+  pane?.toggleAttribute("data-native-inspector", true);
   controller.signal.addEventListener("abort", watchNoteIcons(host, data));
   bindDateInputs(host, 'input[type=date][data-input]', controller.signal, input => {
     if (!cancelled.has(input)) patch(input.dataset.input!, input.value, false, edits.get(input)?.edit);
@@ -1166,6 +1169,7 @@ export const renderInspector: Render = (host, ctx) => {
     saveTitle();
     cleanEditor?.();
     host.classList.remove("mi-native-inspector", "mi-issue-mode");
+    pane?.removeAttribute("data-native-inspector");
     host.removeAttribute("aria-busy");
     for (const dialog of Array.from(host.querySelectorAll<HTMLDialogElement>("dialog.mi-structure-dialog"))) dialog.close();
   };

@@ -56,6 +56,7 @@ import { slashIds } from './core/tocSlash';
 import { renderEvaluation } from './views/evaluation';
 import { resetKey, wheelZoom, zoomScreen } from './util/wheelZoom';
 import { renderPlan } from './views/plan';
+import { editorsFor } from './editor/findDocuments';
 import { saveLabel, type SaveStatus } from './editor/save';
 import { draftNotice, renderStatusbar, watchWordCount } from './views/statusbar';
 import { notifyError, renderStructure, replayStructure, structureJumps } from './views/structure';
@@ -795,6 +796,10 @@ export class NativeHost {
       else queueMicrotask(syncWorkspaceScope);
     });
     plugin.registerEvent(app.workspace.on('layout-change', syncWorkspaceScope));
+    // Typing waits a few seconds for its save. Quitting must not.
+    plugin.registerEvent(app.workspace.on('quit', tasks => {
+      if (this.context?.data) for (const editor of editorsFor(this.context.data)) tasks.add(async () => { await editor.flush(); });
+    }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', syncWorkspaceScope));
     // Chrome may omit focusout when a focused descendant is removed.
     const removed = new MutationObserver(records => {
@@ -1770,7 +1775,8 @@ export class NativeHost {
     const tab = leaf?.getViewState();
     const date = parseJournalRef(readRef(tab?.state ?? {}))?.date;
     const active = String(tab?.state?.file ?? (date && this.data?.journals.get(date)) ?? '');
-    const states = [...this.context.data.drafts?.states ?? []].map(({path,state})=>({path,state}));
+    const states: {path:string; state:SaveStatus; soon?:boolean}[] = [...this.context.data.drafts?.states ?? []].map(({path,state,draft})=>
+      ({path,state,soon:state==='pending' && !!draft}));
     for (const leaf of ws.getLeavesOfType('mi-office-pptx')) {
       const deck = (leaf.view as {saveStatus?:{path:string;state:SaveStatus}}).saveStatus;
       if (deck) states.push(deck);
@@ -1994,9 +2000,10 @@ export class NativeHost {
         this.run(destination(name).then(async target => {
           const path = target + '/' + name + '.md';
           await tree.plain(path);
-          modal.close();
+          // Closing first would hand the keyboard back to the note underneath.
           const file = this.app.vault.getFileByPath(path);
           if (file) await this.app.workspace.getLeaf().openFile(file);
+          modal.close();
         }).finally(() => { button.disabled = false; }));
         return;
       }
@@ -2008,8 +2015,13 @@ export class NativeHost {
         return this.context.newNote(title, undefined, target, page);
       };
       this.run(create().then(async note => {
+        if (!buffer) {
+          await this.context.open('note', note.id);
+          modal.close();
+          return;
+        }
         modal.close();
-        buffer?.open(note.path);
+        buffer.open(note.path);
         await this.context.open('note', note.id);
       }).catch(error=>{ buffer?.failed(); throw error; }).finally(() => { button.disabled = false; }));
     });

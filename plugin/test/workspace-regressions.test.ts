@@ -242,7 +242,7 @@ test('Aurora inspector undo stays centered during entrance and wraps at the pane
   const browser = await chromium.launch({channel:'msedge'});
   t.after(()=>browser.close());
   const page = await browser.newPage({offline:true,viewport:{width:1440,height:900}});
-  await page.setContent('<html class="mi-aurora"><body class="theme-dark"><div class="mi-root" style="width:300px">' +
+  await page.setContent('<html class="mi-aurora"><body class="theme-dark"><div class="mi-root" data-native-inspector style="width:300px">' +
     '<div class="mi-native-inspector"></div><div class="toast show" popover="manual"><span>이슈를 저장했어요.</span>' +
     '<button>되돌리기</button></div></div></body></html>');
   for (const path of ['../theme/MI Aurora/theme.css','styles/tokens.css','styles/aurora.css','styles/views.css','styles/undo.css'])
