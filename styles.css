@@ -799,13 +799,13 @@ textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var
   background: var(--mi-bg-elev); color: var(--mi-link-fg); border: var(--mi-px-1) solid var(--mi-line-2);
 }
 .mi-root .mi-editor .le-image-missing { display: block; padding: var(--mi-px-8); color: var(--mi-meta-fg); }
-.mi-root .mi-editor .le-link-complete button {
+.mi-root .mi-editor .le-link-complete > button {
   display: flex; align-items: center; justify-content: space-between; gap: var(--mi-px-8);
   width: var(--mi-pct-100); min-height: var(--mi-h-md); background: transparent; border: 0;
   border-radius: var(--mi-r-ctl); text-align: start;
 }
-.mi-root .mi-editor .le-link-complete button[aria-selected="true"] { background: var(--mi-sel); }
-.mi-root .mi-editor .le-link-complete button span { color: var(--mi-meta-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi-root .mi-editor .le-link-complete > button[aria-selected="true"] { background: var(--mi-sel); }
+.mi-root .mi-editor .le-link-complete > button span { color: var(--mi-meta-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-root .mi-editor .ftb button[data-format="highlight"] .sw { background: var(--mi-hl); }
 .mi-root .mi-editor .ftb { flex-wrap: wrap; }
 .mi-root .mi-editor :is(.ftb,.pop) { overflow: auto; }
@@ -3455,6 +3455,67 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
   padding-block: calc(var(--jr-u) * 10) calc(var(--jr-u) * 6);
   border-bottom: var(--mi-px-1) solid var(--mi-line);
 }
+
+.mi-note .mi-note-info.mi-note-links { flex-basis: var(--mi-px-330); }
+.mi-note-issue {
+  display: inline-flex; align-items: center; max-width: var(--mi-pct-100); min-width: 0;
+  height: var(--mi-h-sm); font-size: var(--mi-t-sm); font-variant-numeric: tabular-nums;
+  border-radius: var(--mi-r-ctl); background: var(--seg-bg,var(--mi-bg-input)); color: var(--mi-text-2);
+}
+.mi-note-issue > button[data-note-action] {
+  display: inline-flex; align-items: center; flex: none; gap: var(--mi-px-6); height: var(--mi-h-sm);
+  padding: 0 var(--mi-px-7); background: none; white-space: nowrap; font-size: inherit;
+}
+.mi-note-issue > button[data-note-action=link] { padding-inline: var(--mi-px-9); }
+.mi-note-issue > button[data-note-action=detail] { flex: 0 1 auto; min-width: 0; }
+.mi-note-issue > button[data-note-action=more] { justify-content: center; width: var(--mi-h-sm); padding: 0; }
+:is(.mi-note-issue, .mi-issue-picker) [data-host-icon] { display: flex; justify-content: center; align-items: center; }
+.mi-issue-id { flex: none; font-weight: var(--mi-w-medium); color: var(--mi-link-fg); }
+.mi-issue-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mi-note-issue .mi-issue-title { flex: 1 1 0%; max-width: var(--mi-px-220); }
+.mi-note-issue .mi-issue-meta { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mi-issue-status { display: inline-flex; align-items: center; gap: var(--mi-px-10); }
+.mi-issue-status .mi-ring, .mi-note-issue .mi-ring, .mi-issue-option .mi-ring { font-size: var(--mi-px-14); }
+.mi-issue-meta, .mi-issue-group {
+  flex: none; white-space: nowrap; font-size: var(--mi-t-sm); color: var(--mi-muted);
+}
+
+.mi-issue-picker:is(:popover-open,.mi-closing) {
+  display: flex; flex-direction: column; position: fixed; inset: auto; margin: 0; padding: 0; border: 0;
+  width: min(var(--mi-px-440), calc(100vw - var(--mi-px-16))); max-height: calc(100vh - var(--mi-px-16));
+  border-radius: var(--mi-px-12); background: var(--mi-bg-elev); box-shadow: var(--mi-shadow);
+  color: var(--mi-text); overflow: hidden;
+}
+.mi-issue-search {
+  display: flex; align-items: center; flex: none; gap: var(--mi-px-9); padding: 0 var(--mi-px-14);
+  height: calc(var(--mi-px-22) * 2); color: var(--mi-muted); border-bottom: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-issue-search > input[role=combobox] {
+  flex: 1; min-width: 0; height: var(--mi-px-40); color: var(--mi-text); font-size: var(--mi-px-14);
+  padding: 0; border: 0; background: none; box-shadow: none; outline: none !important;
+}
+.mi-issue-list {
+  min-height: 0; overflow-y: auto; padding: var(--mi-px-6); font-variant-numeric: tabular-nums;
+}
+.mi-issue-group { padding: var(--mi-px-8) var(--mi-px-10) var(--mi-px-3); }
+.mi-issue-list .mi-issue-option {
+  display: flex; align-items: center; gap: var(--mi-px-10); width: var(--mi-pct-100);
+  height: var(--mi-px-34); padding: 0 var(--mi-px-10); text-align: left; background: none;
+  font-size: var(--mi-t-md); font-weight: var(--mi-w-regular); color: var(--mi-text);
+}
+.mi-issue-option[aria-selected=true] { background: var(--mi-sel); }
+.mi-issue-option .mi-issue-title { flex: 1; }
+.mi-issue-option [data-host-icon=plus] ~ .mi-issue-meta { max-width: var(--mi-pct-50); overflow: hidden; text-overflow: ellipsis; }
+.mi-issue-option [data-host-icon=plus] { flex: none; width: var(--mi-px-14); color: var(--mi-link-fg); }
+.mi-issue-new { font-weight: var(--mi-w-medium); }
+.mi-issue-foot {
+  display: flex; align-items: center; flex-wrap: wrap; flex: none; gap: var(--mi-px-10);
+  padding: var(--mi-px-7) var(--mi-px-10) var(--mi-px-7) var(--mi-px-16);
+  border-top: var(--mi-px-1) solid var(--mi-line); color: var(--mi-muted);
+  font-size: var(--mi-t-sm); font-variant-numeric: tabular-nums;
+}
+.mi-issue-foot .btn.pri { margin-left: auto; padding: 0 var(--mi-px-11); font-size: inherit; }
+.mi-issue-foot [role=alert] { flex-basis: var(--mi-pct-100); color: var(--mi-error-fg); overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- layout */
 
@@ -6931,7 +6992,7 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
           :disabled, [aria-disabled=true], .on, .sel, [aria-pressed=true], [aria-selected=true],
           .lk, .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
           .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
-          .str *, .grr *, tbody > tr *, .mi-icon-colors button
+          .str *, .grr *, tbody > tr *, .mi-icon-colors button, .mi-issue-option
         ) {
     :hover& { background-color: var(--mi-hover) !important; }
     /* Press must win over the enclosing row's accessory reveal. */
