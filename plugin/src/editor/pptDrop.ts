@@ -50,7 +50,7 @@ export async function offerPpt(root:HTMLElement,ctx:Context,selection:EditorSele
   const before = origin.current();
   const column = columns(host,origin.path).indexOf(origin);
   const decks = await inspectPpt(files,ctx.filePath);
-  if (!root.isConnected || before === undefined) return;
+  if (!root.isConnected || before === undefined) throw Error('노트가 바뀌었어요. 위치를 확인하고 다시 넣으세요.');
   let target = origin;
   const check = () => {
     if (!host.isConnected || target.current() !== before) throw Error('본문이 바뀌었어요. 위치를 확인하고 다시 넣으세요.');

@@ -3,7 +3,8 @@ import { addDays, isDateKey, isoWeek } from '../core/dates';
 import { journalPath } from '../core/journal/link';
 import { formatJournalRef, parseJournalRef, type JournalPlace } from '../core/journal/view';
 import { JournalSaveFailure } from '../editor/conflictNotice';
-import { editorBookmark, flushEditor, mountEditor } from '../editor/LineEditor';
+import { editorBookmark, flushEditor, focusStart, mountEditor } from '../editor/LineEditor';
+import { journalInput } from '../editor/lineEditor/journalInput';
 import { workspaceBlocked } from '../editor/keys';
 import { drawDayTasks, journalRecord } from './journalDayTasks';
 import { selectWeekColumn } from './journalMotion';
@@ -325,7 +326,19 @@ export function mountJournalDays(options: {
     const before = doc.activeElement;
     if (!day || (before !== doc.body && !pane?.contains(before)) ||
         before?.closest('.jr-pane, .jr-tools, .mi-welcome, [data-inline-editor]')) return;
-    await day.ready;
+    const waiting = last && before === pane && !day.editor.querySelector('.le') && !workspaceBlocked(doc)
+      ? journalInput(day.section, message=>ctx.notify(message)) : undefined;
+    try { await day.ready; }
+    catch (error) { await waiting?.(); throw error; }
+    if (waiting) {
+      await waiting(text=>{
+        if (signal.aborted || generation !== request || day.section.hidden || !day.section.getClientRects().length ||
+            workspaceBlocked(doc) || (ctx.activeHtml && !ctx.activeHtml(host))) return false;
+        focusEnd(day.section);
+        return !text || focusStart(day.editor,text);
+      });
+      return;
+    }
     if (signal.aborted || generation !== request || day.section.hidden || !day.section.getClientRects().length ||
         workspaceBlocked(doc) || (ctx.activeHtml && !ctx.activeHtml(host)) ||
         (doc.activeElement !== before && doc.activeElement !== pane && doc.activeElement !== doc.body)) return;

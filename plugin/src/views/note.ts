@@ -9,7 +9,9 @@ import { drawIcons, icon, noteGlyph } from '../util/dom';
 import { MI_ICONS, drawNoteIcons, hasShape, noteIcon, paintNoteIcon, watchNoteIcons } from '../ui/icons';
 import { ancestorColor, folderBody, logicalPath, nodePath, noteIconColors, noteIconGroups, noteIconKey, ownNoteIcon, type NoteIcon } from '../core/noteTree';
 import { escapeHtml } from '../core/markdown/sanitize';
-import { mountEditor, flushEditor } from '../editor/LineEditor';
+import { mountEditor, flushEditor, resumeNote } from '../editor/LineEditor';
+import { isFindKey } from '../editor/keys';
+import { findShortcut } from '../editor/findBar';
 import { renameEntry, watchNote } from '../data/folderNotes';
 import { pageName, systemRoot } from './pageModel';
 import { showIssuePage } from './pageDialog';
@@ -52,6 +54,24 @@ export const renderNote: Render = async (host, ctx, ref) => {
   shell.dataset.noteId = ref;
   const editor = shell.querySelector<HTMLElement>('[data-editor-host]')!;
   const abort = new AbortController();
+  const pane = shell.closest<HTMLElement>('.mi-root');
+  const pending:KeyboardEvent[] = [];
+  let ready = false;
+  // Until the first writing/navigation key the tree still owns F2 and Delete.
+  // Obsidian can consume Ctrl+H before the event reaches the view element.
+  shell.ownerDocument.defaultView?.addEventListener('keydown',event=>{
+    if (!note || event.target!==pane || !shell.isConnected || !shell.getClientRects().length || editor.inert ||
+        event.isComposing || event.keyCode===229 || (event.defaultPrevented && !isFindKey(event)) || event.altKey ||
+        !(isFindKey(event) || (!event.metaKey && !event.ctrlKey &&
+          (event.key.length===1 || event.key==='Enter' || event.key.startsWith('Arrow')))) ||
+        shell.querySelector('[data-editor=raw][aria-pressed=true]') ||
+        shell.ownerDocument.querySelector('dialog:modal,.menu,.modal-container,.mi-palette,.mi-peek,:popover-open:not(.toast)')) return;
+    if (!ready) {
+      pending.push(event);
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (!isFindKey(event) && resumeNote(editor,savedPath,event)) event.stopPropagation();
+  }, {capture:true,signal:abort.signal});
   const input = shell.querySelector<HTMLInputElement>('[data-note-title]')!;
   if (note) {
     const button = shell.querySelector<HTMLButtonElement>('[data-choose-icon]')!;
@@ -123,6 +143,23 @@ export const renderNote: Render = async (host, ctx, ref) => {
   }, { signal: abort.signal });
   shell.querySelector('[data-note-step]')?.addEventListener('click', () => ctx.open('inspector', record.step), { signal: abort.signal });
   cleanup = await mount(savedPath);
+  ready = true;
+  let finding = false;
+  for (const event of pending.splice(0)) {
+    const doc = shell.ownerDocument;
+    const field = doc.activeElement as HTMLInputElement | null;
+    if (finding && field?.matches('.mi-find input') && event.key.length===1 && !event.ctrlKey && !event.metaKey) {
+      field.setRangeText(event.key,field.selectionStart ?? 0,field.selectionEnd ?? 0,'end');
+      field.dispatchEvent(new InputEvent('input',{bubbles:true}));
+      continue;
+    }
+    if (!shell.isConnected || (doc.activeElement!==pane && !editor.contains(doc.activeElement))) {
+      ctx.notify('노트가 열리기 전에 위치가 바뀌었어요. 입력한 글을 확인하세요.');
+      break;
+    }
+    if (isFindKey(event)) finding = findShortcut(doc,event);
+    else resumeNote(editor,savedPath,event);
+  }
   input.disabled = false;
   const observer = new MutationObserver(updateMeta);
   if (status) observer.observe(status, { childList: true });
@@ -238,6 +275,13 @@ export function openNoteIconPicker(ctx: Context, noteId: string, anchor: HTMLEle
     if (event.isComposing || event.keyCode === 229) return;
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+    if (event.key === 'Tab') {
+      const controls = [...dialog.querySelectorAll<HTMLElement>('input,button:enabled')];
+      const index = controls.indexOf(doc.activeElement as HTMLElement);
+      event.preventDefault();
+      controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+      return;
+    }
     const target = event.target as HTMLElement;
     const colors = target.hasAttribute('data-color');
     const list = buttons(colors ? 'button[data-color]' : 'button[data-shape]');

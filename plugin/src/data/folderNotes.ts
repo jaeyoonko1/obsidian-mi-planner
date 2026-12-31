@@ -179,7 +179,7 @@ export async function moveEntry(ctx:Context, source:string, target:string, zone:
       writes.push({path:iconStatePath,expected,text:JSON.stringify(state),iconKey});
     }
     return writes;
-  });
+  }, (path === source ? '순서를 바꿨어요 · ' : '옮겼어요 · ') + basename(path).replace(/\.md$/i,''));
   if (desired !== path || (convertTarget && parent !== target.slice(0,-3))) {
     ctx.notify('같은 이름이 있어 번호를 붙였어요. ' + (desired !== path ? basename(path) : basename(parent)));
   }
@@ -227,11 +227,22 @@ export async function renameEntry(ctx:Context,path:string,title:string):Promise<
   if (path === dest) return path;
   if (tree.kind(dest)) throw new Error('같은 이름이 있어요. 다른 이름을 입력하세요.');
   await saveOpenNotes(data,path);
-  const {order,write} = await snapshot(data);
+  const {order,write,nodes} = await snapshot(data);
   const moves:TreeMove[] = [];
   addMove(data,moves,path,dest);
+  // Tied ranks (including unranked files) sort by name. Freeze the existing
+  // sibling sequence only when that tie-break would move the renamed row.
+  const siblings = nodes.get(dirname(path))?.children ?? [];
+  const index = siblings.findIndex(node => node.path === path);
+  const node = siblings[index];
+  const name = basename(dest).slice(0, basename(dest).length - suffix.length);
+  const before = siblings[index-1], after = siblings[index+1];
+  if (node && ((before?.order === node.order && before.name.localeCompare(name,'ko') > 0) ||
+      (after?.order === node.order && after.name.localeCompare(name,'ko') < 0))) {
+    siblings.forEach((sibling,rank) => { order[sibling.path] = rank; });
+  }
   const ranked = Object.keys(order).some(key => key === path || key.startsWith(path+'/'));
-  await tree.apply(moves,async () => ranked ? [write(remap(order,path,dest))] : []);
+  await tree.apply(moves,async () => ranked ? [write(remap(order,path,dest))] : [], '이름을 바꿨어요 · ' + title);
   await refresh(ctx,path,dest);
   return dest;
 }

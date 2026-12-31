@@ -24,7 +24,8 @@ async function undo(p: Page, root: string, id: string, before: string) {
   await expect(toast).toBeVisible();
   await expect(p.locator('.menu:visible')).toHaveCount(0);
   await main(p).focus();
-  await expect(main(p)).toBeFocused();
+  // A board passes the pane's focus on to its current card.
+  await expect.poll(() => main(p).evaluate(el => el.contains(document.activeElement))).toBe(true);
   await p.keyboard.press('Control+z');
   await expect.poll(() => issue(root, id).catch(error => {
     if (error.code === 'ENOENT') return null;

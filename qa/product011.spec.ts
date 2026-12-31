@@ -352,7 +352,7 @@ test('S10 · xlsx 시트·머리글·열 지정·5분류·보존·재가져오�
   });
 });
 
-test('S10 · HTML·TSV 붙여넣기와 담당·셋업 보호, 오류·취소', async ({},info) => {
+test('S10 · HTML·TSV 붙여넣기와 담당 보호·셋업 인식, 오류·취소', async ({},info) => {
   await session(info, 'Paste', async (p,root) => {
     const view = gridView(p), dialog = modal(p);
     const before = await snapshot(root);
@@ -368,12 +368,13 @@ test('S10 · HTML·TSV 붙여넣기와 담당·셋업 보호, 오류·취소', a
     await view.locator('[data-a=import]').click();
     await paste(p, [['STEP','DESC','검사/계측','RCP','담당','셋업'],['300010','2D INSP','광학 검사','RVL_07','새 담당','1']], true);
     await expect(dialog.locator('tbody')).toContainText('RVL_04 → RVL_07');
-    for (const field of ['owner','stage']) await expect(dialog.locator('[data-column='+field+']')).toHaveValue('');
+    await expect(dialog.locator('[data-column=owner]')).toHaveValue('');
+    await expect(dialog.locator('[data-column=stage]')).toHaveValue('5');
     expect(await snapshot(root)).toEqual(before);
     await dialog.locator('[data-apply]').click();
     await expect(view.locator(activeRow+' .c-ppid')).toHaveText('RVL_07');
     const after = await snapshot(root);
-    expect(after[stepFile]).toContain('RVL_07\t4\t나\t2026-12-17');
+    expect(after[stepFile]).toContain('RVL_07\t1\t나\t2026-12-17');
     expect(after['MI/이슈/T-0509.md']).toBe(before['MI/이슈/T-0509.md']);
     await p.locator('.mi-import-toast button').click();
     await expect.poll(() => snapshot(root)).toEqual(before);

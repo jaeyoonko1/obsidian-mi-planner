@@ -443,6 +443,27 @@ test('Plan writes coalesce for 500ms, preserve the memo and reject a stale secon
   assert.match(setup.files.get(path)!, /외부 메모/);
 });
 
+test('Plan panes cannot overwrite another pending or just-saved table from a stale snapshot', async t => {
+  const path = 'MI/제품/합성/Plan.md';
+  const sidecar = 'MI/제품/합성/Plan.steps.tsv';
+  const setup = fixture({
+    [path]: document({ mi_type: 'plan', mi_id: 'PL-000001', product: 'P-000001', plan: 'Plan', steps_file: 'Plan.steps.tsv' }, ''),
+    [sidecar]: PLAN_COLUMNS.join('\t') + '\nS-000001\t1\t합성\tmi\t\t\t\t\t4\t\t\t\n',
+  });
+  const data = await setup.setup();
+  t.after(setup.close);
+  const id = 'PL-000001';
+  const first = await data.steps(id);
+  const second = await data.steps(id);
+  const edit = [{ ...first[0], name: '첫 편집' }];
+  const pending = data.writeSteps(id, edit, first);
+  const stale = () => data.writeSteps(id, [{ ...second[0], stage: '1' }], second);
+  await assert.rejects(stale(), /다른 화면/);
+  await Promise.all([pending, data.writeSteps(id, [{ ...edit[0], owner: '담당' }], edit)]);
+  await assert.rejects(stale(), /다른 화면/);
+  assert.match(setup.files.get(sidecar)!, /첫 편집.*담당/);
+});
+
 test('Attachments stay inside the vault attachment directory and keep both colliding files', async t => {
   const setup = fixture();
   const data = await setup.setup();
@@ -1335,6 +1356,25 @@ test('title synchronization offers one guarded undo and a redo for all affected 
   assert.equal(await data.read(journalPath),'수정');
 });
 
+test('Plan sidecar history stays with the visible Plan, including multi-file imports and redo', async t => {
+  const f = fixture();
+  t.after(f.close);
+  const data = await f.setup();
+  const path = 'MI/제품/합성/다른 이름.steps.tsv';
+  const plan = 'MI/제품/합성/Plan.md';
+  await data.commit('엑셀에서 Step 가져오기', [
+    { path, expected:null, text:'초안' }, { path:plan, expected:null, text:'본문' },
+  ]);
+  await data.undo({open:[]});
+  assert.equal(await data.read(path),'초안');
+  await data.undo({open:[path]});
+  assert.equal(await data.read(path),null);
+  await data.redo({open:[]});
+  assert.equal(await data.read(path),null);
+  await data.redo(path);
+  assert.equal(await data.read(path),'초안');
+});
+
 test('undo on another screen leaves writing in an unseen note alone', async t => {
   const f = fixture();
   t.after(f.close);
@@ -1507,7 +1547,13 @@ test('loop1 Esc in the title keeps title and aliases on disk',async t=>{
     f.files.set(issuePath,document({...original,priority:'high'},'outside body'));
     await edit.save({title:'mine'},async ()=>assert.fail());
     assert.equal(splitDocument(f.files.get(issuePath)!,yaml).fields.title,'mine');
+    await edit.save({title:'second'},async ()=>assert.fail());
     await edit.cancelTitle();
+    const initial = document({...original,priority:'high'},'outside body');
+    assert.equal(f.files.get(issuePath),initial);
+    await data.undo(issuePath);
+    await data.redo(issuePath);
+    assert.equal(f.files.get(issuePath),initial);
     const result=splitDocument(f.files.get(issuePath)!,yaml);
     assert.equal(result.fields.title,original.title);
     assert.deepEqual(result.fields.aliases,aliases);
@@ -1647,4 +1693,21 @@ test('I7 · global search includes journal text but keeps bulk replacement scope
   const found=await new BodySearch(data).run('일지 검색',false);
   assert.equal(found?.groups[0]?.path,path);
   assert.equal(found?.groups[0]?.hits[0].reason,'일지');
+});
+
+test('N3 · renaming an unranked sibling preserves position without rewriting neighbours',async t=>{
+  const paths=['A.md','B.md','C.pdf'].map(name=>prefix+name);
+  const fx=fixture(Object.fromEntries(paths.map(path=>[path,'data'])));
+  t.after(fx.close);
+  const data=await fx.setup();
+  const ctx={data,refresh(){},notify(){}} as unknown as Context;
+  const renamed=await renameEntry(ctx,paths[1],'Z');
+  const ordered=()=>noteTree(data.notes.values(),JSON.parse(fx.files.get(treePath)??'{}'),data.tree)
+    .get('MI/노트')!.children.map(child=>child.path);
+  assert.deepEqual(ordered(),[paths[0],renamed,paths[2]]);
+  assert.equal(fx.files.get(paths[0]),'data');
+  await data.undo();
+  assert.deepEqual(ordered(),paths);
+  await data.redo();
+  assert.deepEqual(ordered(),[paths[0],renamed,paths[2]]);
 });

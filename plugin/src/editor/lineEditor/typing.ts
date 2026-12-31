@@ -5,7 +5,7 @@ import type { EditorSave } from '../save';
 type Group = {
   before: string | null; after: string;
   start: EditorSelection; end: EditorSelection;
-  count: number; time: number; typing: boolean;
+  count: number; time: number; typing: boolean; cycle: boolean;
 };
 
 // The Store (or column session) still owns undo. Match both sides of a replay
@@ -14,15 +14,18 @@ export class TypingHistory {
   private groups: Group[] = [];
   private current?: Group;
 
-  edit(save: EditorSave, bytes: string, start: EditorSelection, end: EditorSelection, typed?: string) {
+  edit(save: EditorSave, bytes: string, start: EditorSelection, end: EditorSelection, typed?: string, cycle = false) {
     if (save.draft === bytes) return;
     const time = performance.now();
     const prev = this.current;
     const typing = typed !== undefined;
     const count = typing ? Array.from(typed).length : 0;
-    const join = typed !== '' && prev && prev.after === save.draft && save.dirty && typing && prev.typing &&
-      samePoint(start.start,prev.end.end) && samePoint(start.start,start.end) &&
-      time-prev.time < 700 && prev.count+count <= 40 && !(prev.count >= 32 && /^\s/.test(typed));
+    // A rapid marker cycle is one edit. Saving the transient "done" or
+    // "urgent" mark also changes the issue that survives a final unlink.
+    const join = prev && prev.after === save.draft && save.dirty && time-prev.time < 700 && (
+      cycle && prev.cycle && samePoint(start.start,prev.end.start) && samePoint(start.end,prev.end.end) ||
+      typed !== '' && typing && prev.typing && samePoint(start.start,prev.end.end) &&
+        samePoint(start.start,start.end) && prev.count+count <= 40 && !(prev.count >= 32 && /^\s/.test(typed)));
     if (join) {
       prev.after = bytes;
       prev.end = end;
@@ -30,7 +33,7 @@ export class TypingHistory {
       prev.count += count;
     } else {
       save.checkpoint();
-      this.current = {before:save.draft,after:bytes,start,end,count,time,typing};
+      this.current = {before:save.draft,after:bytes,start,end,count,time,typing,cycle};
       this.groups.push(this.current);
       if (this.groups.length > 20) this.groups.shift();
     }
@@ -49,7 +52,7 @@ export class TypingHistory {
 
 export function closeMarkup(chars: StyledChar[], offset: number) {
   const prefix = chars.slice(0,offset).map(char=>char.ch).join('');
-  const match = /(?:\*\*[^*]+\*\*|(?<!\*)\*[^*]+\*|\x60[^\x60]+\x60|~~[^~]+~~|==[^=]+==|(?<![\p{L}\p{N}_])_[^_]+_)$/u.exec(prefix);
+  const match = /(?:\[[^\[\]\n]+\]\(https?:\/\/[^\s()<>"]+\)|\*\*[^*]+\*\*|(?<!\*)\*[^*]+\*|\x60[^\x60]+\x60|~~[^~]+~~|==[^=]+==|(?<![\p{L}\p{N}_])_[^_]+_)$/u.exec(prefix);
   if (!match || prefix[match.index-1] === '\\') return;
   const original = chars.slice(match.index,offset);
   if (original.some(char=>char.atom || Object.values(char.style).some(Boolean))) return;

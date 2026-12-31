@@ -6,7 +6,7 @@ import { dialog, escapeHtml as h, hydrateIcons, icon, message } from './dialog';
 import { parseClipboard } from './clipboard';
 import { detectHeader, fields, fieldKeys, guessColumns, type Columns, type Field } from './headers';
 import { planTerms } from '../core/plan/terms';
-import { importTargets, defaultRule, mapRows, previewImport, targetKey, type KindRule, type Result } from './mapping';
+import { importTargets, defaultRule, mapRows, previewImport, stages, targetKey, type KindRule, type Result } from './mapping';
 import { frontmatter, importWrites, pathSegment, snapshotPlan, type Snapshot } from './planFile';
 import { parseXlsx, type Sheet } from './xlsx';
 
@@ -28,13 +28,18 @@ function showImportResult(ctx: Context, doc: Document, plan: Plan, counts: Pendi
     root.remove();
   };
   // Undo is workspace-wide. Retire this action when a subsequent edit arrives.
+  const undo = ctx.data.captureUndo?.();
   const unsubscribe = ctx.data.subscribe(path => {
     if (path && !path.startsWith('MI/.mi/') && !path.startsWith('MI/보관/')) clear();
   });
   const timer = setTimeout(clear, 4000);
   root.querySelector('button')!.addEventListener('click', () => {
     clear();
-    void ctx.data.undo().then(() => ctx.refresh(), error => ctx.notify(message(error)));
+    if (!undo || undo.label !== '엑셀에서 Step 가져오기') {
+      ctx.notify('최근 변경이 달라졌어요. Plan에서 변경 내역을 확인하세요.');
+      return;
+    }
+    void undo.run().then(() => ctx.refresh(), error => ctx.notify(message(error)));
   }, { once: true });
 }
 
@@ -137,6 +142,7 @@ export function openImport(ctx: Context, planId?: string): void {
   let invalid = '';
   let ownerExplicit = false;
   let protectedOwner = false;
+  const stageChoices = new Map<string,string>();
   let revision = 0;
   let category: Result | '' = '', page = 0;
 
@@ -145,9 +151,9 @@ export function openImport(ctx: Context, planId?: string): void {
   const mapHeader = () => {
     columns = guessColumns(controls());
     score = Object.keys(columns).length;
-    // Existing assignments require an explicit mapping on re-import.
+    // Only assignees require an explicit mapping on re-import.
     ownerExplicit = protectedOwner = false;
-    delete columns.stage;
+    stageChoices.clear();
   };
   const scan = () => {
     const header = detectHeader(current()?.rows ?? []);
@@ -211,6 +217,12 @@ export function openImport(ctx: Context, planId?: string): void {
           + (target === 'new' ? '<input data-new-plan data-focus="new-plan" aria-label="새 Plan 이름" placeholder="새 Plan 이름" maxlength="140" value="' + h(newName) + '">' : '')
           + (choices.suggestion && choices.existing.get(target) !== choices.suggestion ? '<span class="meta" data-suggestion>시트와 이름이 같은 ' + h(choices.suggestion) + ' Plan도 있어요.</span>' : '') : '')
         + '</div></div>'
+        + (preview?.unmatched.length ? '<div class="mrow"><span>셋업 확인</span><div class="cnts">'
+          + preview.unmatched.map((raw, i) => '<label>' + h(raw)
+            + ' <select data-stage-choice="' + h(raw) + '" data-focus="stage-' + i + '" aria-label="' + h(raw + ' 셋업 단계') + '">'
+            + '<option value="">메모에 남기기</option>' + stages.map((stage, index) =>
+              '<option value="' + (index + 1) + '"' + (stageChoices.get(raw) === String(index + 1) ? ' selected' : '') + '>' + stage + '</option>').join('')
+            + '</select></label>').join('') + '</div></div>' : '')
         + (preview ? '<div class="mrow"><span>공정 묶음</span><div class="cnts" data-destinations>'
           + (preview.unknown ? '<label>묶음 없는 새 행 ' + preview.unknown + '개 <select data-placement data-focus="placement">'
             + '<option value="">미분류</option><option value="estimate"' + (placement === 'estimate' ? ' selected' : '') + '>공정 행·코드로 추정</option>'
@@ -228,7 +240,7 @@ export function openImport(ctx: Context, planId?: string): void {
         + (entries.length > pageSize ? '<div class="cnts mi-product-pages"><button type="button" class="btn" data-page="-1"'
           + (page ? '' : ' disabled') + '>이전</button><span class="meta">' + (page + 1) + ' / ' + Math.ceil(entries.length / pageSize)
           + '</span><button type="button" class="btn" data-page="1"' + ((page + 1) * pageSize >= entries.length ? ' disabled' : '') + '>다음</button></div>' : '') : '')
-      + (sheet ? '<div class="meta">제품·Plan·Step 코드로 맞춰요. 기존 셋업과 담당은 직접 지정할 때만 바뀌어요. 이슈 연결은 유지하고 빠진 Step은 파일에 없음으로 표시해요.</div>' : '')
+      + (sheet ? '<div class="meta">제품·Plan·Step 코드로 맞춰요. 셋업은 단계 이름이나 1~6으로 맞춰요. 빈 셀은 기존 단계를 유지해요. 기존 담당은 직접 지정할 때만 바뀌어요. 이슈 연결은 유지하고 빠진 Step은 파일에 없음으로 표시해요.</div>' : '')
       + (loading ? '<div class="meta" role="status">미리보기를 준비 중이에요.</div>' : '')
       + (error && !invalid ? '<div class="banner red" role="alert">' + h(error) + '</div>' : '');
     ui.footer.innerHTML = '<span class="meta">반영 전에는 아무것도 저장하지 않아요. 반영 후에는 되돌릴 수 있어요.</span><span class="sp"></span>'
@@ -276,7 +288,7 @@ export function openImport(ctx: Context, planId?: string): void {
     try {
       invalid = 'col-code';
       if (columns.code === undefined) throw new Error('Step 코드 열을 지정하세요.');
-      const rows = mapRows(sheet, headerIndex, columns, productDefault, rule);
+      const rows = mapRows(sheet, headerIndex, columns, productDefault, rule, stageChoices);
       if (!rows.length) { invalid = 'header'; throw new Error('머리글 아래에 데이터가 없어요. 머리글 줄을 확인하세요.'); }
       if (!rows.some(row => row.code)) throw new Error('Step 코드가 비어 있어요. 코드가 있는 열을 지정하세요.');
       const targets = distinctTargets(rows);
@@ -364,6 +376,12 @@ export function openImport(ctx: Context, planId?: string): void {
     const button = ui.footer.querySelector<HTMLButtonElement>('[data-apply]');
     if (button) button.disabled = true;
     ui.content.inert = true;
+    const progress = ui.footer.querySelector<HTMLElement>('.meta')!;
+    progress.setAttribute('role', 'status');
+    const { counts } = job.preview;
+    const count = (counts.new + counts.changed).toLocaleString('ko');
+    const summary = count + '행' + (counts.missing ? ' · 파일에 없음 ' + counts.missing + '행' : '');
+    progress.textContent = summary + ' 확인 중';
     try {
       const latest = ctx.data.plans.get(job.plan.id);
       if (job.snapshot && (!latest || latest.owner !== ctx.me)) throw new Error('Plan 담당자가 바뀌었어요. 가져오기를 다시 열어 주세요.');
@@ -371,12 +389,13 @@ export function openImport(ctx: Context, planId?: string): void {
         file: fileName || '클립보드', sheet: current().name, header_row: current().rowNumbers[headerIndex], imported: new Date().toISOString(),
       });
       if (job.productWrite) writes.unshift(job.productWrite);
+      progress.innerHTML = '<progress aria-label="Step 저장 중"></progress> ' + summary + ' 저장 중';
       await ctx.data.commit('엑셀에서 Step 가져오기', writes);
       ui.busy(false);
       ui.close();
       showImportResult(ctx, ui.overlay.ownerDocument, job.plan, job.preview.counts);
-      ctx.open('plan', job.plan.id);
-      ctx.refresh();
+      // The active Plan already subscribes to the committed table and metadata.
+      if (initial?.id !== job.plan.id) ctx.open('plan', job.plan.id);
     } catch (failure) {
       error = message(failure);
       render();
@@ -437,6 +456,15 @@ export function openImport(ctx: Context, planId?: string): void {
       if (file) void receive(file);
       return;
     }
+    if (input.hasAttribute('data-stage-choice')) {
+      const raw = input.dataset.stageChoice;
+      if (!raw) return;
+      if (input.value) stageChoices.set(raw, input.value);
+      else stageChoices.delete(raw);
+      ui.footer.querySelector<HTMLButtonElement>('[data-apply]')!.disabled = true;
+      void recalculate(true);
+      return;
+    }
     placement = input.hasAttribute('data-placement') ? input.value : '';
     if (input.hasAttribute('data-header')) {
       const index = current().rowNumbers.indexOf(Number(input.value));
@@ -455,6 +483,7 @@ export function openImport(ctx: Context, planId?: string): void {
     } else if (input.dataset.column) {
       const field = input.dataset.column as Field;
       if (field === 'owner') ownerExplicit = true;
+      if (field === 'stage') stageChoices.clear();
       delete columns[field];
       if (input.value !== '') {
         const index = Number(input.value);

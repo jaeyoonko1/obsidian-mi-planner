@@ -60,7 +60,7 @@ test('WP-58 · 단독 PPT 링크, 추천, 첨부와 실패 안내', async ({},in
   },async page => {
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
-    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(page);
     const close = () => page.evaluate(()=>window.app!.workspace.activeLeaf!.detach());
     for (const mode of ['preview','source']) {

@@ -133,9 +133,10 @@ test('WP38 kanban parity', async ({}, info) => {
     await expect(card(p, 'T-0511').locator('[data-kb-field=priority]')).toHaveText('높음');
     await expect(card(p, 'T-0520').locator('[data-kb-field=due]')).toHaveClass(/\bred\b/);
     await expect(card(p, 'T-0520').locator('[data-kb-field=mark]')).toHaveText('!');
-    const grip = card(p, 'T-0501').locator('[data-kb-grip]');
+    // The first card is ready for the arrow keys, so its grip already shows.
+    const grip = card(p, 'T-0502').locator('[data-kb-grip]');
     await expect(grip).toHaveCSS('opacity', '0');
-    await card(p, 'T-0501').hover();
+    await card(p, 'T-0502').hover();
     await expect(grip).toHaveCSS('opacity', '1');
     await grip.focus();
     await p.mouse.move(0, 0);
@@ -183,7 +184,7 @@ test('WP38 column mapping lanes WIP', async ({}, info) => {
       expect(await ids(p)).toEqual(all);
       await expect(header.locator('.kb-count')).toHaveText('3개 표시 · 전체 3 / 2');
     }
-    for (const [label, expected] of [['납기 지남', ['T-0520']], ['내 담당', []],
+    for (const [label, expected] of [['납기 지남', ['T-0520']], ['내 담당', all],
       ['미완료', all.filter(id => id !== 'T-0517')], ['중요·긴급', ['T-0510', 'T-0513', 'T-0520']]] as const) {
       const button = board(p).locator('[data-quick]').filter({ hasText: label });
       await button.click();

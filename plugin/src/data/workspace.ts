@@ -1,4 +1,4 @@
-import { archiveVersions, migrateBackups } from './backup';
+import { ArchiveIndex, archiveVersions, migrateBackups } from './backup';
 import { isDeepStrictEqual } from 'node:util';
 import { coldIndex, readPool, startupRead } from './coldIndex';
 import type { App, FileSystemAdapter, Plugin, TFile } from 'obsidian';
@@ -452,6 +452,18 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
 
   const readState = performance.now();
   const [state, snapshot] = await Promise.all([loadCache(STATE), loadCache(INDEX), drafts.load()]);
+  const archives = new ArchiveIndex(Object.fromEntries(Object.entries(
+    object(state.archivePaths) ? state.archivePaths : {}).filter(([,value])=>typeof value==='string')) as Record<string,string>);
+  function moveArchives(from:string,to:string) {
+    if (!inNoteTree(from) || !archives.move(app.vault.getFiles?.() ?? [],from,to)) return;
+    void store.enqueueState(()=>store.updateInternal(STATE,latest=>{
+      if (!object(latest)) throw Error('저장된 설정의 형식을 확인하세요.');
+      return {...latest,archivePaths:archives.paths};
+    })).catch(error=>{
+      console.error('MI Planner could not record archive locations.',error);
+      historyNotice?.('이전 글의 이동 기록을 저장하지 못했어요. 보관 폴더에서 확인하세요.');
+    });
+  }
   const savedFiles = snapshot.v === 2 && object(snapshot.files) ? snapshot.files : undefined;
   let savedBoardState = structuredClone(state.structureBoards);
   performance.measure('mi-planner:index:state', { start: readState });
@@ -514,6 +526,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
     notify(file.path);
   }));
   plugin.registerEvent(app.vault.on('delete', file => {
+    moveArchives(file.path,'');
     if ('children' in file) {
       for (const path of decks.keys()) if (path.startsWith(file.path + '/')) decks.delete(path);
     } else decks.delete(file.path);
@@ -533,6 +546,7 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }));
   plugin.registerEvent(app.vault.on('rename', (file, oldPath) => {
     if (oldPath.startsWith('MI/보관/') && file.path.startsWith('MI/보관/')) return;
+    moveArchives(oldPath,file.path);
     const folder = 'children' in file;
     problems.delete(oldPath);
     tableReads.delete(oldPath);
@@ -758,10 +772,16 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
         if (folder && !folder.children.length) await app.fileManager.trashFile(folder);
       }),
     },
-    archives: path => archiveVersions(path,app.vault.getFiles()),
+    archives: async (path,id) => !path.endsWith('.md') ? archiveVersions(path,app.vault.getFiles()) :
+      archives.versions(app.vault.getFiles(),path,id,async name=>{
+      const text = await store.read(name) ?? (name.endsWith('.bak') ? null : await store.read(name+'.bak'));
+      if (text === null) return 'missing';
+      try { return string(splitDocument(text,yaml).fields.mi_id); }
+      catch { return 'invalid'; } // An unreadable ID must never match an unnumbered note.
+    }),
     read: path => store.read(path),
     steps: id => planStore.steps(id),
-    writeSteps: (id, rows) => planStore.write(id, rows),
+    writeSteps: (id, rows, previous) => planStore.write(id, rows, previous),
     commit: (label, writes, detail) => {
       if (!writes.some(write => write.path.startsWith('MI/.mi/boards/'))) return store.commit(label, writes, detail);
       const submitted = structuredClone(writes);

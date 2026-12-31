@@ -95,7 +95,7 @@ export class Plans {
   private readonly reading = new Map<string, Promise<Loaded>>();
   private readonly viewRows = new WeakMap<Loaded, ViewStep[]>();
   private readonly pending = new Map<string, Pending>();
-  private readonly saving = new Map<string, Promise<Loaded>>();
+  private readonly saving = new Map<string, { job: Promise<Loaded>; rows: ViewStep[] }>();
 
   constructor(private readonly store: Store, private readonly planPath: (id: string) => string | undefined, private readonly yaml: Yaml) {}
 
@@ -155,14 +155,29 @@ export class Plans {
     return rows.map(row => ({ ...row }));
   }
 
-  write(planId: string, rows: ViewStep[]): Promise<void> {
+  write(planId: string, rows: ViewStep[], previous?: readonly ViewStep[]): Promise<void> {
     const draft = this.pending.get(planId);
+    const saving = this.saving.get(planId);
+    const expected = this.expected.get(planId);
+    // The debounce queue is shared by all panes. Only replace a table this caller actually saw.
+    if (previous) {
+      const current = draft?.rows ?? saving?.rows ?? (expected && (this.viewRows.get(expected)
+        ?? cellsAsRows(expected.table.columns, expected.table.rows)));
+      if (!current || current.length !== previous.length || current.some((row, i) =>
+        Object.keys(row).some(key => row[key] !== previous[i][key]) ||
+        Object.keys(previous[i]).some(key => !(key in row)))) {
+        const snapshot = rows.map(row => ({ ...row }));
+        return this.store.enqueue(async () => {
+          await this.store.saveDraft('Plan 저장', { planId, rows: snapshot });
+          throw new Error('다른 화면에서 Plan이 바뀌었어요. 비교를 눌러 두 값을 확인하세요.');
+        });
+      }
+    }
     if (draft) clearTimeout(draft.timer);
     const waiters = draft?.waiters ?? [];
     const submitted = rows.map(row => ({ ...row }));
-    const expected = this.expected.get(planId);
     const initial = () => expected ? Promise.resolve(expected) : this.load(planId);
-    const predecessor = this.saving.get(planId);
+    const predecessor = saving?.job;
     const base = draft?.base ?? (predecessor ? predecessor.catch(initial) : initial());
     // The timer attaches the reporting handler when the draft is flushed.
     void base.catch(() => undefined);
@@ -222,8 +237,8 @@ export class Plans {
       this.expected.set(planId, updated);
       return updated;
     });
-    this.saving.set(planId, job);
-    const clear = () => { if (this.saving.get(planId) === job) this.saving.delete(planId); };
+    this.saving.set(planId, { job, rows: draft.rows });
+    const clear = () => { if (this.saving.get(planId)?.job === job) this.saving.delete(planId); };
     void job.then(
       () => { clear(); draft.waiters.forEach(waiter => waiter.resolve()); },
       error => { clear(); draft.waiters.forEach(waiter => waiter.reject(error)); },

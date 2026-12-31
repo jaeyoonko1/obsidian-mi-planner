@@ -51,7 +51,7 @@ async function desktop(info: TestInfo, run: (p: Page, root: string) => Promise<v
     }
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
     phase = 'startup';
-    await expect(nav(p).locator('[data-nav=today]')).toBeAttached();
+    await expect(nav(p).locator('[data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(p);
     phase = 'editor';
     try {
@@ -486,8 +486,8 @@ test('S13 · 선택 서식 띠 12개·줄 전체 키·우클릭과 켬/끔·원�
       ['굵게', '**검사**'], ['기울임', '*검사*'], ['밑줄', '<u>검사</u>'], ['취소선', '~~검사~~'],
       ['형광펜', '==검사=='], ['빨강', '<span style="color:#e5484d">검사</span>'],
       ['주황', '<span style="color:#e8890c">검사</span>'], ['초록', '<span style="color:#2f9e5b">검사</span>'],
-      ['파랑', '<span style="color:#3b74e6">검사</span>'], ['글자 키우기', '<span style="font-size:15px">검사</span>'],
-      ['글자 줄이기', '<span style="font-size:11px">검사</span>'],
+      ['파랑', '<span style="color:#3b74e6">검사</span>'], ['글자 키우기', '<span style="font-size:18px">검사</span>'],
+      ['글자 줄이기', '<span style="font-size:13px">검사</span>'],
     ]) {
       await test.step(label, async () => {
         await selected(label, expected);

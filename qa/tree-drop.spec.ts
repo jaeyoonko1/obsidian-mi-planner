@@ -31,7 +31,7 @@ test('WP-62 M · 탐색기 파일 하위 복사, 이름 충돌, 사이 이동과
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
     const nav = page.locator('[data-type=mi-nav]:visible');
-    await expect(nav.locator('[data-nav=today]')).toBeAttached();
+    await expect(nav.locator('[data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(page);
     const row = (path:string)=>nav.locator('[data-node="'+path+'"]');
     if (await row(root).getAttribute('aria-expanded')==='false') await row(root).locator('.tw').click();

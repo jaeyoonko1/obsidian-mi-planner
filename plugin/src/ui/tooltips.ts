@@ -26,6 +26,7 @@ export function installTooltips(doc: Document): () => void {
       if (node.nodeType !== 1 || !(node as Element).matches('.tooltip')) continue;
       if (cancelled || !target.isConnected || target.matches(areas) ||
           doc.querySelector('.mi-notices button, .mi-root .toast:popover-open button')) (node as Element).remove();
+      else if (!target.closest('.mi-office')) (node as Element).classList.add('mi-tooltip');
     }
   });
   observer.observe(doc.body,{childList:true});

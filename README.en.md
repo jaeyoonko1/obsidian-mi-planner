@@ -121,7 +121,7 @@ The script uses the plugin and MI Aurora theme from the extracted folder. Online
 
 You can open and edit `.pptx` files without installing PowerPoint.
 
-1. Drag a `.pptx` file from your PC into a note and choose. **링크만 넣기** (Link only) opens the original file in PowerPoint. **복사본 만들기** (Make a copy) copies it under the note and shows the first slide. To choose the folder yourself, drop the file in Obsidian’s file explorer.
+1. Drop a `.pptx` file from your PC into a note. **원본에 링크만 연결** links to the original file. **노트에 복사하고 링크 연결** copies the deck and shows its first slide in the note. **노트에 복사하고 하위 PPT로 만들기** adds a child presentation and leaves the note body unchanged. To choose the folder yourself, drop the file in Obsidian’s file explorer.
 2. For a presentation already in your vault, type `[[` in a note and pick it. A line with only `[[주간 보고.pptx]]` shows the first slide, and `[[주간 보고.pptx#3]]` shows slide 3. Click the card to open that slide.
 3. Edit text, shapes, pictures, tables, and equations. Press **Ctrl+S** to save. Before the first save, MI-Planner backs up the original in `MI/보관/`.
 4. Copy and paste slides and shapes between the editor and PowerPoint. Copy a range in Excel and paste it as a table.

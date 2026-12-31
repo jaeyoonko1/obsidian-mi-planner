@@ -155,6 +155,7 @@ test('WP38 issues sort and bulk', async ({}, info) => {
     const others = await Promise.all(expected.filter(id => id !== a && id !== b).map(id => read(vault, issuePath(id))));
     await view.getByRole('button', { name: '일괄 변경', exact: true }).click();
     const editor = page.getByRole('dialog', { name: '일괄 변경' });
+    await editor.getByRole('button', { name: '여러 항목 변경' }).click();
     await editor.getByLabel('상태', { exact: true }).selectOption('done');
     await editor.getByRole('button', { name: '변경 확인' }).click();
     await editor.getByRole('button', { name: '2건 변경', exact: true }).click();
@@ -171,7 +172,10 @@ test('WP38 bulk conflict and undo', async ({}, info) => {
     const a = issuePath('T-0509'), b = issuePath('T-0510');
     const [originalA, originalB, originalJournal] = await Promise.all([a, b, journalPath].map(path => read(vault, path)));
     await view.getByRole('checkbox', { name: '현재 결과 전체 선택' }).check();
-    const edit = () => view.getByRole('button', { name: '일괄 변경', exact: true }).click();
+    const edit = async () => {
+      await view.getByRole('button', { name: '일괄 변경', exact: true }).click();
+      await dialog.getByRole('button', { name: '여러 항목 변경' }).click();
+    };
     const dialog = page.getByRole('dialog', { name: '일괄 변경' });
     const confirm = async () => {
       await dialog.getByRole('button', { name: '변경 확인' }).click();

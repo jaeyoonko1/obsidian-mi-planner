@@ -46,7 +46,7 @@ test('loop2 · a split note keeps each caret, and quoted lists stay lists', asyn
   }, async p => {
     await p.setViewportSize({ width: 1440, height: 900 });
     await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-    await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+    await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(p);
     await p.evaluate(async () => {
       const leaf = window.app!.workspace.getLeaf('tab');

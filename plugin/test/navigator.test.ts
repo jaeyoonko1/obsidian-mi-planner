@@ -30,7 +30,7 @@ test('Task Q · hidden virtual navigator follows files, respects collapse and re
     const win = window as any, side = document.querySelector<HTMLElement>('#side')!;
     const folder = 'MI/노트/부모', path = folder+'/부모.md';
     const files = Array.from({length:350},(_,i)=>'MI/노트/'+i+'.pdf');
-    files.push(folder+'/하위/자료.pptx','MI/노트/별도/가.md');
+    files.push(folder+'/하위/자료.pptx','MI/노트/별도/가.md','MI/노트/표.xlsx','MI/노트/새 파일.html');
     win.current=folder+'/하위/자료.pptx';
     win.color='teal';
     win.saved=[];
@@ -78,6 +78,15 @@ test('Task Q · hidden virtual navigator follows files, respects collapse and re
   assert.equal(await current.count(),0);
   await page.locator('[data-toggle=journals]').click();
   assert.equal(await current.getAttribute('data-date'),'2026-12-15');
+  for (const file of ['표.xlsx','새 파일.html','표.xlsx','']) {
+    const path = file && 'MI/노트/' + file;
+    await page.evaluate(value=>{ const w=window as any; w.current=value; w.sync(); },path);
+    await page.waitForFunction(value => {
+      const row=document.querySelector<HTMLElement>('.tr[aria-current=page]');
+      return value ? row?.dataset.node===value && row.classList.contains('on') : !row;
+    },path,{timeout:2000});
+    assert.equal(await page.locator('[data-node].on').count(),Number(!!file));
+  }
 });
 
 test('Explorer files share the tree zones, restrictions, dialog and keyboard focus', async t => {

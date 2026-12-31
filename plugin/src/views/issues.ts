@@ -1,7 +1,10 @@
 import { Menu } from 'obsidian';
 import { changeIssues, type Change, type Target } from '../actions';
 import type { Render } from '../contract';
-import { isDateKey, todayInSeoul } from '../core/dates';
+import { offerUndo } from './structure/dialogs';
+import { branchIds, buildTree } from '../core/structure/tree';
+import { trashBranch } from './structure/records';
+import { addDays, isDateKey, todayInSeoul } from '../core/dates';
 import { escapeHtml as esc } from '../core/markdown/sanitize';
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { formatQuery, runQuery, type Query, type Row, type Sort } from '../core/query';
@@ -31,7 +34,9 @@ function cell(text: string, title = text): string {
 
 function instant(raw = ''): string {
   const at = Date.parse(raw);
-  return Number.isFinite(at) ? cell(`${todayInSeoul(at)} ${isoTime.format(at)}`, raw) : cell(raw);
+  if (!Number.isFinite(at)) return cell(raw);
+  const date = todayInSeoul(at), clock = isoTime.format(at);
+  return `<time datetime="${esc(raw)}" title="${date} ${clock} · ${esc(raw)}"><span>${date}</span> ${clock}</time>`;
 }
 
 const options = (labels: Record<string, string>) =>
@@ -48,8 +53,20 @@ function optionalField(field: string, label: string, input: string): string {
   </div>`;
 }
 
+const quickFields = {
+  status: '상태', priority: '우선순위', mark: '표시', assignee: '담당자',
+  planned: '할 날', due: '납기', labels: '라벨', trash: '휴지통으로',
+} as const;
+type QuickField = keyof typeof quickFields;
+
 const bulkForm = `<form>
-  <div class="mi-bulk-head"><h2>일괄 변경</h2><span class="sub" data-bulk-targets></span></div>
+  <div class="mi-bulk-head"><h2>일괄 변경</h2><span class="sub" data-bulk-targets></span>
+    <button type="button" class="mi-dialog-close" data-bulk="close" aria-label="닫기">×</button></div>
+  <div data-quick-bulk>
+    <div class="mi-bulk-choices">${Object.entries(quickFields).map(([key,label]) =>
+      `<button type="button" class="btn" data-quick-field="${key}">${label}</button>`).join('')}</div>
+    <div class="mi-bulk-choices" data-quick-values></div>
+  </div>
   <div data-bulk-fields class="mi-bulk-fields">
     ${pick('status', '상태', ISSUE_STATUS_LABELS)}
     ${pick('priority', '우선순위', ISSUE_PRIORITY_LABELS)}
@@ -61,6 +78,7 @@ const bulkForm = `<form>
   <div data-bulk-summary hidden><p>선택한 이슈에 다음 변경을 적용합니다.</p><ul></ul></div>
   <p role="alert" class="mi-bulk-error" hidden></p>
   <div class="mi-bulk-actions">
+    <button type="button" class="btn ghost" data-bulk="advanced">여러 항목 변경</button><span class="sp"></span>
     <button type="button" class="btn" data-bulk="cancel">취소</button>
     <button type="button" class="btn" data-bulk="back" hidden>수정</button>
     <button type="submit" class="btn pri" data-bulk="review">변경 확인</button>
@@ -72,6 +90,7 @@ type BulkDraft = { change: Change; lines: string[] };
 type BulkSession = {
   ids: readonly string[];
   targets: readonly Target[] | null;
+  children?: Target[];
   draft: BulkDraft | null;
   saving: boolean;
 };
@@ -134,14 +153,14 @@ export const renderIssues: Render = (host, ctx, ref) => {
   view.classList.add('mi-issues');
   view.innerHTML = `
     <div class="vh"><h1>이슈 검색</h1><span class="sub" aria-live="polite" data-issue-count></span><span class="sp"></span>
+      <div class="mi-issues-bulk" hidden><span aria-live="polite" data-issue-selected></span>
+        <button type="button" class="btn" data-issues="bulk">일괄 변경</button>
+        <button type="button" class="btn ghost" data-issues="deselect">선택 해제</button>
+      </div>
       <button type="button" class="btn" data-issues="kanban">칸반에서 보기</button>
     </div>
     <div data-issue-filters></div>
     <div class="mi-issues-error" hidden><span role="alert"></span><button type="button" class="btn" data-issues="retry">다시 읽기</button></div>
-    <div class="mi-issues-bulk" hidden><span aria-live="polite" data-issue-selected></span>
-      <button type="button" class="btn" data-issues="bulk">일괄 변경</button>
-      <button type="button" class="btn" data-issues="deselect">선택 해제</button>
-    </div>
     <div data-issue-outside class="mi-issues-outside" aria-live="polite" hidden></div>
     <div data-issue-inline class="mi-issues-main">
       <div class="mi-issues-scroll" tabindex="0" aria-label="이슈 검색 결과">
@@ -181,12 +200,17 @@ export const renderIssues: Render = (host, ctx, ref) => {
   const empty = view.querySelector<HTMLElement>('.mi-issues-empty')!;
   const dialog = view.querySelector<HTMLDialogElement>('.mi-bulk-dialog')!;
   const form = dialog.querySelector('form')!;
+  const quickPanel = dialog.querySelector<HTMLElement>('[data-quick-bulk]')!;
+  const quickValues = dialog.querySelector<HTMLElement>('[data-quick-values]')!;
+  const advanced = dialog.querySelector<HTMLButtonElement>('[data-bulk=advanced]')!;
+  let quick: QuickField | undefined;
   const bulkFields = dialog.querySelector<HTMLElement>('[data-bulk-fields]')!;
   const bulkSummary = dialog.querySelector<HTMLElement>('[data-bulk-summary]')!;
   const bulkError = dialog.querySelector<HTMLElement>('.mi-bulk-error')!;
   const review = dialog.querySelector<HTMLButtonElement>('[data-bulk=review]')!;
   const confirm = dialog.querySelector<HTMLButtonElement>('[data-bulk=confirm]')!;
   const back = dialog.querySelector<HTMLButtonElement>('[data-bulk=back]')!;
+  const dismiss = dialog.querySelector<HTMLButtonElement>('[data-bulk=close]')!;
   const cancel = dialog.querySelector<HTMLButtonElement>('[data-bulk=cancel]')!;
   bindTopLayerMotion(dialog, () => {});
 
@@ -385,18 +409,59 @@ export const renderIssues: Render = (host, ctx, ref) => {
     bulkError.hidden = !message;
   }
 
+  function chooseField(field: QuickField) {
+    quick = field;
+    bulkNotice();
+    for (const btn of quickPanel.querySelectorAll<HTMLButtonElement>('[data-quick-field]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.quickField === field));
+    }
+    const button = (value:string, label:string) =>
+      `<button type="button" class="btn${field === 'trash' ? ' danger' : ''}" data-quick-value="${esc(value)}">${esc(label)}</button>`;
+    const date = field === 'due' || field === 'planned';
+    const labels = field === 'status' ? ISSUE_STATUS_LABELS : field === 'priority' ? ISSUE_PRIORITY_LABELS
+      : field === 'mark' ? { ...ISSUE_MARK_LABELS, '':'비우기' } : null;
+    if (labels) quickValues.innerHTML = Object.entries(labels).map(([key,label]) => button(key,label)).join('');
+    else if (field === 'trash') {
+      const session = bulk!;
+      const chosen = new Set(session.ids);
+      const extra = branchIds(buildTree(ctx.data.issues.values()), chosen).filter(id => !chosen.has(id));
+      const detail = extra.length ? '하위 이슈 ' + extra.length + '건을 포함해요. ' + esc(extra.join(', ')) + '. ' : '';
+      quickValues.innerHTML = '<span>' + detail + '일지의 글은 남아요.</span>' +
+        button('trash', (chosen.size + extra.length) + '건 휴지통으로');
+      session.children = undefined;
+      void readTargets(session, extra, 'children');
+    } else {
+      const values = date ? [button(ctx.today,'오늘'),button(addDays(ctx.today,1),'내일')] :
+        field === 'assignee' ? [...new Set([ctx.me, ...rows.map(row => row.issue.assignee)])]
+          .filter((name): name is string => !!name).slice(0,6).map(name => button(name,name)) : [];
+      quickValues.innerHTML = values.join('') + button('','비우기') +
+        `<input type="${date ? 'date' : 'text'}" aria-label="${quickFields[field]} 입력" data-quick-input
+          placeholder="${field === 'labels' ? '쉼표로 구분' : '직접 입력'}"><button class="btn pri" type="submit">적용</button>`;
+    }
+    paintBulk();
+  }
+
   function paintBulk() {
     if (!bulk) return;
     const reviewed = !!bulk.draft;
-    bulkFields.hidden = reviewed;
+    quickPanel.hidden = !quick;
+    advanced.hidden = reviewed;
+    advanced.textContent = quick ? '여러 항목 변경' : '한 항목 변경';
+    advanced.disabled = bulk.saving;
+    quickPanel.inert = bulk.saving;
+    for (const button of quickValues.querySelectorAll('button')) {
+      button.disabled = !bulk.targets || (quick === 'trash' && !bulk.children);
+    }
+    bulkFields.hidden = !!quick || reviewed;
     bulkSummary.hidden = !reviewed;
     back.hidden = !reviewed;
-    review.hidden = reviewed;
+    review.hidden = !!quick || reviewed;
     confirm.hidden = !reviewed;
     review.disabled = confirm.disabled = !bulk.targets || bulk.saving || !canSelect();
-    back.disabled = cancel.disabled = bulk.saving;
+    back.disabled = cancel.disabled = dismiss.disabled = bulk.saving;
     confirm.textContent = `${bulk.ids.length}건 변경`;
-    dialog.setAttribute('aria-busy', String(bulk.saving || (!bulk.targets && bulkError.hidden)));
+    const loading = !bulk.targets || (quick === 'trash' && !bulk.children);
+    dialog.setAttribute('aria-busy', String(bulk.saving || (loading && bulkError.hidden)));
     for (const field of ['assignee', 'due', 'labels']) {
       const mode = form.elements.namedItem(field + 'Mode') as HTMLSelectElement;
       const control = form.elements.namedItem(field) as HTMLInputElement | HTMLTextAreaElement;
@@ -408,14 +473,22 @@ export const renderIssues: Render = (host, ctx, ref) => {
     if (!canSelect() || !selected.size || bulk) return;
     const ids = [...selected];
     const session: BulkSession = { ids, targets: null, draft: null, saving: false };
-    const sources = ids.map(id => ({ id, path: ctx.data.issues.get(id)?.path }));
     bulk = session;
+    chooseField('status');
     bulkNotice();
     const shown = ids.slice(0, 8).join(', ');
     const targetsLabel = dialog.querySelector<HTMLElement>('[data-bulk-targets]')!;
     targetsLabel.textContent = `${ids.length}건 · ${shown}${ids.length > 8 ? ` 외 ${ids.length - 8}건` : ''}`;
     paintSelection();
+    dialog.querySelector<HTMLButtonElement>('[data-quick-field]')!.autofocus = true;
     dialog.showModal();
+    await readTargets(session, ids, 'targets');
+  }
+
+  async function readTargets(session: BulkSession, ids: string[], field: 'targets' | 'children') {
+    const trashButton = field === 'children' ? quickValues.querySelector('[data-quick-value=trash]') : null;
+    const stale = () => signal.aborted || bulk !== session || (trashButton && !trashButton.isConnected);
+    const sources = ids.map(id => ({ id, path: ctx.data.issues.get(id)?.path }));
     try {
       const targets: Target[] = [];
       for (let i = 0; i < sources.length; i += 32) {
@@ -424,13 +497,13 @@ export const renderIssues: Render = (host, ctx, ref) => {
           if (!path || text === null) throw new Error(`${id} 원본을 읽지 못했어요. 닫은 뒤 대상을 확인하세요.`);
           return { id, path, text };
         }));
-        if (signal.aborted || bulk !== session) return;
+        if (stale()) return;
         targets.push(...batch);
       }
-      bulk.targets = targets;
+      session[field] = targets;
       paintBulk();
     } catch (error) {
-      if (signal.aborted || bulk !== session) return;
+      if (stale()) return;
       bulkNotice(error instanceof Error ? error.message : '원본을 읽지 못했어요. 닫은 뒤 대상을 다시 선택하세요.');
       paintBulk();
     }
@@ -448,9 +521,20 @@ export const renderIssues: Render = (host, ctx, ref) => {
     (bulkButton.disabled || bulkBar.hidden ? scroll : bulkButton).focus({ preventScroll: true });
   }
 
-  async function submitBulk() {
+  async function submitBulk(picked?: string) {
     const session = bulk;
     if (!session?.targets || session.saving || bulkComposing || !canSelect()) return;
+    if (quick === 'trash' && (!session.children || picked !== 'trash')) return;
+    if (quick) {
+      const value = picked ?? quickValues.querySelector<HTMLInputElement>('[data-quick-input]')?.value.trim();
+      if (value === undefined || (picked === undefined && !value)) {
+        bulkNotice('값을 입력하거나 비우기를 선택하세요.');
+        return;
+      }
+      const change: Change = quick === 'labels' ? {labels:value.split(',').map(x=>x.trim()).filter(Boolean)}
+        : quick === 'trash' ? {} : { [quick]:value };
+      session.draft = {change,lines:[]};
+    }
     if (!session.draft) {
       try {
         session.draft = readBulk(form);
@@ -468,10 +552,17 @@ export const renderIssues: Render = (host, ctx, ref) => {
     bulkNotice();
     paintBulk();
     try {
-      await changeIssues(ctx, session.targets, session.draft.change);
+      const trash = quick === 'trash';
+      const targets = trash ? [...session.targets, ...session.children!] : session.targets;
+      const count = targets.length;
+      const changed = trash
+        ? await trashBranch(ctx.data, [...session.ids], targets.map(row => row.id), targets)
+        : await changeIssues(ctx, session.targets, session.draft.change);
       if (signal.aborted) return;
-      for (const id of session.ids) pendingSaved.add(id);
+      if (!trash && changed) for (const id of session.ids) pendingSaved.add(id);
       closeBulk(true);
+      if (changed) offerUndo(pane, ctx, count + (trash ? '건을 휴지통으로 옮겼어요.' : '건에 적용했어요.'));
+      else ctx.notify('이미 같은 값이에요. 변경한 이슈가 없어요.');
       queueLoad();
     } catch (error) {
       if (signal.aborted) return;
@@ -624,7 +715,15 @@ export const renderIssues: Render = (host, ctx, ref) => {
   dialog.addEventListener('click', event => {
     const action = eventTarget(event, 'button[data-bulk]')?.dataset.bulk;
     if (!bulk || bulk.saving || bulkComposing) return;
-    if (action === 'cancel') closeBulk();
+    const button = eventTarget(event, 'button');
+    if (button?.dataset.quickField) { chooseField(button.dataset.quickField as QuickField); return; }
+    if (button?.dataset.quickValue !== undefined) { void submitBulk(button.dataset.quickValue); return; }
+    if (action === 'advanced') {
+      if (quick) { quick = undefined; quickValues.replaceChildren(); paintBulk(); }
+      else chooseField('status');
+      return;
+    }
+    if (action === 'cancel' || action === 'close') closeBulk();
     if (action === 'back') {
       bulk.draft = null;
       paintBulk();

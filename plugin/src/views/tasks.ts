@@ -13,7 +13,7 @@ import { addRow, bindInline, newIssueFill } from './issueInline';
 import { offerUndo } from './structure/dialogs';
 import { openLinkedNote } from './noteIssue';
 
-const FILTERS = { open: '열림', today: '오늘', week: '7일 내 납기', over: '지남', mark: '★ !', done: '완료' } as const;
+const FILTERS = { open: '열림', today: '오늘 전체', week: '7일 내 납기', over: '지남 전체', mark: '★ !', done: '완료' } as const;
 type Filter = keyof typeof FILTERS;
 
 // Native history replaces the view, but the leaf still owns its list position.
@@ -103,7 +103,10 @@ export const renderTasks: Render = (host, owner) => {
     const buckets = groups(ctx.today, all);
     const term = query.value.trim().toLocaleLowerCase('ko');
     const focused = (view.ownerDocument.activeElement as HTMLElement | null)?.dataset.f;
-    view.querySelector('.vh .sub')!.textContent = `이슈 수준 ${all.length}개 · ${todaySummary(counts(ctx))}`;
+    const scope = ctx.data.state('todayScope',{all:false,marked:false});
+    const label = (!ctx.me || scope.all ? '모두' : '내 담당') + (scope.marked ? ' · 중요' : '');
+    const totals = counts(ctx);
+    view.querySelector('.vh .sub')!.textContent = '이슈 수준 '+all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
     if (focused && Object.prototype.hasOwnProperty.call(FILTERS, focused)) seg.querySelector<HTMLElement>(`[data-f="${focused}"]`)?.focus();
     list = (buckets[filter] ?? buckets.open).filter(issue => !term || [issue.title, issue.id, issue.requester, issue.step, names.get(issue.step) ?? ''].join(' ').toLocaleLowerCase('ko').includes(term)).sort(dueOrder);
@@ -282,8 +285,10 @@ export const renderTasks: Render = (host, owner) => {
   }, report);
   draw();
   if (position) {
-    box.scrollTop = position.top;
-    renderRows();
+    if (position.top) {
+      box.scrollTop = position.top;
+      renderRows();
+    }
     if (selected && selected !== ctx.selection.issue && list.some(issue => issue.id === selected)) ctx.select({issue:selected});
   }
   return () => {

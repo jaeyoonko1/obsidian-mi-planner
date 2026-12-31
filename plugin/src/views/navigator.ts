@@ -407,7 +407,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const row = treeRow(depth, glyph,
       titles[node.path] || node.name, `data-node="${esc(node.path)}"${marked === node.path ? ' aria-current="page"' : ''}${folder && (node.note || node.file) ? ' data-folder-note' : ''} draggable="true" tabindex="${node.path === focusPath ? 0 : -1}" aria-level="${depth+1}"`,
       folder, isOpen(node.path), esc(tag), node.note?.id ?? (fileIcon ? node.path : undefined));
-    const selected = dropped ? dropped === node.path : node.note && ctx.selection.note === node.note.id && (!ctx.activeTreeItem || current === node.path);
+    const selected = ctx.activeTreeItem ? current === node.path : dropped ? dropped === node.path : node.note && ctx.selection.note === node.note.id;
     return '<div class="mi-tree-line">' + (selected ? row.replace('class="tr"', 'class="tr on"') : row) + (node.file === node.path ? '' : childTool(node.path)) + '</div>';
   };
 
@@ -494,10 +494,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     const child = pendingChild.get(data);
     if (item !== current) {
       const journal = isDateKey(current) || isDateKey(item);
+      if (marked || nodes.has(item) || dropped) previous = -1;
       current = item;
       pendingReveal = item.startsWith(notesRoot + '/') || open.has('journals') ? item : '';
       dropped = '';
-      previous = -1;
       if (journal) paintJournals();
     } else if (!pendingReveal && !child) return;
     if (child) {
@@ -544,11 +544,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     });
   }
 
-  /** Opening a page can hold the main thread for several frames. Paint the choice first. */
+  // Start mounting in the click task. A deferred open can steal focus from the next key.
   function choose(button: HTMLElement, group: string, open: () => void) {
     for (const row of body.querySelectorAll(group + '.on')) row.classList.remove('on');
     button.classList.add('on');
-    requestAnimationFrame(() => setTimeout(open));
+    open();
   }
 
   function click(event: MouseEvent) {
@@ -591,10 +591,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       const node = nodes.get(d.node);
       if (node && isBranch(node) && (event.target as Element).closest('.tw')) toggle(d.node);
       else if (node?.file) ctx.openFile(node.file);
-      else if (node?.note) choose(button, '.tr[data-node]', () => {
+      else if (node?.note) {
         if (event.ctrlKey || event.metaKey) ctx.action('note-tab',node.note!.id);
         else ctx.open('note',node.note!.id);
-      });
+      }
       else toggle(d.node);
     }
   }
@@ -780,7 +780,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     if (!paths.size) {
       paintBoards();
       markPlan();
-      if (paintedNote !== ctx.selection.note) previous = -1;
+      if (!ctx.activeTreeItem && paintedNote !== ctx.selection.note) previous = -1;
       follow();
       paintNotes();
       return;

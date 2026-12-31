@@ -21,7 +21,7 @@
   width: var(--mi-column-control, var(--mi-px-28)); height: var(--mi-column-control, var(--mi-px-28));
 }
 .mi-root .col-head svg {
-  width: var(--mi-px-16); height: var(--mi-px-16); stroke: currentColor; stroke-width: var(--mi-px-1-4);
+  width: var(--mi-px-16); height: var(--mi-px-16); stroke: currentColor; stroke-width: 1.4;
   fill: none; stroke-linejoin: round; stroke-linecap: round;
 }
 .mi-root .col-head button:disabled, .mi-root .col-root .chip:disabled { opacity: .45; cursor: default; }

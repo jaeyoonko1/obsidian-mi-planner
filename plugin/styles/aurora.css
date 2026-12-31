@@ -51,7 +51,7 @@
     --mi-mono: var(--mono);
     --mi-ease: var(--ease);
     --mi-motion: var(--mi-duration);
-    --mi-pad: var(--pad);
+    --mi-pad: calc(var(--pad) * var(--mi-wide));
   }
 
   /* Keep the original swatches intact. Small labels also sit on tinted rows. */

@@ -1,3 +1,4 @@
+import { gridEntry } from './gridEntry';
 import { tomorrowKey } from './issueMenu';
 import { emptyAction } from '../ui/empty';
 import { bindFilterEscape } from './filterEscape';
@@ -280,10 +281,12 @@ export const renderStructure: Render = (host, ctx, ref) => {
     scroller.classList.toggle("mi-board-grid", custom);
     scroller.classList.toggle("mi-board-auto", matchesLayout(boardColumns));
     if (custom) {
-      const sizes = view.columns.map(key => key ? view.widths[key] + "px" : "minmax(" + view.widths[0] + "px,1fr)");
+      // Keep saved widths in design pixels. Only the rendered grid follows the window.
+      const scaled = (width: number) => "calc(" + width + "px * var(--mi-wide))";
+      const sizes = view.columns.map(key => key ? scaled(view.widths[key]) : "minmax(" + scaled(view.widths[0]) + ",1fr)");
       scroller.style.setProperty("--mi-board-grid", sizes.join(" "));
       const total = view.columns.reduce((sum, key) => sum + view.widths[key], 0);
-      scroller.style.setProperty("--mi-board-min", "calc(" + total + "px + " + (sizes.length - 1) +
+      scroller.style.setProperty("--mi-board-min", "calc(" + scaled(total) + " + " + (sizes.length - 1) +
         " * var(--mi-px-10) + 2 * var(--mi-pad) + var(--mi-px-6))");
       for (let i = 0; i < columns.length; i++) {
         scroller.style.setProperty("--mi-board-order-" + i, String(view.columns.indexOf(i)));
@@ -431,13 +434,15 @@ export const renderStructure: Render = (host, ctx, ref) => {
     // For the first large board, let ResizeObserver supply the actual viewport
     // before paint. Explicit jumps and scroll restoration need the spacers now.
     if (measured || entries.length <= 200 || direct || view.scroll || view.left || body.childElementCount) drawRows(true);
-    if (boardReady && view.cursor && !ctx.selection.note && !inline.busy() && !busy && host.getClientRects().length) syncSelection();
+    if (boardReady && view.cursor && !ctx.selection.note && !inline.busy() && !busy) syncSelection();
   }
 
   function syncSelection(): void {
     const visible = view.cursor && contiguous.includes(view.cursor) ? view.cursor : "";
-    if (visible && ctx.selection.issue !== visible) ctx.select({ issue: visible });
-    else if (!visible && ctx.selection.issue) ctx.select({});
+    // Measuring a freshly drawn board forces layout. Only a selection change
+    // needs to check that a background tab won't overwrite the active issue.
+    if (visible === (ctx.selection.issue ?? "") || !host.getClientRects().length) return;
+    ctx.select(visible ? { issue: visible } : {});
   }
 
   function updateSelection(): void {
@@ -462,7 +467,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
     detail = undefined;
     if (delay) detail = setTimeout(() => {
       detail = undefined;
-      if (active() && host.getClientRects().length) syncSelection();
+      if (active()) syncSelection();
     }, 120);
     else ctx.select({ issue: id });
     updateSelection();
@@ -545,7 +550,7 @@ export const renderStructure: Render = (host, ctx, ref) => {
       await operation();
       if (redrawAfter && active()) {
         redraw();
-        if (host.getClientRects().length && !ctx.selection.note) syncSelection();
+        if (!ctx.selection.note) syncSelection();
       }
     } catch (error) {
       notifyError(ctx, error);
@@ -1283,6 +1288,16 @@ export const renderStructure: Render = (host, ctx, ref) => {
     if (!(event.relatedTarget instanceof Node) || !scroller.contains(event.relatedTarget)) clearDrag();
   }, options);
 
+  const enterBoard = gridEntry(host, listeners.signal, () => {
+    if (!boardReady || !contiguous.length || createScope) return;
+    if (!contiguous.includes(view.cursor)) {
+      view.cursor = view.anchor = contiguous[0];
+      if (!view.selected.size) view.selected.add(view.cursor);
+      updateSelection();
+    }
+    scroller.focus({ preventScroll: true });
+  });
+
   function restore(): void {
     if (!active()) return;
     redraw();
@@ -1295,7 +1310,8 @@ export const renderStructure: Render = (host, ctx, ref) => {
       newChildEdit.delete(data);
       requestAnimationFrame(() => { if (active()) edit(direct, child); });
     }
-    if (view.refFocus) scroller.focus({ preventScroll: true });
+    if (view.refFocus && host.ownerDocument.activeElement === host.ownerDocument.body) stateRoot.focus({ preventScroll: true });
+    enterBoard();
     if (newRef && createScope) requestName(createScope);
     if (newRef || session.lastBoardId !== boardId || !previous) announce();
   }

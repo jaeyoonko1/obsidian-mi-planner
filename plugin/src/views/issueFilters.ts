@@ -345,8 +345,9 @@ export function mountFilters(
   dialog.className = 'mi-filter-dialog';
   dialog.setAttribute('aria-label', '저장 필터');
   dialog.innerHTML = `<form>
-    <div class="mi-filter-pop-head"><h2>저장 필터</h2><button type="button" class="btn" data-saved="close">닫기</button></div>
+    <div class="mi-filter-pop-head"><h2>저장 필터</h2><button type="button" class="mi-dialog-close" data-saved="close" aria-label="닫기">×</button></div>
     <div data-saved-list>
+      <div class="mi-filter-actions" data-filter-shortcuts></div>
       <label class="mi-filter-dialog-label">저장한 필터<select aria-label="저장한 필터"></select></label>
       <div class="mi-filter-actions">
         <button type="button" class="btn pri" data-saved="load">불러오기</button>
@@ -390,6 +391,8 @@ export function mountFilters(
     if (listMarkup !== options) {
       listMarkup = options;
       list.innerHTML = options;
+      listPanel.querySelector('[data-filter-shortcuts]')!.innerHTML = filters.map(filter =>
+        `<button type="button" class="btn" data-saved="load" data-filter-id="${esc(filter.id)}" title="${esc(filter.name)}">${esc(filter.name)}</button>`).join('');
     }
     if (filters.some(filter => filter.id === selected)) list.value = selected;
     list.disabled = !filters.length;
@@ -675,7 +678,7 @@ export function mountFilters(
       case 'cancel': if (editor?.mode === 'new') closeLibrary(); else editSaved('list'); break;
       case 'reload': void reloadFilters(true); break;
       case 'load': {
-        const filter = snapshot?.value.filters.find(item => item.id === list.value);
+        const filter = snapshot?.value.filters.find(item => item.id === (button.dataset.filterId ?? list.value));
         if (!filter) return;
         const result = parseQuery(filter.query);
         if (result.ok) {

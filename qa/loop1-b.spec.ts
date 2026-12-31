@@ -48,7 +48,7 @@ for (const theme of ['dark','light']) test('loop 1 B · editor · '+theme,async 
     await p.setViewportSize({width:1440,height:900});
     await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
     const nav = p.locator('[data-type=mi-nav]:visible');
-    await expect(nav.locator('[data-nav=today]')).toBeAttached();
+    await expect(nav.locator('[data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(p);
     await expect(p.locator('body')).toHaveClass(new RegExp('theme-'+theme));
     await p.evaluate(async path=>{

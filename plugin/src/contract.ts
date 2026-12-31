@@ -15,7 +15,7 @@ export interface Step { [key:string]:string; id:string; code:string; name:string
 export interface Level { key:string; name:string; icon:string; color:string; rank:number }
 export interface Selection { note?:string; issue?:string; step?:string; plan?:string }
 export type HistoryScope = string | { list: true } | { open: string[]; note?: string } | { note: string; text?: string } | { path: string; text: string };
-export interface HistoryDetail { listAction?: string; otherTitles?: number; note?: string }
+export interface HistoryDetail { listAction?: string; otherTitles?: number; note?: string; isSourceOpen?: () => boolean }
 export type HistoryNotice = (message: string, action?: {label: string; run(): Promise<void>}) => void;
 export type Write = {path:string; text:string; expected:string|null; iconKey?:string} | {path:string; fields:RecordFields; expected?:string} | {path:string; trash:true; expected:string}
 export interface TreeMove { from:string; to:string; create?:string; importAttachment?:boolean }
@@ -32,7 +32,7 @@ interface TreeFiles {
  kind(path:string):'file'|'folder'|undefined;
  moving():boolean;
  canReplay(redo:boolean):boolean;
- apply(moves:TreeMove[], writes:()=>Promise<Write[]>):Promise<void>;
+ apply(moves:TreeMove[], writes:()=>Promise<Write[]>, notice?:string):Promise<void>;
  plain(path:string):Promise<void>;
  prune(path:string):Promise<void>;
 }
@@ -60,17 +60,17 @@ export interface Data {
  reviewBoardViews():Promise<boolean>;
  tree?: TreeFiles;
  presentationPaths?():Iterable<string>;
- captureUndo?(createdPath?: string): { label: string; run(): Promise<void> } | undefined;
+  captureUndo?(createdPath?: string | { path:string; before:string }): { label: string; run(): Promise<void>; requireSource?(open: () => boolean, sourcePath?: string): void } | undefined;
  issues: Map<string,Issue>; notes: Map<string,Note>; plans: Map<string,Plan>; journals:Map<string,string>;
  canConvert?(path:string):boolean;
  duplicateTitle?(path:string):string|undefined;
  documentIdAt?(path:string):string|undefined;
  noteIdAt?(path:string):string|undefined;
  linkInfo(path:string):{ title:string; search:string; recent:number; duplicate:boolean } | undefined;
- archives?(path:string):ReturnType<typeof import('./data/backup').archiveVersions>;
+ archives?(path:string,id:string):Promise<ReturnType<typeof import('./data/backup').archiveVersions>>;
  read(path:string):Promise<string|null>;
  steps(planId:string):Promise<Step[]>;
- writeSteps(planId:string,rows:Step[]):Promise<void>;
+ writeSteps(planId:string,rows:Step[],previous?:readonly Step[]):Promise<void>;
  commit(label:string,writes:Write[],detail?:HistoryDetail):Promise<void>;
  undo(path?:HistoryScope):Promise<void>; redo(path?:HistoryScope):Promise<void>;
  state<T>(key:string,fallback:T):T; remember(key:string,value:unknown,guard?:{ expected:unknown }):Promise<void>;
@@ -82,6 +82,12 @@ export interface Data {
  subscribe(fn:(path:string)=>void):()=>void
 }
 export interface Context {
+ commandUsage?: {
+   readonly mode:import('./core/commandOrder').CommandMode;
+   readonly order:readonly string[];
+   setMode(mode:import('./core/commandOrder').CommandMode):void;
+   record(id:string):void;
+ };
  readonly officeEnabled?:boolean;
  filePath?(file:File):string;
  trashItem?(path:string):Promise<void>;

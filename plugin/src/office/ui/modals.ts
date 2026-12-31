@@ -103,7 +103,7 @@ export class TableSizeModal extends Modal {
 				}),
 		);
 
-		new Setting(contentEl).addButton((button) =>
+		new Setting(contentEl).setClass("mi-dialog-actions").addButton((button) =>
 			button
 				.setButtonText(t("modal.insert"))
 				.setCta()
@@ -158,7 +158,7 @@ export class PromptModal extends Modal {
 		});
 		window.setTimeout(() => input?.focus(), 0);
 
-		new Setting(this.contentEl).addButton((button) =>
+		new Setting(this.contentEl).setClass("mi-dialog-actions").addButton((button) =>
 			button.setButtonText(t("common.ok")).setCta().onClick(() => this.submit()),
 		);
 	}
@@ -229,7 +229,8 @@ export class FindReplaceModal extends Modal {
 			}),
 		);
 
-		new Setting(contentEl)
+		this.resultsEl = contentEl.createDiv({ cls: "pptx-find-results" });
+		new Setting(contentEl).setClass("mi-dialog-actions")
 			.addButton((button) => button.setButtonText(t("modal.findAll")).onClick(() => this.runSearch()))
 			.addButton((button) =>
 				button
@@ -239,7 +240,6 @@ export class FindReplaceModal extends Modal {
 					.onClick(() => this.runReplace()),
 			);
 
-		this.resultsEl = contentEl.createDiv({ cls: "pptx-find-results" });
 		if (!this.host.canCopy) {
 			this.resultsEl.addClass("mi-office-no-copy");
 			for (const type of ["copy", "cut", "dragstart"]) this.resultsEl.addEventListener(type, event => {

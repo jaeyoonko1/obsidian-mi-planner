@@ -58,8 +58,9 @@ export function writeNoteTable(table) {
 // Use reversible Markdown-safe text for literal clipboard pipes and line breaks.
 export const cellText = value => (value || "")
   .replace(/(\\+)\|/g, (whole, slashes) => slashes.length % 2 ? "\\".repeat((slashes.length - 1) / 2) + "|" : whole)
-  .replace(/<br\s*\/?>|&#9;|&#32;|&amp;|&lt;/gi, token => {
+  .replace(/<br\s*\/?>|&#9;|&#32;|&#92;|&amp;|&lt;/gi, token => {
     if (token.startsWith("<")) return "\n";
+    if (token === "&#92;") return "\\";
     return { "&#9;": "\t", "&#32;": " ", "&amp;": "&", "&lt;": "<" }[token.toLowerCase()];
   });
 
@@ -77,7 +78,8 @@ export function setTableCell(table, rowIndex, column, text) {
   const row = table.rows[rowIndex];
   if (cellText(row.cells[column]) === text) return false;
   while (row.cells.length < table.width) row.cells.push("");
-  row.cells[column] = cellSource(text);
+  // A literal UNC prefix must survive Obsidian's Markdown escape pass, too.
+  row.cells[column] = cellSource(text).replace(/^\\\\(?=[^\\|])/, "&#92;&#92;");
   row.raw = null;
   return true;
 }

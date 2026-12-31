@@ -1,5 +1,5 @@
 import type { Row } from '../core/markdown/serialize';
-import type { EditorSelection } from './keys';
+import { caret, editable, visibleLength, type EditorSelection } from './keys';
 import { placeSelection, readSelection } from './selection';
 import { isPresentation } from '../core/noteTree';
 import { noteFiles } from './paste';
@@ -83,28 +83,33 @@ export function bindPageGestures(root: HTMLElement, signal: AbortSignal, outline
 }
 
 export function bindFileDrop(root:HTMLElement, signal:AbortSignal, rowsOf:()=>Row[], enabled:()=>boolean,
-  office:()=>boolean, note:boolean, attach:(files:File[])=>void) {
+  office:()=>boolean, note:boolean, attach:(files:File[],at:EditorSelection|null)=>void, notify:(text:string)=>void) {
   const doc = root.ownerDocument;
-  const view = doc.defaultView!;
-  const bind = {signal};
+  const bind = {signal,capture:true};
   root.addEventListener('dragover', e => {
     // Drag data is protected until drop. Explorer can omit the MIME type.
-    if (enabled() && [...e.dataTransfer?.items ?? []].some(item =>
+    if ([...e.dataTransfer?.items ?? []].some(item =>
       (note || office()) && item.kind === 'file')) e.preventDefault();
   },bind);
   root.addEventListener('drop', event => {
     const target = event.target as Element;
-    if (!enabled() || target.closest('[data-excel-slot]')) return;
-    const files = event.dataTransfer && noteFiles(event.dataTransfer,office(),note);
-    if (!files?.length) return;
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    const files = noteFiles(event.dataTransfer,office(),note);
     const batch = files.some(file => isPresentation(file.name));
     if (!note && !batch) return;
     event.preventDefault();
     event.stopPropagation();
+    if (!enabled()) return notify('편집 중이에요. 입력을 마친 뒤 파일을 다시 놓으세요.');
+    if (files.length < event.dataTransfer.files.length || !files.length)
+      notify('지원하지 않는 파일이 있어요. 파일 형식과 PPT 설정을 확인하세요.');
+    if (!files.length) return;
     root.focus();
     const rows = rowsOf();
-    const index = rows.findIndex(row => row.id === Number(target.closest<HTMLElement>('[data-row]')?.dataset.row));
-    const text = target.closest('.le-l')?.querySelector('.le-t');
+    // A table cell also has data-row, but only its enclosing block belongs to the document.
+    const block = target.closest<HTMLElement>('.le-l[data-row]');
+    const index = rows.findIndex(row => row.id === Number(block?.dataset.row));
+    const text = block?.querySelector('.le-t');
+    if (index >= 0 && (!text || block?.classList.contains('le-code'))) return attach(files,caret(index));
     if (index >= 0 && text) {
       const range = batch && doc.caretRangeFromPoint(event.clientX,event.clientY);
       if (range && text.contains(range.startContainer)) doc.getSelection()?.collapse(range.startContainer,range.startOffset);
@@ -113,9 +118,7 @@ export function bindFileDrop(root:HTMLElement, signal:AbortSignal, rowsOf:()=>Ro
         placeSelection(root,rows,{start:point,end:point});
       }
     } else if (!batch && !readSelection(root,rows)) root.querySelector<HTMLButtonElement>('[data-editor=first]')?.click();
-    if (!batch) return attach(files);
-    const transfer = new view.DataTransfer();
-    for (const file of files) transfer.items.add(file);
-    root.dispatchEvent(new view.ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
+    const last = rows.at(-1);
+    attach(files,index >= 0 ? readSelection(root,rows) : last ? caret(rows.length-1,editable(last) ? visibleLength(last) : 0) : null);
   },bind);
 }

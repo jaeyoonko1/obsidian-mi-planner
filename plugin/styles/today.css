@@ -76,6 +76,7 @@
 .mi-root .jr-list .today-mark { flex: none; font-weight: 700; }
 .mi-root .jr-list .today-mark.star { color: var(--mi-orange); font-size: calc(var(--jr-u) * 12); font-weight: 400; }
 .mi-root .jr-list .today-end { display: flex; align-items: center; flex: none; }
+.mi-root .jr-list [data-carry]:has(+ .today-when:not(:empty)) { margin-inline-end: var(--mi-px-6); }
 .mi-root .jr-list .today-when {
   flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: var(--mi-today-small); color: var(--mi-muted);
 }

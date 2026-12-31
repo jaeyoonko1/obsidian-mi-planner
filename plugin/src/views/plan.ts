@@ -1,10 +1,11 @@
+import { gridEntry } from './gridEntry';
 import { quickFields } from '../actions';
 import { taskPreview } from '../core/journal/promote';
 import { emptyAction } from '../ui/empty';
 import { placeUndo } from '../ui/noticeLayout';
 
 import { bindFilterEscape } from './filterEscape';
-import { routePaletteKey } from '../editor/keys';
+import { bodyShortcut, routePaletteKey } from '../editor/keys';
 import { pushScope } from '../util/keyScope';
 import * as obsidian from 'obsidian';
 import type { Issue, RecordFields, Render, Step } from '../contract';
@@ -15,7 +16,9 @@ import { stepRisk, type StepRisk } from '../core/plan/risk';
 import { splitDocument } from '../data/markdown';
 import { dialog, escapeHtml as h, hydrateIcons, icon, message } from '../import/dialog';
 import { emptyProduct, openImport } from '../import/importModal';
-import { stages } from '../import/mapping';
+import { nextRandomId } from '../core/ids';
+import { offerUndo } from './structure/dialogs';
+import { blankStep, stages } from '../import/mapping';
 import { openPack } from '../pack/packModal';
 
 const columns = [
@@ -98,6 +101,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
   let parent = new Map<string, string>();
   let editor: Editor | undefined;
   let history: LocalChange[] = [];
+  const future: LocalChange[] = [];
+  let submittedRows: Step[] = [];
   let toastTimer = 0;
   let savedRows: Step[] = [];
   let saving: Promise<void> | undefined;
@@ -121,7 +126,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
   const stateKey = 'plan:' + ref;
   const gridId = ++gridSequence;
   const cellId = (row: number, col: number) => 'mi-plan-cell-' + gridId + '-' + row + '-' + col;
-  const state = stateFor(ctx.data, ref, () => ctx.data.state(stateKey, {}));
+  const remembered = stateFor(ctx.data, ref, () => ctx.data.state(stateKey, {}));
+  const state = { ...remembered, folded: new Set(remembered.folded) };
   const canWrite = () => !!ctx.me.trim() && ctx.data.plans.get(ref)?.owner === ctx.me;
   const own = (name: string) => !!ctx.me.trim() && name === ctx.me;
   const readOnly = () => ctx.notify('다른 담당자의 팩이에요. 값 변경은 담당자에게 요청하세요.');
@@ -167,7 +173,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
       + (packDate ? ' · ' + h(packDate) : '') + ' · 담당 ' + h(plan.owner || '미지정') + '</span><span class="sp"></span>'
       + '<button type="button" class="btn ghost" data-a="raw">' + icon('code') + '원문</button>'
       + (locked ? '<button type="button" class="btn pri" data-a="packin">' + icon('pack') + '팩 새로 가져오기</button>'
-        : '<button type="button" class="btn" data-a="packout">' + icon('exp') + '팩 내보내기</button>'
+        : '<button type="button" class="btn ghost" data-a="add-step">' + icon('plus') + 'Step 추가</button>'
+          + '<button type="button" class="btn" data-a="packout">' + icon('exp') + '팩 내보내기</button>'
           + '<button type="button" class="btn pri" data-a="import">' + icon('imp') + '엑셀 가져오기</button>');
     hydrateIcons(crumb);
     hydrateIcons(heading);
@@ -600,6 +607,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     rows = next;
     size = lineBytes(Object.keys(next[0] ?? {})) + next.reduce((total, row) => total + lineBytes(Object.values(row)), 0);
     savedRows = next.slice();
+    submittedRows = savedRows;
     positions = new Map(rows.map((row, index) => [row.id, index]));
     risks = new Map(rows.map(row => [row.id, status(row, ctx.today)]));
     parent = new Map();
@@ -668,10 +676,12 @@ export const renderPlan: Render = (host, ctx, requested) => {
       plan = incoming;
       packDate = typeof exported === 'string' ? exported.slice(0, 10) : '';
       sidecarPath = typeof fields.steps_file === 'string' ? incoming.path.slice(0, incoming.path.lastIndexOf('/') + 1) + fields.steps_file : '';
+      host.dataset.stepFile = sidecarPath;
       const same = rows.length === next.length && rows.every((row, index) =>
         Object.keys(row).length === Object.keys(next[index]).length && Object.keys(row).every(key => row[key] === next[index][key]));
       if (force || !loaded || !same) {
         history = [];
+        future.length = 0;
         clearToast();
         if (editor && loaded) {
           failed = '편집 중에 Plan이 바뀌었어요. 편집을 끝내거나 바깥 값을 다시 불러오세요.';
@@ -697,7 +707,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
       return;
     }
     const sent = rows.slice();
-    const pending = ctx.data.writeSteps(ref, sent);
+    const pending = ctx.data.writeSteps(ref, sent, submittedRows);
+    submittedRows = sent;
     saving = pending;
     pending.then(() => {
       if (saving !== pending) return;
@@ -709,6 +720,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       if (saving !== pending) return;
       saving = undefined;
       failed = 'Plan 변경을 저장하지 못했어요. ' + message(error);
+      clearToast();
       if (!signal.aborted) drawBanner();
       ctx.notify(failed);
     });
@@ -719,14 +731,21 @@ export const renderPlan: Render = (host, ctx, requested) => {
     host.querySelector('.toast')?.remove();
   }
 
-  function undoCell(): void {
+  function undoCell(redo = false): void {
     if (!canWrite()) { readOnly(); return; }
     if (failed) { ctx.notify('저장 상태를 먼저 확인하세요.'); return; }
     clearToast();
-    const previous = history.at(-1);
+    const source = redo ? future : history;
+    const previous = source.at(-1);
     if (previous) {
-      if (change(previous.id, previous.before, false)) history.pop();
-    } else void ctx.data.undo().then(() => { ctx.refresh(); return reload(); }, error => ctx.notify(message(error)));
+      if (change(previous.id, redo ? previous.after : previous.before, false)) {
+        source.pop();
+        (redo ? history : future).push(previous);
+      }
+    } else if (history.length || future.length) {
+      ctx.notify(redo ? '다시 실행할 셀 변경이 없어요.' : '되돌릴 셀 변경이 없어요.');
+    } else void ctx.data[redo ? 'redo' : 'undo'](sidecarPath || plan.path)
+      .then(() => { ctx.refresh(); return reload(); }, error => ctx.notify(message(error)));
   }
 
   function showChange(previous: Step, next: Step, key: string): void {
@@ -756,7 +775,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const next = { ...previous, ...patch } as Step;
     const nextSize = size + lineBytes(Object.values(next)) - lineBytes(Object.values(previous));
     if (nextSize > planSizeLimit) { ctx.notify(oversize); return false; }
-    if (record) {
+    if (record && save && !signal.aborted) {
+      future.length = 0;
       history.push({ id, before, after: patch });
       if (history.length > 50) history.shift();
       showChange(previous, next, Object.keys(before)[0]);
@@ -787,13 +807,14 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const input = body.querySelector<HTMLInputElement>('[data-edit]');
     input?.focus({ preventScroll: true });
     if (initialValue === undefined) input?.select();
+    else input?.setSelectionRange(initialValue.length, initialValue.length);
   }
 
   function commitEditor(): boolean {
     if (!editor) return true;
     const edit = editor;
     const key = columns[edit.col][0];
-    const value = edit.value.trim();
+    const value = key === 'lot' || key === 'stage' ? edit.value.trim() : edit.value;
     let patch: StepChanges = {};
     if (!canWrite()) { readOnly(); return false; }
     if (key === 'stage' && value && !/^[1-6]$/.test(value)) {
@@ -890,6 +911,74 @@ export const renderPlan: Render = (host, ctx, requested) => {
     }
   }
 
+  function addStep() {
+    if (!canWrite()) { readOnly(); return; }
+    if (!loaded || failed) { ctx.notify('Plan을 불러온 뒤 저장 상태를 확인하세요.'); return; }
+    const base = submittedRows;
+    const ui = dialog('Step 추가', 'plus', plan.plan);
+    ui.content.innerHTML = '<form><label class="mrow">Step 코드<input required name="code" autocomplete="off"></label>'
+      + '<label class="mrow">이름<input required name="name" autocomplete="off"></label>'
+      + '<label class="mrow">공정 묶음<select name="group"><option value="">미분류</option>'
+      + base.filter(row => row.kind === 'proc').map(row =>
+        '<option value="' + h(row.id) + '">' + h(row.code + ' ' + row.name) + '</option>').join('')
+      + '</select></label><div role="alert" class="red"></div></form>';
+    const form = ui.content.querySelector('form')!;
+    form.id = 'mi-add-step-' + gridId;
+    ui.footer.innerHTML = '<span class="sp"></span><button type="button" class="btn" data-close>취소</button>'
+      + '<button type="submit" class="btn pri" form="' + form.id + '">추가</button>';
+    const error = form.querySelector<HTMLElement>('[role=alert]')!;
+    const button = ui.footer.querySelector<HTMLButtonElement>('[type=submit]')!;
+    form.querySelector('input')!.focus();
+    form.addEventListener('keydown', event => {
+      if ((event.isComposing || event.keyCode === 229) && event.key === 'Enter') event.preventDefault();
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (button.disabled || signal.aborted) return;
+      const fields = new FormData(form);
+      const code = String(fields.get('code')).trim();
+      const name = String(fields.get('name')).trim();
+      const group = String(fields.get('group'));
+      if (!code || !name) { error.textContent = 'Step 코드와 이름을 입력하세요.'; return; }
+      if (base.some(row => row.code === code)) { error.textContent = '이미 있는 코드예요. 다른 코드를 입력하세요.'; return; }
+      if (!canWrite() || failed || base !== submittedRows) {
+        error.textContent = 'Plan이 바뀌었어요. 닫고 최신 목록을 확인하세요.';
+        return;
+      }
+      const id = nextRandomId('S', value => positions.has(value));
+      const next = base.slice();
+      const after = group ? positions.get(group)! : -1;
+      const end = base.findIndex((row,index) => index > after && row.kind === 'proc');
+      const row = { ...blankStep(id,code,'mi'), name };
+      if (size + lineBytes(Object.values(row)) > planSizeLimit) { error.textContent = oversize; return; }
+      next.splice(end < 0 ? base.length : end, 0, row);
+      button.disabled = form.inert = true;
+      ui.busy(true);
+      try {
+        await ctx.data.writeSteps(ref, next, base);
+        ui.busy(false);
+        ui.close();
+        if (signal.aborted) return;
+        history = [];
+        future.length = 0;
+        clearToast();
+        state.filter = 'all';
+        state.query = search.value = '';
+        state.folded.delete(group);
+        remember();
+        install(next);
+        choose(locations.get(id)!, 1);
+        offerUndo(host, ctx, code + ' Step을 추가했어요.');
+      } catch (cause) {
+        button.disabled = form.inert = false;
+        ui.busy(false);
+        error.textContent = message(cause);
+      }
+    });
+    signal.addEventListener('abort', ui.close, { once: true });
+    ui.overlay.addEventListener('close', () => signal.removeEventListener('abort', ui.close), { once: true });
+  }
+
   host.addEventListener('click', event => {
     const target = event.target as HTMLElement;
     const button = target.closest<HTMLButtonElement>('button');
@@ -908,12 +997,13 @@ export const renderPlan: Render = (host, ctx, requested) => {
     if (action === 'raw') { if (commitEditor()) ctx.source(plan.path); return; }
     if (action === 'reload') { editor = undefined; void reload(true); return; }
     if (action === 'compare') { void compare(); return; }
-    if (button?.dataset.plan || action === 'packin' || action === 'packout' || action === 'import') {
+    if (button?.dataset.plan || action === 'packin' || action === 'packout' || action === 'import' || action === 'add-step') {
       if (!commitEditor()) return;
       const activate = () => {
         if (signal.aborted) return;
         if (button?.dataset.plan) ctx.open('plan', button.dataset.plan);
         else if (action === 'import') openImport(ctx, ref);
+        else if (action === 'add-step') addStep();
         else openPack(ctx, action === 'packin' ? 'in' : 'out', ref);
       };
       if (saving && !button?.dataset.plan) void saving.then(activate, error => ctx.notify(message(error)));
@@ -1019,8 +1109,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const cursor = state.cursor;
     const active = cursor ? locations.get(cursor.id) : undefined;
     const entry = active === undefined ? undefined : shown[active];
-    const undoKey = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key.toLowerCase() === 'z';
-    if (undoKey) undoCell();
+    const shortcut = bodyShortcut(event);
+    if (shortcut === 'undo' || shortcut === 'redo') undoCell(shortcut === 'redo');
     else if (event.altKey || event.metaKey) return;
     else if ((key === 'Home' || key === 'End') && event.target === grid && !editor) {
       const end = key === 'End';
@@ -1075,20 +1165,30 @@ export const renderPlan: Render = (host, ctx, requested) => {
     }
   });
   drawHeading();
+  const enterGrid = gridEntry(host, signal, () => {
+    if (loaded && shown.length && !editor) grid.focus({ preventScroll: true });
+  });
   const scroll = state.scroll, left = state.left;
   void reload().then(() => {
     if (signal.aborted) return;
     if (!ctx.selection.step || !positions.has(ctx.selection.step)) grid.scrollTop = scroll;
     grid.scrollLeft = left;
     drawVisible();
+    enterGrid();
   });
   return () => {
+    Object.assign(remembered, state);
     controller.abort();
+    // Closing an Obsidian tab with Ctrl+W can remove the input without a focusout.
+    if (editor && (failed || !commitEditor())) {
+      ctx.notify('닫은 Plan의 셀을 저장하지 못했어요. Plan을 다시 열어 값을 확인하세요.');
+    }
     clearToast();
     observer.disconnect();
     spacing.disconnect();
     unsubscribe();
     if (frame) win.cancelAnimationFrame(frame);
+    delete host.dataset.stepFile;
     host.classList.remove('mi-plan');
   };
 };

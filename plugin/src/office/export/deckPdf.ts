@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import type { PptxPackage } from "../pptx/package";
 import type { Deck, Slide } from "../pptx/types";
 import { rasteriseSlide } from "./png";
-import { buildPdf, pointSize, rgbFromRgba, type PdfPage } from "./pdf";
+import { buildPdf, pointSize, rgbFromRgba, type PdfPage, type PdfText } from "./pdf";
 
 /**
  * The slides that become pages. A hidden slide is one the author kept out of
@@ -38,7 +38,8 @@ async function pages(
 	const size = pointSize(deck.width, deck.height);
 	const slides = requirePrinted(deck);
 	for (const [index, slide] of slides.entries()) {
-		const canvas = await rasteriseSlide(deck, slide, pkg, scale);
+		const text: PdfText[] = [];
+		const canvas = await rasteriseSlide(deck, slide, pkg, scale, text);
 		const context = canvas.getContext("2d");
 		if (!context) throw new Error("Could not get a 2D canvas context.");
 		const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
@@ -48,6 +49,7 @@ async function pages(
 			pointWidth: size.width,
 			pointHeight: size.height,
 			rgb: rgbFromRgba(pixels.data),
+			text,
 		});
 		onProgress?.(index + 1, slides.length);
 	}

@@ -13,7 +13,15 @@ export function showOwnedMenu(doc: Document, show: () => void, menu?: Menu, onHi
   if (menu) swallowEscape(menu, doc, onHide);
   const existing = new Set(doc.querySelectorAll('.menu'));
   show();
-  for (const el of doc.querySelectorAll('.menu')) if (!existing.has(el)) el.classList.add('mi-overlay');
+  for (const el of doc.querySelectorAll<HTMLElement>('.menu')) if (!existing.has(el)) {
+    el.classList.add('mi-overlay');
+    // Obsidian routes menu arrows, but leaves ordinary input and editor shortcuts
+    // at the old caret. Give the menu focus until its hide callback restores it.
+    if (doc.activeElement?.closest('.mi-jr, .mi-root:has(#tl2)')) {
+      el.tabIndex = -1;
+      el.focus({preventScroll:true});
+    }
+  }
 }
 
 // Obsidian lets Escape through to the page, and misses it when a menu reopens right after a choice.

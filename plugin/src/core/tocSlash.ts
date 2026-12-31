@@ -1,4 +1,5 @@
 import { plainText } from './markdown/inline';
+import type { CommandMode } from './commandOrder';
 import type { Row } from './markdown/serialize';
 
 export interface Heading { id: number; level: number; text: string }
@@ -49,6 +50,7 @@ const commands = [
   ['date','기타','오늘 날짜','◷','today date'],
 ] as const;
 export type SlashId = typeof commands[number][0];
+export const slashIds = commands.map(([id])=>id);
 export type SlashCommand = ReturnType<typeof slashMatches>[number];
 
 export function commandHistory(value: unknown): string[] {
@@ -68,12 +70,13 @@ export function matchQuality(title: string, word: string): number {
   return quality;
 }
 
-export function slashMatches(query: string, recent: readonly string[]) {
+export function slashMatches(query: string, order: readonly string[], mode:CommandMode = 'frequency') {
   const word = query.normalize('NFC').toLowerCase();
   return commands.map(([id,group,label,icon,aliases,hint]) => {
-    const quality = Math.max(matchQuality(label,word), matchQuality(label.replace(/ /g,''),word),
+    const quality = label===word || label.replace(/ /g,'')===word ? 4 :
+      Math.max(matchQuality(label,word), matchQuality(label.replace(/ /g,''),word),
       ...aliases.split(' ').map(alias => matchQuality(alias,word)), matchQuality(aliases,word));
-    const rank = recent.indexOf(id);
-    return {id, group:!word && rank >= 0 ? '최근' : group, label, icon, hint, quality, rank:rank < 0 ? Infinity : rank};
+    const rank = order.indexOf(id);
+    return {id, group:!word && rank >= 0 ? (mode==='recent' ? '최근' : '자주 쓴 명령') : group, label, icon, hint, quality, rank:rank < 0 ? Infinity : rank};
   }).filter(item => item.quality).sort((a,b) => b.quality - a.quality || a.rank - b.rank);
 }

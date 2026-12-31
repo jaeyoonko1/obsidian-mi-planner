@@ -15,7 +15,7 @@
 [data-tone="6"] { --mi-tone: var(--mi-tone-6); }
 /* Sized in em: set font-size on the ring or its row, never width and height. */
 .mi-ring {
-  position: relative; display: inline-block; flex: none; width: 1em; height: 1em; font-size: 18px;
+  position: relative; display: inline-block; flex: none; width: 1em; height: 1em; font-size: var(--mi-px-18, 18px);
   border-radius: 50%; box-shadow: inset 0 0 0 max(1.2px, .085em) var(--mi-tone); color: var(--mi-bg);
 }
 .mi-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
@@ -28,6 +28,8 @@
   content: ""; position: absolute; inset: .31em .34em; border-inline: .1em solid var(--mi-tone);
 }
 .mi-ring[data-status=done] { background: var(--mi-tone); }
+/* Done without a product colour is green, like a plain check. */
+.mi-ring[data-status=done][data-tone="0"] { --mi-tone: var(--mi-green, var(--color-green)); color: #fff; }
 .mi-ring[data-status=done] > svg { opacity: 1; }
 button:hover > .mi-ring:not([data-status=done]) { background: color-mix(in srgb, var(--mi-tone) 18%, transparent); }
 .mi-ghost { pointer-events: none !important; }

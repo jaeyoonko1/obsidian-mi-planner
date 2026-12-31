@@ -9,15 +9,15 @@ export function counts(ctx: Context) {
     ctx.data.state('todayScope',{all:false,marked:false}));
 }
 
-const rendered = new WeakMap<HTMLElement, { ctx: Context; markup: string }>();
+const rendered = new WeakMap<HTMLElement, { ctx: Context; markup: string; problemCount: number }>();
 
 export function renderStatusbar(host: HTMLElement, ctx: Context, density: Density, saving: string): void {
   const totals = counts(ctx);
   const markup = `<span class="dot" data-saved="${saving==='저장됨'}" aria-hidden="true"></span><span>${esc(saving)}</span><span>·</span><span>${todaySummary(totals)}</span>${totals.overdue ? `<span class="red">지남 ${totals.overdue}</span>` : ''}<span>·</span><button type="button" class="btn ghost" aria-label="밀도 바꾸기">${DENSITIES[density]}</button><span data-words hidden></span>`;
   const previous = rendered.get(host);
-  if (ctx.data.problems?.size) rendered.delete(host);
-  else if (previous?.ctx === ctx && previous.markup === markup && host.childElementCount) return;
-  else rendered.set(host, { ctx, markup });
+  const problemCount = ctx.data.problems?.size ?? 0;
+  if (previous?.ctx === ctx && previous.markup === markup && previous.problemCount === problemCount && host.childElementCount) return;
+  rendered.set(host, { ctx, markup, problemCount });
   host.innerHTML = markup;
   host.querySelector('button')?.addEventListener('click', () => ctx.action('density'));
   const problems = ctx.data.problems;
@@ -28,9 +28,11 @@ export function renderStatusbar(host: HTMLElement, ctx: Context, density: Densit
       dialog.className = 'mod mi-structure-dialog';
       dialog.setAttribute('aria-label','못 읽은 파일');
       const form = dialog.createEl('form',{cls:'mi-structure-form',attr:{method:'dialog'}});
-      form.createDiv({cls:'mh'}).createEl('h2',{text:'못 읽은 파일'});
+      const header = form.createDiv({cls:'mh'});
+      header.createEl('h2',{text:'못 읽은 파일'});
+      header.createEl('button',{cls:'mi-dialog-close',text:'×',attr:{type:'button','aria-label':'닫기'}}).onclick = () => dialog.close();
       const list = form.createDiv({cls:'mb'});
-      for (const [path,reason] of problems) {
+      for (const [path,reason] of ctx.data.problems ?? []) {
         const row = list.createEl('p');
         row.createSpan({text:path + ' · ' + reason + ' '});
         row.createEl('button',{cls:'btn',text:'원문 열기',attr:{type:'button'}}).onclick = () => {

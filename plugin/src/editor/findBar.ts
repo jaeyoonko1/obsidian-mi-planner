@@ -1,6 +1,7 @@
 import { pushScope } from '../util/keyScope';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { clearFlash, flash } from '../ui/flash';
+import { miNotice } from '../ui/notice';
 import { M, play } from '../ui/spring';
 import { Scope, type Plugin } from 'obsidian';
 import type { Context } from '../contract';
@@ -10,11 +11,66 @@ import { esc, icon, drawIcons, noteGlyph } from '../util/dom';
 import { drawNoteIcons, watchNoteIcons } from '../ui/icons';
 import { groupPage } from '../views/palette';
 import { isFindKey, searchKey } from './keys';
-import { BodySearch, editorsFor, openingSource, saveReplacement, stale,
+import { BodySearch, editorsFor, openingSource, saveReplacement, stale, undoReplacements,
   type FindEditor, type HitGroup, type Replacement } from './findDocuments';
 
 type Result = {group: HitGroup; hit: BodyHit};
 type Change = Replacement & {hits: BodyHit[]; excluded: number};
+// A notice may outlive its bar. Keep only the session's replacements, never a closed editor.
+class ReplacementHistory {
+  private stack:Change[][] = [];
+  private notice?:ReturnType<typeof miNotice>;
+  readonly listeners = new Set<(result?:string)=>void>();
+  busy = false;
+  saving = false;
+  constructor(private ctx:Context) {}
+  get latest() { return this.stack.at(-1); }
+  dismiss() { this.notice?.hide(); this.notice=undefined; }
+  add(changes:Change[],count:number) {
+    this.dismiss();
+    this.stack.push(changes);
+    const fragment = document.createDocumentFragment();
+    const body = fragment.createDiv({cls:'mi-undo-toast'});
+    body.createSpan({text:'노트 '+changes.length+'개에서 '+count+'곳을 바꿨어요.'});
+    const button = body.createEl('button',{text:'모두 되돌리기',attr:{type:'button'}});
+    this.notice = miNotice(fragment,0);
+    button.addEventListener('click',event=>{
+      event.stopPropagation();
+      if (this.latest===changes) void this.reverse();
+    });
+    this.listeners.forEach(update=>update());
+  }
+  restored(batch:Change[],id:string) {
+    const index=batch.findIndex(c=>c.id===id);
+    if (index<0) return;
+    if (batch===this.latest) this.dismiss();
+    batch.splice(index,1);
+    if (!batch.length) this.stack.splice(this.stack.indexOf(batch),1);
+    this.listeners.forEach(update=>update());
+  }
+  async reverse() {
+    const batch=this.latest;
+    if (!batch || this.busy) return;
+    if (this.saving) {
+      this.ctx.notify('본문을 저장하고 있어요. 저장이 끝나면 다시 누르세요.');
+      return;
+    }
+    this.dismiss();
+    this.busy=true;
+    this.listeners.forEach(update=>update());
+    try {
+      const {restored,skipped}=await undoReplacements(batch,c=>saveReplacement(this.ctx.data,c));
+      this.stack.splice(this.stack.indexOf(batch),1);
+      const result='노트 '+restored+'개를 되돌렸어요.'+(skipped.length ?
+        ' 내용이 바뀌었거나 저장할 수 없어 그대로 둔 노트 · '+skipped.join(', ') : '');
+      this.ctx.notify(result);
+      this.listeners.forEach(update=>update(result));
+    } finally {
+      this.busy=false;
+      this.listeners.forEach(update=>update());
+    }
+  }
+}
 type FindWindow = Window & typeof globalThis;
 const problem = (error: unknown) => error instanceof Error ? error.message : '찾지 못했어요. 다시 시도하세요.';
 
@@ -27,10 +83,14 @@ export function findShortcut(doc:Document,event:KeyboardEvent) {
 
 export class FindController {
   private bars = new Map<Document,ReturnType<typeof findBar>>();
+  private history:ReplacementHistory;
   private recent?: FindEditor;
-  constructor(private ctx:Context, private ready:()=>boolean, private openNote:(id:string)=>Promise<void>) {}
+  constructor(private ctx:Context, private ready:()=>boolean, private openNote:(id:string)=>Promise<void>) {
+    this.history=new ReplacementHistory(ctx);
+  }
 
   install(plugin: Plugin) {
+    plugin.register(()=>this.history.dismiss());
     const workspace = plugin.app.workspace;
     const bind = (win: Window) => {
       const doc = win.document;
@@ -70,6 +130,9 @@ export class FindController {
           event.preventDefault(); event.stopImmediatePropagation();
           if (!event.repeat) this.ctx.action('palette');
         } else if (isFindKey(event)) {
+          const replace = event.code==='KeyH' || key.toLowerCase()==='h';
+          if (replace && !editor?.root.closest('.mi-note') && !inBar) return;
+          if (doc.querySelector('dialog:modal,.menu,.modal-container,.mi-icon-picker:popover-open')) return;
           if (!editor && !inBar) {
             if (doc.activeElement?.closest('input,textarea,select,[contenteditable=true],.mi-root,.modal-container') ||
                 doc.querySelector('.modal-container:not([style*="display: none"])')) return;
@@ -78,7 +141,7 @@ export class FindController {
             if (!empty) return;
           }
           event.preventDefault(); event.stopImmediatePropagation();
-          this.show(doc,editor,!editor && !inBar);
+          this.show(doc,editor,!editor && !inBar,replace);
         } else if (bar && (inBar || editor===bar.editor() && editor) &&
             (key==='Escape' || key==='F3' || (key==='Enter' && inBar && doc.activeElement?.tagName==='INPUT'))) {
           event.preventDefault(); event.stopImmediatePropagation();
@@ -119,8 +182,11 @@ export class FindController {
   }
 
   private focused(doc:Document,target=doc.activeElement) {
-    if (!this.ready() || !target?.closest?.('.le,.mi-html textarea')) return;
-    return editorsFor(this.ctx.data).find(e=>e.root.contains(target));
+    if (!this.ready() || !target?.closest) return;
+    if (target.closest('.le,.mi-html textarea')) return editorsFor(this.ctx.data).find(e=>e.root.contains(target));
+    if (target.closest('[role=dialog],dialog,.mi-find,.mi-palette')) return;
+    const note = target.closest('.mi-note') ?? (target.matches('.mi-root') && target.querySelector('.mi-note'));
+    if (note) return editorsFor(this.ctx.data).find(e=>note.contains(e.root) && e.root.getClientRects().length);
   }
   available() {
     const last = this.recent;
@@ -130,18 +196,19 @@ export class FindController {
     const editor = this.available() && this.recent?.root.ownerDocument===doc ? this.recent : undefined;
     if (this.ready() && (editor || all)) this.show(doc,editor,all);
   }
-  private show(doc:Document, editor:FindEditor|undefined, all:boolean) {
+  private show(doc:Document, editor:FindEditor|undefined, all:boolean,replace=false) {
     let bar = this.bars.get(doc);
     if (bar && editor && editor!==bar.editor()) { bar.close(false); bar=undefined; }
     if (!bar) {
-      bar = findBar(doc,this.ctx,editor,this.openNote,()=>this.bars.delete(doc));
+      bar = findBar(doc,this.ctx,editor,this.openNote,()=>this.bars.delete(doc),this.history);
       this.bars.set(doc,bar);
     }
-    bar.focus(all);
+    bar.focus(all,replace);
   }
 }
 
-function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNote:(id:string)=>Promise<void>, dispose:()=>void) {
+function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNote:(id:string)=>Promise<void>,
+  dispose:()=>void, history:ReplacementHistory) {
   const win = doc.defaultView as FindWindow;
   const data = ctx.data, search = new BodySearch(data);
   const root = doc.createElement('section');
@@ -185,7 +252,17 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   let all = !editor, sensitive = false, last = '', current = 0, failed = 0;
   let busy = false, loading = false, jumping = false, generation = 0, navigation = 0;
   let groups:HitGroup[] = [], results:Result[] = [], pending:Change[] | undefined;
-  let done:Change[] = [], notice = '', approval = '';
+  let notice = '', approval = '';
+  let undoResult = '';
+  history.listeners.add(historyChanged);
+  function historyChanged(result?:string) {
+    if (result) {
+      replaced=undefined;
+      notice=undoResult=result;
+      search.invalidate('');
+      refresh();
+    } else render();
+  }
   let replaced: {count:number; one:boolean} | undefined;
   const signature = () => JSON.stringify([query.value,replacement.value,sensitive,all]);
   let timer = 0, frame = 0;
@@ -240,6 +317,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   watch();
   openWithMotion(root);
   function close(back=true) {
+    history.listeners.delete(historyChanged);
     generation++; navigation++;
     search.cancel(); unsubscribe(); stopIcons(); observer.disconnect();
     win.clearTimeout(timer); win.cancelAnimationFrame(frame);
@@ -275,7 +353,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   function render() {
     const hit = results[current]?.hit;
     const eligible = results.reduce((n,r)=>n+Number(!r.hit.reason),0);
-    const locked = busy || loading || !!pending;
+    const locked = busy || history.busy || loading || !!pending;
     control('local').disabled = !editor || busy;
     control('global').disabled = control('case').disabled = busy;
     for (const op of ['local','global','case']) control(op).setAttribute('aria-pressed',String(op==='case'?sensitive:op==='global'?all:!all));
@@ -291,9 +369,10 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     const following = replaced?.one && hit ? ' · 다음 '+(current+1)+'번째 ('+hit.line+'줄)' : '';
     const info = replaced ? replaced.count+'곳을 바꿨어요.'+remaining+following : !query.value ? '검색어를 입력하세요.' : !hit ? '일치하는 결과가 없어요.' :
       (all ? '문서 '+groups.length+'개 · ' : '')+'바꾸기 가능 '+eligible+'건'+(hit.reason ? ' · '+hit.reason+' · 찾기만 가능해요.' : '');
-    status.textContent = busy ? '변경 내용을 저장하고 있어요.' : loading ? '본문을 찾고 있어요.' :
+    status.textContent = history.busy ? '바꾼 내용을 되돌리고 있어요.' : busy ? '변경 내용을 저장하고 있어요.' : loading ? '본문을 찾고 있어요.' :
       notice || (failed ? failed+'개를 읽지 못했어요. 다시 찾으세요.' : info);
-    if ((failed || notice) && !busy && !loading) status.insertAdjacentHTML('beforeend',button('retry','다시 찾기'));
+    if ((failed || notice && notice!==undoResult) && !busy && !history.busy && !loading)
+      status.insertAdjacentHTML('beforeend',button('retry','다시 찾기'));
     const top = list.scrollTop;
     if (pending) {
       const count = pending.reduce((n,c)=>n+c.hits.length,0);
@@ -302,8 +381,11 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
         '</div><div class="find-actions">'+button('cancel','취소')+button('apply','바꾸기 실행')+'</div></div>';
       return;
     }
-    list.innerHTML = done.map(c=>'<div class="find-saved"><span>'+esc(c.path)+' · '+c.hits.length+'건</span>'+
-      '<button type="button" data-restore="'+esc(c.id)+'">되돌리기</button></div>').join('');
+    const batch = history.latest;
+    list.innerHTML = batch && !busy && !history.busy ? '<div class="find-saved"><strong>전체 노트 바꾸기 · '+batch.length+
+      '개</strong>'+button('undo-all','모두 되돌리기')+'</div>' + (all && !query.value || replaced || notice ?
+      batch.map(c=>'<div class="find-saved"><span>'+esc(c.path)+' · '+c.hits.length+'건</span>'+
+        '<button type="button" data-restore="'+esc(c.id)+'">되돌리기</button></div>').join('') : '') : '';
     if (all && !busy && !loading) {
       let index=0;
       const page = groupPage(groups,groupLimit);
@@ -405,11 +487,14 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
     } else void apply(changes,false,one);
   }
   async function apply(changes:Change[],undo=false,one=false) {
-    if (busy) return;
+    if (busy || history.busy) return;
+    if (history.saving) return report(Error('다른 창에서 저장하고 있어요. 저장이 끝나면 다시 누르세요.'));
+    history.saving=true;
     const batch=!!pending;
     replaced=undefined;
     pending=undefined; busy=true; notice='';
-    if (batch) done=[];
+    const done:Change[]=[];
+    const previous=history.latest;
     render();
     let completed=0, count=0;
     const value = replacement.value;
@@ -426,7 +511,7 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
         completed++; count+=change.hits.length;
         if (owner && !undo) restore?.(change.hits,value);
         if (batch) done.push(change);
-        if (undo) done=done.filter(c=>c.id!==change.id);
+        if (undo && previous) history.restored(previous,change.id);
       }
       if (undo) notice='선택한 노트를 되돌렸어요.';
       else replaced={count,one};
@@ -436,15 +521,21 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
         rest.length+'개 '+rest.reduce((n,c)=>n+c.hits.length,0)+'건. '+problem(error);
       search.invalidate('');
     } finally {
+      history.saving=false;
       busy=false;
-      if (isOpen()) { refresh(next); query.focus({preventScroll:true}); }
+      if (done.length) history.add(done,count);
+      if (isOpen()) {
+        if (editor && !editor.root.getClientRects().length) { close(false); return; }
+        refresh(next);
+        if (doc.activeElement===doc.body || root.contains(doc.activeElement)) query.focus({preventScroll:true});
+      }
     }
   }
-  function focus(global:boolean) {
+  function focus(global:boolean,replace=false) {
     if (busy) return;
     replaced=undefined;
     all=global || !editor;
-    expand(all || !options.hidden);
+    expand(replace || all || !options.hidden || !!history.latest);
     query.placeholder = all ? '전체 노트와 일지에서 찾기' : '이 화면에서 찾기';
     limits.clear(); groupLimit=20; notice='';
     refresh(); query.focus(); query.select();
@@ -471,11 +562,12 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
       if (hit!==undefined) { void choose(Number(hit)).catch(report); return; }
       if (more) { limits.set(more,(limits.get(more) ?? 5)+5); render(); return; }
       if (id) {
-        const c=done.find(change=>change.id===id);
+        const c=history.latest?.find(change=>change.id===id);
         if (c) void apply([{...c,before:c.after,after:c.before}],true);
         return;
       }
       switch (find) {
+        case 'undo-all': void history.reverse(); break;
         case 'close': close(); break;
         case 'options': expand(options.hidden); query.focus({preventScroll:true}); break;
         case 'prev': move(-1); break;

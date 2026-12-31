@@ -240,8 +240,9 @@ test('palette, journal navigation and in-editor find in the same window', async 
     for (const [q,label] of [['Ctrl+Shift+.','밀도 바꾸기'],['애니메이션','설정'],['ctrl+k','링크 삽입']]) {
       await field.fill(q);
       const rows = p.locator('aside li:visible');
-      assert.equal(await rows.count(),1);
-      assert.ok((await rows.innerText()).includes(label));
+      const labels = await rows.allInnerTexts();
+      assert.equal(labels.filter(text=>text.includes(label)).length,1);
+      if (q==='ctrl+k') assert.ok(labels.some(text=>text.includes('찾기 팔레트')));
     }
   });
   assert.deepEqual(errors,[]);

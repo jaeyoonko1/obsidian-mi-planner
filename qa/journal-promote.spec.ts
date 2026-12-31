@@ -52,8 +52,8 @@ test('일지 줄 끝에서 눌렀을 때 선택을 유지하고 한 번만 추�
     await p.keyboard.press('ArrowRight');
     await expect(p.locator('.ftb:visible')).toHaveCount(0);
     await first.locator('.le-t').click({button:'right'});
-    const linkedId = (await first.locator('.tchip').innerText()).trim();
-    await expect(menu(p).first()).toHaveText(linkedId + ' 열기');
+    await expect(menu(p).first()).toHaveText('완료');
+    await expect(menu(p).filter({hasText:'상세 열기'})).toBeVisible();
     await expect(menu(p).filter({hasText:'할 일로 만들기'})).toHaveCount(0);
     await p.keyboard.press('Escape');
     await undo(p);

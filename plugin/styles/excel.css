@@ -39,7 +39,7 @@
 .mi-root .mi-editor .note-table-help { margin: 0 var(--mi-px-6) var(--mi-px-6); border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-surface); }
 .mi-root .mi-editor .note-table-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-4) var(--mi-px-10); margin: 0 var(--mi-px-6) var(--mi-px-6); padding: var(--mi-px-8) var(--mi-px-10); border: var(--mi-px-1) solid color-mix(in srgb, var(--mi-red) 40%, var(--mi-line-2)); border-radius: var(--mi-r-surface); background: color-mix(in srgb, var(--mi-red) 7%, var(--mi-bg-elev));  }
 .mi-root .mi-editor .note-table-confirm-t { font-size: var(--mi-t-sm); font-weight: var(--mi-w-bold); color: var(--mi-text); }
-.mi-root .mi-editor .note-table-confirm-d { flex: 1; min-width: calc(160 * var(--mi-px-1)); font-size: var(--mi-t-sm); color: var(--mi-muted); }
+.mi-root .mi-editor .note-table-confirm-d { flex: 1; min-width: calc(160px * var(--mi-wide)); font-size: var(--mi-t-sm); color: var(--mi-muted); }
 .mi-root .mi-editor .note-table-confirm .chip { min-height: var(--mi-h-sm); font-size: var(--mi-t-sm); }
 .mi-root .mi-editor .note-table-confirm .chip.danger { border-color: color-mix(in srgb, var(--mi-red) 55%, transparent); color: var(--mi-red); }
 .mi-root .mi-editor .note-table-grid { width: 100%; border-collapse: collapse; }

@@ -58,6 +58,11 @@
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches])) {
   opacity: 0;
 }
+/* The fixed-size grip remains a drag and keyboard target. Its SVG is
+   only needed when the row actually reveals the accessory. */
+.mi-root .mi-structure .str:not(:hover, :focus-within) .grip > * {
+  display: none;
+}
 .mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
   :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
   opacity: 1;
@@ -261,6 +266,64 @@ body .mi-overlay > .modal {
   padding: var(--mi-px-18);
   font: var(--mi-w-regular) var(--mi-t-md)/1.5 var(--mi-font);
 }
+/* Native Obsidian modals and HTML dialogs share the same action and focus rules. */
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) {
+  --mi-dialog-action: color-mix(in srgb, var(--mi-primary-bg) 88%, black);
+}
+body .mi-root dialog.mi-structure-dialog:is([open], .mi-closing) { inset: 0; margin: auto; }
+body :is(.mi-overlay .modal, .mi-root dialog, dialog.mi-root) :is(.mf, .mi-filter-actions, .mi-bulk-actions, .setting-item.mi-dialog-actions .setting-item-control) {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--mi-px-8);
+}
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) :is(.mf, .mi-filter-actions, .mi-bulk-actions, .mi-dialog-actions) button:not([hidden]) {
+  height: var(--mi-h-md);
+  padding-inline: var(--mi-px-12);
+  border: none;
+  border-radius: var(--mi-r-ctl);
+  font-size: var(--mi-t-md);
+  font-weight: var(--mi-w-medium);
+  box-shadow: none;
+}
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) :is(.mf, .mi-filter-actions, .mi-bulk-actions, .mi-dialog-actions) button:not(.mod-cta, .pri, .red) {
+  color: var(--mi-text);
+  background: transparent;
+}
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) :is(.mf, .mi-filter-actions, .mi-bulk-actions, .mi-dialog-actions) button:not(.mod-cta, .pri, .red):hover {
+  background: var(--mi-hover);
+}
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) button:is(.btn.pri, .mod-cta) {
+  color: var(--mi-on-accent) !important;
+  background-color: var(--mi-dialog-action) !important;
+}
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) button:is(.btn.pri, .mod-cta):hover {
+  background-color: color-mix(in srgb, var(--mi-dialog-action) 94%, black) !important;
+}
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) :is(input:not([type=checkbox],[type=radio]),textarea,select):focus,
+body :is(.mi-overlay > .modal, .mi-root dialog, dialog.mi-root) button:focus-visible {
+  outline: var(--mi-px-2) solid var(--mi-accent) !important;
+  outline-offset: var(--mi-px-1) !important;
+  box-shadow: none !important;
+}
+body .mi-root dialog :is(.mi-bulk-head, .mi-filter-pop-head, .mh) > .mi-dialog-close {
+  margin-inline-start: auto;
+  width: var(--mi-h-md);
+  height: var(--mi-h-md);
+  padding: 0;
+  color: var(--mi-muted);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: var(--mi-r-ctl);
+  font: var(--mi-w-regular) var(--mi-t-xl)/1 var(--mi-font);
+}
+body .mi-root dialog .mi-dialog-close:hover { color: var(--mi-text); background: var(--mi-hover); }
+body .mi-root dialog .mi-filter-actions [data-saved=load] { order: 1; }
+body .mi-overlay .modal .setting-item input[type=text]:focus { border-color: transparent; }
+body .mi-overlay .setting-item.mi-dialog-actions { padding-block: var(--mi-px-14) 0; }
+body .mi-overlay .setting-item.mi-dialog-actions .setting-item-info { display: none; }
+body .mi-overlay .pptx-find-results:empty { display: none; }
+
 body .mi-new-note > .modal { width: min(var(--mi-px-440),var(--mi-vw-92)); }
 .mi-overlay .mf {
   display: flex;
@@ -320,9 +383,69 @@ body .mi-root :is(.toast, .eval-toast, .notice) button {
   max-width: calc(var(--mi-px-780) * 2);
   margin-inline: auto;
 }
-.mi-root :is(.ir .tt, .str .nm, .grr .cell, .mi-issues tbody, .kb-card) {
-  font-size: var(--mi-t-md);
+/* Keep every shortcut visible in the narrow desktop layout. */
+@container (max-width: 1120px) {
+  .mi-root .mi-structure > .hint { column-gap: var(--mi-px-6); }
+  .mi-root .mi-structure > .hint kbd { padding-inline: var(--mi-px-3); margin-right: var(--mi-px-2); }
 }
+
+@media (min-width: 2400px) {
+  .mi-root, .modal-container.mi-overlay { --checkbox-size: var(--mi-px-16); }
+  .menu.mi-overlay .menu-item {
+    font-size: calc(var(--font-ui-small) * var(--mi-wide));
+    padding: calc(var(--size-4-1) * var(--mi-wide)) calc(var(--size-4-2) * var(--mi-wide));
+    border-radius: calc(var(--radius-s) * var(--mi-wide));
+  }
+  .menu.mi-overlay .menu-item-icon:not(:empty), .menu.mi-overlay .menu-item-icon svg {
+    width: calc(var(--icon-s) * var(--mi-wide));
+    height: calc(var(--icon-s) * var(--mi-wide));
+  }
+  .tooltip.mi-tooltip {
+    /* Obsidian measures the unscaled bubble before the ownership observer runs. */
+    width: max-content !important;
+    height: auto !important;
+    max-width: min(90vw, calc(300px * var(--mi-wide)));
+    font-size: calc(var(--font-ui-smaller) * var(--mi-wide));
+    padding: calc(var(--size-4-1) * var(--mi-wide)) calc(var(--size-4-2) * var(--mi-wide));
+  }
+}
+
+/* Only content uses the journal text scale. Shared toolbars inherit the root controls. */
+.mi-root {
+  --mi-body-size: calc(var(--jr-u) * 16);
+  --mi-detail-size: calc(var(--jr-u) * 14);
+}
+.mi-root :is(.mi-note .mi-editor, .mi-issues .mi-issues-scroll, .mi-kanban .kb-grid, .mi-structure .st, .mi-plan .gr, #tl2) {
+  --mi-t-md: var(--mi-body-size);
+  --mi-t-sm: var(--mi-detail-size);
+  --mi-t-xs: var(--mi-detail-size);
+  --mi-h-tag: calc(var(--jr-u) * 22);
+  --mi-h-sm: calc(var(--jr-u) * 23);
+}
+.mi-root :is(.mi-note .mi-editor .le, .ir .ti .tt, .str .nm, .grr .cell, .mi-issues tbody .tt, .kb-card [data-kb-field=title]) {
+  font-size: var(--mi-body-size);
+}
+.mi-root .mi-note .le :is(.k-h1,.k-h2,.k-h3) > .le-t { line-height: 1.35; }
+.mi-root .mi-note .le .k-h1 > .le-t { font-size: 1.5em; }
+.mi-root .mi-note .le .k-h2 > .le-t { font-size: 1.25em; }
+.mi-root .mi-note .le .k-h3 > .le-t { font-size: 1.1em; }
+.mi-root .mi-note .le { --mi-editor-pitch: max(1.4em, calc(var(--mi-row) - var(--mi-px-4))); }
+.mi-root .mi-issues :is(tbody, thead), .mi-root .mi-plan .grr .mono, .mi-root .mi-structure .str {
+  font-size: var(--mi-detail-size);
+}
+.mi-root .mi-kanban .kb-grid {
+  --mi-lh: 1.25;
+  --mi-kb-key: calc(var(--jr-u) * 18);
+  --mi-kb-height: calc(var(--mi-kb-key) + var(--mi-h-tag) * 2 + var(--mi-px-14));
+}
+.mi-root .mi-kanban .kb-card { grid-template-rows: var(--mi-kb-key) var(--mi-h-tag) var(--mi-h-tag); }
+.mi-root :is(.mi-structure, .mi-plan, .mi-issues, #tl2) :is(.mi-inline-cell, .cell, .stc, .tt) {
+  line-height: 1.25;
+}
+.mi-root :is(.mi-structure, .mi-plan, .mi-issues) :is(.edit-in, .cell input, [data-inline-editor] input) {
+  font-size: var(--mi-body-size);
+}
+
 .mi-root .mi-jr {
   --mi-jr-caption: max(var(--mi-px-12), calc(var(--jr-u) * 12.5));
   --mi-jr-body: calc(var(--jr-u) * 14);

@@ -37,9 +37,12 @@ async function browserFixture(use: (page: Page) => Promise<void>): Promise<void>
     plugins: [{
       name: 'native-api-fixture',
       setup(plugin) {
-        plugin.onResolve({ filter: /^(?:obsidian|node:crypto)$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
+        plugin.onResolve({ filter: /^(?:obsidian|node:crypto|node:util)$/ }, ({ path }) => ({ path, namespace: 'fixture' }));
         plugin.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
-          contents: path === 'obsidian' ? [
+          contents: path === 'node:util'
+            ? 'export function isDeepStrictEqual() { throw new Error("Issue edits require the Node fixture"); }'
+            : path === 'obsidian' ? [
+            'export class Notice { constructor() { throw new Error("Unexpected native notice"); } }',
             'export function setIcon() {}',
             'export function getIconIds() { return []; }',
             'export function parseYaml(text) {',

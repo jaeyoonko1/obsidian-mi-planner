@@ -19,6 +19,13 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
   const label = row.querySelector<HTMLElement>('.lb');
   if (!label) return;
   const system = systemRoot(path);
+  const note = [...ctx.data.notes.values()].find(item => item.path === path || item.path === folderBody(path));
+  const checkTarget = () => {
+    if (note && ctx.data.notes.get(note.id)?.path !== note.path ||
+        !system && (!ctx.data.tree?.kind(path) || row.dataset.node !== path)) {
+      throw Error('페이지가 바뀌었어요. 트리에서 다시 선택하세요.');
+    }
+  };
   const input = row.ownerDocument.createElement('input');
   input.className = 'mi-page-rename';
   input.setAttribute('aria-label', system ? '표시 이름' : '페이지 이름');
@@ -41,6 +48,7 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
     } else {
       pageName(title);
       const config: Definitions = JSON.parse(await ctx.data.read(DEFINITIONS_PATH) ?? '{}');
+      checkTarget();
       const rules = config.locations?.filter(rule => {
         const rulePath = rule.path.startsWith(notesRoot + '/') ? rule.path : notesRoot + '/' + rule.path;
         return rulePath === path || rulePath.startsWith(path + '/');
@@ -48,6 +56,7 @@ function editTitle(ctx: Context, row: HTMLElement, path: string) {
       if (rules?.length) {
         showDialog(pageHost(row.ownerDocument), '위치 규칙 확인', '<p>위치 규칙 ' + rules.length +
           '개가 이전 이름을 사용해요. 규칙은 그대로 유지돼요.</p>', async () => {
+            checkTarget();
             await renameEntry(ctx, path, title);
           }, '이름 바꾸기');
       } else await renameEntry(ctx, path, title);
@@ -82,6 +91,12 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
   event.stopPropagation();
   const origin = selected ?? (event.target as Element).closest<HTMLElement>('[data-node],[data-root],[data-date]');
   if (!origin) return;
+  // F2 must focus the input before the next key, without waiting for tree.json.
+  if ('key' in event && event.key === 'F2' && origin.dataset.node === path &&
+      (path.startsWith(notesRoot + '/') || !ctx.data.tree?.duplicates?.has(path))) {
+    editTitle(ctx, origin, path);
+    return;
+  }
   const root = origin.closest<HTMLElement>('.mi-root')!;
   const rect = origin.getBoundingClientRect();
   const attr = origin.dataset.node ? 'node' : origin.dataset.root ? 'root' : 'date';
@@ -141,7 +156,7 @@ export function showPageMenu(ctx: Context, path: string, event: MouseEvent | Key
       { title: '열기', glyph: 'file', hint: 'Enter', run: async () => (await liveRow()).click() },
     ];
     const html = note?.page==='html' ? note.path : file && /\.html?$/i.test(file) ? file : undefined;
-    const historyPath = journal ? ctx.data.journals.get(journal) : note?.path;
+    const historyPath = journal ? ctx.data.journals.get(journal) : note?.path ?? (file?.endsWith('.md') ? file : undefined);
     if (historyPath) items.push({title:'이전 글 보기',glyph:'undo',run:()=>ctx.action('history',historyPath)});
     if (html) items.push(
       {title:'수정',glyph:'pen',run:()=>ctx.htmlAction(html,'edit')},

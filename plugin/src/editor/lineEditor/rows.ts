@@ -6,8 +6,8 @@ import { addDays } from '../../core/dates';
 import { appendLines, joinDocument, journalDate, journalPath, newJournal, splitDocument, taskLines } from '../../core/journal/link';
 import { inlineToHtml, plainText } from '../../core/markdown/inline';
 import { physicalLines } from '../../core/markdown/blocks';
-import { physicalIndex, rowSource, writeDocument, type DocumentModel, type EditableRow, type Row } from '../../core/markdown/serialize';
-import { issueFromFrontmatter, issueMetadata } from '../../core/model';
+import { physicalIndex, readDocument, rowSource, writeDocument, type DocumentModel, type EditableRow, type Row } from '../../core/markdown/serialize';
+import { issueFromFrontmatter, issueMetadata, markOf } from '../../core/model';
 import { readIssueHeader } from '../../data/workspace';
 import { ring } from '../../ui/ring';
 import { foldEnd, type foldPlan } from '../fold';
@@ -79,10 +79,14 @@ export function withIssueLinks(model: DocumentModel, targets: Row[], ids: string
   return {...model,rows};
 }
 
-export function promoteRows(ctx: Context, path: string | undefined, rows: Row[], targets: EditableRow[], original: string) {
+export function promoteRows(ctx: Context, path: string | undefined, rows: Row[], targets: EditableRow[], original: string,
+  detached?: ReadonlyMap<EditableRow,string>, isSourceOpen?: (ids?: string[]) => boolean) {
   return afterActions(ctx.data,async () => {
     // Each promotion sees earlier links and IDs, but the Store gets one guarded write per file.
     const pending = new Map<string,Extract<Write,{text:string}>>();
+    const relink: Write[] = [];
+    const created: string[] = [];
+    let restored = 0;
     const issues = path && targets.length === 1 ? ctx.data.issues : new Map(ctx.data.issues);
     let label = '';
     const data: Data = {
@@ -94,10 +98,12 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
           if (!('text' in write)) throw Error('할 일 저장 형식이 바뀌었어요. 다시 확인하세요.');
           const prior = pending.get(write.path);
           pending.set(write.path,prior ? {...prior,text:write.text} : write);
-          if (!path || targets.length === 1 || !write.path.startsWith('MI/이슈/')) continue;
+          if (!path || !write.path.startsWith('MI/이슈/')) continue;
           const fields = readIssueHeader(ctx.data,write.text);
           const issue = issueFromFrontmatter(fields);
           if (!issue) throw Error('할 일 속성을 확인한 뒤 다시 선택하세요.');
+          created.push(issue.mi_id);
+          if (targets.length === 1) continue;
           issues.set(issue.mi_id,{ ...issue, ...issueMetadata(fields), id:issue.mi_id, path:write.path, fields,
             parent:issue.parent ?? '', order:issue.mi_order ?? 0, priority:issue.priority ?? 'normal',
             mark:issue.mark ?? '', planned:issue.planned ?? '', due:issue.due ?? '', requester:issue.requester ?? '', step:issue.step ?? '' });
@@ -110,7 +116,28 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
       pending.set(path,{path,text:original,expected:original});
       let bytes = original;
       for (const row of targets) {
-        await promoteLine(staged,path,physicalIndex(rows,rows.indexOf(row)),bytes,row);
+        const index = physicalIndex(rows,rows.indexOf(row));
+        const id = detached?.get(row);
+        const issue = id && issues.get(id);
+        if (issue) {
+          const doc = splitDocument(bytes);
+          if (doc.lines[index]?.text !== rowSource(row) || [...taskLines(doc.lines).values()].some(item=>item.id===id))
+            throw Error('일지 연결이 바뀌었어요. 할 일을 다시 선택하세요.');
+          const expected = await ctx.data.read(issue.path);
+          const fields = expected && readIssueHeader(ctx.data,expected);
+          if (!expected || !fields || fields.mi_id !== issue.id || fields.mi_type !== 'issue' ||
+              fields.created !== issue.created || (fields.planned ?? '') !== issue.planned)
+            throw Error('이슈가 바뀌었어요. 할 일을 다시 확인하세요.');
+          doc.lines[index].text = rowSource({...row,kind:row.kind==='n'?'n':'b',link:issue.id,
+            mark:markOf(issue)[1] as EditableRow['mark']});
+          bytes = joinDocument(doc);
+          pending.set(path,{path,text:bytes,expected:original});
+          if (!issue.planned) relink.push({path:issue.path,expected,fields:{planned:journalDate(path),updated:new Date().toISOString()}});
+          restored++;
+          label = issue.id+' 다시 연결';
+          continue;
+        }
+        await promoteLine(staged,path,index,bytes,row);
         const next = pending.get(path)?.text;
         if (!next || next === bytes) throw Error('할 일로 올릴 줄을 다시 확인하세요.');
         bytes = next;
@@ -123,36 +150,73 @@ export function promoteRows(ctx: Context, path: string | undefined, rows: Row[],
         issues.set(issue.id,issue);
       }
     }
-    await ctx.data.commit(targets.length === 1 ? label : targets.length + '개 할 일로 만들기',[...pending.values()],
-      path ? {listAction:'할 일로 만들기'} : undefined);
+    const summary = restored === targets.length ? '개 다시 연결' : restored ? '개 할 일 만들기 및 연결' : '개 할 일로 만들기';
+    await ctx.data.commit(targets.length === 1 ? label : targets.length + summary,[...pending.values(),...relink],
+      restored ? {isSourceOpen} : path ? {
+        listAction:'할 일로 만들기', isSourceOpen: isSourceOpen && (()=>isSourceOpen(created)),
+      } : undefined);
   });
+}
+
+export function journalFileMessage(error: unknown) {
+  if (!(error instanceof Error) || !('code' in error)) return;
+  switch (error.code) {
+    case 'ENOENT': return '파일을 찾을 수 없어요. 일지와 이슈의 위치를 확인하세요.';
+    case 'EACCES': case 'EPERM': return '파일에 접근할 수 없어요. 쓰기 권한을 확인하고 다시 시도하세요.';
+    case 'ENOSPC': return '저장 공간이 부족해요. 공간을 비운 뒤 다시 시도하세요.';
+  }
 }
 
 export type JournalRowAction = 'move' | 'duplicate' | 'delete';
 
 export async function changeJournalRows(ctx: Context, path: string, model: DocumentModel, start: number, last: number,
-  action: JournalRowAction) {
-  const original = writeDocument(model);
-  const rows = model.rows.slice();
-  if (!editable(rows[start]) || !editable(rows[last])) throw Error('본문이 바뀌었어요. 다시 선택하세요.');
-  let end = start;
-  while (end <= last) end = foldEnd(rows,end);
+  action: JournalRowAction, isSourceOpen?: () => boolean) {
+  const stale = '일지가 바뀌었어요. 옮길 줄을 다시 선택하세요.';
+  const original = await ctx.data.read(path);
+  if (original === null) throw Error(stale);
+  // The editor may have a trailing caret-only row. Always take untouched
+  // bytes and the Store precondition from disk, never from that visual row.
+  const disk = readDocument(original);
+  const rows = disk.rows;
+  const endOf = (list:Row[],from:number,to:number) => {
+    while (from <= to) from = foldEnd(list,from);
+    return from;
+  };
+  if (disk.header !== model.header) {
+    const a = readIssueHeader(ctx.data,model.header);
+    const b = readIssueHeader(ctx.data,disk.header);
+    if (a.mi_id !== b.mi_id || a.mi_type !== b.mi_type) throw Error(stale);
+  }
+  if (!editable(model.rows[start]) || !editable(model.rows[last])) throw Error(stale);
+  const expected = model.rows.slice(start,endOf(model.rows,start,last)).map(rowSource);
+  const matches = (at:number) => expected.every((source,i)=>{
+    const row = rows[at+i];
+    return row && row.type === model.rows[start+i].type && rowSource(row) === source;
+  });
+  if (!matches(start)) {
+    // Only follow a shift when the original branch is unambiguous on both sides.
+    const candidates = rows.flatMap((_,i)=>matches(i) ? [i] : []);
+    if (candidates.length !== 1 || model.rows.filter(r=>rowSource(r)===expected[0]).length !== 1) throw Error(stale);
+    last += candidates[0]-start;
+    start = candidates[0];
+  }
+  const end = endOf(rows,start,last);
+  if (end-start !== expected.length) throw Error(stale);
   const block = rows.slice(start,end);
   if (action === 'duplicate') {
     // A copy is independent of the original issue, including any linked descendants.
     rows.splice(end,0,...block.map(row => editable(row) && row.link ? {...row,link:'',mark:'' as const} : row));
   } else rows.splice(start,end-start);
-  const text = writeDocument({...model,rows});
+  const text = writeDocument(disk);
   if (action !== 'move') return commitJournal(ctx,path,original,text);
 
   const planned = addDays(journalDate(path),1);
   const destination = journalPath(planned);
   const {data} = ctx;
   await afterActions(data,async () => {
-    if (await data.read(path) !== original) throw Error('일지가 바뀌었어요. 옮길 줄을 다시 선택하세요.');
     const before = await data.read(destination);
-    const dest = splitDocument(before ?? newJournal(planned,model.eol));
-    const lines = physicalLines(writeDocument({...model,header:'',rows:block}));
+    const dest = splitDocument(before ?? newJournal(planned,disk.eol));
+    const lines = physicalLines(writeDocument({...disk,header:'',rows:block}));
     // A nested branch must not become a child of the destination's last entry.
     if (!lines.length) throw Error('옮길 내용이 없어요. 글이 있는 줄을 선택하세요.');
     const prefix = /^[ \t]*/.exec(lines[0].src)![0];
@@ -174,7 +238,7 @@ export async function changeJournalRows(ctx: Context, path: string, model: Docum
     }
     appendLines(dest,lines.map(({src,eol})=>({text:src.startsWith(indent) ? src.slice(indent.length) : src,end:eol})));
     writes.push({path:destination,text:joinDocument(dest),expected:before});
-    await data.commit('다음 날로 옮기기',writes);
+    await data.commit('다음 날로 옮기기',writes,{isSourceOpen});
   });
 }
 

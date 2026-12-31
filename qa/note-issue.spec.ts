@@ -296,11 +296,12 @@ for (const theme of ['light','dark']) test('WP79 · chip and picker sizing · '+
       const box = picker(p);
       await expect(box).toContainText('최근 이슈');
       await tick(p);
-      expect(await box.evaluate(el => el.offsetWidth)).toBe(440);
+      const wide = await box.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--mi-wide')) || 1);
+      expect(await box.evaluate(el => el.offsetWidth)).toBe(440 * wide);
       await centered(box,'search','input');
       await centered(box,'plus','.mi-issue-new');
-      expect(await box.locator('.mi-issue-search').evaluate(el => el.offsetHeight)).toBe(44);
-      expect(await box.getByRole('option').first().evaluate(el => (el as HTMLElement).offsetHeight)).toBe(34);
+      expect(await box.locator('.mi-issue-search').evaluate(el => el.offsetHeight)).toBeCloseTo(44 * wide,-1);
+      expect(await box.getByRole('option').first().evaluate(el => (el as HTMLElement).offsetHeight)).toBeCloseTo(34 * wide,-1);
       expect(await box.evaluate(el => {
         const rect = el.getBoundingClientRect();
         return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;

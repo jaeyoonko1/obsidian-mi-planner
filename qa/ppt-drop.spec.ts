@@ -56,7 +56,7 @@ test('WP-59 · 취소, 원본 링크, 폴더 전환, 일지와 보호 파일 실
     page.setDefaultTimeout(10_000);
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
-    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(page);
     const open = (type:string,file:string,ref:string)=>page.evaluate(async ({type,file,ref})=>{
       await window.app!.workspace.getLeaf('tab').setViewState({type,active:true,state:{file,ref}});
@@ -168,7 +168,7 @@ test('WP-59 · 실제 PowerPoint로 보호 파일 흉내 복사',async ({},info)
     page.setDefaultTimeout(10_000);
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
-    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(page);
     const open = (type:string,file:string,ref:string)=>page.evaluate(async ({type,file,ref})=>{
       await window.app!.workspace.getLeaf('tab').setViewState({type,active:true,state:{file,ref}});

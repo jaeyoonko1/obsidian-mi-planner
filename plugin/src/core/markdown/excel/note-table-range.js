@@ -16,7 +16,8 @@ export const isRichCell = (source) => RICH.test(cellText(source));
 
 /** Sanitized HTML of one cell (mdconv's reader: only <b> <i> <s> <u> <mark> <span style="color"> <code> and text). */
 export function cellHtml(source) {
-  return cellText(source).split("\n").map((line) => inlineToHtml(line, (file) => file)).join("<br>");
+  return cellText(source).split("\n").map(line => inlineToHtml(
+    line.replace(/^\\\\(?=[^\\|])/, () => "\\\\\\\\"), (file) => file)).join("<br>");
 }
 
 const ENTITIES = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&amp;": "&" };

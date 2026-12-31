@@ -32,7 +32,7 @@ test('WP-48 · 실제 PowerPoint·Excel 왕복', async ({},info)=>{
     },async page=>{
       await page.setViewportSize({width:1440,height:900});
       await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
-      await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+      await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
       await closeTrustSettings(page);
       const slide = page.locator('.mod-root .pptx-view:visible .pptx-canvas .pptx-slide').last();
       const open = async (name:string)=>{

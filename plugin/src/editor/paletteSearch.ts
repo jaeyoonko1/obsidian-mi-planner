@@ -1,4 +1,5 @@
 import { matchesKeys, searchKeys } from '../core/searchText';
+import { matchQuality } from '../core/tocSlash';
 import type { Data } from '../contract';
 import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 import { escapeHtml } from '../core/markdown/sanitize';
@@ -78,7 +79,8 @@ function titleMatches(item:Candidate, query:string) {
 }
 
 export function orderedGroups<T extends Candidate>(pages:PalettePage<T>[]) {
-  return pages.sort((a,b)=>Number(b.numberQuery)-Number(a.numberQuery) || Number(b.first)-Number(a.first) ||
+  return pages.sort((a,b)=>Number(b.group==='명령' && b.first)-Number(a.group==='명령' && a.first) ||
+    Number(b.numberQuery)-Number(a.numberQuery) || Number(b.first)-Number(a.first) ||
     Number(b.lineFirst)-Number(a.lineFirst) ||
     (a.lineFirst && b.lineFirst ? Number(b.group==='기록')-Number(a.group==='기록') : 0) ||
     Number(b.phraseFirst)-Number(a.phraseFirst) || order.indexOf(a.group)-order.indexOf(b.group));
@@ -99,20 +101,31 @@ export class PalettePage<T extends Candidate> {
   private verification?: Generator<(T & {hit:BodyHit}) | undefined>;
 
   visible: number;
-  constructor(private entries:T[], query:string, readonly limit:number) {
+  constructor(private entries:T[], query:string, readonly limit:number, order:readonly string[] = []) {
     this.visible = limit;
     this.group = entries[0].group;
     const text = norm(query.trim());
     this.phrase = text;
     this.compact = text.replace(/\s/g,'');
     this.terms = text.split(/\s+/).filter(Boolean).map(text=>({text,folded:fold(text)}));
+    const commands = this.group==='명령' && text ? entries.filter(e =>
+      e.haystack.startsWith('mi: '+text)) : [];
+    const screen = commands.find(e => e.haystack === 'mi: '+text+' 열기');
     this.exact = text ? entries.find(e=>norm(e.key)===text ||
       (!!e.title && (norm(e.title)===text ||
         (e.group==='이슈' && norm(e.title)===norm(e.key)+' '+text))) ||
-      (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text))) : undefined;
+      (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text))) ?? screen ?? (commands.length===1 ? commands[0] : undefined) : undefined;
     // A typed ID prefix asks for that kind before notes that mention it.
     this.numberQuery = this.group==='이슈' && (!!this.exact || /^t-\d/.test(text));
     this.first = !!this.exact || this.numberQuery || (this.group==='Step' && /^s-[a-z0-9]/.test(text));
+    if (this.group==='명령') {
+      const quality = (item:T) => matchQuality(item.haystack.replace(/^mi: /,''),text);
+      const rank = (item:T) => {
+        const index = order.indexOf(item.key);
+        return index<0 ? Infinity : index;
+      };
+      this.entries = [...entries].sort((a,b)=>quality(b)-quality(a) || rank(a)-rank(b));
+    }
     if (this.exact) this.rows.push(this.exact);
   }
 

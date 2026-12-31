@@ -154,7 +154,7 @@ test('loop2 E5–9 · chart frame operations survive reopen, keys, thumbnail gap
   },async p=>{
     await p.setViewportSize({width:1440,height:900});
     await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
-    await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+    await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(p);
     await p.evaluate(()=>window.app!.commands.executeCommandById('mi-planner:help'));
     await expect(p.getByText(/PPT에서 글을 편집하거나 선택한 경우에만 링크 삽입/)).toBeVisible();

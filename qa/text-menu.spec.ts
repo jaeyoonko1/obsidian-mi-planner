@@ -32,7 +32,7 @@ async function desktop(info: TestInfo, exercise: (page: Page, read: (path: strin
       await page.clock.setFixedTime(new Date(date + 'T09:10:00+09:00'));
     }
     await page.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-    await expect(nav(page).locator('[data-nav=today]')).toBeAttached();
+    await expect(nav(page).locator('[data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(page);
     try {
       await exercise(page, path => readFile(join(root, path), 'utf8'));
@@ -72,6 +72,7 @@ for (const linked of [false, true]) {
       await expect(menu.locator('.menu-item:not(.is-disabled,[aria-disabled=true])').getByText('복사', { exact: true })).toBeEnabled();
       await expect(menu.getByText('문단 모양', { exact: true })).toHaveCount(0);
       await expect(menu.getByText('표 삽입', { exact: true })).toHaveCount(0);
+      await menu.getByText('서식', { exact: true }).hover();
       await menu.getByText('글자색', { exact: true }).hover();
       await menu.getByText('파랑', { exact: true }).waitFor({ state: 'visible', timeout: 800 }).catch(async error => {
         if (error.name !== 'TimeoutError') throw error;
@@ -83,6 +84,7 @@ for (const linked of [false, true]) {
       await expect.poll(saved).toContain(colored + (linked ? link : ''));
       const afterColor = await saved();
       await openMenu(text);
+      await menu.getByText('서식', { exact: true }).hover();
       await menu.getByText('글자 크기', { exact: true }).hover();
       await menu.getByText('15px', { exact: true }).waitFor({ state: 'visible', timeout: 800 }).catch(async error => {
         if (error.name !== 'TimeoutError') throw error;

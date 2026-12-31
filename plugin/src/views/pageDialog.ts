@@ -120,18 +120,28 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   if (folder && !folder.startsWith(notesRoot + '/')) throw Error('노트 트리에서 상위 페이지를 선택하세요.');
   const host = pageHost(doc);
   const create = task && !issue;
-  const initial = template?.basename ?? existing?.title ?? issue?.title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '_').replace(/[. ]+$/, '') ?? '';
-  const [nodes, definitions, ids, steps] = await Promise.all([
-    pageNodes(ctx), data.read(DEFINITIONS_PATH), create ? data.read('MI/.mi/ids.json') : null,
-    issue?.step ? getStepIndex(data) : [],
-  ]);
-  // Two requests may have been waiting for the same tree read.
   const active = doc.querySelector<HTMLDialogElement>('dialog.mi-page-dialog[open]');
   if (active) {
     (active.querySelector<HTMLElement>('[name=title]') ?? active).focus();
     return;
   }
-  if (!host.isConnected) return;
+  const initial = template?.basename ?? existing?.title ?? issue?.title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '_').replace(/[. ]+$/, '') ?? '';
+  const titleLabel = create ? '이슈 제목' : '페이지 제목';
+  const title = '<label class="mi-dialog-label">' + titleLabel + '<input name="title" required aria-label="' + titleLabel +
+    '" value="' + esc(initial) + '"' + (existing ? ' readonly' : '') + '></label>';
+  // Alt+N must own the very next keystroke, even while the vault tree is loading.
+  const pending = create ? showDialog(host,'이슈와 노트 만들기',title,submit,'이슈와 노트 만들기') : undefined;
+  if (pending) {
+    pending.classList.add('mi-page-dialog');
+    pending.querySelector<HTMLButtonElement>('[type=submit]')!.disabled = true;
+    pending.querySelector<HTMLInputElement>('[name=title]')!.focus();
+  }
+  const [nodes, definitions, ids, steps] = await Promise.all([
+    pageNodes(ctx), data.read(DEFINITIONS_PATH), create ? data.read('MI/.mi/ids.json') : null,
+    issue?.step ? getStepIndex(data) : [],
+  ]);
+  // Two requests may have been waiting for the same tree read.
+  if (!host.isConnected || (pending ? !pending.open : doc.querySelector('dialog.mi-page-dialog[open]'))) return;
   const config: Definitions = JSON.parse(definitions ?? '{}');
   const automatic = new Set(data.state<string[]>('autoPageFolders', []));
   const draftId = create ? nextSequentialId('T', JSON.parse(ids ?? '{}').T ?? 0, data.issues.keys()).id : '';
@@ -144,9 +154,6 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   const heading = existing ? '페이지 위치 변경' : create ? '이슈와 노트 만들기' : issue ? '페이지로 확장' :
     folder ? '하위 페이지 추가' : '새 페이지';
   const apply = existing ? '여기로 이동' : create ? '이슈와 노트 만들기' : issue ? '페이지 만들기' : '만들기';
-  const titleLabel = create ? '이슈 제목' : '페이지 제목';
-  const title = '<label class="mi-dialog-label">' + titleLabel + '<input name="title" required aria-label="' + titleLabel +
-    '" value="' + esc(initial) + '"' + (existing ? ' readonly' : '') + '></label>';
   const kinds = group('종류', choice('kind','note','노트',!ppt) + choice('kind','html','HTML') +
     choice('kind','table','표') + (ctx.office && ctx.officeEnabled !== false && !task ? choice('kind','ppt','PPT',!!ppt) : ''));
   const values = group('할 날', choice('planned','','없음') + choice('planned',today,'오늘',true) +
@@ -162,11 +169,12 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   const folders = '<div data-folders><label class="mi-dialog-label">폴더 경로<input name="folder" aria-label="폴더 경로" value="' +
     esc(logicalPath(folder)) + '" placeholder="없는 폴더는 새로 만들어요"></label><div class="page-folders" role="group" aria-label="폴더 고르기"></div></div>';
   const taskAction = !task && !folder ? '<button type="button" class="btn ghost" data-new-task>이슈와 노트 만들기 <kbd>Alt+N</kbd></button>' : '';
-  const dialog = showDialog(host, heading, title + (create ? '<div class="meta" role="status" data-quick-preview></div>' + values : '') + (!existing && !task ? kinds : '') +
+  const body = (create ? '<div class="meta" role="status" data-quick-preview></div>' + values : '') + (!existing && !task ? kinds : '') +
     modes + folders + '<div class="page-preview" aria-live="polite"></div>' +
     (existing ? '<p class="meta">지금 위치 · ' + esc(existing.path) + '</p>' :
-      '<p class="meta">분류를 바꿔도 페이지는 자동으로 이동하지 않아요. 위치 변경으로 옮기세요.</p>') + taskAction,
-    submit, apply);
+      '<p class="meta">분류를 바꿔도 페이지는 자동으로 이동하지 않아요. 위치 변경으로 옮기세요.</p>') + taskAction;
+  const dialog = pending ?? showDialog(host, heading, title + body, submit, apply);
+  if (pending) pending.querySelector('.mi-dialog-label')!.insertAdjacentHTML('afterend',body);
   dialog.classList.add('mi-page-dialog');
   dialog.querySelector('[data-new-task]')?.addEventListener('click', () => {
     dialog.close();
@@ -268,8 +276,10 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
   });
   if (folder) renderFolders();
   refresh();
-  (existing ? ok : input).focus();
-  if (!existing) input.select();
+  if (!pending) {
+    (existing ? ok : input).focus();
+    if (!existing) input.select();
+  }
 
   async function submit() {
     submitting = true;

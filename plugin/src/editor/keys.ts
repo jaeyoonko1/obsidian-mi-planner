@@ -414,5 +414,5 @@ function structural(action: KeyAction, doc: DocumentModel, selection: EditorSele
 
 export function isFindKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'keyCode'>): boolean {
   return !event.isComposing && event.keyCode !== 229 && !event.altKey && !event.shiftKey && !!(event.ctrlKey || event.metaKey) &&
-    (event.code === 'KeyF' || event.key.toLowerCase() === 'f');
+    (event.code === 'KeyF' || event.code === 'KeyH' || ['f','h'].includes(event.key.toLowerCase()));
 }

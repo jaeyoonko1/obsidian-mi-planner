@@ -37,6 +37,10 @@ export function offerUndo(root: HTMLElement, ctx: Context, message: string): voi
   });
 }
 export function notifyError(ctx: Context, error: unknown): void {
+  if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    ctx.notify('원본 파일을 찾지 못해 저장하지 못했어요. 파일 위치를 확인한 뒤 다시 여세요.');
+    return;
+  }
   ctx.notify(error instanceof Error ? error.message : "변경을 저장하지 못했어요. 다시 시도하세요.");
 }
 

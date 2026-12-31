@@ -51,3 +51,7 @@ body .mi-notices .notice button {
   transform: translateX(-50%);
 }
 body > .mi-root.mi-notices:has(.mi-undo-toast) { z-index: max(var(--layer-notice, 1000), calc(var(--layer-tooltip, 1000) + 1)); }
+
+/* A pane undo can be in the browser top layer, above even a native submenu. */
+body:has(.menu.mi-overlay) > .mi-root.mi-notices,
+body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }

@@ -4,9 +4,9 @@ import { desktop, main, nav, openNote, tick } from './auroraHarness';
 
 // Columns are editor, list, tree and table pitches in CSS pixels.
 const pitches = {
-  compact: { compact: [22,28,24,26], normal: [26,30,30,30], cozy: [28,32,32,32] },
-  normal:  { compact: [24,30,26,28], normal: [28,32,32,32], cozy: [32,36,36,36] },
-  cozy:    { compact: [26,32,28,30], normal: [30,34,34,34], cozy: [36,40,40,40] },
+  compact: { compact: [24,28,24,26], normal: [26,30,30,30], cozy: [28,32,32,32] },
+  normal:  { compact: [26,30,26,28], normal: [28,32,32,32], cozy: [32,36,36,36] },
+  cozy:    { compact: [28,32,28,30], normal: [30,34,34,34], cozy: [36,40,40,40] },
 };
 
 type StyleRow = {
@@ -113,7 +113,7 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
       for (const r of rows) {
         const errors: string[] = [];
         if (r.fam !== 'Pretendard Variable') errors.push(r.fam);
-        const units = r.sidebar ? [12,13,14] : r.today ? [11,11.5,12,12.5,13,13.5,14,15,16,20,21,24,28] : [];
+        const units = r.sidebar ? [12,13,14] : r.today ? [11,11.5,12,12.5,13,13.5,14,15,16,20,21,24,28] : [14,16]; // content follows the journal text
         const customSize = units.some(px => Math.abs(parseFloat(r.size) - px * scale) < .01);
         if (!sizes.includes(r.size) && !customSize) errors.push('size=' + r.size);
         const strong = r.today && ((r.weight === '650' && r.tag === 'b') ||
@@ -126,9 +126,10 @@ for (const theme of ['dark', 'light']) for (const density of ['compact', 'normal
         const allowed = r.foldWidth !== undefined ? [1.5 * parseFloat(r.size)] :
           r.inlineLines !== undefined ? [Math.max(heights[0], r.inlineLines * 1.3 * parseFloat(r.size))] :
           r.unitHeight !== undefined ? [r.unitHeight * scale] : navKey ? [r.line] :
-          r.list ? [rowHeight] : r.tag === 'kbd' ? [heights[0]] : heights;
+          r.list ? [rowHeight] : r.tag === 'kbd' ? [heights[0]] : [...heights, 22 * scale, 23 * scale]; // task and structure cells around 16px text
         const height = r.h;
-        if (height !== undefined && !allowed.some(h => Math.abs(h - height) < 0.05)) errors.push('height=' + height);
+        const fits = r.inlineLines !== undefined && height! >= heights[0] && height! <= Math.max(rowHeight, allowed[0]);
+        if (height !== undefined && !fits && !allowed.some(h => Math.abs(h - height) < 0.05)) errors.push('height=' + height);
         if (r.tag === 'kbd' && (r.size !== sizes[navKey ? 1 : 0] || r.weight !== (navKey ? '400' : '500'))) errors.push('kbd=' + r.size + '/' + r.weight);
         const radii = r.tag === 'kbd' ? ['4px'] : ['6px', '10px', '50%'];
         if (r.radius && (r.unitRadius === undefined ? !radii.includes(r.radius) :

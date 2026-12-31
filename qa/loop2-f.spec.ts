@@ -19,8 +19,8 @@ for (const theme of ['light','dark']) {
       const field = help.getByRole('searchbox');
       await expect(field).toBeFocused();
       await field.fill('Ctrl+Shift+.');
-      await expect(help.locator('li:visible')).toHaveCount(1);
-      await expect(help.locator('li:visible')).toContainText('글자 크게');
+      await expect(help.locator('li:visible')).toHaveCount(3); // journal, tables and PPT each say what the key does there
+      await expect(help.locator('li:visible').filter({ hasText: '글자 크게' })).not.toHaveCount(0);
       await field.fill('애니메이션');
       await expect(help.locator('li:visible')).toContainText('설정');
       await p.keyboard.press('Escape');

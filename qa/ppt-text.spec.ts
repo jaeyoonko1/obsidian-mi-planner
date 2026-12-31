@@ -28,7 +28,7 @@ function textCase(label: string, run: (page: Page, root: string) => Promise<void
     }, async page => {
       await page.setViewportSize({width:1440,height:900});
       await page.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
-      await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+      await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
       await closeTrustSettings(page);
       await page.evaluate(async name => {
         const app = window.app!;

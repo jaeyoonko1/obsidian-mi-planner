@@ -96,7 +96,7 @@
 @container (max-width: 920px) {
   .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) {
     min-width: 0;
-    grid-template-columns: minmax(var(--mi-px-220), 1fr) var(--mi-px-50) var(--mi-px-96)
+    grid-template-columns: minmax(var(--mi-px-220), 1fr) var(--mi-px-50) var(--mi-px-116)
       var(--mi-px-116) var(--mi-px-54) var(--mi-px-72) var(--mi-px-54);
   }
   .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) > div.cpath { display: none !important; }

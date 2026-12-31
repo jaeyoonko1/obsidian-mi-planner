@@ -96,9 +96,16 @@
   .mi-root #insp .mi-inset .fr .v { max-width: 100%; }
 }
 
-/* Note hierarchy. */
+/* Share a gutter between the title icon and top-level line markers. */
+.mi-root .mi-note {
+  --mi-note-inset: var(--mi-px-28);
+  --mi-note-marker: var(--mi-px-20);
+  --mi-note-gap: var(--mi-px-2);
+}
+.mi-root .mi-note .le-m { width: var(--mi-note-marker); grid-template-columns: minmax(0,1fr); }
+.mi-root .mi-note .le-t { padding-inline-start: var(--mi-note-gap); }
 .mi-root .mi-note > .vh {
-  padding: var(--mi-px-16) var(--mi-px-28) var(--mi-px-4); flex-wrap: wrap; gap: var(--mi-px-12);
+  padding: var(--mi-px-16) var(--mi-note-inset) var(--mi-px-4); flex-wrap: wrap; gap: var(--mi-px-12);
 }
 .mi-root .mi-note > .vh { align-items: flex-end; padding-bottom: 0; }
 .mi-root .mi-note-info { flex: 1 1 var(--mi-px-200); min-width: 0; }
@@ -128,19 +135,20 @@
   clip-path: inset(50%); overflow: hidden; padding: 0;
 }
 .mi-root .mi-note .col-grid { margin-top: var(--mi-px-12); }
-.mi-root .mi-note .col-cell:only-child .le { padding-inline: var(--mi-px-28); }
+.mi-root .mi-note .col-cell:only-child .le { padding-inline: var(--mi-note-inset); }
 .mi-root .mi-note .le-l.k-h2 .le-t {
   font: var(--mi-w-bold) var(--mi-t-lg)/1.4 var(--mi-font-d,var(--mi-font)); letter-spacing: var(--mi-tracking-lg);
 }
 .mi-root .mi-note .le-l.k-h2 { margin: var(--mi-px-22) 0 var(--mi-px-6); }
 .mi-root .mi-note .le-l.k-h2:first-child { margin-top: var(--mi-px-4); }
 @container (width < 720px) {
-  .mi-root .mi-note > .vh { padding-inline: var(--mi-px-12); gap: var(--mi-px-8); }
+  .mi-root .mi-note { --mi-note-inset: var(--mi-px-12); }
+  .mi-root .mi-note > .vh { gap: var(--mi-px-8); }
 }
 
-.mi-root .mi-note-heading { display: flex; align-items: center; gap: var(--mi-px-6); }
+.mi-root .mi-note-heading { display: flex; align-items: center; gap: var(--mi-note-gap); }
 .mi-root .mi-note-heading input { min-width: 0; }
-.mi-root .mi-note-heading [data-choose-icon] { margin-top: var(--mi-px-4); width: var(--mi-px-30); height: var(--mi-h-md); }
+.mi-root .mi-note-heading [data-choose-icon] { margin-top: var(--mi-px-4); width: var(--mi-note-marker); height: var(--mi-h-md); }
 .mi-root .mi-note-heading [data-note-icon] svg.i, .mi-root [data-preview] svg.i { width: var(--mi-px-20); height: var(--mi-px-20); }
 .mi-root [data-note-icon], .mi-root .mi-icon-picker span { display: inline-flex; align-items: center; }
 .mi-root .mi-icon-picker:is(:popover-open, .mi-closing) {

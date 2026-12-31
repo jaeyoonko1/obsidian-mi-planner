@@ -73,13 +73,18 @@ export async function copyIssues(data: Data, selected: Set<string>, tree: Return
   if (writes.length) await commit(copies, [{ path: idsPath, text: JSON.stringify({ ...sequences, T: sequence }), expected: previous }, ...writes]);
   return [...copies.values()];
 }
-export async function trashBranch(data: Data, selected: string[], confirmed: readonly string[]): Promise<number> {
+export async function trashBranch(data: Data, selected: string[], confirmed: readonly string[], snapshots?: readonly {id:string;path:string;text:string}[]): Promise<number> {
   const tree = buildTree(data.issues.values());
   const ids = new Set(confirmedBranch(tree, selected, confirmed));
   if (!ids.size) return 0;
+  const expected = new Map(snapshots?.map(target => [target.id, target]));
   const writes: Write[] = await Promise.all([...ids].map(async id => {
     const issue = tree.nodes.get(id)!;
-    return { path: issue.path, trash: true as const, expected: (await snapshotIssue(data, issue)).text };
+    const target = expected.get(id);
+    if (snapshots && (!target || target.path !== issue.path)) throw new Error("이슈가 옮겨졌어요. 목록을 다시 확인하세요.");
+    const latest = await snapshotIssue(data, issue);
+    if (target && target.text !== latest.text) throw new Error(id + " 원본이 바뀌었어요. 목록을 다시 확인하세요.");
+    return { path: issue.path, trash: true as const, expected: latest.text };
   }));
   for (const path of new Set(data.journals.values())) {
     const text = await data.read(path);

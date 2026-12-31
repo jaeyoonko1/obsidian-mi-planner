@@ -8,7 +8,7 @@ export type Columns = Partial<Record<Field, number>>;
 export const fieldKeys = Object.keys(fields) as Field[];
 
 const aliases: Record<Field, string> = {
-  code: 'code,stepid,stepcode,stepno,stepnumber,stepseq,스텝id,스텝코드,스텝번호,step번호,공정코드,공정번호,oper',
+  code: 'code,stepid,stepcode,step코드,stepno,stepnumber,stepseq,스텝id,스텝코드,스텝번호,step번호,공정코드,공정번호,oper',
   name: 'name,stepname,stepdesc,stepdescription,스텝명,스텝이름,step명,step이름,step설명,스텝설명,공정스텝,공정명,공정,이름,description,desc,operationname',
   group: 'group,module,모듈,process,area,processarea,공정영역,공정묶음,part,bay,영역,파트',
   method: 'method,mitype,방식,검사/계측,type,검사방식,계측방식',

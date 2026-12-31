@@ -3,6 +3,7 @@ import { leave, M, motionOff, picture, play } from './spring';
 
 const order: Kind[] = ['today', 'tasks', 'issues', 'kanban', 'structure', 'note'];
 const entrance = 'mi-page-in';
+const entering = new WeakMap<Element, Animation[]>();
 
 // A leaf can disappear during revealLeaf. Keep the visible content and the space
 // occupied by clipped rows, without mounting another editor or embedded document.
@@ -61,10 +62,16 @@ export function pageMotion(source: HTMLElement | null, from: Kind | '', to: Kind
     if (!target?.parentElement || !target.isConnected) return;
     for (const view of [source, target]) {
       view.parentElement?.querySelector(':scope > .mi-page-out')?.remove();
-      for (const a of view.getAnimations()) if (a.id === entrance) a.cancel();
+      for (const a of entering.get(view) ?? []) a.cancel();
+      entering.delete(view);
     }
     if (source.ownerDocument === target.ownerDocument) fade?.(target.parentElement);
-    play(target, [{ transform: `translateY(${direction * 24}px)` }, { transform: 'none' }], M.page, entrance);
-    play(target, [{ opacity: 0 }, { opacity: fade ? 0 : .5 }, { opacity: 1 }], M.fade, entrance);
+    // Avoid animating the query container of a large table. Updating its
+    // transform can invalidate styles on every descendant on each frame.
+    const layer = !fade && target.parentElement.id === 'host' ? target.parentElement : target;
+    entering.set(target, [
+      play(layer, [{ transform: `translateY(${direction * 24}px)` }, { transform: 'none' }], M.page, entrance),
+      play(layer, [{ opacity: 0 }, { opacity: fade ? 0 : .5 }, { opacity: 1 }], M.fade, entrance),
+    ]);
   };
 }

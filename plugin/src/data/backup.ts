@@ -64,19 +64,68 @@ export class BackupWindow {
 }
 
 export interface ArchiveFile { path:string; stat:{mtime:number;size:number} }
+function archivedPath(file:string) {
+  return /^MI\/보관\/[^/]+\/[^/]+\/(.+)$/.exec(file.replace(/\.bak$/,''))?.[1];
+}
+
 export function archiveVersions(path:string, files:ArchiveFile[]) {
   const result = [];
   for (const file of files) {
     if (!file.path.startsWith('MI/보관/')) continue;
     const original = file.path.replace(/\.bak$/,'');
-    if (!original.endsWith('/' + path)) continue;
-    const folder = original.slice(0,-path.length-1).split('/');
-    if (folder.length !== 4) continue;
+    const source = archivedPath(file.path);
+    if (!source || (path && source !== path)) continue;
+    const folder = original.slice(0,-source.length-1).split('/');
     const time = /^(\d\d)(\d\d)(\d\d) /.exec(folder[3]);
     const stamp = time ? time.slice(1).join(':') : new Date(file.stat.mtime + 9*3600000).toISOString().slice(11,19);
     result.push({path:file.path, date:folder[2] + ' ' + stamp, size:file.stat.size, mtime:file.stat.mtime});
   }
   return result.sort((a,b)=>b.date.localeCompare(a.date) || b.mtime-a.mtime || b.path.localeCompare(a.path,'ko',{numeric:true}));
+}
+
+// Bind individual snapshots, not aliases of a name that another note can reuse.
+// Old backups can acquire their .bak suffix while history is open.
+export class ArchiveIndex {
+  private ids = new WeakMap<ArchiveFile,{mtime:number;size:number;id:string}>();
+  constructor(readonly paths:Record<string,string>) {}
+
+  move(files:ArchiveFile[],from:string,to:string) {
+    let changed = false;
+    for (const file of files) {
+      const original = archivedPath(file.path);
+      if (!original?.endsWith('.md')) continue;
+      const key = file.path.replace(/\.bak$/,'');
+      const owner = this.paths[key] ?? original;
+      if (owner !== from && !owner.startsWith(from+'/')) continue;
+      this.paths[key] = to ? to+owner.slice(from.length) : '';
+      changed = true;
+    }
+    return changed;
+  }
+
+  async versions(files:ArchiveFile[],path:string,id:string,identify:(path:string)=>Promise<string>) {
+    const candidates = new Map<string,ArchiveFile>();
+    for (const file of files) {
+      const original = archivedPath(file.path);
+      if (!original?.endsWith('.md')) continue;
+      if (!id && (this.paths[file.path.replace(/\.bak$/,'')] ?? original) !== path) continue;
+      candidates.set(file.path,file);
+    }
+    const matched:ArchiveFile[] = [];
+    const identifyFile = async (name:string) => {
+      const file = candidates.get(name)!;
+      const {mtime,size} = file.stat;
+      let entry = this.ids.get(file);
+      if (!entry || entry.mtime !== mtime || entry.size !== size) {
+        entry = {mtime,size,id:await identify(name)};
+        this.ids.set(file,entry);
+      }
+      if (entry.id === id) matched.push(file);
+    };
+    const names = [...candidates.keys()];
+    for (let i=0;i<names.length;i+=8) await Promise.all(names.slice(i,i+8).map(identifyFile));
+    return archiveVersions('',matched);
+  }
 }
 
 type Pair = [string|null,string|null];

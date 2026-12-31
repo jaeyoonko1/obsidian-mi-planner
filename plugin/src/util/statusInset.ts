@@ -17,7 +17,14 @@ function observe(win: Window) {
   function schedule() {
     if (!frame) frame = win.requestAnimationFrame(measure);
   }
-  const sizes = new ResizeObserver(schedule);
+  // A remounted view in the same pane inherits the measured inset. Its
+  // initial resize notification does not require another synchronous layout.
+  const seeded = new WeakSet<Element>();
+  const sizes = new ResizeObserver(entries => {
+    let changed = false;
+    for (const entry of entries) if (!seeded.delete(entry.target)) changed = true;
+    if (changed) schedule();
+  });
   const styles = new MutationObserver(schedule);
   const attributes = { attributes:true, attributeFilter:['class','style','hidden'] };
   function measure() {
@@ -54,10 +61,13 @@ function observe(win: Window) {
       // built, then measure normally in case the split or status bar moved.
       const tabs = root.closest('.workspace-tab-container');
       const inset = tabs && tabInsets.get(tabs);
-      if (inset) root.style.setProperty('--mi-status-inset', inset);
+      if (inset) {
+        root.style.setProperty('--mi-status-inset', inset);
+        seeded.add(root);
+      }
       roots.add(root);
       sizes.observe(root, {box:'border-box'});
-      schedule();
+      if (!inset) schedule();
       return () => {
         sizes.unobserve(root);
         roots.delete(root);

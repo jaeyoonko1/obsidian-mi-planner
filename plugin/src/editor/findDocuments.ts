@@ -5,6 +5,19 @@ import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 export interface Replacement {
   id: string; path: string; before: string; after: string;
 }
+
+export async function undoReplacements(changes:readonly Replacement[],save:(change:Replacement)=>Promise<void>) {
+  const skipped:string[] = [];
+  for (const change of changes) {
+    try { await save({...change,before:change.after,after:change.before}); }
+    catch (error) {
+      if (!(error instanceof Error && error.message===stale))
+        console.warn('MI Planner could not restore a replacement.',change.id,error);
+      skipped.push(change.path);
+    }
+  }
+  return {restored:changes.length-skipped.length,skipped};
+}
 export interface FindEditor {
   root: HTMLElement;
   path: string;

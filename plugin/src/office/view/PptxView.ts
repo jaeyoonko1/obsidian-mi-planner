@@ -125,6 +125,7 @@ export class PptxView extends FileView {
 	private presenter: Presenter | null = null;
 	private generation = 0;
 	private saving: Promise<boolean> | null = null;
+	private saveRequested = false;
 	private closing: Promise<void> | null = null;
 	private savedPosition?: symbol;
 	private idle = 0;
@@ -1541,11 +1542,27 @@ export class PptxView extends FileView {
 		this.viewer?.commitNotes();
 		if (!this.loaded?.policy.edit || this.closing) return;
 		this.editController?.commit();
-		if (this.saving) { await this.saving; return; }
+		if (this.saving) {
+			this.saveRequested = true;
+			await this.saving;
+			return;
+		}
 		if (!this.hasUnsavedChanges) { miNotice(t("notice.noChanges")); return; }
-		this.saving = this.writeDeck(this.loaded, false).finally(() => { this.saving = null; this.publishStatus(); });
+		this.saving = this.savePending(this.loaded).finally(() => { this.saving = null; this.publishStatus(); });
 		this.publishStatus();
 		await this.saving;
+	}
+
+	private async savePending(loaded: LoadedDeck): Promise<boolean> {
+		// A second Ctrl+S can commit another edit while the first snapshot is on disk I/O.
+		do {
+			this.saveRequested = false;
+			if (!await this.writeDeck(loaded, false)) return false;
+		} while (this.saveRequested && this.hasUnsavedChanges && !this.closing);
+		if (!this.closing) miNotice(this.hasUnsavedChanges ||
+			this.editController?.hasInput || this.viewer?.hasNotesInput
+			? "이전 편집을 저장했어요. 새 변경은 다시 저장하세요." : t("notice.saved"));
+		return true;
 	}
 
 	/** FileView, plugin unload and quit may all request the same close. */
@@ -1578,8 +1595,8 @@ export class PptxView extends FileView {
 			if (version === loaded.pkg.version) loaded.pkg.clearDirty();
 			this.viewer?.setDirty(this.hasUnsavedChanges || !!this.editController?.hasInput);
 			this.scheduleUi();
-			if (closing && undo) this.notifySaved(undo);
-			else miNotice(t("notice.saved"));
+			if (closing && undo) this.notifySaved(loaded.path, undo);
+			else if (closing) miNotice(t("notice.saved"));
 			return true;
 		} catch (error) {
 			if (closing || this.closing) {
@@ -1608,11 +1625,11 @@ export class PptxView extends FileView {
 		}
 	}
 
-	private notifySaved(undo: () => Promise<void>): void {
+	private notifySaved(path: string, undo: () => Promise<void>): void {
 		const message = document.createDocumentFragment();
 		const button = document.createElement("button");
 		button.textContent = "되돌리기";
-		message.append("닫으면서 저장했어요. ", button);
+		message.append("닫으면서 저장했어요. " + path.split("/").pop() + " ", button);
 		const notice = miNotice(message, 10000);
 		button.onclick = async () => {
 			button.disabled = true;

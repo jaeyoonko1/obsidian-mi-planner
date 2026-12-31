@@ -43,7 +43,7 @@ test('normal order, exact IDs and full command titles promote their group and ro
     {group, key:group==='이슈' ? 'T-0509' : 'other', haystack:'mi: 설정'},
     {group, key:'palette', haystack:'mi: 찾기 팔레트'},
   ],query,8));
-  assert.deepEqual(orderedGroups(pages('찾기').reverse()).map(p=>p.group),groups);
+  assert.deepEqual(orderedGroups(pages('설정 찾기').reverse()).map(p=>p.group),groups);
   for (const [query,group,key] of [['t-0509','이슈','T-0509'],['설정','명령','other'],['찾기 팔레트','명령','palette']]) {
     const first = orderedGroups(pages(query))[0];
     first.advance();
@@ -184,12 +184,12 @@ test('snippet crops around the hit and escapes all three parts', () => {
   assert.ok(html.length<100);
 });
 
-test('exact note title beats an exact command title and earlier partial matches', () => {
+test('exact command precedes the matching note, which still beats partial titles', () => {
   const entry = (group: '노트' | '명령', key: string, title: string) => ({group,key,title,haystack:title.toLowerCase()});
   const notes = new PalettePage([entry('노트','N-1','설정 모음'),entry('노트','N-2','설정')],'설정',8);
   const commands = new PalettePage([entry('명령','settings','MI: 설정')],'설정',8);
   notes.advance();
-  assert.deepEqual(orderedGroups([commands,notes]).map(page=>page.group),['노트','명령']);
+  assert.deepEqual(orderedGroups([commands,notes]).map(page=>page.group),['명령','노트']);
   assert.deepEqual(notes.rows.map(row=>row.key),['N-2','N-1']);
 });
 
@@ -257,4 +257,17 @@ test('I2 · whole lines win across pages and inside a single note or journal',as
     journal.advance(bodies);
     assert.equal(orderedGroups([page,journal])[0].group,'기록');
   }
+});
+
+test('a screen or unambiguous command prefix outranks identical content', () => {
+  const first = (text:string) => {
+    const page = new PalettePage(['할 일 열기','주간 일지 열기','주간 보고로 모으기','칸반 열기'].map(title =>
+      ({key:title,group:'명령' as const,haystack:'mi: '+title})), text, 8);
+    const issue = new PalettePage([{key:'T-1234',group:'이슈' as const,haystack:text,title:text}],text,8);
+    return orderedGroups<{key:string;group:'명령'|'이슈';haystack:string}>([issue,page])[0].rows[0].key;
+  };
+  assert.equal(first('할 일'),'할 일 열기');
+  assert.equal(first('주간 보고'),'주간 보고로 모으기');
+  assert.equal(first('칸반'),'칸반 열기');
+  assert.equal(first('주간'),'T-1234');
 });

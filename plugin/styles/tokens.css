@@ -1,12 +1,31 @@
+/* JS reads these lengths through getComputedStyle, including virtual row strides. */
+@property --mi-fs { syntax: "<length>"; inherits: true; initial-value: 13px; }
+@property --mi-row { syntax: "<length>"; inherits: true; initial-value: 36px; }
+@property --mi-srh { syntax: "<length>"; inherits: true; initial-value: 36px; }
+@property --mi-nav { syntax: "<length>"; inherits: true; initial-value: 36px; }
+@property --mi-px-8 { syntax: "<length>"; inherits: true; initial-value: 8px; }
+
+/* Office surfaces have their own zoom. Journal and tree derive their unit from scaled type. */
+:is(.mi-office, .mi-office-card, .pptx-presenter, .pptx-color-popup, .pptx-find-results, .pptx-context-toolbar, .pptx-caret) { --mi-wide: 1; }
+:is(.mi-root, .mi-overlay, .mi-palette, .mi-find, .mi-toc-native, .mi-setting-segment, .mi-kanban-tab, .mi-tooltip) { --mi-wide: 1; }
+@media (min-width: 2400px) {
+  :is(.mi-root, .mi-overlay, .mi-palette, .mi-find, .mi-toc-native, .mi-setting-segment, .mi-kanban-tab, .mi-tooltip) { --mi-wide: 1.25; }
+}
+@media (min-width: 3300px) {
+  :is(.mi-root, .mi-overlay, .mi-palette, .mi-find, .mi-toc-native, .mi-setting-segment, .mi-kanban-tab, .mi-tooltip) { --mi-wide: 1.6; }
+}
+.mi-root, .mi-find { --jr-u: calc(var(--mi-fs) / 13); }
+.mi-palette { --jr-u: calc(1px * var(--mi-wide)); }
+
 .mi-root, .modal-container.mi-overlay, :is(.mi-toc-native, .mi-office, .mi-office-card, .pptx-presenter, .pptx-color-popup, .pptx-find-results, .pptx-context-toolbar), .mi-setting-segment {
-  --mi-fs: 13px;
-  --mi-t-sm: max(12px, calc(var(--mi-fs) * 12 / 13));
+  --mi-fs: calc(13px * var(--mi-wide));
+  --mi-t-sm: max(calc(12px * var(--mi-wide)), calc(var(--mi-fs) * 12 / 13));
   --mi-h-sm: calc(var(--mi-fs) * 24 / 13);
   --mi-w-bold: 600;
-  --mi-r-ctl: 6px;
-  --mi-r-surface: 10px;
+  --mi-r-ctl: calc(6px * var(--mi-wide));
+  --mi-r-surface: calc(10px * var(--mi-wide));
 }
-.mi-root, .mi-kanban-tab { --mi-px-88: 88px; }
+.mi-root, .mi-kanban-tab { --mi-px-88: calc(88px * var(--mi-wide)); }
 
 /* Theme and density tokens belong to each MI ItemView or MI overlay root. */
 .mi-root, .modal-container.mi-overlay, :is(.mi-toc-native, .mi-office, .mi-office-card, .pptx-presenter, .pptx-color-popup, .pptx-find-results, .pptx-context-toolbar, .pptx-caret) {
@@ -35,7 +54,7 @@
   --mi-c: var(--mi-accent);
 
   /* Scale type and controls together. Virtual lists read the row stride in px. */
-  --mi-t-xs: max(11px, calc(var(--mi-fs) * 11 / 13));
+  --mi-t-xs: max(var(--mi-px-11), calc(var(--mi-fs) * 11 / 13));
   --mi-t-md: var(--mi-fs);
   --mi-t-lg: calc(var(--mi-fs) * 15 / 13);
   --mi-t-xl: calc(var(--mi-fs) * 20 / 13);
@@ -46,7 +65,7 @@
   --mi-tracking-xl: -.02em;
   --mi-h-tag: calc(var(--mi-fs) * 20 / 13);
   --mi-h-md: calc(var(--mi-fs) * 28 / 13);
-  --mi-density-row: 36px;
+  --mi-density-row: calc(36px * var(--mi-wide));
   --mi-row: var(--mi-density-row);
   --mi-srh: var(--mi-row);
   --mi-nav: var(--mi-row);
@@ -57,10 +76,10 @@
   --mi-stacked-content: calc(var(--mi-h-tag) + var(--mi-t-sm) * var(--mi-meta-lh));
   --mi-stacked-row: max(var(--mi-row), calc(var(--mi-stacked-content) + var(--mi-px-1)));
   --mi-ctl: var(--mi-h-md);
-  --mi-tab: 36px;
-  --mi-pad: 18px;
+  --mi-tab: calc(36px * var(--mi-wide));
+  --mi-pad: calc(18px * var(--mi-wide));
 
-  /* Fixed mockup dimensions. Density-dependent values are defined separately. */
+  /* Design dimensions scale with the viewport. Hairlines stay one CSS pixel. */
   --mi-pct-42: 42%;
   --mi-pct-50: 50%;
   --mi-pct-100: 100%;
@@ -74,76 +93,77 @@
   --mi-em-1-18: 1.18em;
   --mi-em-1-42: 1.42em;
   --mi-px-1: 1px;
-  --mi-px-1-4: 1.4px;
-  --mi-px-1-5: 1.5px;
-  --mi-px-2: 2px;
-  --mi-px-3: 3px;
-  --mi-px-4: 4px;
-  --mi-px-5: 5px;
-  --mi-px-6: 6px;
-  --mi-px-7: 7px;
-  --mi-px-8: 8px;
-  --mi-px-9: 9px;
-  --mi-px-10: 10px;
-  --mi-px-10-5: 10.5px;
-  --mi-px-11: 11px;
-  --mi-px-11-5: 11.5px;
-  --mi-px-12: 12px;
-  --mi-px-12-5: 12.5px;
-  --mi-px-13: 13px;
-  --mi-px-14: 14px;
-  --mi-px-15: 15px;
-  --mi-px-16: 16px;
-  --mi-px-17: 17px;
-  --mi-px-18: 18px;
-  --mi-px-19: 19px;
-  --mi-px-20: 20px;
-  --mi-px-22: 22px;
-  --mi-px-24: 24px;
-  --mi-px-26: 26px;
-  --mi-px-28: 28px;
-  --mi-px-30: 30px;
-  --mi-px-31: 31px;
-  --mi-px-34: 34px;
-  --mi-px-36: 36px;
-  --mi-px-38: 38px;
-  --mi-px-40: 40px;
-  --mi-px-46: 46px;
-  --mi-px-48: 48px;
-  --mi-px-50: 50px;
-  --mi-px-52: 52px;
-  --mi-px-54: 54px;
-  --mi-px-72: 72px;
-  --mi-px-74: 74px;
-  --mi-px-78: 78px;
-  --mi-px-80: 80px;
-  --mi-px-84: 84px;
-  --mi-px-86: 86px;
-  --mi-px-90: 90px;
-  --mi-px-92: 92px;
-  --mi-px-96: 96px;
-  --mi-px-100: 100px;
-  --mi-px-110: 110px;
-  --mi-px-116: 116px;
-  --mi-px-128: 128px;
-  --mi-px-132: 132px;
-  --mi-px-140: 140px;
-  --mi-px-152: 152px;
-  --mi-px-176: 176px;
-  --mi-px-190: 190px;
-  --mi-px-200: 200px;
-  --mi-px-220: 220px;
-  --mi-px-240: 240px;
-  --mi-px-300: 300px;
-  --mi-px-330: 330px;
-  --mi-px-400: 400px;
-  --mi-px-420: 420px;
-  --mi-px-440: 440px;
-  --mi-px-1040: 1040px;
-  --mi-px-1200: 1200px;
-  --mi-px-640: 640px;
-  --mi-px-760: 760px;
-  --mi-px-780: 780px;
+  --mi-px-1-4: calc(1.4px * var(--mi-wide));
+  --mi-px-1-5: calc(1.5px * var(--mi-wide));
+  --mi-px-2: calc(2px * var(--mi-wide));
+  --mi-px-3: calc(3px * var(--mi-wide));
+  --mi-px-4: calc(4px * var(--mi-wide));
+  --mi-px-5: calc(5px * var(--mi-wide));
+  --mi-px-6: calc(6px * var(--mi-wide));
+  --mi-px-7: calc(7px * var(--mi-wide));
+  --mi-px-8: calc(8px * var(--mi-wide));
+  --mi-px-9: calc(9px * var(--mi-wide));
+  --mi-px-10: calc(10px * var(--mi-wide));
+  --mi-px-10-5: calc(10.5px * var(--mi-wide));
+  --mi-px-11: calc(11px * var(--mi-wide));
+  --mi-px-11-5: calc(11.5px * var(--mi-wide));
+  --mi-px-12: calc(12px * var(--mi-wide));
+  --mi-px-12-5: calc(12.5px * var(--mi-wide));
+  --mi-px-13: calc(13px * var(--mi-wide));
+  --mi-px-14: calc(14px * var(--mi-wide));
+  --mi-px-15: calc(15px * var(--mi-wide));
+  --mi-px-16: calc(16px * var(--mi-wide));
+  --mi-px-17: calc(17px * var(--mi-wide));
+  --mi-px-18: calc(18px * var(--mi-wide));
+  --mi-px-19: calc(19px * var(--mi-wide));
+  --mi-px-20: calc(20px * var(--mi-wide));
+  --mi-px-22: calc(22px * var(--mi-wide));
+  --mi-px-24: calc(24px * var(--mi-wide));
+  --mi-px-26: calc(26px * var(--mi-wide));
+  --mi-px-28: calc(28px * var(--mi-wide));
+  --mi-px-30: calc(30px * var(--mi-wide));
+  --mi-px-31: calc(31px * var(--mi-wide));
+  --mi-px-34: calc(34px * var(--mi-wide));
+  --mi-px-36: calc(36px * var(--mi-wide));
+  --mi-px-38: calc(38px * var(--mi-wide));
+  --mi-px-40: calc(40px * var(--mi-wide));
+  --mi-px-46: calc(46px * var(--mi-wide));
+  --mi-px-48: calc(48px * var(--mi-wide));
+  --mi-px-50: calc(50px * var(--mi-wide));
+  --mi-px-52: calc(52px * var(--mi-wide));
+  --mi-px-54: calc(54px * var(--mi-wide));
+  --mi-px-60: calc(60px * var(--mi-wide));
+  --mi-px-72: calc(72px * var(--mi-wide));
+  --mi-px-74: calc(74px * var(--mi-wide));
+  --mi-px-78: calc(78px * var(--mi-wide));
+  --mi-px-80: calc(80px * var(--mi-wide));
+  --mi-px-84: calc(84px * var(--mi-wide));
+  --mi-px-86: calc(86px * var(--mi-wide));
+  --mi-px-90: calc(90px * var(--mi-wide));
+  --mi-px-92: calc(92px * var(--mi-wide));
+  --mi-px-96: calc(96px * var(--mi-wide));
+  --mi-px-100: calc(100px * var(--mi-wide));
+  --mi-px-110: calc(110px * var(--mi-wide));
+  --mi-px-116: calc(116px * var(--mi-wide));
+  --mi-px-128: calc(128px * var(--mi-wide));
+  --mi-px-132: calc(132px * var(--mi-wide));
+  --mi-px-140: calc(140px * var(--mi-wide));
+  --mi-px-152: calc(152px * var(--mi-wide));
+  --mi-px-176: calc(176px * var(--mi-wide));
+  --mi-px-190: calc(190px * var(--mi-wide));
+  --mi-px-200: calc(200px * var(--mi-wide));
+  --mi-px-220: calc(220px * var(--mi-wide));
+  --mi-px-240: calc(240px * var(--mi-wide));
+  --mi-px-300: calc(300px * var(--mi-wide));
+  --mi-px-330: calc(330px * var(--mi-wide));
+  --mi-px-400: calc(400px * var(--mi-wide));
+  --mi-px-420: calc(420px * var(--mi-wide));
+  --mi-px-440: calc(440px * var(--mi-wide));
+  --mi-px-1040: calc(1040px * var(--mi-wide));
+  --mi-px-1200: calc(1200px * var(--mi-wide));
+  --mi-px-640: calc(640px * var(--mi-wide));
+  --mi-px-760: calc(760px * var(--mi-wide));
+  --mi-px-780: calc(780px * var(--mi-wide));
   --mi-vh-11: 11vh;
   --mi-vh-80: 80vh;
   --mi-vw-92: 92vw;
@@ -242,50 +262,50 @@ body:not(.is-focused) .mi-root {
 }
 
 .mi-root[data-density="compact"] {
-  --mi-fs: 12.5px;
-  --mi-density-row: 32px;
+  --mi-fs: calc(12.5px * var(--mi-wide));
+  --mi-density-row: calc(32px * var(--mi-wide));
 }
 
 .mi-root[data-density="normal"] {
-  --mi-tab:38px;
-  --mi-pad:22px;
+  --mi-tab:calc(38px * var(--mi-wide));
+  --mi-pad:calc(22px * var(--mi-wide));
 }
 
 .mi-root[data-density="cozy"] {
-  --mi-fs: 13.5px;
-  --mi-density-row: 40px;
-  --mi-tab:40px;
-  --mi-pad:26px;
+  --mi-fs: calc(13.5px * var(--mi-wide));
+  --mi-density-row: calc(40px * var(--mi-wide));
+  --mi-tab:calc(40px * var(--mi-wide));
+  --mi-pad:calc(26px * var(--mi-wide));
 }
 
-/* Wide uses the original density strides. Keep virtual strides literal for parseFloat. */
-.mi-root[data-line-spacing="normal"] { --mi-row: 32px; }
-.mi-root[data-line-spacing="normal"][data-density="compact"] { --mi-row: 30px; }
-.mi-root[data-line-spacing="normal"][data-density="cozy"] { --mi-row: 34px; }
+/* Wide line spacing uses the density stride. */
+.mi-root[data-line-spacing="normal"] { --mi-row: calc(32px * var(--mi-wide)); }
+.mi-root[data-line-spacing="normal"][data-density="compact"] { --mi-row: calc(30px * var(--mi-wide)); }
+.mi-root[data-line-spacing="normal"][data-density="cozy"] { --mi-row: calc(34px * var(--mi-wide)); }
 
 .mi-root[data-line-spacing="compact"] {
   --mi-lh: 1.4;
   --mi-editor-pitch: calc(var(--mi-row) - var(--mi-px-6));
-  --mi-row: 30px;
-  --mi-srh: 28px;
-  --mi-nav: 26px;
+  --mi-row: calc(30px * var(--mi-wide));
+  --mi-srh: calc(28px * var(--mi-wide));
+  --mi-nav: calc(26px * var(--mi-wide));
 }
 .mi-root[data-line-spacing="compact"][data-density="compact"] {
-  --mi-row: 28px;
-  --mi-srh: 26px;
-  --mi-nav: 24px;
+  --mi-row: calc(28px * var(--mi-wide));
+  --mi-srh: calc(26px * var(--mi-wide));
+  --mi-nav: calc(24px * var(--mi-wide));
 }
 .mi-root[data-line-spacing="compact"][data-density="cozy"] {
-  --mi-row: 32px;
-  --mi-srh: 30px;
-  --mi-nav: 28px;
+  --mi-row: calc(32px * var(--mi-wide));
+  --mi-srh: calc(30px * var(--mi-wide));
+  --mi-nav: calc(28px * var(--mi-wide));
 }
 
 /* Native tab and explorer icons live outside the MI view roots. */
 :is(.mi-root, .mi-explorer-icon, .workspace-tab-header-inner-icon[data-note-icon]) {
   --mi-note-lightness: 45%;
   --mi-note-ink: var(--text-normal);
-  --mi-note-icon-size: 16px;
+  --mi-note-icon-size: var(--mi-px-16, 16px);
   --mi-note-icon-red: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 23) 94%, var(--mi-note-ink));
   --mi-note-icon-orange: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 51) 94%, var(--mi-note-ink));
   --mi-note-icon-amber: color-mix(in srgb, oklch(var(--mi-note-lightness) 0.17 81) 94%, var(--mi-note-ink));
@@ -302,8 +322,3 @@ body:not(.is-focused) .mi-root {
 .theme-dark :is(.mi-root, .mi-explorer-icon, .workspace-tab-header-inner-icon[data-note-icon]) {
   --mi-note-lightness: 80%;
 }
-
-/* One unit of the journal design. Wide windows at 100% scaling enlarge type and spacing together. */
-.mi-root, .mi-palette, .mi-find { --mi-wide: 1; --jr-u: calc(var(--mi-fs, 13px) / 13 * var(--mi-wide)); }
-@media (min-width: 2400px) { .mi-root, .mi-palette, .mi-find { --mi-wide: 1.25; } }
-@media (min-width: 3300px) { .mi-root, .mi-palette, .mi-find { --mi-wide: 1.6; } }

@@ -219,6 +219,7 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   let generation = 0;
   let failed = false;
   const pages = new Map<Entry['group'], PalettePage<Entry>>();
+  const usage = ctx.commandUsage;
   const win = doc.defaultView!;
   let bodies: Awaited<ReturnType<typeof loadPaletteBodies>> | undefined;
   let bodyGeneration = 0;
@@ -314,10 +315,11 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   }
   function draw(preserve = false) {
     const scroll = list.scrollTop;
+    const focusedMode = rows.querySelector<HTMLElement>('[data-order]:focus')?.dataset.order;
     const query = input.value.trim();
     function add(entries:Entry[], limit:number) {
       if (!entries.length || pages.has(entries[0].group)) return;
-      pages.set(entries[0].group,new PalettePage(entries,query,limit));
+      pages.set(entries[0].group,new PalettePage(entries,query,limit,entries===commandEntries ? usage?.order : undefined));
     }
     if (linkIssue || query) {
       add(stepEntries,linkIssue ? 30 : 6);
@@ -361,7 +363,10 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     } else {
       const entries = new Map([...issueEntries, ...stepEntries, ...noteEntries, ...recordEntries].map(entry => [entry.key, entry]));
       const latest = (recent.get(ctx.data) ?? []).flatMap(key => entries.get(key) ?? []);
-      current = [...commandEntries.slice(0, 7), ...latest];
+      add(commandEntries,7);
+      const commands = pages.get('명령');
+      commands?.advance();
+      current = [...(commands?.rows.slice(0,commands.visible) ?? []), ...latest];
     }
     if (failed) current.push({ key:'retry', group:'Step', glyph:'search', title:'색인을 읽지 못했습니다. 다시 시도하세요.',
       hint:'재시도', haystack:'', run: () => {}, expand: loadIndex });
@@ -370,10 +375,14 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       active = previous ? current.findIndex(e=>e.group===previous.group && e.key===previous.key) : 0;
     }
     active = Math.max(0, Math.min(active, current.length - 1));
-    let group = '';
+    const headings = new Set<Entry['group']>();
     rows.innerHTML = current.map((entry, index) => {
-      const label = group === entry.group ? '' : `<div class="pg">${entry.group}</div>`;
-      group = entry.group;
+      const label = headings.has(entry.group) ? '' : entry.group==='명령' && usage ?
+        `<div class="pg pg-commands">명령<span class="seg" role="group" aria-label="명령 정렬">
+          <button type="button" data-order="frequency" class="${usage.mode==='frequency'?'on':''}" aria-pressed="${usage.mode==='frequency'}">자주 쓴 순</button>
+          <button type="button" data-order="recent" class="${usage.mode==='recent'?'on':''}" aria-pressed="${usage.mode==='recent'}">최근 실행순</button>
+        </span></div>` : `<div class="pg">${entry.group}</div>`;
+      headings.add(entry.group);
       const issue = entry.group==='이슈' && ctx.data.issues.get(entry.key);
       const glyph = issue ? ring(issue.status,issueTone(ctx.data,issue)) :
         entry.group==='노트' && !entry.expand ? noteGlyph(entry.key) :
@@ -389,10 +398,11 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     drawNoteIcons(rows, ctx.data);
     if (preserve) list.scrollTop = scroll;
     select(active,!preserve);
+    if (focusedMode) (rows.querySelector<HTMLElement>(`[data-order="${focusedMode}"]`) ?? input).focus({preventScroll:true});
   }
 
   function select(index:number, reveal:boolean) {
-    const previous = rows.querySelector('.on');
+    const previous = rows.querySelector('.pi.on');
     previous?.classList.remove('on');
     previous?.setAttribute('aria-selected','false');
     const row = rows.querySelector<HTMLElement>('[data-result="'+index+'"]');
@@ -430,7 +440,10 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         console.warn('MI Planner could not open a body search result.',error);
         ctx.notify('본문을 열지 못했어요. 파일을 확인하고 다시 찾으세요.');
       });
-    } else entry.run();
+    } else {
+      if (entry.group==='명령') usage?.record(entry.key);
+      entry.run();
+    }
   }
 
   input.addEventListener('input', reset);
@@ -458,7 +471,34 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     select(Number(row.dataset.result),false);
     selected = current[active];
   });
+  list.addEventListener('keydown',event=>{
+    if (event.isComposing || event.keyCode===229) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
   list.addEventListener('click', event => {
+    const mode = (event.target as HTMLElement).closest<HTMLElement>('[data-order]')?.dataset.order;
+    if (usage && (mode==='frequency' || mode==='recent')) {
+      input.focus({preventScroll:true});
+      const previous = pages.get('명령');
+      if (!previous || usage.mode===mode) return;
+      selected = current[active];
+      usage.setMode(mode);
+      const page = new PalettePage(commandEntries,input.value,previous.limit,usage.order);
+      page.visible = previous.visible;
+      page.advance();
+      // A selected command can move beyond the current page when the order changes.
+      while (selected?.group==='명령' && !selected.expand && page.rows.length>page.visible &&
+          !page.rows.slice(0,page.visible).includes(selected)) {
+        page.visible++;
+        page.advance();
+      }
+      pages.set('명령',page);
+      draw(true);
+      select(active,true);
+      return;
+    }
     const result = (event.target as HTMLElement).closest<HTMLElement>('[data-result]');
     if (result) choose(Number(result.dataset.result));
   });

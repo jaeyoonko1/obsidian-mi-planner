@@ -161,7 +161,7 @@
 
 /* ---------- 구조 ---------- */
 .mi-root .st{flex:1;min-height:0;overflow:auto;border-top:var(--mi-px-1) solid var(--mi-line);outline:none}
-.mi-root .sth, .mi-root .str{display:grid;grid-template-columns:minmax(var(--mi-px-220),1fr) var(--mi-px-50) var(--mi-px-96) minmax(0,.5fr) var(--mi-px-116) var(--mi-px-54) var(--mi-px-72);align-items:center;column-gap:var(--mi-px-10);padding:0 var(--mi-pad) 0 calc(var(--mi-pad) + var(--mi-px-6))}
+.mi-root .sth, .mi-root .str{display:grid;grid-template-columns:minmax(var(--mi-px-220),1fr) var(--mi-px-50) var(--mi-px-116) minmax(0,.5fr) var(--mi-px-116) var(--mi-px-54) var(--mi-px-72);align-items:center;column-gap:var(--mi-px-10);padding:0 var(--mi-pad) 0 calc(var(--mi-pad) + var(--mi-px-6))}
 .mi-root .sth{position:sticky;top:0;z-index:2;height:var(--mi-px-30);background:var(--mi-bg);border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm);color:var(--mi-meta-fg);font-weight:var(--mi-w-medium)}
 .mi-root .str{height:var(--mi-srh);border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm);position:relative;user-select:none}
 .mi-root .str>div{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -198,7 +198,7 @@
 .mi-root .legend{display:flex;gap:var(--mi-px-11);font-size:var(--mi-t-sm);color:var(--mi-muted);flex-wrap:wrap}
 .mi-root .legend span{display:inline-flex;align-items:center;gap:var(--mi-px-5)}.mi-root .legend i{width:var(--mi-px-8);height:var(--mi-px-8);border-radius:var(--mi-r-ctl);display:block}
 .mi-root .gr{flex:1;min-height:0;overflow:auto;border-top:var(--mi-px-1) solid var(--mi-line);outline:none}
-.mi-root .grh, .mi-root .grr{display:grid;grid-template-columns:var(--mi-px-80) minmax(var(--mi-px-110),1fr) var(--mi-px-88) var(--mi-px-92) var(--mi-px-80) var(--mi-px-140) var(--mi-px-54) var(--mi-px-86) var(--mi-px-72);min-width:max-content;padding-left:var(--mi-px-6)}
+.mi-root .grh, .mi-root .grr{display:grid;grid-template-columns:var(--mi-px-80) minmax(var(--mi-px-110),1fr) var(--mi-px-88) var(--mi-px-92) var(--mi-px-80) var(--mi-px-140) var(--mi-px-60) var(--mi-px-110) var(--mi-px-72);min-width:max-content;padding-left:var(--mi-px-6)}
 .mi-root .grh{position:sticky;top:0;z-index:2;background:var(--mi-bg);height:var(--mi-px-30);border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm);color:var(--mi-meta-fg);font-weight:var(--mi-w-medium)}
 .mi-root .grh>div, .mi-root .grr>div{display:flex;align-items:center;gap:var(--mi-px-6);padding:0 var(--mi-px-8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .mi-root .grr{height:var(--mi-srh);border-bottom:var(--mi-px-1) solid var(--mi-line);font-size:var(--mi-t-sm)}
@@ -285,8 +285,8 @@
 .mi-root .guide ol{margin:var(--mi-px-6) 0 0;padding-left:var(--mi-px-20)}.mi-root .guide li{margin:var(--mi-px-3) 0}.mi-root .guide h3{font-size:var(--mi-t-md);margin:0}
 .mi-root .side-tabs .ib.on{color:var(--mi-link-fg)}
 
-@container (max-width:800px){.mi-root .grh, .mi-root .grr{grid-template-columns:var(--mi-px-72) minmax(var(--mi-px-100),1fr) var(--mi-px-30) var(--mi-px-80) var(--mi-px-128) var(--mi-px-50) var(--mi-px-84) var(--mi-px-72)}.mi-root .c-tool{display:none!important}.mi-root .mtx{display:none}.mi-root .packmeta{display:none}}
-@container (max-width:920px){.mi-root .sth, .mi-root .str{grid-template-columns:minmax(0,1fr) var(--mi-px-50) var(--mi-px-96) var(--mi-px-116) var(--mi-px-54) var(--mi-px-72)}.mi-root .cpath{display:none!important}}
+@container (max-width:840px){.mi-root .grh, .mi-root .grr{grid-template-columns:var(--mi-px-80) minmax(var(--mi-px-100),1fr) var(--mi-px-30) var(--mi-px-80) var(--mi-px-128) var(--mi-px-60) var(--mi-px-100) var(--mi-px-72)}.mi-root .c-tool{display:none!important}.mi-root .mtx{display:none}.mi-root .packmeta{display:none}}
+@container (max-width:920px){.mi-root .sth, .mi-root .str{grid-template-columns:minmax(0,1fr) var(--mi-px-50) var(--mi-px-116) var(--mi-px-116) var(--mi-px-54) var(--mi-px-72)}.mi-root .cpath{display:none!important}}
 @container (max-width:700px){.mi-root .sth, .mi-root .str{grid-template-columns:minmax(0,1fr) var(--mi-px-92) var(--mi-px-54) var(--mi-px-72)}.mi-root .cpath, .mi-root .clv, .mi-root .str>div:nth-child(6), .mi-root .sth>div:nth-child(5){display:none!important}}
 
 .mi-root .srch:focus-within {

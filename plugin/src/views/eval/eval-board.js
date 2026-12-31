@@ -369,14 +369,42 @@ export function boardView({ api, toast, store, registerContext, openMosPaste, op
     const virtual = rowCount * columns > 2000;
     const offsets = [0];
     const windowRows = Math.max(16, Math.ceil(window.innerHeight / 36));
-    const height = (parseFloat(getComputedStyle(h.host).getPropertyValue("--mi-row")) || 30) + 7;
-    rows.forEach((row,i) => offsets.push(offsets[i] + height + (row.lot !== rows[i-1]?.lot ? 29 : 0)));
+    // The grid is detached on first draw. Seed from the mounted host, then use
+    // painted row sizes so fractional pixels and density changes don't accumulate.
+    let rowHeight, bandHeight;
+    function measure(height, band) {
+      rowHeight = height;
+      bandHeight = band;
+      rows.forEach((row,i) => {
+        offsets[i+1] = offsets[i] + height + (row.lot !== rows[i-1]?.lot ? band : 0);
+      });
+    }
+    if (virtual) {
+      const style = getComputedStyle(h.host);
+      const scale = parseFloat(style.getPropertyValue("--mi-wide")) || 1;
+      measure((parseFloat(style.getPropertyValue("--mi-row")) || 30) + 6 * scale + 1, 28 * scale);
+    }
     let first = -1, end = 0, current;
+    const resize = virtual && new ResizeObserver(() => {
+      if (!scroll.isConnected) return;
+      const height = scroll.querySelector(".eb-row").getBoundingClientRect().height;
+      const band = scroll.querySelector(".eb-band").getBoundingClientRect().height;
+      if (!height || !band || (height === rowHeight && band === bandHeight)) return;
+      measure(height, band);
+      const gaps = scroll.querySelectorAll("tbody[aria-hidden] td");
+      if (first) gaps[0].style.height = offsets[first] + "px";
+      if (end < rowCount) gaps[gaps.length-1].style.height = (offsets[rowCount] - offsets[end]) + "px";
+    });
     function draw(at) {
       first = virtual ? Math.max(0, Math.min(rowCount - windowRows, at - 6)) : 0;
       end = virtual ? Math.min(rowCount, first + windowRows) : rowCount;
       const x = scroll.scrollLeft, y = scroll.scrollTop;
       scroll.innerHTML = matrixView(board, prefs, first, end, offsets).html;
+      if (resize) {
+        resize.disconnect();
+        resize.observe(scroll.querySelector(".eb-row"));
+        resize.observe(scroll.querySelector(".eb-band"));
+      }
       scroll.scrollLeft = x;
       scroll.scrollTop = y;
       current = (h.focusId() && scroll.querySelector(`td[data-id="${h.focusId()}"]`)) || scroll.querySelector("td[data-r]");

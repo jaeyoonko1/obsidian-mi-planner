@@ -359,3 +359,17 @@ test('I1 · a new Plan can place blank rows in a group defined later in that she
   assert.deepEqual(assigned.rows.map(row=>row.code),['A','10','20']);
   assert.equal(assigned.noGroup,0);
 });
+
+test('stage choices handle new and existing rows without silently clearing a stage or duplicating notes', () => {
+  const input = sheet([['Step 코드','셋업'],['01','계획'],['02','보류'],['03','안정'],['04','보류'],['05','기타'],['06','']]);
+  const columns = guessColumns(input.rows[0]);
+  const mapped = mapRows(input,0,columns,'합성','all-mi',new Map([['보류','2']]));
+  const current = [step('01'),step('02'),step('05'),step('06')];
+  const result = previewImport(mapped,current);
+  const byCode = new Map(result.rows.map(row=>[row.code,row]));
+  assert.deepEqual(['01','02','03','04','05','06'].map(code=>byCode.get(code)?.stage),['1','2','6','2','4','4']);
+  assert.equal(byCode.get('05')?.note,'기존 메모\n셋업: 기타');
+  assert.equal(byCode.get('02')?.note,'기존 메모');
+  assert.equal(previewImport(mapped,result.rows).rows.find(row=>row.code==='05')?.note,'기존 메모\n셋업: 기타');
+  assert.deepEqual(result.unmatched,['보류','기타']);
+});

@@ -17,7 +17,7 @@ textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var
   --mi-check-ink: var(--toggle-thumb-color);
   color: var(--mi-check-ink);
 }
-.mi-root .mi-editor .mbox.done svg.i { stroke-width: var(--mi-px-3); }
+.mi-root .mi-editor .mbox.done svg.i { stroke-width: 3; }
 .mi-root .mi-editor :is(.le,.note-table,.note-table-cell,.note-excel-field,[data-excel-slot],.note-excel-grid td):focus {
   outline: none !important;
 }
@@ -172,8 +172,6 @@ textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var
 }
 .mi-root .mi-jr .le .jr-check .mi-ring { font-size: 1.13em; }
 .mi-root .mi-jr .mi-editor .le button.mbox::before { width: 1.13em; height: 1.13em; border-radius: 50%; }
-.mi-root .mi-jr .mi-editor .le button.mbox.done { color: var(--mi-bg); }
-.mi-root .mi-jr .mi-editor .le button.mbox.done::before { background: var(--mi-tone-0); }
 /* A table at rest shows only its text and lines. */
 .mi-root .mi-jr .le .note-table:not(:hover, :focus-within) [data-sort] { opacity: 0; }
 .mi-root .mi-jr .le .note-table:not(:focus-within) [data-selected] { background: transparent; box-shadow: none; }

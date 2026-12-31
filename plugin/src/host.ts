@@ -42,6 +42,8 @@ import { fileGlyph, noteIcon, noteIconChanged, paintNoteIcon } from './ui/icons'
 import { renderNote } from './views/note';
 import { GUIDE, SCHEMA } from './core/vaultGuide';
 import { getStepIndex, invalidatePalette, openPalette, type PaletteCommand } from './views/palette';
+import { commandOrder, readUsage, recordRun, type CommandUsage } from './core/commandOrder';
+import { slashIds } from './core/tocSlash';
 import { renderEvaluation } from './views/evaluation';
 import { resetKey, wheelZoom, zoomScreen } from './util/wheelZoom';
 import { renderPlan } from './views/plan';
@@ -281,7 +283,7 @@ class Mount {
       if (current === this.version) {
         this.cleanup = cleanup;
         const body = target.querySelector<HTMLElement>('#lbody');
-        if (body) body.scrollTop = scroll;
+        if (body && scroll) body.scrollTop = scroll;
         if (this.kind === 'navigator') {
           this.updateActive(this.host.activeKind());
         }
@@ -315,9 +317,11 @@ class Mount {
   updateActive(kind: Kind | ''): void {
     if (this.kind !== 'navigator') return;
     if (this.slot) {
+      const item = this.host.context.activeTreeItem?.() ?? '';
       const plan = kind === 'plan' ? this.host.activePlanRef() : '';
       if (this.slot.dataset.screen === kind && this.slot.dataset.activePlan === plan &&
-          kind !== 'note' && kind !== 'structure' && kind !== 'today') return;
+          this.slot.dataset.activeItem === item && kind !== 'structure') return;
+      this.slot.dataset.activeItem = item;
       this.slot.dataset.screen = kind;
       this.slot.dataset.activePlan = plan;
     }
@@ -601,6 +605,7 @@ export class NativeHost {
   private disposed = false;
   private pendingPalette = false;
   private pendingNote?: string;
+  private lastMain?: WorkspaceLeaf;
   private pressedPane: Element | null = null;
   private lastJournal?: { ref: string; on: string };
 
@@ -784,7 +789,24 @@ export class NativeHost {
     }
     plugin.registerView(htmlFileType,leaf=>new HtmlFileView(leaf,this));
     this.finder.install(plugin);
-    for (const command of this.commands(true)) {
+    const commands = this.commands(true);
+    const known = new Set([...commands.map(command=>command.id),...slashIds]);
+    const key = 'mi-planner:command-usage';
+    let usage:CommandUsage;
+    try { usage = readUsage(app.loadLocalStorage(key),known); }
+    catch { console.warn('MI Planner could not read local command usage.'); usage = readUsage(null,known); }
+    const saveUsage = (next:CommandUsage) => {
+      usage = next;
+      try { app.saveLocalStorage(key,usage); }
+      catch { this.context.notify('기기에 명령 순서를 저장하지 못했어요. 저장 공간을 확인하세요.'); }
+    };
+    this.context.commandUsage = {
+      get mode() { return usage.mode; },
+      get order() { return commandOrder(usage); },
+      setMode: mode=>saveUsage({...usage,mode}),
+      record: id=>saveUsage(recordRun(usage,id,Date.now(),known)),
+    };
+    for (const command of commands) {
       const item = plugin.addCommand({ id: command.id, name: command.title, checkCallback: checking => {
         if (!this.ready || (command.id === 'remove-image-embed' && !selectedImageAction(this.context))) return false;
         if (command.id === 'choose-note-icon' && !this.noteButton()) return false;
@@ -819,6 +841,7 @@ export class NativeHost {
       }
     }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', leaf => {
+      if (leaf?.getRoot() === app.workspace.rootSplit) this.lastMain = leaf;
       this.checkPeek();
       this.paintStatus();
       if (leaf && !(leaf.view instanceof MiView || leaf.view instanceof MiFileView)) this.pendingPalette = false;
@@ -873,11 +896,11 @@ export class NativeHost {
 
   setData(data: Data): void {
     this.unsubscribe?.();
-    const record = async (promise: Promise<void>, label: string) => {
+    const record = async (promise: Promise<void>, label: string, message?: string) => {
       await this.track(promise);
       if (this.disposed || !/할 일로 만들기|다음 날로 옮기기|노트 트리 편집/.test(label)) return;
       const last = data.captureUndo?.();
-      if (last?.label === label) undoToast(this.context, label.replace(/할 일로 만들기$/, '할 일로 만들었어요.'), () => this.track(last.run()));
+      if (last?.label === label) undoToast(this.context, message ?? label.replace(/할 일로 만들기$/, '할 일로 만들었어요.'), () => this.track(last.run()));
     };
     if (this.context.office) data.tree?.setPresentationGuard(this.context.office.flush);
     this.data = { ...data,
@@ -886,7 +909,8 @@ export class NativeHost {
           dismissUndo(this.context);
           return this.track(data.tree!.trashBranch(...args));
         },
-        apply: (moves, writes) => record(data.tree!.apply(moves,writes), '노트 트리 편집') },
+        apply: (moves, writes, notice) => record(data.tree!.apply(moves,writes), '노트 트리 편집',
+          notice ?? '하위 페이지를 만들었어요.') },
       commit: (label,writes,detail) => record(data.commit(label,writes,detail),label), writeSteps: (...args) => this.track(data.writeSteps(...args)),
       undo: path => { dismissUndo(this.context); return this.track(data.undo(path ?? {open:this.openPaths()})); },
       redo: path => { dismissUndo(this.context); return this.track(data.redo(path ?? {open:this.openPaths()})); },
@@ -948,6 +972,8 @@ export class NativeHost {
       const view = leaf.view;
       if (!view.containerEl.getClientRects().length) return;
       if (view instanceof FileView && view.file) paths.push(view.file.path);
+      const table = view.containerEl.querySelector<HTMLElement>('.mi-plan[data-step-file]');
+      if (table?.dataset.stepFile && table.getClientRects().length) paths.push(table.dataset.stepFile);
       for (const day of view.containerEl.querySelectorAll<HTMLElement>('.mi-jr:not(.mi-ghost) .jr-day[data-day]'))
         if (day.getClientRects().length) paths.push(journalPath(day.dataset.day!));
     });
@@ -1053,8 +1079,6 @@ export class NativeHost {
       this.context.notify(kind === 'plan' ? '열 수 있는 Plan이 없어요. 제품을 가져오세요.' : '노트 파일을 찾을 수 없어요. 목록을 다시 확인하세요.');
       return;
     }
-    const list = newTab ? [] : page ? ['mi-today', 'mi-week', 'mi-month'].flatMap(type => workspace.getLeavesOfType(type))
-      : workspace.getLeavesOfType(viewType(kind));
     const recent = this.mainLeaf();
     recent?.view.containerEl.ownerDocument.dispatchEvent(new Event('mi-navigation'));
     const surface = (item: WorkspaceLeaf) => item.view.containerEl.querySelector<HTMLElement>(
@@ -1063,6 +1087,8 @@ export class NativeHost {
     // Ordinary MI navigation participates in one leaf's native history. Respect pinned and explicit new tabs.
     const reuse = !newTab && recent && !recent.getViewState().pinned &&
       (recent.view instanceof MiView || recent.view instanceof MiFileView);
+    const list = reuse || newTab ? [] : page ? ['mi-today', 'mi-week', 'mi-month'].flatMap(type => workspace.getLeavesOfType(type))
+      : workspace.getLeavesOfType(viewType(kind));
     const leaf = reuse ? recent : list.find(candidate => {
       const state = candidate.getViewState().state;
       if (file) return state?.file === file.path;
@@ -1073,14 +1099,17 @@ export class NativeHost {
     const live = page && leaf.view instanceof MiView && isJournal(leaf.view.kind) ? leaf.view.mount : undefined;
     if (!live && (existing.type !== viewType(kind) || existing.state?.ref !== ref || existing.state?.file !== state.file)) {
       await leaf.setViewState({ type: viewType(kind), state });
+      // Replacing the view in the active leaf doesn't emit active-leaf-change.
+      // Rebind the word counter so it releases the previous editor immediately.
+      if (reuse && workspace.activeLeaf === leaf) this.paintStatus();
     }
-    await workspace.revealLeaf(leaf);
+    if (!reuse) await workspace.revealLeaf(leaf);
     // The palette may have opened while startup was restoring the saved tab.
     const doc = leaf.view.containerEl.ownerDocument;
-    const preserveFocus = !!doc.querySelector('.mi-palette input') || page && (
+    const preserveFocus = !!doc.querySelector('.mi-palette input, .mi-page-rename:not(.mi-closing)') || page && (
       !!doc.querySelector('.modal-container, dialog[open], .prompt') ||
       !leaf.view.containerEl.contains(doc.activeElement) && isEditing(doc.activeElement));
-    workspace.setActiveLeaf(leaf, { focus: !preserveFocus });
+    if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: !preserveFocus });
     const activeKind = this.activeKind();
     for (const mount of this.mounts) mount.updateActive(activeKind);
     enter?.(surface(leaf));
@@ -1261,7 +1290,13 @@ export class NativeHost {
   private mainLeaf() {
     const ws = this.app.workspace;
     const active = ws.activeLeaf;
-    return active && active.getRoot() === ws.rootSplit ? active : ws.getMostRecentLeaf(ws.rootSplit);
+    if (active && active.getRoot() === ws.rootSplit) return active;
+    // Sidebar clicks activate the dock. Reuse the last visible pane without
+    // asking Obsidian to measure every tab on each layout notification.
+    const previous = this.lastMain;
+    if (previous?.view.containerEl.isConnected && previous.getRoot() === ws.rootSplit &&
+        previous.view.containerEl.closest<HTMLElement>('.workspace-leaf')?.style.display !== 'none') return previous;
+    return ws.getMostRecentLeaf(ws.rootSplit);
   }
 
   private activeTreeItem(): string {
@@ -1274,7 +1309,7 @@ export class NativeHost {
       return place?.view === 'day' ? place.date : '';
     }
     const path = tab.type === 'mi-note' ? this.data?.notes.get(ref)?.path ?? tab.state?.file : tab.state?.file;
-    return typeof path === 'string' && inNoteTree(path) ? path : '';
+    return typeof path === 'string' && (inNoteTree(path) || this.data?.tree?.duplicates?.has(path)) ? path : '';
   }
 
   private syncTabs(changed?: string) {
@@ -1639,8 +1674,11 @@ export class NativeHost {
           note ? {open:this.openPaths(),note:note.path} : undefined;
         const board = inside && leaf?.view.containerEl.querySelector('.mi-kanban');
         this.run(afterActions(ctx.data, async () => {
-          const changed = board && name === 'undo' && ctx.data.captureUndo?.();
-          await ctx.data[name](scope);
+          let changed = false;
+          const stop = board && name === 'undo' ? ctx.data.subscribe(path => {
+            if (path.startsWith('MI/이슈/') || path === 'MI/.mi/kanban.json') changed = true;
+          }) : undefined;
+          try { await ctx.data[name](scope); } finally { stop?.(); }
           if (board && changed) board.dispatchEvent(new Event('mi-undo'));
         }).then(() => ctx.refresh()));
         break;

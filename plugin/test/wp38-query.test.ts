@@ -34,6 +34,10 @@ test('precedence_and_functions', () => {
   assert.throws(() => ids('assignee = currentUser()', ''), /이름/);
   assert.deepEqual(ids('mark = 긴급 AND priority = 높음'), [b]);
   assert.deepEqual(ids('assignee = ""'), [c]);
+  assert.deepEqual(ids('assignee = currentUser()'), [b]);
+  assert.deepEqual(ids('assignee IN (currentUser(), "")'), [b,c]);
+  assert.deepEqual(ids('assignee = 나'), [b]);
+  assert.deepEqual(ids('requester = currentUser()'), []);
 });
 
 test('labels_membership', () => {

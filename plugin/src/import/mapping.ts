@@ -11,7 +11,7 @@ export const defaultRule = (columns: Columns): KindRule => columns.method === un
 export type Result = 'new' | 'changed' | 'same' | 'missing' | 'review';
 type ImportRow = {
   row: number; product: string; plan: string; group: string; code: string; kind: 'proc' | 'mi';
-  patch: Partial<Step>; problem?: string;
+  patch: Partial<Step>; problem?: string; unknownStage?: string;
 };
 interface PreviewRow { result: Result; code: string; name: string; detail: string }
 export const targetKey = (product: string, plan: string): string => JSON.stringify([product, plan]);
@@ -32,12 +32,12 @@ export function importTargets(source: { product: string; plan: string }, plans: 
 
 function stageValue(value: string): string {
   if (!value || /^[1-6]$/.test(value)) return value;
-  const index = stages.indexOf(value);
+  const index = stages.findIndex(stage => stage.toLowerCase() === value.normalize('NFC').toLowerCase());
   return index < 0 ? '' : String(index + 1);
 }
 
 export function mapRows(
-  sheet: Sheet, headerIndex: number, columns: Columns, productDefault: string, rule: KindRule,
+  sheet: Sheet, headerIndex: number, columns: Columns, productDefault: string, rule: KindRule, choices: ReadonlyMap<string,string> = new Map(),
 ): ImportRow[] {
   const headers = sheet.rows[headerIndex] ?? [];
   const extras = headers.flatMap((header, index) => header.trim() && !Object.values(columns).includes(index)
@@ -61,12 +61,20 @@ export function mapRows(
     const code = get('code');
     const kind = rule === 'all-mi' || (rule === 'method' ? get('method') : !code.endsWith('000')) ? 'mi' : 'proc';
     const patch: Partial<Step> = {};
-    let problem = '';
+    let problem = '', unknownStage = '';
     for (const field of fieldKeys) {
       if (columns[field] === undefined || field === 'product' || field === 'plan' || field === 'group' || field === 'code') continue;
       const raw = get(field);
       let value = raw;
-      if (field === 'stage') value = stageValue(raw);
+      if (field === 'stage') {
+        if (!raw) continue;
+        value = stageValue(raw);
+        if (!value) {
+          unknownStage = raw;
+          value = stageValue(choices.get(raw) ?? '');
+          if (!value) continue;
+        }
+      }
       if (field === 'next_lot') value = excelDate(raw, sheet.date1904);
       if (raw && !value && (field === 'stage' || field === 'next_lot')) problem = fields[field] + ' 값을 확인하세요.';
       patch[field] = value;
@@ -78,7 +86,7 @@ export function mapRows(
     }
     if (!code) problem = 'Step 코드가 비어 있어요.';
     if (!product || !(plan || sheet.name)) problem = '제품과 Plan을 확인하세요.';
-    parsed.push({ row: sheet.rowNumbers[index] ?? index + 1, product, plan: plan || sheet.name, group, code, kind, patch, problem: problem || undefined });
+    parsed.push({ row: sheet.rowNumbers[index] ?? index + 1, product, plan: plan || sheet.name, group, code, kind, patch, unknownStage: unknownStage || undefined, problem: problem || undefined });
   }
   const seen = new Map<string, number>();
   for (const row of parsed) {
@@ -91,7 +99,7 @@ export function mapRows(
   return parsed;
 }
 
-function blankStep(id: string, code: string, kind: 'mi' | 'proc'): Step {
+export function blankStep(id: string, code: string, kind: 'mi' | 'proc'): Step {
   return { id, code, name: code, kind, method: '', tool_group: '', tool: '', ppid: '', stage: '',
     owner: '', next_lot: '', note: '' };
 }
@@ -162,6 +170,10 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
     }
     const id = current?.id ?? nextRandomId('S', candidate => rows.has(candidate));
     const row: Step = { ...(current ?? blankStep(id, code, kind)), ...patch, id, kind, code };
+    if (input.unknownStage && !patch.stage) {
+      const line = '셋업: ' + input.unknownStage;
+      if (!row.note.split('\n').includes(line)) row.note = [row.note, line].filter(Boolean).join('\n');
+    }
     if (current && options.preserveOwner) row.owner = current.owner;
     if (!current && kind === 'proc' && !row.name) row.name = group || code;
     delete row.stale;
@@ -218,6 +230,9 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
       const header = rows.get(groups.get(options.fallback) ?? '');
       if (header?.code === options.fallback) fallback = header;
     }
+    if (!current && (patch.stage || input.unknownStage)) {
+      placement += patch.stage ? ' · 셋업 ' + stages[Number(patch.stage) - 1] : ' · 메모에 셋업 보존';
+    }
     const result = !current ? 'new' : differences.length ? 'changed' : 'same';
     if (result !== 'same') affected++;
     results.push({ result, code, name: row.name, detail: placement || differences.join('\n') || (current ? '' : '새 행') });
@@ -257,7 +272,8 @@ export function previewImport(incoming: readonly ImportRow[], existing: readonly
   for (const item of results) counts[item.result]++;
   const choices = ordered.filter(row=>row.kind==='proc' && !duplicated.has(row.code))
     .map(row=>({code:row.code,label:label(row.id)}));
-  return { rows: ordered, results, counts, affected, changed: affected > 0, destinations, choices, noGroup, noStage, unknown };
+  const unmatched = [...new Set(incoming.flatMap(row => row.unknownStage ? [row.unknownStage] : []))];
+  return { rows: ordered, unmatched, results, counts, affected, changed: affected > 0, destinations, choices, noGroup, noStage, unknown };
 }
 
 // Preserve the existing order. Only a strictly increasing numeric sequence is a safe anchor.

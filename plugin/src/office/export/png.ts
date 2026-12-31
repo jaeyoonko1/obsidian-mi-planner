@@ -1,3 +1,4 @@
+import type { PdfText } from "./pdf";
 import type { PptxPackage } from "../pptx/package";
 import { renderSlide } from "../render/renderSlide";
 import type { Deck, Slide } from "../pptx/types";
@@ -14,9 +15,11 @@ export async function rasteriseSlide(
 	slide: Slide,
 	pkg: PptxPackage,
 	scale: number,
+	text?: PdfText[],
 ): Promise<HTMLCanvasElement> {
 	const node = renderSlide(deck, slide);
 	inlineMedia(node, pkg);
+	if (text) for (const run of measureText(node)) text.push(run);
 
 	node.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
 	const html = new XMLSerializer().serializeToString(node);
@@ -68,6 +71,53 @@ function inlineMedia(root: HTMLElement, pkg: PptxPackage): void {
 		} else {
 			el.setCssStyles({ backgroundImage: `url("${dataUrl}")` });
 		}
+	}
+}
+
+// Measure the same DOM that feeds the SVG. A shadow root isolates the slide
+// from host styles, just as the standalone foreignObject does.
+function measureText(slide: HTMLElement): PdfText[] {
+	const doc = slide.ownerDocument;
+	const host = doc.createElement("div");
+	host.style.cssText = "position:fixed;inset:0;opacity:0;pointer-events:none;contain:strict";
+	host.inert = true;
+	host.attachShadow({mode:"closed"}).append(slide);
+	doc.body.append(host);
+	try {
+		const bounds = slide.getBoundingClientRect();
+		const walker = doc.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
+		const range = doc.createRange();
+		const runs: PdfText[] = [];
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			const parent = node.parentElement;
+			if (!parent || !node.nodeValue || parent.closest("defs,style,title,desc")) continue;
+			const style = getComputedStyle(parent);
+			if (style.visibility !== "visible" || style.opacity === "0") continue;
+			const height = parseFloat(style.fontSize);
+			let offset = 0;
+			let run: PdfText | undefined;
+			let right = 0;
+			for (const char of node.nodeValue) {
+				range.setStart(node, offset);
+				offset += char.length;
+				range.setEnd(node, offset);
+				const rect = range.getBoundingClientRect();
+				if (!rect.width || !rect.height || rect.right <= bounds.left || rect.left >= bounds.right ||
+					rect.bottom <= bounds.top || rect.top >= bounds.bottom || /[\r\n]/.test(char)) continue;
+				const y = rect.top - bounds.top + rect.height / 2 + height * .3;
+				if (!run || Math.abs(run.y - y) > 1 || Math.abs(rect.left - right) > 1) {
+					run = { x:rect.left - bounds.left, y, height, widths:[], text:"" };
+					runs.push(run);
+				}
+				run.text += char;
+				run.widths.push(rect.width);
+				right = rect.right;
+			}
+		}
+		return runs;
+	} finally {
+		slide.remove();
+		host.remove();
 	}
 }
 

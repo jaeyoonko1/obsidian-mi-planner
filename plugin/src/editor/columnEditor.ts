@@ -83,6 +83,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   const cells: Cell[] = [];
   let raw = false;
   let busy = false;
+  let replays = 0;
   let composing = false;
   let changed = false;
   let panel: HTMLElement | null = null;
@@ -177,6 +178,21 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     const data: EditorData = {
       ...ctx.data,
       drafts: undefined,
+      afterHistory(edit) {
+        if (!replays) return false;
+        // Keep the edit between the two history commands that surrounded it.
+        work = work.then(() => {
+          if (!alive || session.conflict || session.failed) {
+            ctx.notify('편집 위치가 바뀌어 입력하지 못했어요. 노트를 확인하고 다시 입력하세요.');
+            return;
+          }
+          edit();
+        }).catch(error => {
+          console.error('MI Planner could not apply input after undo.',error);
+          ctx.notify('되돌린 뒤 입력하지 못했어요. 본문을 확인하고 다시 입력하세요.');
+        });
+        return true;
+      },
       columnText: () => session.text,
       columnInput: (draft,state) => {
         if (!alive) return;
@@ -268,18 +284,20 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   }
 
   let work = Promise.resolve();
-  function run(job: () => Promise<void>, skipFlush = false) {
-    work = work.then(() => execute(job, skipFlush));
+  function run(job: () => Promise<void>, skipFlush = false, drainOnClose = false) {
+    work = work.then(() => execute(job, skipFlush, drainOnClose));
     return work;
   }
-  async function execute(job: () => Promise<void>, skipFlush: boolean) {
-    if (closed() || composing) return;
+  async function execute(job: () => Promise<void>, skipFlush: boolean, drainOnClose: boolean) {
+    if ((!drainOnClose && closed()) || composing) return;
     busy = true;
     try {
       if (!skipFlush && !await flush()) return;
-      if (!closed()) await job();
+      if (drainOnClose || !closed()) await job();
     } catch (error) {
-      message(error instanceof Error ? error.message : '단 변경을 저장하지 못했어요. 다시 시도하세요.');
+      const reason = error instanceof Error ? error.message : '단 변경을 저장하지 못했어요. 다시 시도하세요.';
+      if (closed() && drainOnClose) ctx.notify(reason);
+      else message(reason);
     } finally {
       busy = false;
       if (changed && !closed()) scheduleSync();
@@ -308,6 +326,8 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   }
 
   async function history(undo: boolean) {
+    if (closed()) return;
+    replays++;
     await run(async () => {
       toast.hidden = true;
       const previous = session.frame;
@@ -324,13 +344,13 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         });
         const focused = cellIndex(doc.activeElement);
         activate(focused >= 0 ? focused : active());
-      } else {
+      } else if (!closed()) {
         await arrange();
         focus(active());
       }
       await session.persist();
       if (!session.layoutFailed) message('');
-    });
+    },false,true).finally(() => { replays--; });
   }
 
   function closePanel(restore = false) {
@@ -596,6 +616,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   win.addEventListener('keydown', event => {
     const target = event.target as Element;
     if (raw || !root.contains(target) || composing || event.isComposing || event.keyCode === 229 || target.closest(table)) return;
+    if (doc.querySelector('.menu.mi-overlay')) return;
     const ctrl = event.ctrlKey || event.metaKey;
     const index = active();
     const pressed = event.key;

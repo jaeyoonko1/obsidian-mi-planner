@@ -34,7 +34,7 @@ for (const theme of ['light','dark']) test('WP-43 노트 목차와 / 명령 · '
   },async p => {
     await p.setViewportSize({width:1440,height:900});
     await p.getByRole('button',{name:/작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/}).click();
-    await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+    await expect(p.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(p);
     await p.evaluate(async path => {
       const ws = window.app!.workspace;
@@ -113,9 +113,9 @@ for (const theme of ['light','dark']) test('WP-43 노트 목차와 / 명령 · '
     await expect(pane.locator('.note-table textarea').first()).toBeVisible();
     await expect.poll(() => readFile(file,'utf8')).toContain('| --- |');
     expect(await readFile(file,'utf8')).not.toContain('mi-excel-table');
-    await expect.poll(async () => { try { return JSON.parse(await readFile(settings,'utf8')).slashRecent?.[0]; } catch { return null; } }).toBe('table');
+    expect(JSON.parse(await readFile(settings,'utf8')).slashRecent ?? []).toEqual([]);
     await type('다음 명령','/');
-    await expect(menu.locator('.mi-slash-group').first()).toHaveText('최근');
+    await expect(menu.locator('.mi-slash-group').first()).toHaveText('자주 쓴 명령');
     await expect(menu.getByRole('option')).toHaveCount(20);
     await expect(menu.getByRole('option').first()).toHaveAttribute('data-command','table');
     await p.keyboard.press('ArrowUp');

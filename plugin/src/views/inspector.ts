@@ -180,6 +180,7 @@ export const renderInspector: Render = (host, ctx) => {
   let operations = Promise.resolve();
   let issue: Issue | undefined;
   let step: StepRef | undefined;
+  let stepFile: string | undefined;
   let links = new Map<string, StepRef>();
   let levels = levelList(undefined, ctx.levels());
   let fields = fieldList(undefined);
@@ -202,7 +203,8 @@ export const renderInspector: Render = (host, ctx) => {
     if (action !== "undo" && action !== "redo") return;
     event.preventDefault();
     event.stopPropagation();
-    run(() => data[action](), false);
+    const path = issue?.path ?? stepFile;
+    if (path) run(() => data[action](path), false);
   }, { ...options, capture: true });
   if (!stateRoot.classList.contains('mi-peek')) stateRoot.addEventListener('keydown',event=>{
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented ||
@@ -327,6 +329,7 @@ export const renderInspector: Render = (host, ctx) => {
     const selection = ctx.selection;
     const selectedIssue = selection.issue ? data.issues.get(selection.issue) : undefined;
     issue = selectedIssue;
+    stepFile = undefined;
     step = undefined;
     const selectedNote = selection.note ? data.notes.get(selection.note) : undefined;
     if (selectedNote && !selection.step) {
@@ -370,6 +373,8 @@ export const renderInspector: Render = (host, ctx) => {
       const planText = await data.read(step!.plan.path);
       if (!active() || current !== generation) return;
       const metadata = planText === null ? {} : splitDocument(planText).fields;
+      stepFile = typeof metadata.steps_file === 'string'
+        ? step!.plan.path.slice(0, step!.plan.path.lastIndexOf('/') + 1) + metadata.steps_file : step!.plan.path;
       const source = typeof metadata.source === "object" && metadata.source !== null ? metadata.source as Record<string, unknown> : {};
       const imported = typeof source.imported === "string" ? source.imported : "";
       renderStep(step!, journal, notes, imported);
@@ -704,7 +709,7 @@ export const renderInspector: Render = (host, ctx) => {
       if (!latest || latest.owner && latest.owner !== ctx.me) throw new Error("다른 담당자의 팩이에요. 변경을 요청하세요.");
       const rows = await data.steps(latest.id);
       if (!rows.some(row => row.id === current.step.id)) throw new Error("Step을 찾을 수 없어요. 제품 팩을 확인하세요.");
-      await data.writeSteps(latest.id, rows.map(row => row.id === current.step.id ? { ...row, stage: value } : row));
+      await data.writeSteps(latest.id, rows.map(row => row.id === current.step.id ? { ...row, stage: value } : row), rows);
       ctx.notify("셋업 단계를 저장했어요.");
       ctx.refresh();
     });
@@ -757,7 +762,11 @@ export const renderInspector: Render = (host, ctx) => {
       }
       case "issue-page": if (issue) showIssuePage(ctx, issue, false, host.ownerDocument); break;
       case "create-note": makeNote(); break;
-      case "undo": run(async () => { await data.undo(); ctx.refresh(); }); break;
+      case "undo": {
+        const path = issue?.path ?? stepFile;
+        if (path) run(async () => { await data.undo(path); ctx.refresh(); });
+        break;
+      }
       case "child": {
         const parent = issue;
         if (parent) run(async () => {

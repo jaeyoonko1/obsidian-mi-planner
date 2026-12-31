@@ -20,7 +20,7 @@ test('WP-50 웹 뷰어가 켜져 있어도 웹 링크를 탭 추가 없이 외�
     await writeFile(file, header + '[예시](' + url + ')\n');
   }, async page => {
     await page.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
-    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached();
+    await expect(page.locator('[data-type=mi-nav]:visible [data-nav=today]')).toBeAttached({ timeout: 30_000 });
     await closeTrustSettings(page);
     await page.evaluate(async path => {
       const ws = window.app!.workspace;

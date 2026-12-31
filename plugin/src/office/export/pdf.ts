@@ -3,10 +3,9 @@
  *
  * The plugin's whole point is that a deck opens with nothing installed
  * alongside it, and shipping a renderer's worth of dependency to produce a
- * fixed-layout page would undo that. A PDF whose every page is one image is a
- * small enough corner of the format to write directly: a catalogue, a page
- * tree, and per page a content stream that stretches one image XObject over
- * the whole media box.
+ * fixed-layout page would undo that. Each page draws one image across the
+ * media box, with an invisible, searchable text layer at the slide's original
+ * coordinates. All pages share a CID font and a Unicode map.
  *
  * The pixels go in losslessly, deflated — the same compressor the .pptx itself
  * is unpacked with. Slides are mostly flat colour, which deflates well; a deck
@@ -27,6 +26,74 @@ export interface PdfPage {
 	pointHeight: number;
 	/** `width * height * 3` bytes: 8-bit RGB, no alpha. */
 	rgb: Uint8Array;
+	text?: PdfText[];
+}
+
+/** Baseline and advances in the original slide's CSS pixels, independent of raster scale. */
+export interface PdfText {
+	text: string;
+	x: number;
+	y: number;
+	height: number;
+	widths: number[];
+}
+
+const hex = (n: number) => n.toString(16).padStart(4, "0");
+const decimal = (n: number) => Number(n.toFixed(3));
+
+function unicodeMap(codes: Map<string, number>): string {
+	const entries = Array.from(codes, ([char, id]) => {
+		// ToUnicode destinations use UTF-16BE, including surrogate pairs.
+		const unicode = char.split("").map(unit => hex(unit.charCodeAt(0))).join("");
+		return `<${hex(id)}> <${unicode}>`;
+	});
+	const blocks: string[] = [];
+	for (let i = 0; i < entries.length; i += 100) {
+		const block = entries.slice(i, i + 100);
+		blocks.push(`${block.length} beginbfchar\n${block.join("\n")}\nendbfchar`);
+	}
+	return `/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /MIUnicode def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <ffff>
+endcodespacerange
+${blocks.join("\n")}
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+`;
+}
+
+function textLayer(page: PdfPage, codes: Map<string, number>, widths: number[]): string {
+	if (!page.text?.length) return "";
+	const lines = ["BT 3 Tr"];
+	for (const run of page.text) {
+		const chars = Array.from(run.text);
+		if (!chars.length || !run.height) continue;
+		const size = decimal(run.height * PX_TO_POINT);
+		const x = decimal(run.x * PX_TO_POINT);
+		const y = decimal(page.pointHeight - run.y * PX_TO_POINT);
+		// Give each CID a real advance. A fixed em with large TJ corrections
+		// makes readers split narrow Latin words into individual search hits.
+		const glyphs = chars.map((char, index) => {
+			const width = Math.round(1000 * run.widths[index] / run.height);
+			if (!codes.has(char)) {
+				if (codes.size >= 65535) throw Error("PDF 글자 종류가 너무 많아요. 발표 자료를 나눠서 저장하세요.");
+				codes.set(char, codes.size + 1);
+				widths.push(width);
+			}
+			const id = codes.get(char)!;
+			const adjust = widths[id - 1] - width;
+			return hex(id) + (adjust ? `> ${adjust} <` : "");
+		});
+		lines.push(`/F0 ${size} Tf 1 0 0 1 ${x} ${y} Tm [<${glyphs.join("")}>] TJ`);
+	}
+	return lines.join("\n") + "\nET\n";
 }
 
 const encoder = new TextEncoder();
@@ -110,18 +177,23 @@ export function buildPdf(pages: PdfPage[]): Uint8Array {
 		),
 	]);
 
+	const codes = new Map<string, number>();
+	const widths: number[] = [];
+	const font = 3 + pages.length * 3;
 	pages.forEach((page, i) => {
+		const text = textLayer(page, codes, widths);
+		const resource = text ? `/Font << /F0 ${font} 0 R >> ` : "";
 		object(pageId(i), [
 			ascii(
 				`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.pointWidth} ${page.pointHeight}] ` +
-					`/Resources << /XObject << /Im0 ${imageId(i)} 0 R >> >> ` +
+					`/Resources << ${resource}/XObject << /Im0 ${imageId(i)} 0 R >> >> ` +
 					`/Contents ${contentId(i)} 0 R >>`,
 			),
 		]);
 
 		// Stretch the image over the whole page: the transform is the page size,
 		// so the raster's own resolution never has to be stated twice.
-		const content = ascii(`q ${page.pointWidth} 0 0 ${page.pointHeight} 0 0 cm /Im0 Do Q\n`);
+		const content = ascii(`q ${page.pointWidth} 0 0 ${page.pointHeight} 0 0 cm /Im0 Do Q\n${text}`);
 		object(contentId(i), [
 			ascii(`<< /Length ${content.length} >>\nstream\n`),
 			content,
@@ -140,7 +212,19 @@ export function buildPdf(pages: PdfPage[]): Uint8Array {
 		]);
 	});
 
-	const count = 3 + pages.length * 3;
+	let count = font;
+	if (codes.size) {
+		object(font, [ascii(`<< /Type /Font /Subtype /Type0 /BaseFont /HYSMyeongJo-Medium ` +
+			`/Encoding /Identity-H /DescendantFonts [${font+1} 0 R] /ToUnicode ${font+2} 0 R >>`)]);
+		object(font+1, [ascii(`<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HYSMyeongJo-Medium ` +
+			`/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> ` +
+			`/FontDescriptor ${font+3} 0 R /DW 1000 /W [1 [${widths.join(" ")}]] >>`)]);
+		const cmap = ascii(unicodeMap(codes));
+		object(font+2, [ascii(`<< /Length ${cmap.length} >>\nstream\n`), cmap, ascii("endstream")]);
+		object(font+3, [ascii("<< /Type /FontDescriptor /FontName /HYSMyeongJo-Medium /Flags 4 " +
+			"/FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>")]);
+		count += 4;
+	}
 	const startxref = length;
 	push(ascii(`xref\n0 ${count}\n`));
 	push(ascii("0000000000 65535 f \n"));

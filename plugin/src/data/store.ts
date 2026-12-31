@@ -14,7 +14,7 @@ import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflic
 import { replaceFrontmatter, splitDocument, type Yaml } from './document';
 
 type Change = { path: string; iconKey?: string; before: string | null; after: string | null };
-type HistoryEntry = HistoryDetail & { label: string; changes: Change[]; moves?: TreeMove[] };
+type HistoryEntry = HistoryDetail & { sourcePath?: string; label: string; changes: Change[]; moves?: TreeMove[] };
 
 function historyPaths(entry: HistoryEntry): string[] {
   return entry.changes.map(change => change.path).concat(
@@ -37,9 +37,11 @@ function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistorySc
   for (let i = stack.length - 1; i >= 0; i--) {
     const entry = stack[i];
     const paths = historyPaths(entry);
+    const tables = paths.filter(target => target.endsWith('.steps.tsv'));
     let matches = entry.note !== undefined ? typeof path === 'object' && 'note' in path && path.note === entry.note :
-      path === undefined ? true : typeof path === 'string' ? paths.includes(path) : 'list' in path ? entry.listAction :
-      'open' in path && (!writing(entry) || paths.every(target => path.open.includes(target)));
+      path === undefined ? true : typeof path === 'string' ? paths.includes(path) || entry.sourcePath === path : 'list' in path ? entry.listAction :
+      'open' in path && (tables.length ? tables.every(target => path.open.includes(target)) :
+        !writing(entry) || paths.every(target => path.open.includes(target)));
     if (typeof path === 'object' && 'text' in path && path.text !== undefined) {
       const joint = 'note' in path;
       const change = entry.changes.find(c => c.path === (joint ? path.note : path.path));
@@ -453,7 +455,7 @@ export class Store {
       this.typing.saved(changes[0].path,changes[0].after,archived);
     if (trash) this.future.length = 0;
     else if (changes.length || moves?.length) {
-      this.past.push({ label, changes, moves, listAction: detail?.listAction, note: detail?.note });
+      this.past.push({ label, changes, moves, listAction: detail?.listAction, note: detail?.note, isSourceOpen: detail?.isSourceOpen });
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
       this.future.length = 0;
     }
@@ -552,12 +554,26 @@ export class Store {
     }));
   }
 
-  captureUndo(createdPath?: string) {
+  captureUndo(createdPath?: string | { path:string; before:string }) {
     const entry = this.past[this.past.length - 1];
     if (!entry) return;
+    // Escape cancels just this autosave (including its journal links), with no redo entry.
+    if (typeof createdPath === 'object') {
+      const { path, before } = createdPath;
+      if (!entry.changes.some(change => change.path === path && change.before === before)) return;
+      return { label: entry.label, run: () => this.replay(this.past, [], true, entry, path) };
+    }
     // An abandoned creation must never become a redo command.
     if (createdPath && !entry.changes.some(change => change.path === createdPath && change.before === null && change.after !== null)) return;
-    return { label: entry.label, run: () => this.replay(this.past, createdPath ? [] : this.future, true, entry) };
+    return {
+      label: entry.label,
+      requireSource: (open: () => boolean, sourcePath?: string) => {
+        entry.isSourceOpen = open;
+        // Trashing a detached issue changes only the issue file. The journal still owns the shortcut.
+        entry.sourcePath = sourcePath;
+      },
+      run: () => this.replay(this.past, createdPath ? [] : this.future, true, entry),
+    };
   }
 
   undo(path?: HistoryScope): Promise<void> { return this.replay(this.past, this.future, true, undefined, path); }
@@ -571,6 +587,10 @@ export class Store {
       if (!entry) {
         if (path !== undefined && !(typeof path === 'object' && 'text' in path))
           this.historyNotice?.(backwards ? '여기서 되돌릴 변경이 없어요.' : '여기서 다시 실행할 변경이 없어요.');
+        return;
+      }
+      if (entry.isSourceOpen && !entry.isSourceOpen()) {
+        this.historyNotice?.('작업한 일지를 열고 다시 시도하세요.');
         return;
       }
       const id = randomUUID();

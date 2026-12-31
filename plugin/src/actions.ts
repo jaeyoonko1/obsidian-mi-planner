@@ -198,6 +198,7 @@ export class IssueEdit {
   private lastTitle?: string;
   private aliases?: unknown;
   private writtenAliases?: unknown;
+  private titleSaves: Array<() => Promise<void>> | undefined = [];
   private cancelled = false;
 
   constructor(private readonly ctx: Context, readonly start: Issue) {}
@@ -225,6 +226,11 @@ export class IssueEdit {
     await this.ctx.patchIssue(this.start.id,change,{path,text});
     if (change.title !== undefined) {
       if (this.lastTitle === undefined) this.aliases = fields.aliases;
+      if (change.title !== fields.title) {
+        const saved = this.ctx.data.captureUndo?.({path, before:text});
+        if (saved) this.titleSaves?.push(saved.run);
+        else this.titleSaves = undefined;
+      }
       this.lastTitle = change.title;
       this.writtenAliases = [change.title,...(Array.isArray(fields.aliases) ? fields.aliases.slice(1) : [])];
     }
@@ -236,6 +242,10 @@ export class IssueEdit {
     if (this.lastTitle === undefined) return;
     const {path,text,fields} = await this.read();
     if (fields.title !== this.lastTitle) throw new Conflict(path,this.lastTitle,String(fields.title));
+    if (this.titleSaves?.length) {
+      for (const cancel of this.titleSaves.reverse()) await cancel();
+      return;
+    }
     const restoreAliases = isDeepStrictEqual(fields.aliases,this.writtenAliases) ? this.aliases :
       Array.isArray(fields.aliases) && fields.aliases[0] === this.lastTitle ?
         [this.start.title,...fields.aliases.slice(1)] : fields.aliases;
@@ -255,6 +265,25 @@ async function issueWrite(data: Data, prev: Issue, next: Issue, change: Partial<
       [next.title, ...(Array.isArray(aliases) ? aliases.slice(1) : [])];
   }
   return { path: prev.path, fields, expected: sha256(bytes) };
+}
+
+async function movePlanned(data: Data, entries: Map<string, JournalEdit>, prev: Issue, next: Issue, writes: Write[],
+  movedChildren = new Set<string>(), selected?: ReadonlyMap<string, unknown>): Promise<void> {
+  const dest = next.planned ? entries.get(journalPath(next.planned)) : undefined;
+  const source = prev.planned ? entries.get(journalPath(prev.planned)) : undefined;
+  const blocks = source ? takeLinks(source.doc, next, !dest) : [];
+  if (!dest) return;
+  for (const block of blocks) {
+    for (const [index, task] of taskLines(block)) {
+      if (!index || task.id === next.id || movedChildren.has(task.id) || selected?.has(task.id)) continue;
+      const child = data.issues.get(task.id);
+      if (child?.planned !== prev.planned) continue;
+      const childChange = { planned: dest.date };
+      writes.push(await issueWrite(data, child, patch(child, childChange), childChange));
+      movedChildren.add(child.id);
+    }
+  }
+  addIssueLink(dest.doc, next, blocks);
 }
 
 type ActionOrigin = 'list' | { note: string };
@@ -287,28 +316,7 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
   if (planChanged || next.title !== prev.title || next.status !== prev.status || next.mark !== prev.mark) {
     const entries = await journals(data, prev.planned, next.planned);
     for (const entry of entries.values()) rewriteLinks(entry.doc, next, prev.title);
-    if (planChanged) {
-      const dest = next.planned ? entries.get(journalPath(next.planned)) : undefined;
-      const moved = [];
-      const movedChildren = new Set<string>();
-      for (const entry of entries.values()) {
-        if (entry.date !== prev.planned) continue;
-        const blocks = takeLinks(entry.doc, next, !dest);
-        moved.push(...blocks);
-        if (!dest) continue;
-        for (const block of blocks) {
-          for (const [index, task] of taskLines(block)) {
-            if (index === 0 || task.id === id || movedChildren.has(task.id)) continue;
-            const child = data.issues.get(task.id);
-            if (child?.planned !== entry.date) continue;
-            const childChange = { planned: dest.date };
-            writes.push(await issueWrite(data, child, patch(child, childChange), childChange));
-            movedChildren.add(child.id);
-          }
-        }
-      }
-      if (dest) addIssueLink(dest.doc, next, moved);
-    }
+    if (planChanged) await movePlanned(data, entries, prev, next, writes);
     writes.push(...journalWrites(entries.values()));
   }
   const listAction = origin !== 'list' ? undefined : change.status === 'done' ? '할 일 완료' :
@@ -319,7 +327,7 @@ async function writePatch(ctx: Context, id: string, change: Partial<Issue>, sour
   await data.commit(`${id} 수정`, writes, origin === 'list' ? {listAction} : origin);
 }
 
-export type Change = Partial<Pick<Issue, 'status' | 'assignee' | 'priority' | 'due' | 'labels' | 'mark'>>;
+export type Change = Partial<Pick<Issue, 'status' | 'assignee' | 'priority' | 'planned' | 'due' | 'labels' | 'mark'>>;
 export type Target = { id: string; path: string; text: string };
 
 function validateChange(change: Change): void {
@@ -327,7 +335,7 @@ function validateChange(change: Change): void {
     if (key === 'labels' && isStringArray(value)) continue;
     if (typeof value === 'string') {
       if (key === 'assignee' && !/[\r\n]/.test(value)) continue;
-      if (key === 'due' && (!value || isDateKey(value))) continue;
+      if ((key === 'planned' || key === 'due') && (!value || isDateKey(value))) continue;
       if (key === 'status' && Object.prototype.hasOwnProperty.call(ISSUE_STATUS_LABELS, value)) continue;
       if (key === 'priority' && Object.prototype.hasOwnProperty.call(ISSUE_PRIORITY_LABELS, value)) continue;
       if (key === 'mark' && Object.prototype.hasOwnProperty.call(ISSUE_MARK_LABELS, value)) continue;
@@ -344,12 +352,12 @@ function checkTarget(data: Data, target: Target, change: Change): Issue {
   if (!fields || fields.mi_id !== id) throw new Conflict(path, text, null);
   checkMetadata(fields, change);
   const original = { ...issueMetadata(fields), status: fields.status, mark: fields.mark ?? '',
-    priority: fields.priority ?? 'normal', due: fields.due ?? '' };
+    priority: fields.priority ?? 'normal', planned: fields.planned ?? '', due: fields.due ?? '' };
   for (const key of Object.keys(change) as (keyof Change)[]) {
     if (!isDeepStrictEqual(original[key], prev[key] ?? (key === 'labels' ? [] : ''))) throw new Conflict(path, text, null);
   }
   // Journal links also carry the title and the combined status/mark.
-  if ((change.status !== undefined || change.mark !== undefined) &&
+  if ((change.status !== undefined || change.mark !== undefined || change.planned !== undefined) &&
       (fields.title !== prev.title || original.status !== prev.status || original.mark !== prev.mark)) {
     throw new Conflict(path, text, null);
   }
@@ -357,7 +365,7 @@ function checkTarget(data: Data, target: Target, change: Change): Issue {
 }
 
 export async function changeIssues(ctx: Context, targets: readonly Target[], change: Change,
-  extra: readonly Write[] = []): Promise<void> {
+  extra: readonly Write[] = []): Promise<boolean> {
   const { data } = ctx;
   const submitted = structuredClone({ targets, change, extra });
   return serial(data, async () => {
@@ -373,6 +381,7 @@ export async function changeIssues(ctx: Context, targets: readonly Target[], cha
     }
     const writes: Write[] = [];
     const linked = new Map<string, Issue>();
+    const moves = new Map<string, {prev:Issue; next:Issue}>();
     for (const target of targets) {
       const prev = checkTarget(data, target, change);
       const next = patch(prev, change);
@@ -383,10 +392,27 @@ export async function changeIssues(ctx: Context, targets: readonly Target[], cha
       }
       writes.push(await issueWrite(data, prev, next, change, target));
       if (prev.status !== next.status || prev.mark !== next.mark) linked.set(next.id, next);
+      if (prev.planned !== next.planned) moves.set(next.id,{prev,next});
     }
-    if (linked.size) {
-      const entries = await journals(data);
-      for (const { doc } of entries.values()) {
+    if (linked.size || moves.size) {
+      const dates = new Set([...moves.values()].map(({prev}) => prev.planned));
+      const entries = await journals(data, ...dates, change.planned ?? '');
+      // Take parents first so reverse selection cannot detach a selected child from its block.
+      const ordered = new Set<string>();
+      for (const date of dates) {
+        const source = date && entries.get(journalPath(date));
+        if (!source) continue;
+        for (const task of taskLines(source.doc.lines).values()) {
+          if (moves.get(task.id)?.prev.planned === date) ordered.add(task.id);
+        }
+      }
+      const moved = new Set<string>();
+      for (const id of moves.keys()) ordered.add(id);
+      for (const id of ordered) {
+        const { prev, next } = moves.get(id)!;
+        await movePlanned(data, entries, prev, next, writes, moved, moves);
+      }
+      if (linked.size) for (const { doc } of entries.values()) {
         const ids = new Set([...taskLines(doc.lines).values()].map(row => row.id));
         for (const id of ids) {
           const issue = linked.get(id);
@@ -399,6 +425,7 @@ export async function changeIssues(ctx: Context, targets: readonly Target[], cha
       writes.push({ path: rank.path, text: rank.text, expected: rank.expected });
     }
     if (writes.length) await data.commit('이슈 일괄 변경', writes);
+    return writes.length > 0;
   });
 }
 

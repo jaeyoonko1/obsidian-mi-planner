@@ -1,7 +1,8 @@
 import type { Menu } from 'obsidian';
 import { command, submenu } from '../ui/menu';
 import { bindTopLayerMotion } from '../ui/motion';
-import type { Context } from '../contract';
+import type { Context, Issue } from '../contract';
+import { dateChoices } from '../core/dates';
 import { COLORS, HIGHLIGHTS, SIZES } from '../core/markdown/sanitize';
 import { plainText, styledChars, type Style } from '../core/markdown/inline';
 import type { Row } from '../core/markdown/serialize';
@@ -49,7 +50,9 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     enabled: () => boolean;
     promote?: () => Promise<void>;
     journalRows?: (action: JournalRowAction, first: number, last: number) => Promise<void>;
-    editorOptions: () => void;
+    editorOptions: (menu: Menu) => void;
+    unlink: () => void;
+    patch: (issue:Issue, fields:Partial<Issue>) => Promise<void>;
     checkpoint: () => void;
     changed: (range: EditorSelection) => void;
     format: (op: string | Partial<Style>, range: EditorSelection) => void;
@@ -142,7 +145,20 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
   const inText = event.target === root ? event.button !== 2 : (event.target as Element).closest(journal ? '.le-l' : '.le-t');
   const change = inText && editable(first) && editable(rows[last]) && actions.journalRows;
   const issue = inText && entries.length === 1 && editable(first) && lineIssue(first);
-  if (issue) {
+  const task = journal && change && editable(first) && first.link && issue && ctx.data.issues.get(issue);
+  if (task) {
+    const done = task.status === 'done';
+    action(menu,done ? '완료 취소' : '완료',()=>actions.patch(task,{status:done?'todo':'done'}));
+    for (const field of ['planned','due'] as const) {
+      submenu(menu,field==='planned'?'할 날':'납기',root,sub=>{
+        for (const [date,label] of dateChoices(field,ctx.today)) {
+          const title = date ? label+' · '+Number(date.slice(5,7))+'/'+Number(date.slice(8)) : label;
+          action(sub,title,()=>date===task[field] ? undefined : actions.patch(task,{[field]:date}),false,task[field]===date);
+        }
+      });
+    }
+    action(menu,'상세 열기',()=>{ ctx.select({issue:task.id}); return ctx.open('inspector',task.id); });
+  } else if (issue) {
     action(menu,issue + ' 열기',() => { ctx.select({issue}); return ctx.open('inspector',issue); });
     menu.addSeparator();
   } else if (inText && actions.promote) {
@@ -157,31 +173,45 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     menu.addSeparator();
   }
   if (change) {
-    action(menu,'다음 날로 옮기기',() => change('move',start.index,last));
-    action(menu,'복제',() => change('duplicate',start.index,last));
+    command(menu,'다음 날로 옮기기',() => {
+      ran = true;
+      if (!actions.enabled() || !root.isConnected) return ctx.notify('일지를 다시 열고 옮길 줄을 선택하세요.');
+      void change('move',start.index,last);
+    });
+    if (task) action(menu,'할 일 풀기',actions.unlink);
+    else action(menu,'복제',() => change('duplicate',start.index,last));
     menu.addSeparator();
   }
-  for (const [label, op] of [['잘라내기','cut'],['복사','copy']]) action(menu,label,() => {
+  let edit = menu, styleMenu = menu;
+  if (journal && selected) action(menu,'복사',()=>{
+    if (!doc.execCommand('copy')) throw Error('복사하지 못했어요. Ctrl+C로 다시 시도하세요.');
+  });
+  if (journal) {
+    submenu(menu,'편집',root,sub=>{ edit = sub; });
+    submenu(menu,'서식',root,sub=>{ styleMenu = sub; });
+    if (task && change) action(edit,'복제',() => change('duplicate',start.index,last));
+  }
+  for (const [label, op] of [['잘라내기','cut'],['복사','copy']]) action(edit,label,() => {
     if (op === 'cut') actions.checkpoint();
     if (!doc.execCommand(op)) throw Error('클립보드에 접근하지 못했어요. 키보드 단축키로 다시 시도하세요.');
   }, !selected);
-  action(menu,'붙여넣기',() => { actions.checkpoint(); return actions.paste(); });
-  action(menu,'텍스트로 붙여넣기',plainPaste);
-  action(menu,'모두 선택', () => {
+  action(edit,'붙여넣기',() => { actions.checkpoint(); return actions.paste(); });
+  action(edit,'텍스트로 붙여넣기',plainPaste);
+  action(edit,'모두 선택', () => {
     const texts = root.querySelectorAll(':scope > .le-l > .le-t');
     if (texts.length) doc.getSelection()?.setBaseAndExtent(texts[0],0,texts[texts.length-1],texts[texts.length-1].childNodes.length);
   });
-  menu.addSeparator();
+  if (!journal) menu.addSeparator();
   const canFormat = entries.some(editable);
   const format = (parent: Menu, op: string, label: string, state?: { checked: boolean; value: Partial<Style> }) => {
     action(parent,label,() => { actions.checkpoint(); actions.format(state?.value ?? op,selection); },!canFormat,state?.checked);
   };
   for (const [op,label] of [['bold','굵게'],['italic','기울임'],['underline','밑줄'],['strike','취소선']] as const) {
     const checked = isStyle(op,true);
-    format(menu,op,label,{ checked, value: { [op]: !checked } });
+    format(styleMenu,op,label,{ checked, value: { [op]: !checked } });
   }
   const highlighted = isStyle('highlight',HIGHLIGHTS[0]);
-  format(menu,'highlight','형광펜',{ checked: highlighted, value: { highlight: highlighted ? '' : HIGHLIGHTS[0] } });
+  format(styleMenu,'highlight','형광펜',{ checked: highlighted, value: { highlight: highlighted ? '' : HIGHLIGHTS[0] } });
   if (!journal) submenu(menu,'문단 모양',root,block => {
     const kinds: Array<[LineKind|'check',string]> = [['p','본문'],['h1','제목 1'],['h2','제목 2'],['h3','제목 3'],
       ['b','글머리 목록'],['n','번호 목록'],['check','체크 목록']];
@@ -191,8 +221,8 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
       action(block,label,() => modify((row,_from,_to,i) => pageBlock(row,kind,i+1)),!editableOnly,checked);
     }
   });
-  menu.addSeparator();
-  submenu(menu,'글자 크기',root,size => {
+  styleMenu.addSeparator();
+  submenu(styleMenu,'글자 크기',root,size => {
     for (const px of SIZES) action(size,px + 'px', () => style({ size: px === 13 ? 0 : px }),!editableOnly,
       styles.length > 0 && styles.every(style => (style.size || 13) === px));
     size.addSeparator();
@@ -203,7 +233,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     const palette = prop === 'color' ? COLORS : HIGHLIGHTS;
     const names = prop === 'color' ? ['검정','진한 빨강','진한 주황','진한 초록','진한 파랑','보라','회색','빨강','주황','초록','파랑'] :
       ['노랑','연두','하늘','분홍','주황'];
-    submenu(menu,prop === 'color' ? '글자색' : '형광펜 색',root,colors => {
+    submenu(styleMenu,prop === 'color' ? '글자색' : '형광펜 색',root,colors => {
       action(colors,'없음',() => style({ [prop]: '' }),!editableOnly,isStyle(prop,''));
       palette.forEach((color,i) => {
         const title = doc.createDocumentFragment();
@@ -216,10 +246,10 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
       });
     });
   }
-  menu.addSeparator();
-  format(menu,'clear','서식 지우기');
+  styleMenu.addSeparator();
+  format(styleMenu,'clear','서식 지우기');
   if (journal) {
-    actions.editorOptions();
+    actions.editorOptions(edit);
     if (change) {
       menu.addSeparator();
       menu.addItem(item => item.setTitle('줄 삭제').setIcon('trash-2').setWarning(true)
@@ -262,6 +292,6 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     actions.checkpoint();
     root.closest('.mi-editor')!.querySelector<HTMLButtonElement>('[data-xl=plain]')!.click();
   });
-  actions.editorOptions();
+  actions.editorOptions(menu);
   return restoreSelection;
 }

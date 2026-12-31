@@ -38,9 +38,10 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
     issue.requester && issue.requester + ' 요청', step].filter(Boolean).join(' · ');
   const mark = issue.mark && ISSUE_MARK_LABELS[issue.mark];
   const date = done ? '' : when(issue,bucket,ctx.today);
+  const carry = !done && issue.planned && issue.planned < ctx.today ? shortDate(issue.planned) : '';
   row.title = issue.id + ' · ' + issue.title;
   row.ariaLabel = [issue.title, status, mark, issue.assignee, issue.requester && issue.requester+' 요청', step,
-    date || titles[bucket]].filter(Boolean).join(', ');
+    carry && '이월 '+carry, date || (!carry && titles[bucket])].filter(Boolean).join(', ');
   row.classList.toggle('done',done);
   row.dataset.iss = issue.id;
   row.dataset.bucket = bucket;
@@ -53,6 +54,7 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
     <span class="today-end" role="gridcell"><span class="today-actions">
       <button type="button" data-a="tomorrow" tabindex="-1" title="하루 미루기  T" aria-label="하루 미루기">${icon('move')}</button>
       <button type="button" data-a="menu" tabindex="-1" title="더 보기" aria-label="할 일 메뉴" aria-haspopup="menu">${icon('more')}</button></span>
+      ${carry ? '<time data-carry class="today-when" datetime="'+esc(issue.planned)+'">'+esc(carry)+'</time>' : ''}
       <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}">${esc(date)}</span></span>`;
   icons(row);
 }
@@ -119,12 +121,12 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const row = nodes.get((event as CustomEvent<string>).detail);
     if (row && row.getClientRects().length) select(row,false);
   },{signal});
-  function draw() {
+  function draw(animateMoves = true) {
     if (signal.aborted) return;
     const active = doc.activeElement?.closest<HTMLElement>('[data-iss]');
     const focused = active && list.contains(active) ? active : null;
     const before = rows();
-    const animate = mounted && before.length <= 30 && !motionOff(list);
+    const animate = animateMoves && mounted && before.length <= 30 && !motionOff(list);
     const origin = animate ? list.getBoundingClientRect().top : 0;
     const positions = new Map((animate ? before : []).map(row => [row, { top:row.offsetTop, y:row.getBoundingClientRect().top - origin }]));
     const hits: HTMLElement[] = [];
@@ -208,7 +210,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     if (!empty.hidden) {
       const finished = all.some(i=>i.level==='issue' && i.status==='done' && (scope.all || !i.assignee || i.assignee===ctx.me));
       empty.innerHTML = scope.marked ? '<p>중요하거나 긴급한 일이 없어요</p>' : finished ?
-        icon('sun') + '<p>오늘 할 일을 모두 마쳤어요</p>' : '<p>아직 할 일이 없어요</p><small>N을 누르면 바로 적을 수 있어요</small>';
+        icon('sun') + '<p>오늘 할 일을 모두 마쳤어요</p>' : '<p>아직 할 일이 없어요</p><small>Alt+N으로 이슈와 노트를 만들어요</small>';
       icons(empty);
     }
     if (!nodes.has(selected)) selected = '';
@@ -463,5 +465,14 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   },{signal});
   draw();
   return {draw, focus:()=>input.focus(),
-    names(value: Map<string,string>) { names = value; draw(); }};
+    names(value: Map<string,string>) {
+      // Step labels cannot change the order. Avoid measuring the whole list
+      // for a move animation when the labels finish loading after first paint.
+      const changed = [...nodes.keys()].some(id => {
+        const step = ctx.data.issues.get(id)?.step;
+        return step && names.get(step) !== value.get(step);
+      });
+      names = value;
+      if (changed) draw(false);
+    }};
 }

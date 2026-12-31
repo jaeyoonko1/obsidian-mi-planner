@@ -13,10 +13,13 @@ import { showDialog } from './structure/dialogs';
 import { bindIssueMenu, tomorrowKey } from './issueMenu';
 import { escapeHTML as esc, eventTarget, icon, icons, markHTML, typing, viewRoot } from './today';
 
+import { gridEntry } from './gridEntry';
+
+const lastCard = new WeakMap<Context['data'], string>();
 const path = 'MI/.mi/kanban.json';
 const modes = { none: '없음', assignee: '담당자', product: '제품', priority: '우선순위' };
 const quick = [
-  ['내 담당', 'assignee = currentUser()'],
+  ['내 담당', 'assignee IN (currentUser(), "")'],
   ['미완료', 'status != done'],
   ['납기 지남', 'status != done AND due < now()'],
   ['중요·긴급', 'mark IN (star, urgent)'],
@@ -338,6 +341,16 @@ export const renderKanban: Render = (host, ctx, ref) => {
   function focus(cell: Cell, index: number) {
     reveal(cell, index)?.querySelector<HTMLElement>('[data-kb-grip]')?.focus({ preventScroll: true });
   }
+  grid.addEventListener('focusin', event => {
+    const id = eventTarget(event, '[data-kb-card]')?.dataset.kbCard;
+    if (id) lastCard.set(ctx.data, id);
+  }, { signal });
+  const enterBoard = gridEntry(root, signal, () => {
+    const id = lastCard.get(ctx.data);
+    const lists = [...cells.values()];
+    const cell = (id && lists.find(c => c.rows.some(row => row.issue.id === id))) || lists.find(c => c.rows.length);
+    if (cell) focus(cell, Math.max(0, cell.rows.findIndex(row => row.issue.id === id)));
+  });
   const cellKey = (id: string, column: Column) => JSON.stringify([id, column.id, column.name, column.statuses]);
   function renderGroups(groups: Group[], board: BoardFile) {
     const next = new Map<string, Cell>();
@@ -425,7 +438,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
     }
     root.querySelector('.vh .sub')!.textContent = `${ordered.length}건`;
     const totals = board.columns.map(() => 0);
-    matched.forEach(row => totals[index.get(row.issue.status)!]++);
+    rows.forEach(row => totals[index.get(row.issue.status)!]++);
     const warnings: string[] = [];
     grid.style.setProperty('--mi-kb-count', String(board.columns.length));
     heads.innerHTML = board.columns.map((column, i) => {
@@ -473,6 +486,7 @@ export const renderKanban: Render = (host, ctx, ref) => {
       else if (focusId) (live.querySelector('button') ?? settings).focus();
       focusId = '';
     }
+    enterBoard();
   }
   async function reload() {
     const ticket = ++generation;

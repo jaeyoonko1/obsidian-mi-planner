@@ -186,3 +186,23 @@ test('title edit preserves aliases in a flow-style header', async t => {
   await actions(f.ctx).patchIssue(a.id, {title: '변경'});
   assert.deepEqual(JSON.parse(f.files.get(a.path)!.split('\n')[1]).aliases, ['변경','다른 별칭']);
 });
+
+test('bulk planned date moves both journal subtrees once and undo restores the source bytes', async t => {
+  const planned = '2026-12-17';
+  const dest = 'MI/일지/2026/2026-12-19.md';
+  const group = targets.map(row => ({...row, text:row.text.replace('"status"', '"planned":"'+planned+'","status"')}));
+  const files = new Map(group.map(row=>[row.path,row.text]));
+  const original = text.replace('항목0','직접 쓴 내용').replace('- [ ] 항목1','  - [ ] 다른 내용');
+  files.set(journal,original);
+  const existing = md({mi_type:'journal',mi_id:'jr/2026-12-19'})+'기존 내용\n';
+  files.set(dest,existing);
+  const f=await fixture(t,files);
+  await changeIssues(f.ctx,[...group].reverse(),{planned:'2026-12-19'});
+  assert.equal(f.calls.length,1);
+  assert.match(files.get(dest)!,/직접 쓴 내용.*T-0001\]\]\n  - \[ \] 다른 내용.*T-0002/);
+  assert.doesNotMatch(files.get(journal)!,/T-000[12]/);
+  await f.data.undo();
+  assert.equal(files.get(journal),original);
+  assert.equal(files.get(dest),existing);
+  for (const row of group) assert.equal(files.get(row.path),row.text);
+});

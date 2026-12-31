@@ -88,7 +88,7 @@
 .mi-find .find-paths { max-height:var(--mi-px-240); overflow:auto; margin-block:var(--mi-px-10); }
 .mi-find .find-paths div,.mi-find .find-saved { display:flex; gap:var(--mi-px-10); overflow-wrap:anywhere; padding-block:var(--mi-px-6); }
 .mi-find .find-actions { justify-content:flex-end; }
-.mi-find [data-restore] { margin-left:auto; color:var(--mi-link-fg); }
+.mi-find :is([data-restore],[data-find=undo-all]) { margin-left:auto; color:var(--mi-link-fg); }
 .mi-root .le [data-find-cell] { box-shadow:inset 0 0 0 var(--mi-px-2) var(--mi-sel-bd); }
 .mi-root .le [data-find-cell=current] { outline:var(--mi-px-2) solid var(--mi-accent); outline-offset:calc(-1 * var(--mi-px-2)); }
 
@@ -125,6 +125,10 @@ body .mi-root.mi-palette-panel {
   width:100%; height:calc(var(--jr-u) * 40); padding:0 calc(var(--jr-u) * 12); text-align:left;
   background:transparent; color:var(--mi-text); font-weight:400; letter-spacing:inherit;
 }
+.mi-root .pal .pg-commands {
+  display:flex; align-items:center; justify-content:space-between; height:auto; padding-block:var(--mi-px-4);
+}
+.mi-root .pal .pg-commands .seg button { font-size:var(--mi-t-xs); }
 .mi-root .pal .pi .tt { flex:1; min-width:0; }
 .mi-root .pal .pi :is(.tt,.k) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .mi-root .pal .pi .k { max-width:50%; font-size:calc(var(--jr-u) * 12.5); font-weight:400; color:var(--mi-muted); }

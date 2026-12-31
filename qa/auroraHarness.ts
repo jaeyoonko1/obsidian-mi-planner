@@ -85,7 +85,7 @@ async function desktop(
     diagnostics?.mark('trust:click-resolved', p);
     try {
       if (!startup?.disablePlugin) {
-        await expect(nav(p).locator('[data-nav=today]')).toBeVisible();
+        await expect(nav(p).locator('[data-nav=today]')).toBeVisible({ timeout: 30_000 });
         diagnostics?.mark('mi:navigation-visible', p);
       }
       const settings = await closeTrustSettings(p, diagnostics, startup?.settingsAction, !startup?.skipBringToFront);

@@ -73,6 +73,15 @@ export function bindCalendarDrop(view: HTMLElement, ctx: Context, signal: AbortS
 export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me = ctx.me) {
   const { data } = ctx;
   const path = (n:number) => reportFolder + '/' + reportTitle(date,n) + '.md';
+  async function openReport(id:string) {
+    await focusCreatedNote(host,ctx,id);
+    const doc = host.ownerDocument;
+    const editor = doc.activeElement;
+    if (!editor?.matches('.mi-note[data-note-id="'+CSS.escape(id)+'"] .le')) return;
+    const line = editor.querySelectorAll('.le-t')[1];
+    const selection = doc.getSelection();
+    if (line && selection?.isCollapsed && !selection.focusNode?.textContent) selection.collapse(line,0);
+  }
   async function create(n:number) {
     const { monday } = isoWeek(date);
     const days = Array.from({length:7},(_,i)=>addDays(monday,i));
@@ -83,11 +92,7 @@ export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me
     const products = new Map(steps.map(({step,plan})=>[step.id,plan.productName]));
     const body = weekReport(date,data.issues.values(),new Map(entries),products,me);
     const note = await createIssuePage(ctx,reportTitle(date,n),reportFolder,'',undefined,body);
-    await focusCreatedNote(host,ctx,note.id);
-    const shell = host.ownerDocument.querySelector<HTMLElement>('.mi-note[data-note-id="'+CSS.escape(note.id)+'"]');
-    const editor = shell?.querySelector<HTMLElement>('.le');
-    const line = editor?.querySelectorAll('.le-t')[1];
-    if (line && editor === host.ownerDocument.activeElement) host.ownerDocument.getSelection()?.collapse(line,0);
+    await openReport(note.id);
   }
   if (await data.read(path(1)) === null) return create(1);
   let n = 2;
@@ -100,7 +105,7 @@ export async function collectWeek(host:HTMLElement, ctx:Context, date:string, me
       } else {
         const id = data.noteIdAt?.(path(1));
         dialog.close();
-        if (id) ctx.open('note',id);
+        if (id) await openReport(id);
         else ctx.source(path(1));
       }
     },'기존 보고 열기');

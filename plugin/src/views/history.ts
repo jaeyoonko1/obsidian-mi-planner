@@ -20,7 +20,8 @@ export async function showHistory(host:HTMLElement, ctx:Context, path:string) {
     }
   }
   const current = await data.read(path);
-  const versions = data.archives?.(path) ?? [];
+  const identity = current && readIssueHeader(data,current).mi_id;
+  const versions = await data.archives?.(path,typeof identity==='string' ? identity : '') ?? [];
   if (current === null || !versions.length) {
     ctx.notify('아직 보관된 글이 없어요. 글을 고치면 이전 글이 남아요.');
     return;
