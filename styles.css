@@ -464,7 +464,7 @@ body:not(.is-focused) .mi-root {
     padding: var(--mi-px-9) var(--mi-px-14);
     transition: opacity 200ms var(--mi-ease), transform 250ms var(--mi-ease);
   }
-  body .mi-root:has(> .mi-native-inspector) > .toast {
+  body .mi-root[data-native-inspector] > .toast {
     position: fixed;
     /* Keep centering independent of the popover's animated transform. */
     translate: calc(-1 * var(--mi-pct-50)) 0;
@@ -472,12 +472,12 @@ body:not(.is-focused) .mi-root {
     inline-size: max-content;
     max-inline-size: calc(min(var(--mi-pct-100), var(--mi-px-300)) - 2 * var(--mi-px-8));
   }
-  body .mi-root:has(> .mi-native-inspector) > .toast > span {
+  body .mi-root[data-native-inspector] > .toast > span {
     min-inline-size: 0;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  body .mi-root:has(> .mi-native-inspector) > .toast > button {
+  body .mi-root[data-native-inspector] > .toast > button {
     flex: none;
     white-space: nowrap;
   }
@@ -808,7 +808,7 @@ textarea.mi-note-opening, textarea.mi-first-recovery {
   z-index: var(--layer-popover); background: var(--mi-bg-elev); border: var(--mi-px-1) solid var(--mi-line);
 }
 .mi-root .mi-editor .le-inline-image > [data-editor]:not([aria-pressed="true"]) ~ :is(.blkcap,.le-image-handle) { display: none; }
-.mi-root .mi-editor .note-table-cellbox[data-rich]:not([data-editing]):has(.note-table-view img) {
+.mi-root .mi-editor .note-table-cellbox[data-rich][data-rich=picture]:not([data-editing]) {
   display: grid;
   & :is(.note-table-cell,.note-table-view) { grid-area: 1 / 1; position: relative; min-width: 0; }
 }
@@ -916,7 +916,7 @@ textarea.mi-note-opening, textarea.mi-first-recovery {
 .mi-root .mi-jr .le .mstar { color: var(--mi-orange); }
 .mi-root .mi-jr .le .murg { color: var(--mi-red); }
 .mi-root .mi-jr .le .le-l.m-done > .le-t { color: inherit; text-decoration: none; }
-.mi-root .mi-jr .le .le-l:has(.mi-ring[data-status=done],.mbox.done) > .le-t { color: var(--mi-muted); }
+.mi-root .mi-jr .le .le-l > .le-m.le-done + .le-t { color: var(--mi-muted); }
 .mi-root .mi-jr .le .le-l .tchip {
   margin: 0;
   padding: 0;
@@ -5562,7 +5562,7 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   height: auto; max-height: 3lh; overflow: hidden; overflow-wrap: anywhere;
 }
-body .mi-root.mi-peek:has(> .mi-native-inspector) > .toast { max-inline-size: min(92vw, var(--mi-px-400)); }
+body .mi-root.mi-peek[data-native-inspector] > .toast { max-inline-size: min(92vw, var(--mi-px-400)); }
 
 .mi-root #insp.mi-issue-mode {
   display: flex; flex-direction: column; overflow: hidden; background: var(--mi-bg);
@@ -5820,7 +5820,7 @@ dialog.mi-root.mi-product-dialog:not([open]) {display:none}
 .mi-product-dialog .mi-product-pages {justify-content:flex-end;margin-top:var(--mi-px-8)}
 .mi-product-dialog .banner {margin:var(--mi-px-8) 0 0}
 .mi-product-dialog [data-mi-product-icon],.mi-plan [data-mi-product-icon] {display:inline-flex;flex:none;align-items:center}
-.mi-product-dialog form:has(.mi-link-results) > input[type=search] { width: 100%; box-shadow: none; }
+.mi-product-dialog form.mi-link-form > input[type=search] { width: 100%; box-shadow: none; }
 .mi-product-dialog:has(.mi-link-results) .mf[hidden] { display: none; }
 .mi-product-dialog .mi-link-actions {
   display: flex; align-items: center; justify-content: space-between; gap: var(--mi-px-8);
@@ -6163,7 +6163,7 @@ button:hover > .mi-ring:not([data-status=done]) { background: color-mix(in srgb,
     --mi-inset-link: color-mix(in srgb, var(--mi-link-fg) 82%, var(--mi-text));
   }
 
-  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view:has(> [id="tl2"])) {
+  .mi-root :is(.mi-plan, .mi-structure, .mi-day, .view.mi-tasks) {
     & .vh, & .seg { flex-wrap: wrap; }
     & .vh h1 { white-space: nowrap; }
     & .hint {
@@ -7671,6 +7671,7 @@ body.theme-light .mi-root :is(.jr-list .today-mark.star, .mi-jr .jr-day-tasks .j
 .mi-root .mi-plan-empty:has(.mi-empty-action) { padding: 0; }
 .mi-root #side [data-empty-notes] .mi-empty-action { padding-block: var(--mi-px-10); }
 .mi-root.mi-status .dot[data-saved=false] { background: var(--mi-warning-fg); }
+.mi-root.mi-status .dot[data-saved=soon] { background: var(--mi-muted); }
 .status-bar:has(.mi-status [data-words]:not([hidden])) .plugin-word-count { display: none; }
 .mi-root.mi-status [data-words] { white-space: nowrap; color: var(--mi-meta-fg); }
 
