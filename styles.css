@@ -717,11 +717,21 @@ body.mi-qa-no-blur::after, body.mi-qa-no-blur *::before, body.mi-qa-no-blur *::a
 .mi-root .mi-jr :is(.jr-day.selected,.mi-month-edit) .jr-editor .mi-editor .le {
   padding-block-end: calc(2 * var(--jr-text-line, 1lh));
 }
-textarea.mi-first-input {
+textarea.mi-first-input:not(.mi-note-start) {
   position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
   width: var(--mi-px-1); height: var(--mi-px-1);
 }
-textarea.mi-first-recovery { position: fixed; inset: 18px; z-index: var(--layer-modal); }
+textarea.mi-note-start, textarea.mi-first-recovery {
+  display: block; box-sizing: border-box; width: 100%; height: calc(6 * var(--mi-row));
+  color: var(--mi-text); background: var(--mi-bg); padding: var(--mi-pad);
+  border: var(--mi-px-1) solid var(--mi-line); border-radius: var(--mi-r-ctl);
+  font: var(--mi-fs)/1.6 var(--mi-font);
+}
+textarea.mi-note-opening, textarea.mi-first-recovery {
+  position: fixed; inset: var(--mi-pad); z-index: var(--layer-modal);
+  width: calc(100% - 2 * var(--mi-pad)); max-height: calc(100% - 2 * var(--mi-pad));
+  box-shadow: var(--mi-shadow);
+}
 .mi-root .mi-editor .le button.mbox::before { border-radius: var(--mi-px-3); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);
@@ -791,6 +801,18 @@ textarea.mi-first-recovery { position: fixed; inset: 18px; z-index: var(--layer-
 .mi-root .mi-editor .le-columns > div { flex: 1 1 var(--mi-px-140); min-width: 0; padding: var(--mi-px-4); }
 .mi-root .mi-editor .le-column-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mi-root .mi-editor .le-image { max-width: var(--mi-pct-100); }
+.mi-root .mi-editor .le-inline-image { display: inline-block; vertical-align: middle; position: relative; }
+.mi-root .mi-editor .le-inline-image [data-label]::before { content: attr(data-label); }
+.mi-root .mi-editor .le-inline-image .blkcap {
+  position: absolute; top: var(--mi-pct-100); left: 0; width: max-content;
+  z-index: var(--layer-popover); background: var(--mi-bg-elev); border: var(--mi-px-1) solid var(--mi-line);
+}
+.mi-root .mi-editor .le-inline-image > [data-editor]:not([aria-pressed="true"]) ~ :is(.blkcap,.le-image-handle) { display: none; }
+.mi-root .mi-editor .note-table-cellbox[data-rich]:not([data-editing]):has(.note-table-view img) {
+  display: grid;
+  & :is(.note-table-cell,.note-table-view) { grid-area: 1 / 1; position: relative; min-width: 0; }
+}
+.mi-root .note-table-view img { max-width: var(--mi-pct-100); height: auto; }
 .mi-root .mi-editor .le-image-frame { position: relative; width: fit-content; max-width: var(--mi-pct-100); }
 .mi-root .mi-editor .le-image :is(img,.le-image-frame) { display: block; max-width: var(--mi-pct-100); }
 .mi-root .mi-editor .le-image [data-editor="select-image"] {
@@ -2165,6 +2187,14 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
   margin-top: var(--mi-px-8);
 }
 
+.mi-root dialog.mi-filter-dialog .mi-filter-dialog-label select {
+  border: var(--mi-px-1) solid var(--mi-line);
+  border-radius: var(--mi-r-ctl);
+  background-color: var(--mi-bg-input);
+  color: var(--mi-text);
+  box-shadow: none;
+}
+
 .mi-root .mi-filter-dialog-label :is(input, select) {
   min-inline-size: 0;
   width: 100%;
@@ -2958,11 +2988,11 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
 
 .mi-root .mi-jr .jr-days[data-layout=week] { display: flex; overflow-x: auto; padding: 0 calc(var(--jr-u) * 14) calc(var(--jr-u) * 14); }
 .mi-root .mi-jr [data-layout=week] .jr-day {
-  position: relative; flex: 1 1 0; min-width: max(var(--mi-px-140), calc(var(--jr-u) * 140)); display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
+  position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: calc(var(--jr-u) * 12) calc(var(--jr-u) * 8) calc(var(--jr-u) * 10) calc(var(--jr-u) * 14);
   border-radius: calc(var(--jr-u) * 14); font-size: calc(var(--jr-u) * 13.5);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day.selected {
-  flex-grow: 1.08; min-width: max(var(--mi-px-152), calc(var(--jr-u) * 152)); font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
+  flex-grow: 1.08; font-size: calc(var(--jr-u) * 15); background: color-mix(in srgb, var(--mi-sel) 45%, transparent);
 }
 .mi-root .mi-jr [data-layout=week] .jr-day:not(.selected):hover { background: color-mix(in srgb, var(--mi-hover) 45%, transparent); }
 .mi-root .mi-jr [data-layout=week] .jr-day:not([hidden], .selected) + .jr-day:not(.selected)::before {
@@ -3011,16 +3041,6 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
   .mi-root .mi-jr [data-layout=day] .jr-day.selected { grid-row: 1; min-height: 0; margin-bottom: calc(var(--jr-u) * 28); }
   .mi-root .mi-jr [data-layout=day] .jr-day:not(.selected) { grid-column: 1; grid-row: calc(var(--jr-row) + 1); }
   .mi-root .mi-jr [data-layout=day] .jr-day.first-past { border-top: 1px solid var(--mi-line); padding-top: calc(var(--jr-u) * 24); }
-}
-/* Five weekdays fit, the selected one at most 1.15 times as wide as the others, and a slice of Saturday stays visible. */
-@container jr-main (calc(760em / 14) <= width < calc(1040em / 14)) {
-  .mi-root .mi-jr .jr-days[data-layout=week] { --jr-wide: min(calc(var(--jr-u) * 190), calc((100% - var(--jr-slice)) * .223)); --jr-slice: 0px; }
-  .mi-root .mi-jr .jr-days.jr-seven[data-layout=week] { --jr-slice: calc(var(--jr-u) * 30); }
-  .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day] {
-    flex: 0 0 calc((100% - var(--jr-wide) - var(--jr-slice)) / 4);
-    min-width: 0;
-  }
-  .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day].selected { flex-basis: var(--jr-wide); }
 }
 @container jr-main (width < calc(760em / 14)) {
   .mi-root .mi-jr .jr-days[data-layout=week] { flex-direction: column; overflow: auto; }
@@ -3904,6 +3924,8 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 /* ----------------------------------------------------------- thumbnails */
 
 .pptx-rail {
+  /* Thumbnails follow the width. Without a fixed gutter the scrollbar comes and goes every frame. */
+  scrollbar-gutter: stable;
 	flex: 0 0 calc(var(--mi-px-1) * 168);
 	overflow-y: auto;
 	overflow-x: hidden;
@@ -5258,6 +5280,9 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
 }
 
 .mi-office.pptx-view { position: relative; }
+/* Obsidian's own .view-content padding is more specific. */
+.workspace-leaf-content .view-content.mi-office.pptx-view { padding-bottom: var(--mi-status-inset, 0px); }
+.pptx-view .pptx-slide .pptx-line[data-selectable] { pointer-events: none; }
 .mi-office .pptx-paste-options {
   position: absolute; right: var(--mi-px-16); bottom: calc(var(--mi-ctl) * 2);
   z-index: var(--layer-popover, 30); padding: var(--mi-px-4);
@@ -5411,10 +5436,6 @@ body:not(.mi-dragging, .mi-resizing, .is-grabbing) .mi-root .mog .c:hover > :is(
   margin-left: var(--mi-px-4); vertical-align: middle; background: var(--mi-cyan,var(--mi-accent));
 }
 .mi-root #side .tr .rt { display: inline-flex; align-items: center; gap: var(--mi-px-5); flex: none; }
-.mi-root #side .mi-product-progress { width: var(--mi-px-34); height: var(--mi-px-4); border-radius: var(--mi-r-ctl); overflow: hidden; background: var(--mi-line); }
-.mi-root #side .mi-product-progress i {
-  display: block; height: 100%; background: linear-gradient(90deg,var(--mi-accent),var(--mi-cyan,var(--mi-accent-strong)));
-}
 .mi-root #side .sec .ib { width: var(--mi-px-20); height: var(--mi-h-tag); }
 .mi-root #side .sfoot .dot { background: var(--mi-green); box-shadow: 0 0 var(--mi-px-8) var(--mi-green); }
 
@@ -5653,7 +5674,7 @@ body .mi-root.mi-peek:has(> .mi-native-inspector) > .toast { max-inline-size: mi
   }
   .mi-ancestor.meta { font-size: var(--mi-t-sm); color: var(--mi-muted); font-weight: var(--mi-w-regular); }
   .mi-ancestor .ib { flex: none; color: var(--mi-muted); }
-  .v:has([data-action=edit-own]):not(.mi-edit-own):not(:has(> :focus, > [role=group]:focus-within)) > :not([data-ancestor]),
+  .mi-inherited:not(.mi-edit-own, .mi-own-focus) > :not([data-ancestor]),
   .mi-edit-own [data-action=edit-own] { display: none; }
   .mi-prop .v, .mi-prop [role=group] {
     display: flex; align-items: center; flex-wrap: wrap; gap: var(--mi-px-2); min-width: 0;
@@ -6752,6 +6773,7 @@ div.mi-switch-view {
   scrollbar-width: thin; scrollbar-color: transparent transparent;
 }
 .mi-root .jr-list:is(:hover,:focus-within) { scrollbar-color: var(--mi-line-2) transparent; }
+.mi-root .jr-list { scroll-padding-block: var(--mi-px-6); }
 .mi-root .jr-list [data-tasks] { position: relative; }
 .mi-root .jr-list section { margin: 0 0 calc(var(--jr-u) * 20); }
 .mi-root .jr-list .today-section {
@@ -6846,13 +6868,25 @@ div.mi-switch-view {
 .mi-root .mi-title-end { flex: none; white-space: pre; }
 .mi-root .mi-title-extra { flex-shrink: 1000; }
 
+.mi-root .jr-list .today-task .today-text { height: auto; max-height: calc(var(--jr-u) * 48); }
+/* Only a long title may add a line. Details that no longer fit beside it stay cut, as before. */
+.mi-root .jr-list .today-task .today-text > small { height: calc(var(--jr-u) * 24); margin-bottom: calc(var(--jr-u) * -24); }
+.mi-root .jr-list .today-task .today-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+}
 .mi-root .jr-list .today-task { container-type: inline-size; }
 @container (max-width: 22rem) {
   .mi-root .jr-list .today-task [data-carry]:has(+ .today-when:not(:empty)) { display: none; }
-  .mi-root .jr-list .today-task .today-end { flex: 0 1 auto; min-width: 0; }
-  .mi-root .jr-list .today-task .today-text { min-width: calc(60% + var(--mi-px-14)); }
-  .mi-root .jr-list .today-task .today-when { overflow: hidden; text-overflow: ellipsis; }
-  .mi-root .jr-list .today-task .today-left { display: none; }
+  .mi-root .jr-list .today-task .today-end { flex: 0 1 auto; min-width: min-content; margin-inline-start: calc(-1 * var(--mi-px-4)); }
+  .mi-root .jr-list .today-task .today-text { min-width: calc(60% + var(--mi-px-8)); }
+  .mi-root .jr-list .today-task .today-when { min-width: 0; flex-shrink: 1; }
+  .mi-root .jr-list .today-task .mi-date { max-height: var(--mi-px-20); justify-content: end; }
+}
+/* The date gives up its D-day first, so an ordinary title stays on one line. */
+@container (max-width: 17rem) {
+  .mi-root .jr-list .today-task .today-text { flex: 1 1 100%; min-width: 0; }
+  .mi-root .jr-list .today-task .today-end { flex-shrink: 10000; }
 }
 
 .mi-root .toast[popover] {
@@ -7385,19 +7419,19 @@ body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }
 }
 
 .mi-root :is(button, [role=button], summary, .nv, .tr, .ir, .row, [data-iss], .str, .grr,
-             .mi-hit, .mi-hit-row, .chip, .rb, .pi, .cnt, .mog .c, .eb-stage li[data-id],
-             td[data-id], .mi-board-choices label):not(.lk, .wl, .idl, a) {
+             .chip, .rb, .pi, .cnt, .mog .c, .eb-stage li[data-id],
+             td[data-id], .mi-board-choices label):not(.wl, .idl, a) {
   cursor: default !important;
   /* A highlight that fades trails the pointer. It must be complete in the next frame. */
   transition: none;
 }
-.mi-root :is(.lk, .wl, .idl, a) {
+.mi-root :is(.wl, .idl, a) {
   cursor: pointer !important;
   --link-color-hover: var(--link-color);
   --link-external-color-hover: var(--link-external-color);
   text-decoration: none;
 }
-.mi-root :is(.lk, .wl, .idl, a):active:not([aria-disabled=true], :disabled) { opacity: .7; }
+.mi-root :is(.wl, .idl, a):active:not([aria-disabled=true], :disabled) { opacity: .7; }
 .mi-root :is(:disabled, [aria-disabled=true]):not(fieldset) {
   opacity: .4 !important;
   transition-duration: 0ms;
@@ -7416,7 +7450,7 @@ body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }
 }
 
 /* Keep the insertion line on .tr.drop-b and the cursor on .str intact. */
-.mi-root :is(.nv, .tr, .row, .ir, .irow, .mi-hit-row):not(.drop-b, .drop-a, .drop-in) {
+.mi-root :is(.nv, .tr, .row, .ir, .irow):not(.drop-b, .drop-a, .drop-in) {
   position: relative;
   isolation: isolate;
   &::before {
@@ -7438,7 +7472,7 @@ body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }
 }
 
 /* Preserve the layout slot and keyboard target while the accessory is hidden. */
-.mi-root :is(.row-acc, .mi-tree-add, .tr[aria-expanded] .tw, .str .grip,
+.mi-root :is(.mi-tree-add, .tr[aria-expanded] .tw, .str .grip,
              .le-f:not(.closed), #side .sec .ib:not([data-action=toggle-note-branches],[data-action=newnote],[data-action=newpage])) {
   opacity: 0;
 }
@@ -7447,19 +7481,19 @@ body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }
 .mi-root .mi-structure .str:not(:hover, :focus-within) .grip > * {
   display: none;
 }
-.mi-root :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
-  :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
+.mi-root :is(.row, .ir, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):focus-within
+  :is(.mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
   opacity: 1;
 }
 
 /* Test :hover first. Otherwise every element pays for the long lists before it can be rejected. */
 /* Suppress transient paint without invalidating body on every drop target change. */
 body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
-  & :is(button, [role=button], summary, .chip, .rb, .cnt, .mi-hit, .mog .c,
+  & :is(button, [role=button], summary, .chip, .rb, .cnt, .mog .c,
         .eb-stage li[data-id], .mi-board-choices label):not(
           :disabled, [aria-disabled=true], .on, .sel, [aria-pressed=true], [aria-selected=true],
-          .lk, .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
-          .nv, .tr, .row, .ir, .irow, .pi, .mi-hit-row, .ir .tt, [data-day-open],
+          .wl, .idl, a, .le, input, textarea, [contenteditable], [contenteditable] *,
+          .nv, .tr, .row, .ir, .irow, .pi, .ir .tt, [data-day-open],
           .str *, .grr *, tbody > tr *, .mi-icon-colors button, .mi-issue-option
         ) {
     :hover& { background-color: var(--mi-hover) !important; }
@@ -7468,7 +7502,7 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
     &.btn.pri:hover { background-color: color-mix(in srgb, var(--mi-primary-bg) 92%, white) !important; }
     &.btn.pri:active { background-color: color-mix(in srgb, var(--mi-primary-bg) 88%, black) !important; }
   }
-  & :is(.nv, .tr, .row, .ir, .irow, .mi-hit-row):not(
+  & :is(.nv, .tr, .row, .ir, .irow):not(
       :disabled, [aria-disabled=true], .sel, .on, [aria-selected=true],
       :has(:is(input, textarea, [contenteditable], .le, :disabled):hover)
     ) {
@@ -7482,8 +7516,8 @@ body:where(:not(.is-grabbing, .mi-dragging, .mi-resizing)) .mi-root {
     :hover& { background-color: var(--mi-row-hover) !important; }
     :active& { background-color: var(--mi-press) !important; }
   }
-  & :is(.row, .ir, .mi-hit-row, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
-    :is(.row-acc, .mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
+  & :is(.row, .ir, .mi-tree-line, .tr, .str, [data-day], .le-l, #side .sec):hover
+    :is(.mi-tree-add, .tw, .grip, .le-f, .sec .ib) {
     opacity: 1;
   }
 }
