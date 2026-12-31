@@ -721,7 +721,7 @@ textarea.mi-first-input {
   position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
   width: var(--mi-px-1); height: var(--mi-px-1);
 }
-textarea.mi-first-recovery { position: fixed; inset: var(--mi-pad); z-index: var(--layer-modal); }
+textarea.mi-first-recovery { position: fixed; inset: 18px; z-index: var(--layer-modal); }
 .mi-root .mi-editor .le button.mbox::before { border-radius: var(--mi-px-3); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);
@@ -1833,6 +1833,8 @@ body .mi-root.mi-palette-panel {
 .mi-root .pal .pi :is(.tt,.k) { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .mi-root .pal .pi .k { max-width:50%; font-size:calc(var(--jr-u) * 12.5); font-weight:400; color:var(--mi-muted); }
 .mi-root .pal .pi :is(mark,b) { font-weight:700; color:inherit; background:none; padding:0; }
+.mi-root .pal .pi:not(.on) .mi-reveal-key { display:none; }
+.mi-root .pal .mi-reveal-key { flex:none; font-size:var(--mi-t-xs); white-space:nowrap; }
 .mi-root .pal .pi.on,.mi-root .pal .pi.on .k { color:var(--mi-on-accent); }
 .mi-root .pal .mi-ring { font-size:calc(var(--jr-u) * 16); }
 .mi-root .pal .pi.on .mi-ring { --mi-tone:var(--mi-on-accent); color:var(--mi-primary-bg); }
@@ -2435,6 +2437,10 @@ body .mi-root.mi-palette-panel {
 .mi-root :is(.mi-issues tbody tr, .kb-card, .str, .ir)[data-new-issue] {
   background-color: var(--mi-sel);
   transition: none;
+}
+
+.mi-root .mi-structure .str.cur[data-new-issue] {
+  box-shadow: inset 0 0 0 var(--mi-px-2) var(--mi-accent);
 }
 
 .mi-root .mi-issues tbody tr.sel,
@@ -5445,12 +5451,13 @@ body .mi-root.mi-peek:has(> .mi-native-inspector) > .toast { max-inline-size: mi
     display: flex; align-items: center; min-height: var(--mi-px-26); gap: var(--mi-px-2);
     color: var(--mi-muted); font-size: var(--mi-t-sm); margin-left: calc(-1 * var(--mi-px-6));
   }
-  .mi-issue-path > .meta { padding-left: var(--mi-px-6); color: inherit; }
-  .mi-issue-path > .lnk, .mi-panel-level {
+  [data-parent-path] { display: contents; }
+  .mi-issue-path .meta { padding-left: var(--mi-px-6); color: inherit; }
+  .mi-issue-path .lnk, .mi-panel-level {
     height: var(--mi-h-sm); padding-inline: var(--mi-px-6); min-width: 0;
     color: inherit; background: none; white-space: nowrap;
   }
-  .mi-issue-path > .lnk { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .mi-issue-path .lnk { display: block; overflow: hidden; text-overflow: ellipsis; }
   .mi-issue-path > .ib { width: var(--mi-px-28); }
   textarea.ititle {
     margin: var(--mi-px-4) 0 0; font-size: var(--mi-t-xl); font-weight: var(--mi-w-bold);
@@ -5513,15 +5520,28 @@ body .mi-root.mi-peek:has(> .mi-native-inspector) > .toast { max-inline-size: mi
     font-size: var(--mi-t-sm); color: var(--mi-muted); white-space: nowrap;
     line-height: var(--mi-px-18); margin-block: var(--mi-px-4); overflow: hidden; text-overflow: ellipsis;
   }
-  .mi-custom-fields {
+  :is(.mi-custom-fields, .mi-level-fields) {
     grid-column: 1 / -1; display: grid; min-width: 0; column-gap: var(--mi-px-8);
     grid-template-columns: minmax(var(--mi-px-54), max-content) minmax(0, 1fr);
   }
-  .mi-custom-fields > .mi-prop { grid-column: 1 / -1; grid-template-columns: subgrid; }
-  .mi-custom-fields > .mi-prop > span {
+  :is(.mi-custom-fields, .mi-level-fields) > .mi-prop { grid-column: 1 / -1; grid-template-columns: subgrid; }
+  :is(.mi-custom-fields, .mi-level-fields) > .mi-prop > span {
     max-width: var(--mi-px-96); white-space: normal; word-break: keep-all;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   }
+  .mi-level-fields:empty, [data-ancestor]:empty, [data-unlisted]:empty { display: none; }
+  [data-ancestor] { width: 100%; }
+  .mi-ancestor {
+    display: flex; align-items: center; gap: var(--mi-px-2); width: 100%; min-width: 0;
+  }
+  .mi-ancestor .lnk {
+    padding-inline: var(--mi-px-7); min-width: 0; height: auto; min-height: var(--mi-h-sm);
+    text-align: left; white-space: normal; overflow-wrap: anywhere; color: inherit; font: inherit;
+  }
+  .mi-ancestor.meta { font-size: var(--mi-t-sm); color: var(--mi-muted); font-weight: var(--mi-w-regular); }
+  .mi-ancestor .ib { flex: none; color: var(--mi-muted); }
+  .v:has([data-action=edit-own]):not(.mi-edit-own):not(:has(> :focus, > [role=group]:focus-within)) > :not([data-ancestor]),
+  .mi-edit-own [data-action=edit-own] { display: none; }
   .mi-prop .v, .mi-prop [role=group] {
     display: flex; align-items: center; flex-wrap: wrap; gap: var(--mi-px-2); min-width: 0;
     font-size: var(--mi-t-md); font-weight: var(--mi-w-medium);
@@ -7166,6 +7186,11 @@ body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }
 .mi-root :focus-visible {
   outline: var(--mi-px-3) solid color-mix(in srgb, var(--mi-accent) 50%, transparent) !important;
   outline-offset: var(--mi-px-1) !important;
+}
+/* Lists, rows and cells clip their content, so the line goes inside the control. */
+.mi-root :is(.pscroll, .mi-issues, .kb-list, .st, .jr-days, #lbody, .mi-toc-rail, .mi-excel) :focus-visible,
+.mi-root .mi-issues-scroll:focus-visible {
+  outline-offset: calc(-1 * var(--mi-px-3)) !important;
 }
 .mi-root :is(.seg, .rseg) > button:is(.on, [aria-selected=true], [aria-pressed=true]) {
   animation: none !important;
