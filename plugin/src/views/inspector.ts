@@ -296,8 +296,8 @@ export const renderInspector: Render = (host, ctx) => {
       titleDraft = undefined;
       operations = operations.then(()=>entry.edit.cancelTitle()).catch(error=>notifyError(ctx,error));
     }
-    const assignee = input.closest('[data-panel-pop=assignee]')?.previousElementSibling as HTMLButtonElement | null;
-    if (assignee) assignee.click();
+    const person = input.closest(':is([data-panel-pop=assignee],[data-panel-pop=requester])')?.previousElementSibling as HTMLButtonElement | null;
+    if (person) person.click();
     else stateRoot.focus({preventScroll:true});
     input.blur();
   },{...options,capture:true});
@@ -310,17 +310,18 @@ export const renderInspector: Render = (host, ctx) => {
     if (!cancelled.has(input)) patch(input.dataset.input!, input.value, false, edits.get(input)?.edit);
   });
   // Keep the input mounted throughout composition. Only the choice buttons change.
-  const filterAssignees = (event:Event) => {
+  const filterPeople = (event:Event) => {
     const input = event.target as HTMLInputElement;
-    if (!issue || !input.matches('[data-panel-pop=assignee] input')) return;
+    if (!issue || !input.matches(':is([data-panel-pop=assignee],[data-panel-pop=requester]) input')) return;
     const choices = input.closest('[data-panel-pop]')!.querySelector('.mi-panel-choices')!;
     const typed = event.type==='focusin' ? '' : input.value.trim();
-    choices.innerHTML = personChoices('assignee',issue.assignee ?? '',typed);
+    const name = input.dataset.input as 'assignee' | 'requester';
+    choices.innerHTML = personChoices(name,issue[name] ?? '',typed);
   };
-  for (const type of ['focusin','input','compositionend']) host.addEventListener(type,filterAssignees,options);
+  for (const type of ['focusin','input','compositionend']) host.addEventListener(type,filterPeople,options);
   // The search prefix must never be committed by blur before the chosen chip.
   host.addEventListener('click',event=>{
-    const pop = (event.target as Element).closest('[data-field=assignee]')?.closest('[data-panel-pop=assignee]');
+    const pop = (event.target as Element).closest('[data-field]')?.closest(':is([data-panel-pop=assignee],[data-panel-pop=requester])');
     const input = pop?.querySelector<HTMLInputElement>('input');
     if (input) {
       cancelled.add(input);
@@ -968,7 +969,7 @@ export const renderInspector: Render = (host, ctx) => {
     const value = button.dataset.value ?? "";
     if (button.closest('[data-panel-pop="more"]')) host.querySelector<HTMLButtonElement>('[data-panel-open="more"]')!.click();
     if (button.dataset.field) {
-      const input = button.closest('[data-panel-pop=assignee]')?.querySelector<HTMLInputElement>('input');
+      const input = button.closest(':is([data-panel-pop=assignee],[data-panel-pop=requester])')?.querySelector<HTMLInputElement>('input');
       patch(button.dataset.field, value, true, input ? edits.get(input)?.edit : undefined);
       return;
     }

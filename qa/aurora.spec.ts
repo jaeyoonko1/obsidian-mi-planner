@@ -28,7 +28,8 @@ test('Aurora detail · D U R, date and requester persistence', async({},info)=>{
       await expect(pop).toBeVisible();
       if(name==='requester'){
         const input=pop.locator('input');
-        await input.fill(value);
+        await expect(input).toBeFocused();
+        await p.keyboard.insertText(value);
         await input.press('Enter');
       }else await pop.locator('[data-value="'+value+'"]').first().click();
       await expect.poll(read).toMatch(new RegExp(name+': ["\']?'+value));

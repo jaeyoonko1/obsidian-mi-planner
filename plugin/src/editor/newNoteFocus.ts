@@ -70,12 +70,19 @@ interface Request {
   readyPath?: string;
   deliver(host: HTMLElement): void;
   failed(): void;
+  /** Another new note takes the keyboard. */
+  replaced(): void;
 }
 const waiting = new WeakMap<Document,Request>();
 /** Writes what these fields hold into the files. Quitting runs them, so a normal quit never relies on a draft. */
 export const unopenedInput = new Set<() => Promise<void>>();
 // How long a field may wait for its note after the keyboard went somewhere else.
 const handoff = 1200;
+/** Text shown for copying takes the keyboard only when nobody is typing in another place. */
+export function mayTakeFocus(field: HTMLElement) {
+  const active = field.ownerDocument.activeElement;
+  return !active || active === field || !active.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
+}
 /** A press anywhere else means the person went on. The note that opens later must not take the keyboard back. */
 function watchLeave(field: HTMLElement) {
   const view = field.ownerDocument.defaultView!;
@@ -208,6 +215,7 @@ export function bufferTitle(doc: Document, notify: (message:string)=>void, draft
   function failed() {
     if (!field.isConnected) return;
     if (!field.value.trim()) { remove(); draft.drop(); return; }
+    const takes = mayTakeFocus(field);
     leave.stop();
     clearTimeout(timer);
     unopenedInput.delete(hand);
@@ -215,8 +223,10 @@ export function bufferTitle(doc: Document, notify: (message:string)=>void, draft
     field.className = 'mi-first-recovery mi-root';
     field.readOnly = true;
     field.addEventListener('keydown',event=>{ if (event.key === 'Escape') { field.remove(); draft.drop(); } });
-    field.focus({preventScroll:true});
-    selectField(field);
+    if (takes) {
+      field.focus({preventScroll:true});
+      selectField(field);
+    }
     notify('노트를 만들지 못했어요. 입력한 글을 복사하고 Esc로 닫으세요.');
   }
   const request = {adopt(target:HTMLInputElement) { input = target; deliver(); }};
@@ -248,7 +258,7 @@ export function adoptTitle(input: HTMLInputElement) { titles.get(input.ownerDocu
 export function bufferFirstInput(input: HTMLInputElement, notify: (message:string)=>void,
   draft?: ReturnType<typeof fieldDraft>, write?: (path:string, text:string)=>Promise<void>) {
   const doc = input.ownerDocument;
-  waiting.get(doc)?.failed();
+  waiting.get(doc)?.replaced();
   const field = doc.createElement('textarea');
   field.className = 'mi-first-input mi-note-start mi-root';
   field.rows = 6;
@@ -310,7 +320,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     doc.body.append(field);
     selectField(field,...bounds);
   }
-  const request: Request = {failed, deliver(host) {
+  const request: Request = {failed, replaced, deliver(host) {
     if (done || writing || composing || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
     const active = doc.activeElement as HTMLElement | null;
     if (active && active !== field && active !== doc.body && !host.contains(active) && active !== host.closest('.mi-root'))
@@ -341,8 +351,19 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     if (destination?.isConnected && (handed || active === field || active === doc.body))
       destination.focus({preventScroll:true});
   }
+  // The dialog of the next note pulls the focus back into its own fields, so this field must not take it.
+  let passed = false;
+  function replaced() {
+    if (!field.value.trim()) return finish();
+    passed = true;
+    if (waiting.get(doc) === request) waiting.delete(doc);
+    clearTimeout(timer);
+    if (!write) failed();
+    else if (request.path) void put().catch(()=>failed());
+  }
   function failed() {
     if (done) return;
+    const takes = !passed && mayTakeFocus(field);
     done = true;
     leave.stop();
     unopenedInput.delete(put);
@@ -356,8 +377,10 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       if (field.parentNode) doc.body.append(field);
     },{once:true});
     else doc.body.append(field);
-    field.focus();
-    selectField(field);
+    if (takes) {
+      field.focus();
+      selectField(field);
+    }
     notify('본문을 열지 못했어요. 입력한 글을 복사하고 Esc로 닫은 뒤 다시 여세요.');
   }
   // A slow creation is still live. Keep accepting text and deliver it once.
@@ -374,6 +397,13 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   });
   return {
     failed,
+    /** Opening has ended. A note closed in the meantime has no editor to wait for. */
+    settled() {
+      if (done || writing || !write || request.host?.isConnected) return;
+      field.readOnly = true;
+      if (field.value.trim()) void put().catch(()=>failed());
+      else finish();
+    },
     /** False when the text goes straight into the file and the note need not come to the front. */
     open(path:string) {
       if (done) return true;
@@ -381,7 +411,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       opened();
       draft?.move(path,field.value);
       field.classList.add('mi-note-opening');
-      if (leave.left() && write && doc.activeElement !== field) {
+      if ((passed || leave.left()) && write && doc.activeElement !== field) {
         void put().catch(()=>failed());
         return false;
       }

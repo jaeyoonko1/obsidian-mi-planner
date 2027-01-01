@@ -80,6 +80,8 @@ textarea.mi-note-opening, textarea.mi-first-recovery {
 .mi-root .mi-editor .le-source-actions { padding: var(--mi-px-4) var(--mi-pad); }
 .mi-root .mi-editor .le-status button { margin-inline-start: var(--mi-px-6); }
 .mi-root .mi-editor .le-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-6); padding: var(--mi-px-8) var(--mi-pad); background: var(--mi-bg-input); }
+.mi-root .mi-editor.le-conflict-dock:not([hidden]) { display: contents; }
+.mi-root .le-conflict-dock .le-conflict { position: sticky; top: var(--mi-conflict-top); z-index: 4; }
 .mi-root .mi-editor .le-conflict span { color: var(--mi-error-fg); margin-inline-end: var(--mi-px-4); }
 .mi-root .mi-editor .le-compare { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--mi-px-8); padding: var(--mi-px-8) var(--mi-pad); }
 .mi-root .mi-editor .le-compare section { min-width: 0; max-height: var(--mi-px-300); overflow: auto; border: var(--mi-px-1) solid var(--mi-line); padding: var(--mi-px-8); }

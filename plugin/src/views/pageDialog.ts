@@ -334,7 +334,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
       }
       if (buffer && note) {
         dialog.close();
-        if (buffer.open(note.path)) void Promise.resolve(ctx.open('note', note.id)).catch(error=>{ buffer?.failed(); pageError(ctx,error); });
+        if (buffer.open(note.path)) void Promise.resolve(ctx.open('note', note.id)).then(()=>buffer?.settled()).catch(error=>{ buffer?.failed(); pageError(ctx,error); });
       }
       if (generated.length) {
         const folders = new Set([...data.state<string[]>('autoPageFolders',[]), ...generated]);

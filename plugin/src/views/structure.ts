@@ -1614,7 +1614,7 @@ export const renderStructure: Render = (host, owner, ref) => {
         ctx.open("structure", "board:default:" + jump);
         return;
       }
-      loadError = String(error);
+      loadError = error instanceof Error ? error.message : String(error);
       redraw();
     });
   } else {
@@ -1631,7 +1631,7 @@ export const renderStructure: Render = (host, owner, ref) => {
       const button = toolbar.querySelector<HTMLButtonElement>('[data-action="definitions"]');
       if (button) button.disabled = false;
     }
-  }, error => { if (active()) { loadError = String(error); redraw(); } });
+  }, error => { if (active()) { loadError = error instanceof Error ? error.message : String(error); redraw(); } });
 
   if (data.plans.size > 0) void Promise.all([stepRefs(data),loadTones(data)]).then(([result]) => {
     if (!active()) return;

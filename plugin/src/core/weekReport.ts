@@ -110,7 +110,8 @@ function reportLine(issue:Issue, today:string, plan:ReturnType<typeof planReport
   if (status==='hold' && requester) parts.push(literal(requester)+' 요청');
   if (due) {
     const day = Number(due.slice(5,7))+'월 '+Number(due.slice(8))+'일';
-    parts.push(due<today ? '납기 '+day+' 지남' : day+'까지');
+    // A finished issue has no deadline left to miss.
+    parts.push(due<today ? '납기 '+day+(status==='done' ? '' : ' 지남') : day+'까지');
     if (status==='todo' && plan.current(due)) parts.push('이월');
   }
   return '- '+parts.join(' · ');

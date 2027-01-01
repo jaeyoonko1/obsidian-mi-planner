@@ -6,6 +6,7 @@ import { commandHistory } from './core/tocSlash';
 import { tocBox, tocLinks } from './editor/noteToc';
 import { join } from 'node:path';
 import { maintainGuide } from './data/guide';
+import { linkQueueWatch } from './data/linkQueue';
 import { Store } from './data/store';
 import { parseYaml, stringifyYaml } from 'obsidian';
 import { createData } from './data/index';
@@ -58,6 +59,7 @@ export default class MiPlannerPlugin extends Plugin {
   private updateTimer?: number;
 
   async onload(): Promise<void> {
+    this.registerInterval(window.setInterval(linkQueueWatch(this.app),1000));
     performance.mark('mi-planner:onload');
     installDragFlag(this);
     const command = this.addCommand({

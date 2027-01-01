@@ -94,7 +94,9 @@ export async function insertSample(data: Data, sample: Sample, today = todayInSe
   const files: Record<string,string> = await contents(data,sample);
   const pending = await Promise.all(Object.entries(files).map(async ([path, text]): Promise<Write | null> =>
     await data.read(path) === null ? { path, text, expected: null } : null));
-  const writes = pending.filter((entry): entry is Write => entry !== null);
+  // A Plan is read as soon as it appears, and looks for its Steps.
+  const steps = (path: string) => Number(path.endsWith('.tsv'));
+  const writes = pending.filter((entry): entry is Write => entry !== null).sort((a,b) => steps(b.path)-steps(a.path));
   const missing = parents([...writes.map(w=>w.path),chart]).filter(path=>!data.tree?.kind(path));
   function trackFolders() {
     for (const path of missing) if (data.tree?.kind(path)==='folder') created[path] = 'folder';
@@ -141,12 +143,16 @@ export async function sampleCount(data: Data, sample: Sample): Promise<number> {
   return (await removal(data, sample))?.count ?? 0;
 }
 
-export async function clearSample(data: Data, sample: Sample, confirm?: (count: number) => Promise<boolean>): Promise<number> {
+export async function clearSample(data: Data, sample: Sample, confirm?: (count: number) => Promise<boolean>, saved?: () => Promise<unknown>): Promise<number> {
+  const counted = await removal(data, sample);
+  if (!counted || !counted.count || (confirm && !await confirm(counted.count))) return 0;
+  // A line typed just before, or while the question was open, makes that file the user's own.
+  await saved?.();
   const plan = await removal(data, sample);
-  if (!plan || !plan.count || (confirm && !await confirm(plan.count))) return 0;
+  if (!plan?.count) return 0;
   const { created, files, writes, hash } = plan;
   if (writes.length) {
-    await data.commit(SAMPLE_CLEANUP, writes);
+    await data.commit(SAMPLE_CLEANUP, writes.sort((a,b) => Number(a.path.endsWith('.tsv'))-Number(b.path.endsWith('.tsv'))));
     const helpers = writes.map(w=>w.path).filter(p=>p===GUIDE || p===SCHEMA);
     if (helpers.length) await data.remember('removedSampleHelpers',helpers);
   }

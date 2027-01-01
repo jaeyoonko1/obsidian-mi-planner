@@ -1,3 +1,4 @@
+import { centerInTall } from '../editor/lineEditor/caret';
 import { dateLabel, dueLabel } from './issueInline';
 import { ISSUE_STATUS_LABELS } from '../core/model';
 import { otherTitle, otherTitles } from '../data/vaultTitles';
@@ -197,8 +198,9 @@ async function openResult(app:App, doc:Document, ctx:Context, entry:Entry, searc
     const selection = doc.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-    const line = parent.closest('.le-l') ?? parent;
+    const line = parent.closest<HTMLElement>('.le-l') ?? parent;
     line.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    centerInTall(line,range);
     highlightLine(line,signal);
     ctx.guideStep?.(5);
     return;
@@ -468,6 +470,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
         const title = norm(entry.title);
         if (title===phrase || norm(entry.key)===phrase ||
             (entry.group==='이슈' && title===norm(entry.key)+' '+phrase)) return 2;
+        // Several words in this very order are a title someone remembers.
+        if (phrase.includes(' ') && title.includes(phrase)) return 2.5;
         return 3;
       };
       current.sort((a,b)=>rank(a)-rank(b));

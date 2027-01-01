@@ -23,7 +23,7 @@ function directions(screen: Screen, any: boolean): [string, string, Action | und
   const board = any ? screen !== 'kanban' ? 'kanban' : undefined : day;
   return [
     ['오늘 일지에 한 줄 쓰기', '커서가 있는 줄에 오늘 한 일이나 할 일을 적고 Enter를 누르세요.', day, ['Enter']],
-    ['그 줄을 할 일로 만들기', '할 일이 곧 이슈예요. 칸반과 구조에도 함께 나타나요.', day, ['Ctrl','Shift','Enter'], '또는 위쪽 체크 단추'],
+    ['그 줄을 할 일로 만들기', '↑를 눌러 적은 줄로 돌아간 뒤 누르세요. 할 일이 곧 이슈라 칸반과 구조에도 나타나요.', day, ['Ctrl','Shift','Enter'], '또는 위쪽 체크 단추'],
     ['노트를 쓰고 이슈와 연결하기', !any ? '노트를 쓴 뒤 그 제목으로 새 이슈를 만들어 이을 수 있어요.' :
       note ? '자세한 내용은 노트에 적고 방금 만든 할 일과 이으세요.' : '방금 만든 할 일을 고르면 노트와 이슈가 서로 이어져요.', note, ['Alt','I']],
     ['칸반에서 진행으로 옮기기', any ? '카드를 ‘진행’ 열로 끌어 놓으세요. 일지의 표시도 같이 바뀌어요.' :

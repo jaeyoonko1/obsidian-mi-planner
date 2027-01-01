@@ -229,7 +229,7 @@ export const renderIssues: Render = (host, owner, ref) => {
       table.style.width = scaled(total);
     }, (key,width) => {
       widths[key] = width;
-      void ctx.data.remember('issueWidths',{...widths}).catch(error => ctx.notify(String(error)));
+      void ctx.data.remember('issueWidths',{...widths}).catch(error => ctx.notify(error instanceof Error ? error.message : String(error)));
     },signal);
   function showColumns() {
     emptyPeople.clear();
@@ -675,7 +675,7 @@ export const renderIssues: Render = (host, owner, ref) => {
           const key = field === 'created' || field === 'updated' ? field : '-' + field;
           if (!choices.delete(key)) choices.add(key);
           showColumns();
-          void ctx.data.remember('issueColumns', [...choices]).catch(error => ctx.notify(String(error)));
+          void ctx.data.remember('issueColumns', [...choices]).catch(error => ctx.notify(error instanceof Error ? error.message : String(error)));
         }, { checked: visible(field) });
         showMenu(menu, view.querySelector<HTMLElement>('[data-issues=columns]')!);
         return;

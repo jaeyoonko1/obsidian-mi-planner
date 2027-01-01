@@ -27,6 +27,8 @@
   outline: var(--mi-px-3) solid color-mix(in srgb, var(--mi-accent) 50%, transparent) !important;
   outline-offset: var(--mi-px-1) !important;
 }
+/* The page only holds the keyboard after a redraw. It is not a control. */
+.mi-root .mi-eval-page:focus-visible { outline: none !important; }
 /* Lists, rows and cells clip their content, so the line goes inside the control. */
 .mi-root :is(.pscroll, .mi-issues, .kb-list, .st, .jr-days, #lbody, .mi-toc-rail, .mi-excel) :focus-visible,
 .mi-root .mi-issues-scroll:focus-visible {

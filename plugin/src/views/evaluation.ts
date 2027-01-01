@@ -69,6 +69,7 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
   const doc=host.ownerDocument;
   const page=doc.createElement('div');
   page.className='mi-eval mi-eval-page';
+  page.tabIndex=-1;
   const main=doc.createElement('div');
   const status=doc.createElement('div');
   status.setAttribute('role','status');
@@ -183,7 +184,16 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     } catch (e) { error(e); }
   }
+  /** A redraw removes the focused cell. Without the focus, the next Ctrl+Z would reach nothing. */
   async function draw() {
+    const active=page.contains(doc.activeElement)?doc.activeElement!:null;
+    const id=active?.closest<HTMLElement>('[data-id]')?.dataset.id;
+    await redraw();
+    if (!active || closed || doc.activeElement && doc.activeElement!==doc.body) return;
+    const cell=id && page.querySelector<HTMLElement>(':is(td,li)[data-id="'+CSS.escape(id)+'"]');
+    (cell||page).focus({preventScroll:true});
+  }
+  async function redraw() {
     const version=++generation;
     controls?.close();
     controls=undefined;
@@ -229,7 +239,8 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     const id=Number(ref.split('?')[0]);
     const evaluation=db.evaluations.find(e=>e.id===id);
     if (!evaluation) {
-      const openBoard=(key:number)=>run(flush().then(()=>ctx.open('evaluation',String(key))));
+      // Undoing a new evaluation frees its number. The next one can then belong to the page already open here.
+      const openBoard=(key:number)=>run(flush().then(()=>key===id?draw():ctx.open('evaluation',String(key))));
       main.replaceChildren(article);
       const onAdd=()=>run(view.openEvaluationWizard({onCreated:openBoard}));
       await view.renderEvaluations(article,{openBoard,onAdd});
@@ -269,18 +280,23 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     if (version===generation && !closed) controls=result;
     else result?.close();
   }
+  function history(redo:boolean) {
+    run((async()=>{
+      await controls?.flush();
+      await flush();
+      if (!closed) await replay(ctx,page,EVAL_PATH,redo,'평가 현황판 편집');
+    })());
+  }
   guardFieldHistory(page);
   page.addEventListener('keydown',event=>{
     const action=bodyShortcut(event);
     if (keyboard(event,page)!=='list' || (action!=='undo' && action!=='redo')) return;
     event.preventDefault();
     event.stopPropagation();
-    run((async()=>{
-      await controls?.flush();
-      await flush();
-      if (!closed) await replay(ctx,page,EVAL_PATH,action==='redo','평가 현황판 편집');
-    })());
+    history(action==='redo');
   },true);
+  // Choosing a stage redraws its button, so the next Ctrl+Z comes through the host without a focus in this page.
+  page.addEventListener('mi-history',event=>history((event as CustomEvent<boolean>).detail));
   const unsubscribe=data.subscribe(path=>{
     if (data.plans.size && main.querySelector('[data-empty-product]')) run(draw());
     if (path===EVAL_PATH&&!writing&&revision===saved) run(refresh(false));

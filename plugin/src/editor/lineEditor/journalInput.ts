@@ -1,4 +1,4 @@
-import { protectFirstInput } from '../newNoteFocus';
+import { mayTakeFocus, protectFirstInput } from '../newNoteFocus';
 
 // A native field keeps the first keystrokes, paste and IME together until
 // the journal can accept them. Never replay into a different day or panel.
@@ -29,10 +29,11 @@ export function journalInput(host: HTMLElement, notify: (message:string)=>void) 
       field.remove();
       return;
     }
+    const takes = mayTakeFocus(field);
     field.className = 'mi-first-recovery mi-root';
     field.readOnly = true;
     doc.body.append(field);
-    field.focus();
+    if (takes) field.focus();
     notify('입력할 위치가 바뀌었어요. 글을 복사한 뒤 Esc로 닫으세요.');
   };
 }

@@ -134,22 +134,32 @@ for (const sample of [false,true]) test(sample ? '명시적 예시와 수정본 
     await p.locator('.mi-sample-confirm').getByText('취소').click();
     await expect(guide.getByText('예시 데이터 지우기')).toBeEnabled();
     await expect.poll(counts).toEqual([21,4,3]);
+    // A line typed a moment before is the user's own, and must not stop the rest from going.
+    const typed = 'MI/노트/연구 개발/편광 조건 실험 노트.md';
+    await p.evaluate(path => window.app!.workspace.openLinkText(path,''),typed);
+    await p.locator('.mi-note .le:visible .le-t').last().click();
+    await p.keyboard.press('Control+End');
+    await p.keyboard.press('Enter');
+    await p.keyboard.insertText('내가 더한 줄');
     await p.evaluate(async () => {
       const app = window.app!;
       await app.vault.process(app.vault.getFileByPath('MI/이슈/T-0509.md')!, text => text + '\n수정본');
       const id = Object.keys(app.commands.commands).find(id => app.commands.commands[id].name === 'MI: 예시 데이터 치우기');
       if (!id || !(app.commands as any).executeCommandById(id)) throw Error('예시 치우기 명령 누락');
     });
+    await expect(p.locator('.mi-sample-confirm')).toBeVisible();
     await p.locator('.mi-sample-confirm').getByRole('button',{name:'휴지통으로 옮기기',exact:true}).click();
     // Each file goes to the system trash in turn.
     await expect.poll(counts, {timeout:30000}).toEqual([1,0,0]);
     expect(await readFile(join(root,'MI/이슈/T-0509.md'),'utf8')).toContain('수정본');
+    expect(await readFile(join(root,typed),'utf8')).toContain('내가 더한 줄');
     await expect.poll(() => p.evaluate(async () => {
       const adapter = window.app!.vault.adapter;
       return Promise.all(['MI/첨부/w03-edge-compare.png','MI/제품/DEMO-HBM12','MI/노트/연구 개발',
         'MI/_설명서.md','MI/.mi/schema.json'].map(path=>adapter.exists(path)));
     // Startup now prepares the guide and schema before sample insertion, so neither belongs to the sample.
-    }), {timeout:30000}).toEqual([false,false,false,true,true]);
+    // The folder of the note with the typed line stays with it.
+    }), {timeout:30000}).toEqual([false,false,true,true,true]);
   });
 });
 

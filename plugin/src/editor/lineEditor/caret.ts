@@ -22,6 +22,16 @@ function cellCaret(field: HTMLTextAreaElement, box: DOMRect, height: number): DO
   return new DOMRect(box.left,box.top+y-field.scrollTop,0,height);
 }
 
+/** Centring a paragraph taller than the page can leave the found words outside it. */
+export function centerInTall(line: HTMLElement, range: Range) {
+  const win = line.ownerDocument.defaultView!;
+  let pane = line.parentElement;
+  while (pane && !(pane.scrollHeight > pane.clientHeight && /^(auto|scroll)$/.test(win.getComputedStyle(pane).overflowY))) pane = pane.parentElement;
+  if (!pane || line.offsetHeight < pane.clientHeight/2) return;
+  const box = pane.getBoundingClientRect(), at = range.getBoundingClientRect();
+  if (at.height) pane.scrollBy({top:at.top+at.height/2-box.top-pane.clientHeight/2,behavior:'instant'});
+}
+
 // Measure after the browser has moved a native caret or the editor has replaced a row.
 // One pending frame per editor keeps key repeat independent of scroll animation.
 export function followCaret(root: HTMLElement, signal: AbortSignal) {

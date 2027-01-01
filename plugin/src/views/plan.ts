@@ -173,7 +173,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       grid.style.setProperty('--mi-table-min',scaled(total));
     }, (key,width) => {
       widths[key] = width;
-      void ctx.data.remember(widthKey,{...widths}).catch(error => ctx.notify(String(error)));
+      void ctx.data.remember(widthKey,{...widths}).catch(error => ctx.notify(message(error)));
     },signal);
   const empty = find('.mi-plan-empty');
   const search = find<HTMLInputElement>('#pq');
@@ -225,7 +225,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     }
   }
 
-  void loadTones(ctx.data).catch(error => ctx.notify(String(error)));
+  void loadTones(ctx.data).catch(error => ctx.notify(message(error)));
   function stepIssues(step: Step, actions = false) {
     const linked = issues.get(step.id)?.all ?? [];
     const inspect = (id: string) => {
@@ -1304,7 +1304,9 @@ export const renderPlan: Render = (host, ctx, requested) => {
       readIssues();
       if (loaded) build();
     }
-    if (!path || path === plan.path || path === sidecarPath || path === plan.path.slice(0, plan.path.lastIndexOf('/') + 1) + '_제품.md') {
+    // A Step file that could not be read has not told its name yet.
+    const unread = !loaded && path.endsWith('.steps.tsv');
+    if (!path || path === plan.path || path === sidecarPath || unread || path === plan.path.slice(0, plan.path.lastIndexOf('/') + 1) + '_제품.md') {
       if (saving) deferredMetadata = true;
       else if (!failed) void reload();
     }

@@ -31,19 +31,29 @@ const context:Record<string,string> = {
   'Ctrl+Enter':'완료',
 };
 
+/** One row for each action, with every key that does it. */
+function editorRows() {
+  const rows = new Map<string,string[]>();
+  for (const [key,label] of editorKeys) {
+    const name = context[key] ?? label;
+    rows.set(name,[...rows.get(name) ?? [],key]);
+  }
+  return [...rows].map(([name,keys]) => keys.join(' / ')+' · '+name);
+}
+
 export const shortcutHelp:Record<string,string[]> = {
   '찾기와 이동': [
     'Ctrl+K / Ctrl+Space · MI 화면에서 찾기 팔레트', '/ · MI 화면에서 입력 밖의 찾기 팔레트',
     'Ctrl+K · 설정을 켜면 노트와 일지에서 고른 글에 링크 넣기',
-    '이슈 검색 결과 · Enter 상세 열기, Ctrl+Enter 구조에서 보기',
+    'Enter / Ctrl+Enter · 이슈 검색 결과를 상세로 열기 / 구조에서 보기',
     'Ctrl+K · MI 폴더의 일반 노트, PDF, 이미지, HTML, 캔버스에서 찾기',
-    'Alt+← / Alt+→ · MI에서 연 파일과 원래 탭 사이 이동',
+    'Alt+← / Alt+→ · 이전 / 다음 화면 (마우스 뒤로 / 앞으로와 같아요)',
     'Ctrl+P · PDF 등 모든 탭에서 명령 팔레트 → MI: 찾기 팔레트',
     '설정 → 단축키 · MI: 찾기 팔레트에 원하는 키를 지정하세요.',
     '명령 정렬 · Ctrl+K에서 고른 순서가 노트와 일지의 / 메뉴에도 적용돼요.',
     'Ctrl+F · 본문 찾기', 'F3 / Shift+F3 · 다음 / 이전 결과',
     'Enter / Shift+Enter · 찾기에서 다음 / 이전 결과',
-    'Alt+← / Alt+→ · 마우스 뒤로 / 앞으로처럼 이동', '방향키 · 항목 이동',
+    '방향키 · 항목 이동',
     'Home / End · 처음 / 끝', 'Ctrl+클릭 · 링크 열기',
     'Ctrl+마우스 휠 · 화면 확대 / 축소', 'Ctrl+0 · 원래 크기',
     'Ctrl+Shift+. · 편집 밖에서 밀도 바꾸기', 'Enter · 열기 / 선택', 'Esc · 취소 / 닫기',
@@ -77,7 +87,7 @@ export const shortcutHelp:Record<string,string[]> = {
     'Alt+I · 이슈 연결', '/이슈 · 이 줄에서 이슈 찾기와 만들기',
     'Ctrl+Home / Ctrl+End · 처음 / 끝', '/ · 삽입 메뉴', 'Alt+1 · 노트 본문에서 줄 표시 순환',
     'Tab · 추천 선택',
-    ...editorKeys.map(([key,label])=>key+' · '+(context[key] ?? label)),
+    ...editorRows(),
   ],
   '단': [
     'Alt+← / Alt+→ · 단 사이 이동', 'Alt+Shift+← / Alt+Shift+→ · 왼쪽 / 오른쪽에 단 추가',

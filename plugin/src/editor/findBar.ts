@@ -256,6 +256,13 @@ function findBar(doc:Document, ctx:Context, editor:FindEditor|undefined, openNot
   const stopIcons = watchNoteIcons(list, data);
   const control = (op:string)=>root.querySelector<HTMLButtonElement>('[data-find="'+op+'"]')!;
   const options = root.querySelector<HTMLElement>('.find-options')!;
+  // As in other editors, Tab goes between the two fields. Shift+Tab still reaches the buttons from the second one.
+  query.addEventListener('keydown',event=>{
+    if (event.key!=='Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.isComposing || options.hidden) return;
+    event.preventDefault();
+    replacement.focus();
+    replacement.select();
+  });
   function expand(open:boolean) {
     control('options').setAttribute('aria-expanded',String(open));
     if (open===!options.hidden) return;

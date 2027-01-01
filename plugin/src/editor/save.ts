@@ -108,7 +108,8 @@ export class EditorSave {
 
   // Preserve the pre-command bytes without holding the caret hostage to vault I/O.
   checkpoint(): void {
-    if (!this.dirty || this.state === 'conflict' || this.text === null) return;
+    // Deleting what was just typed returns to the saved bytes, but it is still a step between two others.
+    if (!this.dirty && !this.checkpoints.length || this.state === 'conflict' || this.text === null) return;
     this.checkpoints.push({text:this.text,version:this.version,group:this.group});
     if (this.checkpoints.length > 20) this.checkpoints.shift();
   }
@@ -339,6 +340,22 @@ export function recoverEditorDraft(scope: object, path: string, noteId?: string)
   return {draft:entry.draft,update,retire() { retired = true; update(entry.draft); }};
 }
 
+/** What `mine` has beyond the lines it shares with `outside` at the start and the end. Repeating a whole day doubled it each time. */
+export function ownPart(mine: string, outside: string): string {
+  const own = mine.split(/(?<=\n)/), other = outside.split(/(?<=\n)/);
+  const same = (a?: string, b?: string) => a !== undefined && b !== undefined && a.trimEnd() === b.trimEnd();
+  let start = 0, end = own.length;
+  while (start < end && same(own[start],other[start])) start++;
+  for (let tail = other.length; end > start && tail > start && same(own[end-1],other[tail-1]); tail--) end--;
+  const fenced = (lines: string[]) => lines.some(line=>/^\s*(`{3}|~{3}|\$\$|<)/.test(line));
+  // Half a block reads as something else, so a page with blocks stays whole.
+  if (start === end || fenced(own)) return mine;
+  // A child line or a table row needs the line above it.
+  while (start && /^(\s+\S|\s*\|)/.test(own[start])) start--;
+  while (end < own.length && /^(\s+\S|\s*\|)/.test(own[end])) end++;
+  return own.slice(start,end).join('');
+}
+
 export async function keepBoth(ctx: Context,path: string,mine: string,outside: FileText,
   copied?: (note:{id:string;title:string})=>void): Promise<FileText> {
   const at = Date.now();
@@ -347,7 +364,7 @@ export async function keepBoth(ctx: Context,path: string,mine: string,outside: F
   if (path.startsWith('MI/일지/')) {
     const base = outside ?? separateFrontmatter(mine).header;
     const end = base.includes('\r\n') ? '\r\n' : '\n';
-    const text = base + (base.endsWith('\n') ? '' : end) + '내 글 ' + time + end + body;
+    const text = base + (base.endsWith('\n') ? '' : end) + '내 글 ' + time + end + ownPart(body,separateFrontmatter(base).body);
     await ctx.data.commit('일지 두 글 남기기',[{path,expected:outside,text}]);
     return text;
   }

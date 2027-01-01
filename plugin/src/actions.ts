@@ -482,7 +482,7 @@ export async function changeIssues(ctx: Context, targets: readonly Target[], cha
     if (rank && 'text' in rank && rank.text !== rank.expected) {
       writes.push({ path: rank.path, text: rank.text, expected: rank.expected });
     }
-    if (writes.length) await data.commit('이슈 일괄 변경', writes);
+    if (writes.length) await data.commit(targets.length > 1 ? '이슈 일괄 변경' : '이슈 변경', writes);
     return writes.length > 0;
   });
 }

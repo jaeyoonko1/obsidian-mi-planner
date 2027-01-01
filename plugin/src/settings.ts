@@ -195,8 +195,8 @@ export class MiSettingTab extends PluginSettingTab {
     const refreshSamples = async (operation?: () => Promise<void>) => {
       add.disabled = clear.disabled = true;
       try {
-        if (operation) await operation();
-        clear.disabled = !await actions.sampleCount();
+        try { if (operation) await operation(); }
+        finally { clear.disabled = !await actions.sampleCount(); }
       } catch (error) {
         console.error('MI Planner sample operation failed.', error);
         actions.notify('예시 파일을 확인하지 못했어요. 색인과 쓰기 권한을 확인한 뒤 다시 시도하세요.');

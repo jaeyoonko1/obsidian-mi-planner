@@ -52,7 +52,7 @@ import { changeJournalRows, journalFileMessage, noteTask, promoteButton, promote
 import { registerStart } from './newNoteFocus';
 export { focusStart } from './newNoteFocus';
 import { TypingHistory, closeMarkup } from './lineEditor/typing';
-import { followCaret } from './lineEditor/caret';
+import { centerInTall, followCaret } from './lineEditor/caret';
 import { bindBulletDrag } from './lineEditor/bulletDrag';
 import { editorMath } from './lineEditor/math';
 import { chooseIssueValue } from '../views/issueConflict';
@@ -2873,6 +2873,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const field = hit.cell && el?.querySelector<HTMLTextAreaElement>('textarea[data-row="'+hit.cell[0]+'"][data-column="'+hit.cell[1]+'"]');
       if (field) selectField(field,hit.start,hit.end);
       (field || el)?.scrollIntoView({block:'center',inline:'nearest'});
+      const found = !hit.cell && el && this.range(hit,false);
+      if (found) centerInTall(el,found);
     },
     range(hit,active) {
       const el = root.querySelector('[data-row="'+model.rows[hit.row]?.id+'"]');

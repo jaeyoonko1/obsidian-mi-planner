@@ -1074,7 +1074,7 @@ export class NativeHost {
       };
       doc.body.append(modal);
       modal.showModal();
-    }));
+    }), () => Promise.all(editorsFor(this.context.data).map(editor => editor.flush())));
     if (!cancelled) this.context.notify(count ? `예시 파일과 빈 폴더 ${count}개를 휴지통으로 옮겼어요. 수정한 파일은 남겼어요.` : '치울 예시 파일이 없어요.');
   }
 
@@ -1995,6 +1995,9 @@ export class NativeHost {
         if (name==='undo' && focused?.closest('[data-type="mi-nav"]') && undoFileDrop(ctx)) break;
         // A focused dock owns the shortcut even while trashing the active file clears activeLeaf.
         const leaf = dock ? null : this.historyLeaf();
+        // The evaluation saves its own pending edit before it goes back.
+        const evaluation = leaf?.view.containerEl.querySelector<HTMLElement>('.mi-eval-page');
+        if (evaluation?.getClientRects().length) { evaluation.dispatchEvent(new CustomEvent('mi-history',{detail:name === 'redo'})); break; }
         const target = dock ? {open:this.openPaths(),screen:this.mainLeaf()?.view.getViewType()} : leaf && this.historyTarget(leaf);
         if (!target) { refuse(); break; }
         const offer = name === 'undo' && leaf?.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button');
@@ -2101,6 +2104,7 @@ export class NativeHost {
         }
         modal.close();
         if (buffer.open(note.path)) await this.context.open('note', note.id);
+        buffer.settled();
       }).catch(error=>{ buffer?.failed(); throw error; }).finally(() => { button.disabled = false; }));
     });
     inOwnerWindow(doc,()=>modal.open());
@@ -2222,7 +2226,7 @@ export class NativeHost {
     // Plan and other nested scopes can consume insert-link before the root receives keydown.
     root.ownerDocument.defaultView!.addEventListener('keydown', palette, capture);
     // Closing a menu or activating a new note can leave focus ahead of Obsidian's scope.
-    if (isJournal(kind) || kind === 'navigator') root.addEventListener('keydown', event => {
+    if (isJournal(kind) || kind === 'navigator' || kind === 'evaluation') root.addEventListener('keydown', event => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       // Some keyboard layouts report Shift+Slash separately from the '?' binding.
       if (isJournal(kind) && !isEditing(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey &&

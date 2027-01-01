@@ -1,5 +1,22 @@
 # 작업 기록
 
+## 2027-01-02 · WP-96 · 0.8.29 8차 평가의 유실 1건과 버그
+
+- `editor/newNoteFocus.ts`, `editor/journalInput.ts`: 앞 노트의 복구 상자가 떠 있으면 새 노트의 첫 글자가 빠지던 것을 고쳤다(8차 평가의 유실, 0.8.28에도 있음). 열리는 중에 닫은 노트의 글은 파일에 넣는다.
+- `data/localFlush.ts`: 초안을 저장 공간에서 디스크로 바로 내보낸다. `data/linkQueue.ts`: Obsidian의 링크 정리가 멈추면 다시 시작한다.
+- `editor/save.ts`: `checkpoint()`가 저장한 글과 같으면 건너뛰어 Ctrl+Z가 두 단계를 가던 것을 고쳤다. `ownPart()`는 일지의 `둘 다 남기기`에서 내가 바꾼 줄만 더한다. `test/undo-checkpoint.test.ts`, `test/own-part.test.ts`, `qa/undo-steps.spec.ts`.
+- `views/evaluation.ts`, `host.ts`: 평가 현황판의 되돌리기를 한 단계씩 한다. `qa/eval-undo.spec.ts`.
+- `editor/lineEditor/caret.ts` `centerInTall`: 화면보다 긴 문단에서 찾은 자리를 보이는 곳으로 옮긴다. `qa/find-tall.spec.ts`.
+- `setup/sampleFiles.ts`, `settings.ts`: 예시의 Step 표를 Plan보다 먼저 쓰고 나중에 지운다. 치우기 전에 열린 편집기를 저장하고 고친 파일은 남긴다. `qa/must-fix.spec.ts`.
+- `views/plan.ts`: 바로잡은 Step 표를 저절로 다시 읽는다. `qa/plan-repaired.spec.ts`. `views/inspector.ts`, `panelPopover.ts`: 요청자 칸도 담당자처럼 바로 친다.
+- `views/palette.ts`: 여러 낱말이 제목에 순서대로 있으면 먼저 둔다. `editor/findBar.ts`: Tab으로 바꿀 칸에 간다. 충돌 안내는 리본 아래에 붙고 `비교` 단추가 있다. 주간 보고, 한 건 되돌리기, 단축키 도움말, 첫 안내의 문구를 고쳤다.
+- 시험을 바꾼 것과 이유: must-fix의 예시 시험은 노트에 한 줄을 쳐서, 그 노트의 폴더가 남는 것이 맞는 결과가 됐다. aurora:10은 요청자 칸에 바로 친다.
+- `styles/interaction.css`: 평가 현황판이 초점을 받으면 생기던 잘린 선을 없앴다(이 버전을 만들며 생긴 문제. 전체 시험의 focus-ring이 찾았다).
+- 확인: 단위 시험 1,833개 중 1,830개 통과, 3개 건너뜀, 실패 0. 실제 앱(이 PC) 전체 시험 892개를 한 번 돌려 853개 통과, 31개 실패, 8개 건너뜀. focus-ring 두 개는 고친 뒤 통과했고, aurora html, loop2-d:12, loop5-p:9, ppt-canvas:32, hover light, journal-conflict:49는 따로 돌리면 통과한다. behind-panel:180(노트), loop1-e:91, wp20:52는 0.8.28에서도 똑같이 실패한다. must-fix의 3200개 색인 중 첫 Ctrl+K는 부하를 주면 이 버전에서 10번 중 1번, 0.8.28에서 10번 중 2번 실패한다. 나머지는 전부터 실패하던 시험이다. 전체 시험 뒤에는 초점선 스타일과 버전만 바꿨고, 단위 시험과 관련 실제 앱 시험을 다시 돌렸다.
+- 다음에 볼 것: 주간 보고 창을 닫은 뒤 커서가 한 글자쯤 밀리는 것(behind-panel), 켠 직후 바쁠 때 첫 Ctrl+K가 안 열리는 것. 둘 다 0.8.28에도 있다.
+- 미실행: 실제 Windows 앱에서 링크 정리가 멈춘 상태, 1초 안의 강제 종료, 실제 한글 입력기, PowerPoint 대조, 전원 차단.
+- 알려진 문제: 일지와 할 일 사이의 전환이 157 ms쯤이다. 400행 Step 표는 빠르게 넘기면 멈칫한다. 플러그인을 끄면 엑셀 표가 JSON으로 보인다. 일지 목록에서 두 줄 제목의 별표는 첫 줄 오른쪽에 둔다(결함이 아니라고 보았다).
+
 ## 2027-01-01 · WP-92 · 0.8.28 새 노트의 첫 글, 되돌리기 범위, 속도와 좁은 창
 
 - `editor/newNoteFocus.ts`, `editor/newNoteRecovery.ts`: 노트가 열리기 전에 친 글은 초점이 떠나도, 조합 중이어도 파일이나 초안에 남는다. 끝낼 때 파일에 쓴다. 초안은 노트 번호를 담아, 본문을 쓰고 이름을 바꾼 직후 창이 사라져도 노트가 둘이 되지 않는다. 남은 초안은 줄 전체로 비교하고, 번호의 노트가 없으면 다른 노트에 넣지 않고 새로 만든다. 쓸 수 없는 제목은 본문 첫 줄이 된다. `qa/new-note-early.spec.ts`, `qa/new-note-quit.spec.ts`, `test/new-note-first-line.test.ts`.

@@ -72,9 +72,10 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   const action = (id: string) => bar.querySelector<HTMLButtonElement>('[data-column-action="' + id + '"]')!;
   const retry = action('retry');
   const conflict = doc.createElement('div');
-  conflict.className = 'mi-editor';
+  conflict.className = 'mi-editor le-conflict-dock';
   conflict.hidden = true;
   conflict.innerHTML = '<div class="le-conflict"><span>저장 안 됨</span>' +
+    '<button type="button" class="btn" data-conflict-versions>비교</button>' +
     '<button type="button" class="btn" data-column-action="mine">내 글로 저장</button>' +
     '<button type="button" class="btn" data-column-action="outside">바깥 글 쓰기</button>' +
     '<button type="button" class="btn" data-column-action="both">둘 다 남기기</button></div>' +
@@ -101,6 +102,7 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
   saveCopy.className = 'btn';
   saveCopy.textContent = '새 노트로 저장';
   conflict.querySelector('.le-conflict')!.append(saveCopy);
+  conflict.querySelector<HTMLElement>('[data-conflict-versions]')!.onclick = () => root.scrollIntoView();
   const missing = () => session.conflict && session.outside === null;
   async function restore(text:string) {
     const title = '복구한 노트 ' + Date.now();
@@ -125,6 +127,8 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
     if (closed()) return;
     conflict.hidden = !session.failed;
     if (!conflict.hidden) {
+      // The notice stays in sight below the ribbon while a long note scrolls.
+      conflict.style.setProperty('--mi-conflict-top',(root.querySelector<HTMLElement>(':scope > .mi-ribbon')?.offsetHeight ?? 0) + 'px');
       saveCopy.hidden = !missing();
       for (const button of conflict.querySelectorAll<HTMLButtonElement>('[data-column-action]')) button.hidden = missing();
       const versions = conflict.querySelectorAll('pre');
