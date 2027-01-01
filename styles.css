@@ -1786,6 +1786,8 @@ button.stall-row{width:100%;text-align:left;height:auto;box-shadow:none;backgrou
 .mi-find [data-hit]>span:first-child { flex:none; }
 /* Inherit highlights from the editor instead of matching every cell in large tables. */
 .mi-find mark,.mi-root .le::highlight(mi-match) { background-color:var(--mi-hl); color:var(--mi-text); }
+/* A menu or dialog holds the focus. The selected text it is about stays visible. */
+.mi-root .le::highlight(mi-held) { background-color:var(--text-selection); }
 .mi-root .le::highlight(mi-current),.mi-root.mi-flash {
   background-color:hsl(from var(--mi-hl) h 100% 56%); color:var(--mi-text);
 }
@@ -2316,10 +2318,6 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
   gap: var(--mi-px-4);
   min-width: 0;
 }
-.mi-root .wk .ir .mi-inline-meta {
-  flex-basis: var(--mi-pct-100);
-  height: calc(var(--mi-t-sm) * var(--mi-meta-lh));
-}
 .mi-root .ir .mi-inline-meta .meta { flex: 1 1 0; }
 .mi-root .mi-inline-editor { position: relative; display: inline-flex; min-inline-size: 0; flex: 1; }
 .mi-root .mi-inline-editor > :is(input, select) {
@@ -2381,8 +2379,6 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
   flex-wrap: wrap;
   padding-inline: var(--mi-px-8);
 }
-.mi-root [data-inline-assignee] [data-inline-value=""] { color: var(--mi-meta-fg); }
-.mi-root [data-week-date][aria-pressed=true] { color: var(--mi-accent); }
 
 .mi-root #insp.mi-issue-mode {
   .mi-child-row {
@@ -3042,8 +3038,14 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
   .mi-root .mi-jr [data-layout=day] .jr-day:not(.selected) { grid-column: 1; grid-row: calc(var(--jr-row) + 1); }
   .mi-root .mi-jr [data-layout=day] .jr-day.first-past { border-top: 1px solid var(--mi-line); padding-top: calc(var(--jr-u) * 24); }
 }
+/* 28 outer + 7 × 18 inset + 7.08 × 96 usable units, including the selected day. */
+@container jr-main (width < calc(834em / 14)) {
+  .mi-root .mi-jr .jr-days[data-layout=week].jr-seven { --jr-stacked: 1; flex-direction: column; overflow: auto; }
+}
 @container jr-main (width < calc(760em / 14)) {
-  .mi-root .mi-jr .jr-days[data-layout=week] { flex-direction: column; overflow: auto; }
+  .mi-root .mi-jr .jr-days[data-layout=week] { --jr-stacked: 1; flex-direction: column; overflow: auto; }
+}
+@container style(--jr-stacked: 1) {
   .mi-root .mi-jr .jr-days[data-layout=week] .jr-day[data-day] { flex: none; min-width: 0; padding: calc(var(--jr-u) * 10) calc(var(--jr-u) * 16); }
   .mi-root .mi-jr [data-layout=week] .jr-day:not([hidden], .selected) + .jr-day:not(.selected)::before {
     left: calc(var(--jr-u) * 16); right: calc(var(--jr-u) * 16); top: 0; bottom: auto; width: auto; height: 1px;
@@ -6468,7 +6470,17 @@ div.mi-switch-view {
 .mi-root .mi-board-zones { border: 0; margin-top: var(--mi-px-8); }
 .mi-root .mi-board-zones label { display: inline-flex; align-items: center; gap: var(--mi-px-4); }
 
+.mi-root .mi-structure .mi-title-anchor { position: relative; }
+.mi-root .mi-structure .mi-title-anchor .pop {
+  position: absolute; bottom: 0; left: var(--mi-pad); width: max-content;
+  max-width: calc(100% - 2 * var(--mi-pad)); pointer-events: none; overflow-wrap: anywhere;
+}
+
 /* Factory layouts hide cells here. The width controller sizes the remaining tracks. */
+/* Below this the title takes the spare width. The other columns keep their smallest width. */
+@container (max-width: 1200px) {
+  .mi-root .mi-structure .st.mi-board-auto { --mi-board-compact: 1; }
+}
 @container (max-width: 920px) {
   .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) > div.cpath { display: none !important; }
 }
@@ -6876,6 +6888,8 @@ div.mi-switch-view {
   white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
 }
 .mi-root .jr-list .today-task { container-type: inline-size; }
+.mi-root .jr-list .today-when.due-named { display: inline-flex; align-items: center; }
+.mi-root .jr-list .today-task .today-when .today-due { white-space: pre; }
 @container (max-width: 22rem) {
   .mi-root .jr-list .today-task [data-carry]:has(+ .today-when:not(:empty)) { display: none; }
   .mi-root .jr-list .today-task .today-end { flex: 0 1 auto; min-width: min-content; margin-inline-start: calc(-1 * var(--mi-px-4)); }
@@ -6885,6 +6899,7 @@ div.mi-switch-view {
 }
 /* The date gives up its D-day first, so an ordinary title stays on one line. */
 @container (max-width: 17rem) {
+  .mi-root .jr-list .today-late .today-due { display: none; }
   .mi-root .jr-list .today-task .today-text { flex: 1 1 100%; min-width: 0; }
   .mi-root .jr-list .today-task .today-end { flex-shrink: 10000; }
 }
