@@ -214,7 +214,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     const friday = addDays(isoWeek(next.date).monday, 4);
     return next.date > friday ? { ...next, date: friday } : next;
   }
-  type MoveAction = 'edit' | 'weekEdit' | 'add' | 'blank' | 'end' | 'browse';
+  type MoveAction = 'edit' | 'weekEdit' | 'add' | 'blank' | 'open' | 'end' | 'browse';
   async function move(request: number, next: JournalPlace, action?: MoveAction) {
     if (signal.aborted || request !== version) return;
     await flush();
@@ -242,14 +242,14 @@ export const renderJournal: Render = (host, ctx, ref) => {
       raw.hidden = true;
       delete view.dataset.raw;
       paint();
-      const resumed = days.show(place, !action || action === 'weekEdit' || action === 'blank');
+      const resumed = days.show(place, !action || action === 'weekEdit' || action === 'blank' || action === 'open');
       after?.();
       if (place.view === 'month') month?.focus();
       publish();
       returnDate = action === 'edit' ? place.date : undefined;
       if ((opened && place.view === 'week' && !resumed && (doc.activeElement === doc.body || root.contains(doc.activeElement))) || action === 'edit' || (action === 'weekEdit' && doc.activeElement === doc.body))
         void days.focusFirst(place.date, action === 'weekEdit').catch(report);
-      if ((action === 'blank' && !resumed) || action === 'end') void days.focusBlank(place.date, action === 'end').catch(report);
+      if (((action === 'blank' || action === 'open') && !resumed) || action === 'end') void days.focusBlank(place.date, action !== 'blank').catch(report);
       if (action === 'add') quick();
     } finally {
       moving = false;
@@ -305,7 +305,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
   view.addEventListener('mi-journal-go', event => {
     const target = (event as CustomEvent<string>).detail;
     const next = journalPlace(target, ctx.today);
-    go(next, target === 'quick-add' ? 'add' : next.view === 'day' && next.date === ctx.today ? 'end' : undefined);
+    // Without a caret the day's single-key commands take the first letters, and T moves the rest to today.
+    go(next, target === 'quick-add' ? 'add' : next.view !== 'day' ? undefined : next.date === ctx.today ? 'end' : 'open');
   }, { signal });
   view.addEventListener('mi-journal-flush', event => {
     (event as CustomEvent<Promise<void>[]>).detail.push(flush());
@@ -465,7 +466,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
   if (place.view === 'month') void showMonth(place.date).then(tooltip).catch(report);
   else days.show(place);
   setReportScope(mine,unassigned);
-  if (place.view === 'week' || (place.view === 'day' && place.date === ctx.today && ref !== 'quick-add')) {
+  if (place.view === 'week' || (place.view === 'day' && ref !== 'quick-add')) {
     // Obsidian can activate the leaf after its asynchronous renderer has mounted.
     const initial = place;
     const start = () => {

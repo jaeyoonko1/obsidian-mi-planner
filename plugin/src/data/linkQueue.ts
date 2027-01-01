@@ -20,11 +20,13 @@ export function linkQueueWatch(app:App):()=>void {
     left = length;
     if (still < 2) return;
     still = 0;
-    const rest = queue.items.get?.().slice(queue.items.offset).filter(Boolean);
-    if (!rest || rest.length !== length) return;
+    const waiting = queue.items.get?.().slice(queue.items.offset);
+    if (!waiting || waiting.length !== length) return;
+    // Deleting a note leaves an empty place in the list.
+    const rest = waiting.filter(Boolean);
     console.warn('MI Planner started the stopped link queue again.',length);
     cache.linkResolver();
-    if (length) cache.linkResolverQueue!.addList(rest);
+    if (rest.length) cache.linkResolverQueue!.addList(rest);
     else cache.checkCleanCache?.();
   };
 }

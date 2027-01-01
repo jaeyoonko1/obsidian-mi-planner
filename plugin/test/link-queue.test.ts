@@ -33,3 +33,15 @@ test('an idle queue stays, and a standstill after the last file lets waiting ren
   assert.deepEqual([started,clean],[1,1]);
   assert.doesNotThrow(linkQueueWatch({metadataCache:{}} as never));
 });
+
+test('a deleted note leaves an empty place, and the queue still starts again',()=>{
+  for (const [files,added,cleaned] of [[['a',null,'b'],['b'],0],[['a',null],[],1]] as const) {
+    current = queue(files as never,1);
+    let clean = 0;
+    const cache = {linkResolverQueue:current,linkResolver(){ current = cache.linkResolverQueue = queue([]); },checkCleanCache(){ clean++; }};
+    const look = linkQueueWatch({metadataCache:cache} as never);
+    look(); look(); look();
+    assert.deepEqual(cache.linkResolverQueue.added,added);
+    assert.equal(clean,cleaned);
+  }
+});
