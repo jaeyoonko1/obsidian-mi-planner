@@ -18,42 +18,60 @@ export function plannedTasks<T extends Pick<Issue, 'id' | 'planned'> & {assignee
   return [...issues].filter(issue => issue.planned === date && !linked.has(issue.id) && (!me || isMine(issue.assignee,me,unassigned)));
 }
 
-const rendered = new WeakMap<HTMLElement, {html:string; date:string; me:string; unassigned:boolean}>();
+type Card = Pick<Issue,'id'|'title'|'status'|'mark'> & { tone:number };
+const rendered = new WeakMap<HTMLElement, {cards:Card[]; frame:number}>();
+
+export function stopDayTasks(host: HTMLElement) {
+  const batch = rendered.get(host);
+  if (!batch?.frame) return;
+  host.ownerDocument.defaultView!.cancelAnimationFrame(batch.frame);
+  rendered.delete(host);
+  host.removeAttribute('aria-busy');
+}
 
 export function drawDayTasks(host: HTMLElement, ctx: Context, date: string, linked: Set<string>, issues: Issue[], me = '', unassigned = false) {
-  const tasks = plannedTasks(issues, date, linked, me, unassigned);
-  const rows = tasks.map(issue => {
+  const cards = plannedTasks(issues, date, linked, me, unassigned).map(issue => ({
+    id:issue.id, title:issue.title, status:issue.status, mark:issue.mark, tone:issueTone(ctx.data,issue),
+  }));
+  const prior = rendered.get(host)?.cards;
+  if (prior?.length === cards.length && cards.every((card,i) => {
+    const old = prior[i];
+    return old.id === card.id && old.title === card.title && old.mark === card.mark &&
+      old.status === card.status && old.tone === card.tone;
+  })) return;
+  stopDayTasks(host);
+  const batch = {cards,frame:0};
+  rendered.set(host,batch);
+  const markup = (start:number,end:number) => cards.slice(start,end).map(issue => {
     const done = issue.status === 'done';
     const title = escapeHTML(issue.title);
     const mark = issue.mark === 'star' ? '<span title="중요" class="jr-star">★</span>' :
       issue.mark === 'urgent' ? '<span title="긴급" class="jr-urgent">!</span>' : '';
     return `<div data-iss="${escapeHTML(issue.id)}" draggable="true">
-      <button type="button" data-jr-check data-tooltip-position="left" aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issueTone(ctx.data, issue))}</button>
+      <button type="button" data-jr-check data-tooltip-position="left" aria-label="${done ? '완료 해제' : '완료'} · ${title}">${ring(issue.status, issue.tone)}</button>
       <button type="button" data-jr-inspect title="${title}">${title}${mark}</button></div>`;
-  });
-  const html = rows.join('');
-  // SVG and boolean attributes do not round-trip through innerHTML verbatim.
-  const prior = rendered.get(host);
-  if (prior?.html === html && prior.date === date && prior.me === me && prior.unassigned === unassigned) return;
-  const batch = {html,date,me,unassigned};
-  rendered.set(host,batch);
+  }).join('');
   const active = host.ownerDocument.activeElement;
   const id = active && host.contains(active) && active.closest<HTMLElement>('[data-iss]')?.dataset.iss;
-  const focused = id ? tasks.findIndex(issue=>issue.id===id) : -1;
-  let end = Math.max(24,focused+1,host.childElementCount);
-  host.innerHTML = rows.slice(0,end).join('');
-  host.hidden = !html;
+  const focused = id ? cards.findIndex(issue=>issue.id===id) : -1;
+  let end = Math.max(12,focused+1,host.childElementCount);
+  host.innerHTML = markup(0,end);
+  host.hidden = !cards.length;
   if (focused >= 0) {
     const selector = active?.hasAttribute('data-jr-check') ? '[data-jr-check]' : '[data-jr-inspect]';
     host.children[focused].querySelector<HTMLElement>(selector)?.focus({preventScroll:true});
   }
   const append = () => {
     if (!host.isConnected || rendered.get(host) !== batch) return;
-    host.insertAdjacentHTML('beforeend',rows.slice(end,end+16).join(''));
-    end += 16;
-    if (end < rows.length) host.ownerDocument.defaultView!.requestAnimationFrame(append);
+    host.insertAdjacentHTML('beforeend',markup(end,end+8));
+    end += 8;
+    if (end < cards.length) batch.frame = host.ownerDocument.defaultView!.requestAnimationFrame(append);
+    else { batch.frame = 0; host.removeAttribute('aria-busy'); }
   };
-  if (end < rows.length) host.ownerDocument.defaultView!.requestAnimationFrame(append);
+  if (end < cards.length) {
+    host.setAttribute('aria-busy','true');
+    batch.frame = host.ownerDocument.defaultView!.requestAnimationFrame(append);
+  }
 }
 
 export function bindDayTasks(host: HTMLElement, ctx: Context, signal: AbortSignal, flush: () => Promise<void>, report: (error: unknown) => void) {

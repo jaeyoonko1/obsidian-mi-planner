@@ -24,16 +24,21 @@ addEventListener("message",e=>{
   }
 });
 addEventListener("keydown",e=>{
-  if(!e.isTrusted||e.isComposing||e.keyCode===229||e.altKey)return;
+  if(!e.isTrusted||e.isComposing||e.keyCode===229)return;
   let action;
-  if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
+  if(e.altKey){
+    if(e.ctrlKey||e.metaKey||e.shiftKey)return;
+    if(e.key==="ArrowLeft")action="html-back";
+    if(e.key==="ArrowRight")action="html-forward";
+  }else if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
     if(e.key==="F11")action="fullscreen";
     if(e.key==="Escape"){
       if(!full){parent.postMessage({miPlanner:"exit"},"*");return}
       action="exit";
     }
   }else if(e.ctrlKey!==e.metaKey){
-    if(!e.shiftKey&&(e.code==="KeyK"||e.key.toLowerCase()==="k"||(e.ctrlKey&&e.code==="Space")))action="palette";
+    if(!e.shiftKey&&(e.code==="KeyK"||e.key.toLowerCase()==="k"))action="palette";
+    if(!e.shiftKey&&e.ctrlKey&&e.code==="Space")action="palette-space";
     if(e.ctrlKey&&!e.shiftKey&&(e.code==="Digit0"||e.code==="Numpad0"))action="zoom-reset";
     if(e.ctrlKey&&e.key==="Tab")action=e.shiftKey?"previous":"next";
   }
@@ -98,7 +103,7 @@ export function documentFrame(source:string, values:Values|boolean = {}) {
     + '<iframe title="HTML 본문" sandbox="allow-scripts" srcdoc="' + escapeHtml(inner) + '"></iframe>'
     + '<script>' + keys + `
       const child=document.querySelector("iframe").contentWindow;
-      const allowed=new Set(["storage","state-get","state-set","fullscreen","exit","palette","next","previous","zoom","zoom-reset"]);
+      const allowed=new Set(["storage","state-get","state-set","fullscreen","exit","palette","palette-space","html-back","html-forward","next","previous","zoom","zoom-reset"]);
       let start=0,count=0,latest,timer;
       function sendLatest(){
         if(latest)parent.postMessage(latest,"*");

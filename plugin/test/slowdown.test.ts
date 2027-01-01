@@ -243,9 +243,9 @@ test('workspace regressions in offline Edge', async t => {
       el.remove();
       return calls;
     });
-    assert.deepEqual(result,['refused','refused',['redo',{list:true}],...Array(3).fill(['redo',{open:[]}]),
+    assert.deepEqual(result,['refused','refused',['redo',{list:true}],...['mi-kanban','mi-issues','mi-structure'].map(screen=>['redo',{open:[],screen}]),
       ['undo','MI/일지/2026/2026-12-30.md'],['undo',{list:true}],
-      ['undo',{open:[],note:'MI/노트/합성.md'}],['undo',{open:['MI/제품/합성.steps.tsv']}],'refused']);
+      ['undo',{open:[],note:'MI/노트/합성.md'}],['undo','MI/제품/합성.steps.tsv'],'refused']);
   });
   await t.test('Structure separates completion from the status picker',async()=>{
     assert.deepEqual(await page.evaluate(`(async()=>{

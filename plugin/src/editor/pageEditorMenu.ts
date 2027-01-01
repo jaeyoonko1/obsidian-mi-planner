@@ -55,6 +55,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     /** The line is becoming a task and its issue is still being saved. */
     pending: boolean;
     unlink: () => void;
+    move: (direction: 'up' | 'down') => void;
     patch: (issue:Issue, fields:Partial<Issue>) => Promise<void>;
     checkpoint: () => void;
     changed: (range: EditorSelection) => void;
@@ -144,6 +145,16 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     data.setData('text/plain',value);
     root.dispatchEvent(new view.ClipboardEvent('paste',{ bubbles: true, cancelable: true, clipboardData: data }));
   }
+  const keyed = (text: string, keys: string) => {
+    const label = doc.createDocumentFragment();
+    const title = doc.createElement('span');
+    title.textContent = text;
+    const shortcut = doc.createElement('kbd');
+    shortcut.textContent = keys;
+    shortcut.setAttribute('aria-hidden','true');
+    label.append(title,' ',shortcut);
+    return label;
+  };
   const first = entries[0];
   const inText = event.target === root ? event.button !== 2 : (event.target as Element).closest(journal ? '.le-l' : '.le-t');
   const change = inText && editable(first) && editable(rows[last]) && actions.journalRows;
@@ -165,14 +176,7 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     action(menu,issue + ' 열기',() => { ctx.select({issue}); return ctx.open('inspector',issue); });
     menu.addSeparator();
   } else if (inText && actions.promote && !actions.pending) {
-    const label = doc.createDocumentFragment();
-    const title = doc.createElement('span');
-    title.textContent = journal ? '할 일로 만들기' : '할 일로 추가';
-    const shortcut = doc.createElement('kbd');
-    shortcut.textContent = 'Ctrl+Shift+Enter';
-    shortcut.setAttribute('aria-hidden','true');
-    label.append(title,' ',shortcut);
-    action(menu,label,actions.promote);
+    action(menu,keyed(journal ? '할 일로 만들기' : '할 일로 추가','Ctrl+Shift+Enter'),actions.promote);
     menu.addSeparator();
   }
   if (change) {
@@ -183,6 +187,8 @@ export function pageEditorMenu(ctx: Context, root: HTMLElement, menu: Menu, even
     });
     if (task || actions.pending) action(menu,'할 일 풀기',actions.unlink);
     else action(menu,'복제',() => change('duplicate',start.index,last));
+    action(menu,keyed('위로 옮기기','Alt+↑'),() => actions.move('up'));
+    action(menu,keyed('아래로 옮기기','Alt+↓'),() => actions.move('down'));
     menu.addSeparator();
   }
   let edit = menu, styleMenu = menu;

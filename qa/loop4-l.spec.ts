@@ -88,7 +88,8 @@ test('a reopened line moves with no phantom newline, a task unlinks and reconnec
       await key('Home');
       if (method === 'menu') {
         await line.click({button:'right'});
-        expect(await menu.count()).toBeLessThanOrEqual(10);
+        // 10 until 0.8.27. 0.8.28 added 위로 옮기기 and 아래로 옮기기.
+        expect(await menu.count()).toBeLessThanOrEqual(11);
         expect((await menu.allTextContents()).slice(0,6)).toEqual(['완료','할 날','납기','상세 열기','다음 날로 옮기기','할 일 풀기']);
         await menu.filter({hasText:'할 일 풀기'}).click();
       } else if (method === 'cycle') {

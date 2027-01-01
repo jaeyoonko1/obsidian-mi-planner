@@ -73,6 +73,40 @@ test('palette, journal navigation and in-editor find in the same window', async 
     }).observe(document.body,{childList:true});
   `});
   assert.deepEqual(errors,[]);
+  await t.test('exact numbers and titles survive pagination and late journal hits', async () => {
+    await p.evaluate(`(() => {
+      const group = (prefix, count) => new Map(Array.from({length:count},(_,i)=>{
+        const id = prefix+'-'+(1000+i);
+        const title = i===46 ? '합성 제목' : '1046 합성 제목 포함';
+        return [id,{id,title,requester:'',status:'todo',path:'MI/노트/'+id+'.md'}];
+      }));
+      const local = {...data,issues:group('T',3000),notes:group('N',2000),
+        read:async file=>file===path?'합성 제목':''};
+      mi.openPalette({}, {...ctx,data:local,today:'2026-12-24'},[],'normal');
+    })()`);
+    const input = p.locator('.mi-palette input');
+    const rows = p.locator('.mi-palette .pi');
+    await input.fill('1046');
+    const ids = await rows.evaluateAll(nodes=>nodes.slice(0,2).map(n=>n.textContent?.match(/[TN]-\d+/)?.[0]));
+    await input.fill('합성 제목');
+    await p.locator('.mi-palette [role=status]').waitFor({state:'hidden'});
+    const titles = await rows.locator('.tt').allTextContents();
+    await input.press('Escape');
+    assert.deepEqual(ids,['T-1046','N-1046']);
+    assert.deepEqual(titles.slice(0,2).sort(),['T-1046 합성 제목','합성 제목']);
+  });
+  await t.test('a day query opens the day once, even without a journal', async () => {
+    for (const [query,date] of [['어제','2026-12-23'],['2026-12-23','2026-12-23'],['내일','2026-12-25']]) {
+      await p.evaluate("mi.openPalette({}, {...ctx,data:{...data,read:async()=>''},today:'2026-12-24'},[],'normal')");
+      const input = p.locator('.mi-palette input');
+      await input.fill(query);
+      const count = await p.locator('.mi-palette .pi .tt').filter({hasText:date}).count();
+      await input.press('Enter');
+      if (await input.count()) await input.press('Escape');
+      assert.equal(count,1);
+      assert.deepEqual(await p.evaluate('window.destination'),['day',date]);
+    }
+  });
   await t.test('issue reveal shortcut leaves Enter, Ctrl+click, notes and commands alone', async () => {
     await p.evaluate(`window.pick = () => {
       const issue = {id:'T-7777',title:'합성',status:'todo',requester:'',path:'MI/이슈/T-7777.md'};

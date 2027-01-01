@@ -1,5 +1,5 @@
 import { normalizeLabels } from '../model';
-import { addDays, isDateKey } from '../dates';
+import { addDays, nearestMonthDay, nextWeekday } from '../dates';
 import { depth, subtreeEnd, type Line, type TaskLine } from './link';
 
 export interface TaskTokens {
@@ -52,8 +52,7 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
     else if (part.startsWith('에픽:') && part.length > 3) result.epic = part.slice(3);
     else if (/^#[\p{L}_][\p{L}\p{N}_/-]*$/u.test(part)) (result.labels ??= []).push(part.slice(1));
     else if (/^~[일월화수목금토]$/.test(part)) {
-      const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
-      result.due = addDays(today, ('일월화수목금토'.indexOf(part[1]) - weekday + 7) % 7);
+      result.due = nextWeekday(today,part[1]);
     }
     else if (part === '!') result.urgent = true;
     else if (part === '~오늘') result.due = today;
@@ -63,14 +62,8 @@ export function parseTaskTokens(text: string, today: string): TaskTokens {
       const match = /^~(\d{1,2})\/(\d{1,2})$/.exec(part);
       if (!match) return true;
       // Without a year the nearest date is meant: 1/6 written in late December is next year.
-      const year = Number(today.slice(0, 4));
-      const suffix = '-' + match[1].padStart(2, '0') + '-' + match[2].padStart(2, '0');
-      // Leap days can be eight years apart across a non-leap century.
-      const offsets = suffix === '-02-29' ? [0, 1, -1, 2, -2, 3, -3, 4, -4] : [0, 1, -1];
-      const dates = offsets.map(offset => String(year + offset).padStart(4, '0') + suffix).filter(isDateKey);
-      if (!dates.length) throw new Error('납기 날짜가 올바르지 않아요. 월과 일을 확인하세요.');
-      const distance = (date: string) => Math.abs(Date.parse(date) - Date.parse(today));
-      result.due = dates.reduce((best, date) => distance(date) < distance(best) ? date : best);
+      result.due = nearestMonthDay(today,match[1],match[2]);
+      if (!result.due) throw new Error('납기 날짜가 올바르지 않아요. 월과 일을 확인하세요.');
     }
     return false;
   });

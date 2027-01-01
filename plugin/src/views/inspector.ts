@@ -296,7 +296,9 @@ export const renderInspector: Render = (host, ctx) => {
       titleDraft = undefined;
       operations = operations.then(()=>entry.edit.cancelTitle()).catch(error=>notifyError(ctx,error));
     }
-    stateRoot.focus({preventScroll:true});
+    const assignee = input.closest('[data-panel-pop=assignee]')?.previousElementSibling as HTMLButtonElement | null;
+    if (assignee) assignee.click();
+    else stateRoot.focus({preventScroll:true});
     input.blur();
   },{...options,capture:true});
   host.classList.add("mi-native-inspector");
@@ -307,6 +309,25 @@ export const renderInspector: Render = (host, ctx) => {
   bindDateInputs(host, 'input[type=date][data-input]', controller.signal, input => {
     if (!cancelled.has(input)) patch(input.dataset.input!, input.value, false, edits.get(input)?.edit);
   });
+  // Keep the input mounted throughout composition. Only the choice buttons change.
+  const filterAssignees = (event:Event) => {
+    const input = event.target as HTMLInputElement;
+    if (!issue || !input.matches('[data-panel-pop=assignee] input')) return;
+    const choices = input.closest('[data-panel-pop]')!.querySelector('.mi-panel-choices')!;
+    const typed = event.type==='focusin' ? '' : input.value.trim();
+    choices.innerHTML = personChoices('assignee',issue.assignee ?? '',typed);
+  };
+  for (const type of ['focusin','input','compositionend']) host.addEventListener(type,filterAssignees,options);
+  // The search prefix must never be committed by blur before the chosen chip.
+  host.addEventListener('click',event=>{
+    const pop = (event.target as Element).closest('[data-field=assignee]')?.closest('[data-panel-pop=assignee]');
+    const input = pop?.querySelector<HTMLInputElement>('input');
+    if (input) {
+      cancelled.add(input);
+      clearPending(input);
+      input.value = input.defaultValue;
+    }
+  },{...options,capture:true});
   bindPanelPopovers(stateRoot, host, controller.signal);
   bindIssueMenu(host, ctx, controller.signal, {
     selector: ".mi-native-inspector, .mi-inspector-inline-row",
@@ -640,12 +661,19 @@ export const renderInspector: Render = (host, ctx) => {
     });
   }
 
+  function personChoices(name: "assignee" | "requester", current:string, typed = ""):string {
+    const people = new Set([...data.issues.values()].reverse().map(item => item[name] || "").filter(Boolean));
+    const query = typed.normalize('NFC').toLowerCase();
+    const recent = [...people].filter(person=>!query || person.normalize('NFC').toLowerCase().includes(query)).slice(0,5);
+    if (typed) return recent.map(person => chip(person,name,person,current===person)).join("") +
+      (recent.includes(typed) ? "" : chip(people.has(typed) ? typed : typed + " 입력",name,typed));
+    if (current && !recent.includes(current)) recent.unshift(current);
+    return chip("없음", name, "", !current) + recent.map(person => chip(person, name, person, current === person)).join("");
+  }
+
   function personRow(name: "assignee" | "requester", value: Issue): string {
     const current = value[name] || "";
-    const recent = [...new Set([...data.issues.values()].reverse().map(item => item[name] || "").filter(Boolean))].slice(0, 5);
-    if (current && !recent.includes(current)) recent.unshift(current);
-    return picker(name, name === "assignee" ? "담당자" : "요청자", current, esc(current || "없음"),
-      chip("없음", name, "", !current) + recent.map(person => chip(person, name, person, current === person)).join(""));
+    return picker(name, name === "assignee" ? "담당자" : "요청자", current, esc(current || "없음"),personChoices(name,current));
   }
 
   function levelContent(value: Issue): string {
@@ -939,7 +967,11 @@ export const renderInspector: Render = (host, ctx) => {
     if (!button || button.closest("dialog")) return;
     const value = button.dataset.value ?? "";
     if (button.closest('[data-panel-pop="more"]')) host.querySelector<HTMLButtonElement>('[data-panel-open="more"]')!.click();
-    if (button.dataset.field) { patch(button.dataset.field, value, true); return; }
+    if (button.dataset.field) {
+      const input = button.closest('[data-panel-pop=assignee]')?.querySelector<HTMLInputElement>('input');
+      patch(button.dataset.field, value, true, input ? edits.get(input)?.edit : undefined);
+      return;
+    }
     switch (button.dataset.action) {
       case "edit-own": {
         const cell = button.closest<HTMLElement>(".v")!;

@@ -11,7 +11,7 @@ import type { HistoryDetail, HistoryNotice, HistoryScope, TreeMove, Write } from
 import { draftPath } from './drafts';
 import { applyBytes, type Guard, type RestoreRequest } from '../backup/restore';
 import { archiveRoot, backupPath, BackupWindow } from './backup';
-import { inNoteTree } from '../core/noteTree';
+import { inNoteTree, isAttached } from '../core/noteTree';
 import { separateFrontmatter } from '../core/markdown/serialize';
 import { sha256 } from '../core/hash';
 import { assertCurrent, assertExact, assertVaultPath, Conflict } from './conflict';
@@ -42,10 +42,10 @@ function historyPaths(entry: HistoryEntry): string[] {
 const journalFile = /^MI\/일지\/\d{4}\/\d{4}-(\d\d)-(\d\d)\.md$/;
 
 const properties = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
-// Writing in a note or a journal day. Undo elsewhere must not take it away unseen.
+// Writing in a note, a journal day or the memo of an issue. Undo elsewhere must not take it away unseen.
 function writing(entry: HistoryEntry): boolean {
   return !entry.listAction && !entry.moves?.length && !!entry.changes.length && entry.changes.every(({path,before,after}) =>
-    /^MI\/(?:노트|일지)\/.*\.md$/.test(path) && before !== null && after !== null &&
+    /^MI\/(?:노트|일지|이슈)\/.*\.md$/.test(path) && before !== null && after !== null &&
     before.replace(properties,'') !== after.replace(properties,''));
 }
 
@@ -60,6 +60,9 @@ function replayIndex(stack: HistoryEntry[], backwards: boolean, path?: HistorySc
       path === undefined ? true : typeof path === 'string' ? paths.includes(path) || entry.sourcePath === path : 'list' in path ? entry.listAction :
       'open' in path && (tables.length ? tables.every(target => path.open.includes(target)) :
         !writing(entry) || paths.every(target => path.open.includes(target)));
+    // How Structure is grouped is not visible on the other screens.
+    if (typeof path === 'object' && 'screen' in path && path.screen !== 'mi-structure' &&
+        paths.every(target => /^MI\/\.mi\/(?:boards\/|structure\.json$)/.test(target))) matches = false;
     // A reopened column editor has no local frames. Only replay a standalone
     // body edit from the exact file version displayed, never creation or a move.
     if (typeof path === 'object' && 'open' in path && 'noteBody' in path) {
@@ -275,7 +278,7 @@ export class Store {
   async readHtml(path:string) {
     assertVaultPath(path);
     const file = this.app.vault.getFileByPath(path);
-    if (!file || !inNoteTree(path)) 
+    if (!file || !inNoteTree(path) && !isAttached(path)) 
       throw Object.assign(Error('HTML 파일을 찾을 수 없어요. 트리에서 다시 여세요.'),{name:'NotFoundError'});
     return new Uint8Array(await this.app.vault.readBinary(file));
   }
@@ -1136,7 +1139,9 @@ export class Store {
       }
       await this.clearRecovery(id);
       // A replay scoped to one file is the page on screen, where the change itself is visible.
-      if (typeof path !== 'string' && (entry.listAction || applied.some(change => journalFile.test(change.path)))) {
+      const unseen = typeof path === 'object' && !('text' in path) &&
+        !('open' in path && applied.every(change => path.open.includes(change.path)));
+      if (typeof path !== 'string' && (unseen || entry.listAction || applied.some(change => journalFile.test(change.path)))) {
         const what = entry.listAction ?? entry.label;
         const particle = objectParticle(what);
         if (backwards && to === this.future) {

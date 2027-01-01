@@ -212,10 +212,11 @@ export async function mountHtml(host:HTMLElement,ctx:Context,path:string,id?:str
       if((msg.step===1||msg.step===-1)&&ctx.activeHtml(host))ctx.action('zoom',String(msg.step));
       return;
     }
-    if(['fullscreen','exit','palette','next','previous','zoom-reset'].includes(msg.miPlanner)){
+    if(['fullscreen','exit','palette','palette-space','html-back','html-forward','next','previous','zoom-reset'].includes(msg.miPlanner)){
       if(!ctx.activeHtml(host)||doc.activeElement!==frame)return;
       if(msg.miPlanner!=='exit'&&!win.navigator.userActivation.isActive)return;
-      if(msg.miPlanner==='palette'||msg.miPlanner==='zoom-reset')ctx.action(msg.miPlanner);
+      if(msg.miPlanner==='palette'||msg.miPlanner==='palette-space')ctx.action('palette',msg.miPlanner==='palette'?'html-key':undefined);
+      else if(['zoom-reset','html-back','html-forward'].includes(msg.miPlanner))ctx.action(msg.miPlanner);
       else if(msg.miPlanner==='next'||msg.miPlanner==='previous')ctx.htmlTab(msg.miPlanner==='previous');
       else void toggle(msg.miPlanner==='exit').catch(fail);
       return;

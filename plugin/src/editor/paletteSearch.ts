@@ -1,10 +1,20 @@
 import { matchesKeys, searchKeys } from '../core/searchText';
+import { addDays, isDateKey, nearestMonthDay, nextWeekday } from '../core/dates';
 import { matchQuality } from '../core/tocSlash';
 import type { Data } from '../contract';
 import { findBody, type BodyHit } from '../core/markdown/bodyFind';
 import { escapeHtml } from '../core/markdown/sanitize';
 
 export const norm = (text:string) => text.normalize('NFC').toLowerCase();
+export function journalQuery(query:string, today:string):string | undefined {
+  if (isDateKey(query)) return query;
+  if (!isDateKey(today)) return;
+  const relative = ['그제','어제','오늘','내일'].indexOf(query);
+  if (relative !== -1) return addDays(today,relative-2);
+  if (/^[일월화수목금토]요일$/.test(query)) return nextWeekday(today,query[0]);
+  const pair = /^(\d{1,2})월\s*(\d{1,2})일$/.exec(query) ?? /^(\d{1,2})[/.](\d{1,2})$/.exec(query);
+  if (pair) return nearestMonthDay(today,pair[1],pair[2]);
+}
 const fold = (text:string) => norm(text.replace(/\\|\*\*|~~|==/g,''));
 interface Body { raw?:string; folded?:string; html:boolean }
 type Bodies = Map<string,Body>;
@@ -130,10 +140,17 @@ export class PalettePage<T extends Candidate> {
     const commands = this.group==='명령' && text ? entries.filter(e =>
       e.haystack.startsWith('mi: '+text)) : [];
     const screen = commands.find(e => e.haystack === 'mi: '+text+' 열기');
-    this.exact = text ? entries.find(e=>norm(e.key)===text ||
-      (!!e.title && (norm(e.title)===text ||
-        (e.group==='이슈' && norm(e.title)===norm(e.key)+' '+text))) ||
-      (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text))) ?? screen ?? (commands.length===1 ? commands[0] : undefined) : undefined;
+    const numberKey = /^\d+$/.test(text) && (this.group==='이슈' || this.group==='노트')
+      ? (this.group==='이슈' ? 'T-' : 'N-')+text : undefined;
+    const numbered = numberKey ? entries.find(e=>e.key===numberKey) : undefined;
+    if (text) this.exact = numbered ?? entries.find(e=>{
+      const key = norm(e.key);
+      if (key===text) return true;
+      if (e.group==='명령' && (e.haystack==='mi: '+text || e.haystack===text)) return true;
+      if (!e.title) return false;
+      const title = norm(e.title);
+      return title===text || (e.group==='이슈' && title===key+' '+text);
+    }) ?? screen ?? (commands.length===1 ? commands[0] : undefined);
     // A typed ID prefix asks for that kind before notes that mention it.
     this.numberQuery = this.group==='이슈' && (!!this.exact || /^t-\d/.test(text));
     this.first = !!this.exact || this.numberQuery || (this.group==='Step' && /^s-[a-z0-9]/.test(text));

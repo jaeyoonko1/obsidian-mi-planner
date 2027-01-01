@@ -67,12 +67,21 @@ export function bindPanelPopovers(root: HTMLElement, host: HTMLElement, signal: 
     bindTopLayerMotion(pop, () => {});
     pop.showPopover();
     position();
+    const assignee = pop.querySelector<HTMLInputElement>('input[data-input=assignee]');
+    if (assignee) {
+      assignee.focus({preventScroll:true});
+      assignee.select();
+      return;
+    }
     const first = pop.querySelector<HTMLElement>('[aria-pressed="true"]') ?? pop.querySelector<HTMLElement>("button");
     first?.focus({ preventScroll: true });
   }
 
   const options = { signal };
   win.addEventListener("resize", position, options);
+  host.addEventListener("input", event => {
+    if ((event.target as Element).matches('[data-input=assignee]')) position();
+  }, options);
   host.addEventListener("scroll", position, { signal, capture: true });
   signal.addEventListener("abort", () => close(), { once: true });
   doc.addEventListener("pointerdown", event => {

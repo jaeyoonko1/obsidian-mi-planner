@@ -1,5 +1,5 @@
 // MI_Planner f04aa8c web/js/note-table.js L1-931. Block lifecycle moves to excelEditor.ts.
-import { replaceField, selectField } from "../selection";
+import { fieldBounds, replaceField, selectField } from "../selection";
 import {
   TABLE_CONFIRM_CELLS, cellText, deleteTableColumns, deleteTableRows, insertTableColumns,
   insertTableRows, parseClipboardTable, parseNoteTable, setTableCell, setTableCellSource, sortTableRows,
@@ -677,9 +677,19 @@ export function mountTable(block, table, host) {
     field.focus();
   });
 
+  // A dialog or another window took the focus from a cell being edited. Coming back goes on with the edit,
+  // because the next letter would replace the text of a cell that is only selected.
+  let resume;
   block.addEventListener("focusin", event => {
     const field = fieldFrom(event);
+    const back = field && !internal && resume?.field === field ? resume.bounds : undefined;
+    resume = undefined;
     if (!field || internal) return;
+    if (back && !block.contains(event.relatedTarget)) {
+      beginEdit(field);
+      selectField(field, ...back);
+      return;
+    }
     if (mode === "edit" && field !== editField) commitEdit();
     if (mode === "edit") return;
     const pos = position(field);
@@ -688,7 +698,18 @@ export function mountTable(block, table, host) {
     selectField(field);
   });
   block.addEventListener("focusout", event => {
-    if (!block.contains(event.relatedTarget) && !inMenu(event.relatedTarget)) { commitEdit(); dragging = false; }
+    if (!block.contains(event.relatedTarget) && !inMenu(event.relatedTarget)) {
+      if (mode === "edit" && editField === event.target) {
+        const held = { field: editField, bounds: fieldBounds(editField) };
+        resume = held;
+        queueMicrotask(() => {
+          const active = block.ownerDocument.activeElement;
+          if (resume === held && active !== held.field && !active?.closest("dialog,.modal-container,.mi-peek,.menu")) resume = undefined;
+        });
+      }
+      commitEdit();
+      dragging = false;
+    }
   });
   block.addEventListener("focus", event => {
     if (event.target === block) announce("표를 선택했어요 · Delete로 삭제 · Enter로 편집");

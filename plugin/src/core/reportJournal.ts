@@ -92,23 +92,31 @@ function listed(source:string) {
   return /^\s*(?:[-*+]|\d+[.)])\s/.test(source) ? source : '- '+source;
 }
 
+/** An open checkbox is work still to do. Everything else in a journal already happened. */
+export function itemSection(source:string) {
+  return /^\s*(?:[-*+]|\d+[.)])\s+\[[ *!]\](?:\s|$)/.test(source) ? '다음 주' : '한 일';
+}
+
 export function insertItem(report:string, source:string) {
+  const section = '### '+itemSection(source);
   const doc = splitDocument(report);
   const {lines,end} = doc;
   const {pre,blocks} = segment(separateFrontmatter(report).body);
-  let index = physicalLines(pre).length, group = -1, done = -1, at = lines.length;
+  let index = physicalLines(pre).length, group = -1, done = -1, held = -1, at = lines.length;
   for (const block of blocks) {
     if (block.kind==='h') {
       const title = block.src.trimEnd();
       if (group<0 && title==='## 그 밖의 일') group = index;
       else if (group>=0 && /^#{1,2}\s/.test(title)) { at = index; break; }
-      else if (group>=0 && done<0 && title==='### 한 일') done = index;
+      else if (group>=0 && done<0 && title===section) done = index;
+      else if (group>=0 && done<0 && title==='### 막힌 일') held = index;
       else if (done>=0 && /^###\s/.test(title)) { at = index; break; }
     }
     index += physicalLines(block.src+block.gap).length;
   }
-  if (group>=0 && done<0) at = group+1;
-  const prefix = group<0 ? '## 그 밖의 일'+end+'### 한 일'+end : done<0 ? '### 한 일'+end : '';
+  // A missing section goes where a collected report would have it.
+  if (group>=0 && done<0) at = section==='### 한 일' ? group+1 : held<0 ? at : held;
+  const prefix = group<0 ? '## 그 밖의 일'+end+section+end : done<0 ? section+end : '';
   const before = lines[at-1];
   if (before && !before.end) before.end = end;
   if (!before && doc.header.length>1 && !/[\r\n]$/.test(doc.header)) doc.header += end;

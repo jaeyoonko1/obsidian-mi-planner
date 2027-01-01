@@ -293,6 +293,35 @@ test('typing saves two seconds after a pause and every five seconds without one'
   assert.equal(file,'b52');
 });
 
+test('a letter typed and deleted again never ends in a question about an outside change',async()=>{
+  const env=fixture();
+  env.save.edit('원본 가');
+  env.save.checkpoint();
+  env.save.edit('원본');
+  env.file='바깥 글';
+  assert.ok(await env.save.flush());
+  assert.equal(env.save.state,'saved');
+  assert.equal(env.file,'바깥 글');
+  assert.deepEqual(env.applied,['바깥 글']);
+});
+
+test('a draft cut off after its own write reached the file goes on, and a foreign change still asks',async()=>{
+  const started=deferred();
+  const env=fixture({commit:async(_,after)=>{env.file=after;started.resolve();await new Promise(()=>{});}});
+  env.save.edit('원본 하나');
+  void env.save.flush();
+  await started.promise;
+  env.save.edit('원본 하나 둘');
+  const cut=JSON.parse(JSON.stringify(env.recovery)) as Draft;
+  for (const [file,state] of [['원본 하나','pending'],['남의 글','conflict']] as const) {
+    let now=file as string;
+    const next=new EditorSave({initial:file,draft:cut,read:async()=>now,commit:async(before,after)=>{
+      assert.equal(before,file); now=after; },apply(){},status(){},recover(){}});
+    assert.equal(next.state,state);
+    if (state==='pending') { assert.ok(await next.close()); assert.equal(now,'원본 하나 둘'); }
+  }
+});
+
 test('a draft typed on the text still in the file is saved, not questioned',async()=>{
   let file:string|null='원본', recovery:Draft|undefined={before:'원본',text:'꺼지기 전 글'};
   const states:string[]=[];

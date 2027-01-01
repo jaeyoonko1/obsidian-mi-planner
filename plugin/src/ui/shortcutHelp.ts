@@ -2,11 +2,11 @@ import type { App } from 'obsidian';
 
 export const historyCommands = {ArrowLeft:'app:go-back', ArrowRight:'app:go-forward'} as const;
 
-export function navigateHistory(app: App, event: KeyboardEvent): boolean {
+export function navigateHistory(app: App, event: KeyboardEvent, visit?: (key:keyof typeof historyCommands)=>boolean): boolean {
   if (event.defaultPrevented || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
       event.isComposing || event.keyCode === 229 || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return false;
   const {commands} = app as App & {commands?:{executeCommandById(id:string):boolean}};
-  if (!commands || (!event.repeat && !commands.executeCommandById(historyCommands[event.key]))) return false;
+  if (!event.repeat && !visit?.(event.key) && !commands?.executeCommandById(historyCommands[event.key])) return false;
   event.preventDefault();
   event.stopPropagation();
   return true;
@@ -34,7 +34,10 @@ const context:Record<string,string> = {
 export const shortcutHelp:Record<string,string[]> = {
   '찾기와 이동': [
     'Ctrl+K / Ctrl+Space · MI 화면에서 찾기 팔레트', '/ · MI 화면에서 입력 밖의 찾기 팔레트',
+    'Ctrl+K · 설정을 켜면 노트와 일지에서 고른 글에 링크 넣기',
     '이슈 검색 결과 · Enter 상세 열기, Ctrl+Enter 구조에서 보기',
+    'Ctrl+K · MI 폴더의 일반 노트, PDF, 이미지, HTML, 캔버스에서 찾기',
+    'Alt+← / Alt+→ · MI에서 연 파일과 원래 탭 사이 이동',
     'Ctrl+P · PDF 등 모든 탭에서 명령 팔레트 → MI: 찾기 팔레트',
     '설정 → 단축키 · MI: 찾기 팔레트에 원하는 키를 지정하세요.',
     '명령 정렬 · Ctrl+K에서 고른 순서가 노트와 일지의 / 메뉴에도 적용돼요.',

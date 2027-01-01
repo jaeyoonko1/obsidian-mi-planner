@@ -7,7 +7,7 @@ import { tagList } from '../core/model';
 import { basename, logicalPath } from '../core/noteTree';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { editorBookmark } from '../editor/LineEditor';
-import { invalidateBodies, loadPaletteBodies, watchBodies, norm, orderedGroups, PalettePage, snippet } from '../editor/paletteSearch';
+import { invalidateBodies, journalQuery, loadPaletteBodies, watchBodies, norm, orderedGroups, PalettePage, snippet } from '../editor/paletteSearch';
 import { editorsFor } from '../editor/findDocuments';
 import { searchKey } from '../editor/keys';
 import { clearFlash } from '../ui/flash';
@@ -234,7 +234,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
   const bar = root.querySelector<HTMLElement>('.hl')!;
   const input = root.querySelector('input')!;
   const list = root.querySelector<HTMLElement>('.pl')!;
-  const restoreFocus = rememberFocus(modal.containerEl.ownerDocument.activeElement as HTMLElement | null);
+  const origin = doc.activeElement as HTMLElement | null;
+  const restoreFocus = rememberFocus(origin);
   let restore = true;
   let generation = 0;
   let failed = false;
@@ -457,6 +458,24 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       });
       if (matches.length>outsideLimit) current.push({key:'more:볼트 노트', group:'노트', outside:true, glyph:'plus',
         title:'볼트 노트 더 보기', hint:'', haystack:'', run:()=>{}, expand:()=>{ outsideLimit+=8; }});
+      // Promote individual rows, not all the partial matches in the winning group.
+      const phrase = norm(query);
+      const day = journalQuery(phrase,ctx.today);
+      const rank = (entry:Entry) => {
+        if (entry.expand || entry.hit) return 3;
+        if (entry.key==='T-'+phrase) return 0;
+        if (entry.key==='N-'+phrase) return 1;
+        const title = norm(entry.title);
+        if (title===phrase || norm(entry.key)===phrase ||
+            (entry.group==='이슈' && title===norm(entry.key)+' '+phrase)) return 2;
+        return 3;
+      };
+      current.sort((a,b)=>rank(a)-rank(b));
+      if (day) {
+        current = current.filter(entry=>entry.group!=='기록' || entry.key!==day || entry.hit);
+        current.unshift({group:'기록',key:day,title:day,glyph:'cal',haystack:'',
+          hint:ctx.data.journals.has(day) ? '일지' : '이 날 열기',run:()=>ctx.open('day',day)});
+      }
     }
     if (failed) current.push({ key:'retry', group:'Step', glyph:'search', title:'색인을 읽지 못했습니다. 다시 시도하세요.',
       hint:'재시도', haystack:'', run: () => {}, expand: loadIndex });
@@ -476,7 +495,9 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     const markup = current.map((entry, index) => {
       const isRecent = index>=recentStart && index<recentEnd;
       const group = entry.outside ? '볼트 노트' : entry.group;
-      const label = isRecent || headings.has(group) ? '' : entry.group==='명령' && usage ?
+      const prior = current[index-1];
+      const sameGroup = prior && (prior.outside ? '볼트 노트' : prior.group)===group;
+      const label = isRecent || (query ? sameGroup : headings.has(group)) ? '' : entry.group==='명령' && usage && !headings.has(group) ?
         switchHeading('명령','명령 정렬','order',usage.mode,{frequency:'자주 쓴 순',recent:'최근 실행순'}) :
         `<div class="pg">${group}</div>`;
       headings.add(group);
@@ -557,7 +578,8 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
       selected = current[active];
       return;
     }
-    restore = false;
+    // Undo leaves the detail panel open, so the keyboard goes back into it.
+    restore = entry.group === '명령' && (entry.key === 'undo' || entry.key === 'redo') && !!origin?.closest('.mi-peek');
     if (entry.group === '이슈' || entry.group === 'Step')
       recent.set(ctx.data, [entry.key, ...(recent.get(ctx.data) ?? []).filter(key => key !== entry.key)].slice(0, 5));
     modal.close();
@@ -596,6 +618,11 @@ export function openPalette(app: App, ctx: Context, commands: PaletteCommand[], 
     event.stopPropagation();
     focusVisible(stops[(index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length] ?? input);
   });
+  // A page that finishes loading behind the palette, such as a PDF, takes the focus with it.
+  const takeBack = () => {
+    if (alive && doc.hasFocus() && (doc.activeElement === doc.body || doc.activeElement?.closest('.workspace'))) focusVisible(input);
+  };
+  input.addEventListener('blur', () => { queueMicrotask(takeBack); win.setTimeout(takeBack); });
   input.addEventListener('input', reset);
   input.addEventListener('keydown', event => {
     if (keyboard(event,root)!=='dialog') {event.stopPropagation(); return;}

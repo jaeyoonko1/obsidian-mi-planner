@@ -278,15 +278,19 @@ test('screen switches retain task rows, focused controls and icon instances', as
     await page.evaluate(`(() => {
       const host = document.body.appendChild(document.createElement('aside'));
       const id='T-1000', path=id+'.md';
-      const items = new Map([[id,{...issues.get(id),path,fields:{},labels:[]}]]);
+      const items = new Map([[id,{...issues.get(id),path,fields:{},labels:[],assignee:''}]]);
       api.workspaceYaml.set(items,{parse:JSON.parse,stringify:JSON.stringify});
       const model = {...data, issues:items, notes:new Map(), journals:new Map(), listBoardIds:async()=>[],
-        read:async f=>f===path ? ['---',JSON.stringify({mi_type:'issue',mi_id:id,labels:items.get(id).labels,mark:items.get(id).mark}),'---',''].join(String.fromCharCode(10)) : null};
+        read:async f=>f===path ? ['---',JSON.stringify({mi_type:'issue',mi_id:id,labels:items.get(id).labels,mark:items.get(id).mark,assignee:items.get(id).assignee}),'---',''].join(String.fromCharCode(10)) : null};
       window.savedMarks = [];
+      window.savedNames = [];
+      items.set('T-1001',{...items.get(id),id:'T-1001',assignee:'합성 담당'});
+      items.set('T-1002',{...items.get(id),id:'T-1002',assignee:'다른 이름'});
       api.renderInspector(host,{...ctx,data:model,selection:{issue:id},notify:console.warn,
         patchIssue:async (key,change)=>{
           if ('mark' in change) window.savedMarks.push(change.mark);
-          items.set(key,{...items.get(key),...change});
+          if ('assignee' in change) window.savedNames.push(change.assignee);
+          Object.assign(items.get(key),change);
         }},'');
     })()`);
     const inspector = page.locator('.mi-native-inspector');
@@ -312,6 +316,33 @@ test('screen switches retain task rows, focused controls and icon instances', as
     await star.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await page.waitForSelector('.mi-native-inspector[aria-busy=true]', { state:'detached', timeout:2000 });
     assert.deepEqual(await page.evaluate('window.savedMarks'), ['star', '']);
+    const open = inspector.locator('[data-panel-open=assignee]');
+    const pop = inspector.locator('[data-panel-pop=assignee]');
+    const input = pop.locator('input');
+    await open.click();
+    assert.ok(await input.evaluate(el=>el===document.activeElement));
+    await input.evaluate((el:HTMLInputElement)=>{
+      el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+      el.value='합성';
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+      el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true}));
+      el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+    });
+    assert.equal(await pop.getByText('다른 이름',{exact:true}).isVisible(),false);
+    assert.ok(await pop.getByText('합성 담당',{exact:true}).isVisible());
+    await input.press('Escape');
+    assert.ok(await pop.isHidden());
+    assert.deepEqual(await page.evaluate('window.savedNames'),[]);
+    await open.click();
+    await input.fill('합');
+    await pop.getByText('합성 담당',{exact:true}).click();
+    await page.waitForSelector('.mi-native-inspector[aria-busy=true]', {state:'detached'});
+    assert.deepEqual(await page.evaluate('window.savedNames'),['합성 담당']);
+    await open.click();
+    await input.fill('새 이름');
+    await pop.locator('[data-value="새 이름"]').click();
+    await page.waitForSelector('.mi-native-inspector[aria-busy=true]', {state:'detached'});
+    assert.deepEqual(await page.evaluate('window.savedNames'),['합성 담당','새 이름']);
   });
   await t.test('weekly task refresh preserves identical buttons and removes linked tasks', async () => {
     const result = await page.evaluate(`(() => {

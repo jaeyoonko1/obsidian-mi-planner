@@ -71,6 +71,9 @@ export function routePaletteKey(event: KeyboardEvent, ctx: Context): boolean {
       doc.querySelector('dialog:modal, .modal-container, .prompt, [aria-modal=true]:not([hidden])')) return false;
   event.preventDefault();
   event.stopImmediatePropagation();
+  // Both the native scope and window capture can get here before editor keydown.
+  if (event.ctrlKey && (event.code === 'KeyK' || event.key.toLowerCase() === 'k') &&
+      field.matches('.le') && !field.dispatchEvent(new CustomEvent('mi-link-selection', { cancelable: true }))) return true;
   ctx.action('palette');
   return true;
 }

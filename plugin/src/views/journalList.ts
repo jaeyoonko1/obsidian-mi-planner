@@ -5,7 +5,7 @@ import { mountStalled } from './eval/evalToday';
 import type { JournalList, JournalListOptions } from './journalContract';
 import { dateLabel } from './issueInline';
 import { ring } from '../ui/ring';
-import { escapeHTML, eventTarget, icon, icons, listSteps, stepNames } from './today';
+import { cachedStepNames, escapeHTML, eventTarget, icon, icons, listSteps, stepNames } from './today';
 import { mountTodayTasks } from './todayTasks';
 
 const idOrder = new Intl.Collator('en', { numeric: true });
@@ -39,7 +39,7 @@ function drawList({ head, list, view, ctx, signal, flush, report }: JournalListO
       <button type="button" class="today-more" data-a="more-steps" hidden></button>
       <button type="button" data-a="settings">설정에서 내 이름을 확인하세요</button>
     </section>`;
-  const tasks = mountTodayTasks(view, ctx, signal, flush, report);
+  const tasks = mountTodayTasks(view, ctx, signal, flush, report, cachedStepNames(ctx.data));
   head.querySelector('[data-a=add]')!.addEventListener('click', tasks.focus, {signal});
   mountStalled(list.querySelector<HTMLElement>('[data-stalled]')!, ctx, signal);
   const stepSection = list.querySelector<HTMLElement>('.today-steps')!;

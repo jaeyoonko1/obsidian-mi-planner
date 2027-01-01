@@ -1,4 +1,5 @@
 import { editorBookmark } from '../editor/LineEditor';
+import { focusedRow } from '../editor/selection';
 import { listContext } from '../actions';
 import { Menu, setIcon } from 'obsidian';
 import type { Render } from '../contract';
@@ -109,6 +110,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     else listOpen = open;
     updateList();
   }
+  let stacked = false;
   function resize() {
     if (!view.clientWidth) return;
     const unit = parseFloat(win.getComputedStyle(view).fontSize) / 14;
@@ -117,9 +119,16 @@ export const renderJournal: Render = (host, ctx, ref) => {
     narrow = next;
     view.classList.toggle('jr-overlay', narrow);
     updateList();
+    const column = place.view === 'week' && win.getComputedStyle(dayHost).flexDirection === 'column';
+    if (column && !stacked) {
+      const selected = dayHost.querySelector<HTMLElement>('.jr-day.selected');
+      if (selected) (focusedRow(selected) ?? selected).scrollIntoView({ block: 'nearest' });
+    }
+    stacked = column;
   }
   const observer = new ResizeObserver(resize);
   observer.observe(view);
+  observer.observe(main);
   observer.observe(el('.jr-top'));
   doc.addEventListener('pointerdown', event => {
     if (overlay && !eventTarget(event, '.jr-pane, [data-jr-todo], .menu, :popover-open')) toggleList(false);
@@ -313,7 +322,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
     if (place.view === 'month') void month?.show(place.date, month.displayedMonth).then(tooltip).catch(report);
   }
   function tones() {
-    void loadTones(ctx.data).then(refresh).catch(report);
+    void loadTones(ctx.data,refresh).catch(report);
   }
   view.addEventListener('mi-journal-refresh', refresh, { signal });
 

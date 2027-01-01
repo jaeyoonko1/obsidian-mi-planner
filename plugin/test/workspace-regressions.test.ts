@@ -166,7 +166,7 @@ test('workspace controls and focus', async t => {
       release();
       dock.remove();
       return calls;
-    }),[{open:[]},{open:[]}]);
+    }),[{open:[],screen:undefined},{open:[],screen:undefined}]);
   });
   await t.test('a note request before startup wins over the saved tab', async () => {
     assert.deepEqual(await page.evaluate(async()=>{

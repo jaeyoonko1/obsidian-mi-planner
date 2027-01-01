@@ -533,7 +533,8 @@ export async function mountColumnEditor(host: HTMLElement, ctx: Context, path: s
         }
         if (actual === session.savedText && !missing()) return;
         const editingExcel = root.querySelector<HTMLTextAreaElement>('.note-excel-field:focus');
-        if (!editingExcel && !await flush()) return;
+        // Letters typed and deleted again leave undo steps, not text. Writing those would clash with the new file.
+        if (!editingExcel && session.text !== session.savedText && !await flush()) return;
         const here = doc.activeElement;
         const owner = cellIndex(here);
         const selected = here?.closest('td,th');

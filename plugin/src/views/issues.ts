@@ -29,7 +29,7 @@ const columns: readonly { field: Sort['field'] | 'labels'; name: string; width: 
   { field: 'product', name: '제품', width: 120 }, { field: 'created', name: '생성', width: 100 },
   { field: 'updated', name: '수정', width: 100 },
 ];
-const overscan = 6;
+const overscan = 3;
 const filterPath = 'MI/.mi/issue-filters.json';
 const isoTime = new Intl.DateTimeFormat('ko', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -356,7 +356,8 @@ export const renderIssues: Render = (host, owner, ref) => {
       const height = measure.getBoundingClientRect().height;
       if (!height) return;
       const visible = Math.max(0, scroll.clientHeight - head.offsetHeight);
-      const top = Math.min(reveal >= 0 ? reveal : scroll.scrollTop / height, Math.max(0, end - visible / height));
+      const offset = restoreScroll ? Number(restoreScroll.top) || 0 : scroll.scrollTop;
+      const top = Math.min(reveal >= 0 ? reveal : offset / height, Math.max(0, end - visible / height));
       first = Math.max(0, Math.floor(top) - overscan);
       end = Math.min(end, Math.ceil(top + visible / height) + overscan);
     }
@@ -385,6 +386,8 @@ export const renderIssues: Render = (host, owner, ref) => {
     }
     table.setAttribute('aria-rowcount', String(results.length + 1));
     icons(body);
+    // Only edits inside the window need a follow-up render, not our own replacement.
+    editing.takeRecords();
     if (reveal >= 0) {
       const row = body.querySelector<HTMLElement>('[data-issue="' + CSS.escape(createdId) + '"]');
       if (row) { fill.show(row, createdId); focusId = createdId; createdId = ''; }
@@ -456,7 +459,7 @@ export const renderIssues: Render = (host, owner, ref) => {
       ready = true;
       readError = '';
       scroll.setAttribute('aria-busy', 'false');
-      filters.refresh();
+      filters.refresh(false);
       evaluate();
     } catch {
       if (signal.aborted || version !== loadVersion) return;
@@ -842,7 +845,7 @@ export const renderIssues: Render = (host, owner, ref) => {
   }, { signal });
 
   const reactivate = () => { filters.refresh(); queueLoad(); };
-  let showing = !!scroll.offsetWidth;
+  let showing = true;
   const size = new ResizeObserver(entries => {
     const viewport = entries.find(entry => entry.target === scroll);
     if (viewport) {

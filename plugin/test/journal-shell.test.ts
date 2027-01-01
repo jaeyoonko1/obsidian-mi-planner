@@ -56,7 +56,11 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
       id:'T-000'+i,planned:'2026-12-31',due,status:'todo',title:'합성 '+i
     }]));
     issues.set('T-0002', {id:'T-0002',planned:'2026-12-31',due:'2027-01-02',status:'done',title:'합성 완료'});
-    const ctx = {today:'2027-01-03',selection:{},notify:msg=>{throw Error(msg)},data:{
+    const ctx = {today:'2027-01-03',selection:{},notify:msg=>{throw Error(msg)},
+      async patchIssue(id,fields) {
+        Object.assign(issues.get(id),fields);
+        document.querySelector('.mi-jr').dispatchEvent(new CustomEvent('mi-journal-refresh'));
+      },data:{
       state:(k,v)=>v, subscribe:()=>()=>{}, journals:new Map(), issues,
       read:async()=>'- [*] 첫 기록 [[T-0012]]\\n- 둘째 기록\\n- 셋째 기록\\n- 넷째 기록'
     }};
@@ -106,6 +110,39 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
     assert.ok(ends.friday<=ends.right+1,JSON.stringify(ends));
     assert.ok(Math.max(...ends.widths)/Math.min(...ends.widths)<=1.15,JSON.stringify(ends));
   });
+  await t.test('seven days stack with the pane, keep the caret visible and cross day boundaries',async()=>{
+    const sheet = view.locator('.jr-days:not(.mi-ghost)');
+    const direction = () => sheet.evaluate(el => getComputedStyle(el).flexDirection);
+    const resize = async (width:number) => {
+      await page.locator('.mi-root').evaluate((el,w)=>{el.style.width=w+'px'},width);
+      await page.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+    };
+    assert.equal(await direction(),'row');
+    await resize(840);
+    assert.equal(await direction(),'row');
+    assert.ok(await sheet.locator('.jr-day:not(.selected) .le').evaluateAll(els=>els.length===6 && els.every(el=>el.clientWidth>=96)));
+    await sheet.locator('[data-day="2027-01-03"] .le').focus();
+    await resize(766);
+    assert.equal(await direction(),'column');
+    assert.ok(await editor.evaluate(el=>el.clientWidth>600 && el.getBoundingClientRect().bottom<=el.closest('.jr-days')!.getBoundingClientRect().bottom+1));
+    await editor.press('Home');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await editor.evaluate(el=>el.closest<HTMLElement>('[data-day]')!.dataset.day),'2027-01-02');
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await editor.evaluate(el=>el===document.activeElement && el.closest<HTMLElement>('[data-day]')!.dataset.day==='2027-01-03'));
+    assert.ok(await sheet.locator('[data-jr-check] [data-status=done]').count());
+    const task=sheet.locator('[data-iss="T-0001"]');
+    const mark=task.locator('[data-jr-check]');
+    await mark.click();
+    await mark.locator('[data-status=done]').waitFor();
+    await mark.click();
+    await mark.locator('[data-status=todo]').waitFor();
+    for (const date of ['2027-01-01','2026-12-31']) {
+      const destination=sheet.locator('[data-day="'+date+'"]');
+      await task.dragTo(destination.locator('.jr-day-head'));
+      await destination.locator('[data-iss="T-0001"]').waitFor();
+    }
+  });
   await t.test('a linked journal title drags its issue without moving the editable text',async()=>{
     const row=page.locator('.jr-day[data-day="2026-12-31"] .le-l').first();
     await row.evaluate(el=>{
@@ -121,6 +158,7 @@ test('journal shell keeps the selected date, controls and calendar geometry acro
     assert.equal(await page.evaluate(()=>(window as any).dragIssue),'T-0000');
     assert.equal(await line.textContent(),before);
     await page.locator('.jr-day[data-day="2026-12-28"] .le').focus();
+    await page.locator('.mi-root').evaluate(el=>el.style.width='auto');
   });
   await select('month');
   assert.equal(await x(), initial);

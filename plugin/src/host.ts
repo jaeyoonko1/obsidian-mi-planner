@@ -6,8 +6,10 @@ import { collectWeek } from './views/week';
 import { pageHost } from './views/pageDialog';
 import { filterEscape } from './views/filterEscape';
 import { fieldDraft } from './data/plans';
-import { bufferFirstInput, collectEarlyKeys, readyForFirstInput } from './editor/newNoteFocus';
-import { navigateHistory, renderHelp } from './ui/shortcutHelp';
+import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, unopenedInput } from './editor/newNoteFocus';
+import { putFirstBody, recoverFirstInput } from './editor/newNoteRecovery';
+import { historyCommands, navigateHistory, renderHelp } from './ui/shortcutHelp';
+import { FileVisits, filePaletteEnabled, miWorkspaceFile, type CustomKeys } from './ui/fileNavigation';
 import { inOwnerWindow, pushScope } from './util/keyScope';
 import { miNotice } from './ui/notice';
 import { remote, shell, webFrame, webUtils } from 'electron';
@@ -46,7 +48,7 @@ import { showIssuePage } from './views/pageMenu';
 import { openIssuePicker } from './views/issuePicker';
 import { renderNavigator, updateNavigator } from './views/navigator';
 import { mountHtml, htmlCommand } from './views/htmlPage';
-import { iconStatePath, inNoteTree, isPresentation, treePath } from './core/noteTree';
+import { iconStatePath, inNoteTree, isAttached, isPresentation, treePath } from './core/noteTree';
 import { fileGlyph, noteIcon, noteIconChanged, paintNoteIcon, registerRibbonIcons } from './ui/icons';
 import { renderNote } from './views/note';
 import { GUIDE, SCHEMA } from './core/vaultGuide';
@@ -554,7 +556,7 @@ class HtmlFileView extends FileView {
     const request = ++this.request, path = file.path;
     if (!this.host.ready) return;
     try {
-      if (!inNoteTree(path) || !this.canAcceptExtension(file.extension)) throw Error('HTML 파일 위치를 확인하세요.');
+      if (!inNoteTree(path) && !isAttached(path) || !this.canAcceptExtension(file.extension)) throw Error('HTML 파일 위치를 확인하세요.');
       this.cleanup?.();
       this.cleanup=undefined;
       const wrapper=this.contentEl.ownerDocument.createElement('div');
@@ -582,7 +584,7 @@ type NativeApp = Plugin['app'] & {
   viewRegistry?: { getTypeByExtension?(ext:string):string | null };
   openWithDefaultApp?(path:string):Promise<void>;
   commands?: { commands: Record<string, NativeCommand>; executeCommandById(id: string): boolean };
-  hotkeyManager?: { getHotkeys(id: string): Hotkey[] | undefined };
+  hotkeyManager?: { getHotkeys(id: string): Hotkey[] | undefined; customKeys?:CustomKeys };
   setting?: { open(): void; openTabById(id: string): void };
 };
 
@@ -613,6 +615,7 @@ export class NativeHost {
   private priorToNote: Selection = {};
   private peek?: { leaf: WorkspaceLeaf; current: () => boolean; panel: HTMLElement; mount: Mount; opener: HTMLElement | null; escape: (event: KeyboardEvent) => void };
   private readonly sourceLeaves = new WeakMap<WorkspaceLeaf, string>();
+  private readonly visits = new FileVisits();
   private unsubscribe?: () => void;
   private queueFrame?: number;
   private pendingPaths = new Set<string>();
@@ -691,6 +694,26 @@ export class NativeHost {
   get linePitch(): Pick<MiSettings, 'listLine' | 'journalLine'> { return this.options.settings(); }
   get lineSpacing(): MiSettings['lineSpacing'] { return this.options.settings().lineSpacing; }
 
+  private paletteKeyEnabled() {
+    const manager = this.app.hotkeyManager;
+    if (!manager) return true;
+    const id = this.plugin.manifest.id + ':palette';
+    return filePaletteEnabled(manager.customKeys ?? {
+      [id]:manager.getHotkeys(id), 'editor:insert-link':manager.getHotkeys('editor:insert-link'),
+    },id);
+  }
+
+  private visitTab = (key:keyof typeof historyCommands) => {
+    const ws = this.app.workspace;
+    const leaf = ws.activeLeaf;
+    const target = leaf && this.visits.target(leaf,key);
+    if (!target) return false;
+    ws.setActiveLeaf(target,{focus:true});
+    // Obsidian announces the change a little later. A file opened before that must come back here.
+    this.lastMain = target;
+    return true;
+  };
+
   register(): void {
     const { plugin, app } = this;
     const doc = app.workspace.containerEl.ownerDocument;
@@ -712,8 +735,22 @@ export class NativeHost {
           leaf.view.containerEl.ownerDocument !== doc || isDock(leaf.view.kind)) return;
       return leaf.view;
     };
+    const fileView = () => {
+      const leaf = app.workspace.activeLeaf;
+      if (!leaf || leaf.getRoot()!==app.workspace.rootSplit || leaf.view instanceof MiView ||
+          leaf.view instanceof MiFileView || leaf.view.containerEl.ownerDocument!==doc ||
+          (doc.activeElement!==doc.body && !leaf.view.containerEl.contains(doc.activeElement))) return;
+      if (miWorkspaceFile(leaf.getViewState().state?.file)) return leaf.view;
+    };
     const onWorkspaceKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      const ctrlK = (event.ctrlKey || event.metaKey) && (event.code==='KeyK' || event.key.toLowerCase()==='k');
+      if (ctrlK && !this.paletteKeyEnabled()) return;
+      if (this.ready && (ctrlK || event.altKey) && fileView() && event.target===doc.activeElement &&
+          !workspaceBlocked(doc)) {
+        if (ctrlK && routePaletteKey(event,this.context)) return false;
+        if (navigateHistory(this.app,event,this.visitTab)) return false;
+      }
       if (this.ready && !event.isComposing && event.keyCode !== 229 && event.altKey &&
           !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.code === 'KeyN' || event.code === 'KeyI') &&
           (isElement(event.target) && event.target.closest('.mi-root') || activeMiTab() && event.target === doc.body) &&
@@ -737,7 +774,7 @@ export class NativeHost {
         }
       }
       // Native history restores a leaf with BODY focused after replacing its view.
-      if (event.altKey && activeMiTab() && canRouteBodyKey(doc,event) && navigateHistory(this.app,event)) return false;
+      if (event.altKey && activeMiTab() && canRouteBodyKey(doc,event) && navigateHistory(this.app,event,this.visitTab)) return false;
       const action = bodyShortcut(event);
       if (action && (this.ready || action === 'palette') && activeMiTab() && canRouteBodyKey(doc,event)) {
         if (action === 'palette' && event.repeat) return;
@@ -751,9 +788,8 @@ export class NativeHost {
     };
     const workspaceKeys = app.scope.register(null, null, onWorkspaceKey);
     // Obsidian 1.13 handles insert-link before app.scope handlers, even on its empty tab.
-    const workspaceScope = new Scope(app.scope);
-    workspaceScope.register(null, null, onWorkspaceKey);
-    let pushed = false;
+    let workspaceScope: Scope | undefined;
+    let parent: Scope | undefined;
     // A press moves focus itself. Recovering in between returns the caret to the pane being left.
     let pressing = false;
     const syncWorkspaceScope = () => {
@@ -761,12 +797,18 @@ export class NativeHost {
       const view = app.workspace.activeLeaf?.view;
       if (!pressing && doc.activeElement === doc.body && this.ready && (view instanceof MiView || view instanceof MiFileView) &&
           view.containerEl.ownerDocument === doc && !workspaceBlocked(doc)) view.mount.focus();
-      const needed = (doc.activeElement === doc.body && !!activeMiTab() && !workspaceBlocked(doc)) ||
-        (this.ready && blank());
-      if (needed === pushed) return;
-      pushed = needed;
-      if (pushed) pushScope(app, workspaceScope, doc);
-      else app.keymap.popScope(workspaceScope);
+      const file = this.ready && fileView();
+      const needed = file && !workspaceBlocked(doc) ? file.scope ?? app.scope :
+        (doc.activeElement === doc.body && !!activeMiTab() && !workspaceBlocked(doc)) ||
+        (this.ready && blank()) ? app.scope : undefined;
+      if (needed === parent) return;
+      if (workspaceScope) app.keymap.popScope(workspaceScope);
+      parent = needed;
+      workspaceScope = needed && new Scope(needed);
+      if (workspaceScope) {
+        workspaceScope.register(null, null, onWorkspaceKey);
+        pushScope(app, workspaceScope, doc);
+      }
     };
     plugin.registerDomEvent(doc, 'focusin', syncWorkspaceScope);
     plugin.registerDomEvent(doc, 'wheel', wheelZoom(step => this.action('zoom', String(step))), { passive: false });
@@ -799,8 +841,10 @@ export class NativeHost {
     // Typing waits a few seconds for its save. Quitting must not.
     plugin.registerEvent(app.workspace.on('quit', tasks => {
       if (this.context?.data) for (const editor of editorsFor(this.context.data)) tasks.add(async () => { await editor.flush(); });
+      for (const write of unopenedInput) tasks.add(write);
     }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', syncWorkspaceScope));
+    plugin.registerEvent(app.workspace.on('file-open', syncWorkspaceScope));
     // Chrome may omit focusout when a focused descendant is removed.
     const removed = new MutationObserver(records => {
       if (doc.activeElement === doc.body && records.some(record => record.removedNodes.length)) syncWorkspaceScope();
@@ -809,7 +853,7 @@ export class NativeHost {
     plugin.register(() => removed.disconnect());
     plugin.registerDomEvent(doc.defaultView!, 'keydown', onWorkspaceKey, true);
     plugin.register(() => {
-      if (pushed) app.keymap.popScope(workspaceScope);
+      if (workspaceScope) app.keymap.popScope(workspaceScope);
       app.scope.unregister(workspaceKeys);
     });
     const scheme = app.workspace.containerEl.ownerDocument.defaultView!.matchMedia('(prefers-color-scheme: dark)');
@@ -997,6 +1041,7 @@ export class NativeHost {
       invalidatePalette(this.context.data, path);
       this.scheduleRefresh(path);
     });
+    void recoverFirstInput(this.app,this.context);
     for (const leaf of this.app.workspace.getLeavesOfType('markdown')) this.banner(leaf);
     // A rebuilt index has new subscriptions. Ordinary date refreshes keep the editors alive.
     for (const mount of this.mounts) mount.redraw(true);
@@ -1094,6 +1139,9 @@ export class NativeHost {
       for (const day of view.containerEl.querySelectorAll<HTMLElement>('.mi-jr:not(.mi-ghost) .jr-day[data-day]'))
         if (day.getClientRects().length) paths.push(journalPath(day.dataset.day!));
     });
+    // The memo in an open detail panel is on screen too.
+    const peek = this.peek, issue = peek && !peek.panel.inert && peek.current() && this.context.data.issues.get(this.selection.issue ?? '');
+    if (issue) paths.push(issue.path);
     return paths;
   }
 
@@ -1104,13 +1152,15 @@ export class NativeHost {
     const pane = root.ownerDocument.activeElement?.closest('.workspace-leaf') ?? this.pressedPane;
     // The note tree or another dock: a moved note, an icon, or a change in a visible file.
     if (pane && !pane.contains(root) || root.closest('.mod-left-split,.mod-right-split'))
-      return (pane ?? root).getClientRects().length ? {open:this.openPaths()} : undefined;
+      return (pane ?? root).getClientRects().length ? {open:this.openPaths(),screen:this.mainLeaf()?.view.getViewType()} : undefined;
     if (!root.getClientRects().length) return;
     const {type,state} = leaf.getViewState();
     const file = typeof state?.file === 'string' ? state.file : undefined;
     const ref = readRef(state ?? {});
     if (type === 'mi-tasks') return {list:true};
-    if (['mi-structure','mi-kanban','mi-issues','mi-evaluation','mi-plan'].includes(type)) return {open:this.openPaths()};
+    // A plan undoes its own table, as Ctrl+Z in it does.
+    if (type === 'mi-plan') return root.querySelector<HTMLElement>('[data-step-file]')?.dataset.stepFile || file;
+    if (['mi-structure','mi-kanban','mi-issues','mi-evaluation'].includes(type)) return {open:this.openPaths(),screen:type};
     if (type === 'mi-note' && root.querySelector('.mi-note')?.getClientRects().length) {
       const note = this.context.data.notes.get(ref);
       if (note && file && note.path !== file) return;
@@ -1316,15 +1366,17 @@ export class NativeHost {
     if (!reuse) await workspace.revealLeaf(leaf);
     // The palette may have opened while startup was restoring the saved tab.
     const doc = leaf.view.containerEl.ownerDocument;
+    // Taking the focus would end a syllable that is still being composed.
+    const typing = !!doc.activeElement?.matches('textarea.mi-first-input');
     const preserveFocus = !!doc.querySelector('.mi-palette input, .mi-page-rename:not(.mi-closing)') || page && (
       !!doc.querySelector('.modal-container, dialog[open], .prompt') ||
       !leaf.view.containerEl.contains(doc.activeElement) && isEditing(doc.activeElement));
-    if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: !preserveFocus });
+    if (workspace.activeLeaf !== leaf) workspace.setActiveLeaf(leaf, { focus: !preserveFocus && !typing });
     this.guide?.schedule();
     const activeKind = this.activeKind();
     for (const mount of this.mounts) mount.updateActive(activeKind);
     enter?.(surface(leaf));
-    if (!preserveFocus && (leaf.view instanceof MiView || leaf.view instanceof MiFileView)) leaf.view.mount.focus();
+    if (!preserveFocus && !typing && (leaf.view instanceof MiView || leaf.view instanceof MiFileView)) leaf.view.mount.focus();
     if (kind === 'note' && file && !preserveFocus) readyForFirstInput(leaf.view.containerEl, file.path);
     if (kind === 'note' && data.notes.has(ref)) this.selectNote(ref);
     else if (kind !== 'note' && this.selection.note) this.select(this.priorToNote);
@@ -1378,6 +1430,14 @@ export class NativeHost {
       return openExternalLink(fileUrl((vault.adapter as FileSystemAdapter).getFullPath(path)),shell);
     }
     const reusable = /\.(?:html?|png|jpe?g|gif|bmp|svg|webp|avif|p[op]tx)$/i.test(path);
+    const origin = miWorkspaceFile(path) ? this.mainLeaf() : undefined;
+    const opener = origin?.view;
+    const remember = (leaf:WorkspaceLeaf, loading=false) => {
+      if (origin && origin.view===opener && (loading || leaf.getViewState().state?.file===path) &&
+          (opener instanceof MiView || opener instanceof MiFileView || opener instanceof HtmlFileView)) {
+        this.visits.link(origin,leaf,loading ? path : undefined);
+      }
+    };
     const existing = (type?:string) => {
       if (!reusable) return;
       let found:WorkspaceLeaf | undefined;
@@ -1392,29 +1452,35 @@ export class NativeHost {
     const reveal = async (leaf:WorkspaceLeaf) => {
       await workspace.revealLeaf(leaf);
       workspace.setActiveLeaf(leaf,{focus:true});
+      remember(leaf);
+    };
+    const openNative = async () => {
+      const open = existing();
+      if (open) return reveal(open);
+      const leaf = workspace.getLeaf('tab');
+      remember(leaf,true);
+      await leaf.openFile(file,{active:true});
     };
     const ext = file.extension.toLowerCase();
     const viewable = viewRegistry?.getTypeByExtension?.(ext) || /^(pdf|png|jpe?g|gif|bmp|svg|webp|avif|mp3|wav|mp4|webm|ogg|flac|canvas|base)$/.test(ext);
-    // Obsidian opens an empty tab for a type it cannot show, such as attached HTML. Its own program opens that.
-    if (viewable && /^MI\/첨부\/[^/\\]+$/.test(path) && file.path === path) {
-      const leaf = existing();
-      return leaf ? reveal(leaf) : workspace.getLeaf('tab').openFile(file,{active:true});
-    }
+    const html = async () => {
+      const open = existing(htmlFileType);
+      if (open) return reveal(open);
+      const leaf = workspace.getLeaf('tab');
+      remember(leaf,true);
+      await leaf.setViewState({type:htmlFileType,state:{file:path},active:true});
+      await workspace.revealLeaf(leaf);
+    };
+    const attached = isAttached(path) && file.path === path;
+    if (attached && /^html?$/.test(ext)) return html();
+    // Obsidian opens an empty tab for a type it cannot show. Its own program opens that.
+    if (viewable && attached) return openNative();
     if (/^MI\/첨부\//.test(path)) return openExternalLink(fileUrl((vault.adapter as FileSystemAdapter).getFullPath(path)),shell);
     if (!inNoteTree(path) && !this.data?.tree?.duplicates?.has(path)) throw Error('파일을 찾을 수 없어요. 트리에서 다시 선택하세요.');
     if (ext === 'md') return this.source(path);
     if (isPresentation(path) && this.context.office && this.context.officeEnabled !== false) return this.context.office.open(path);
-    if (/^html?$/.test(ext)) {
-      const open = existing(htmlFileType);
-      if (open) return reveal(open);
-      const leaf = workspace.getLeaf('tab');
-      await leaf.setViewState({type:htmlFileType,state:{file:path},active:true});
-      return workspace.revealLeaf(leaf);
-    }
-    if (viewable) {
-      const leaf = existing();
-      return leaf ? reveal(leaf) : workspace.getLeaf('tab').openFile(file,{active:true});
-    }
+    if (/^html?$/.test(ext)) return html();
+    if (viewable) return openNative();
     return openExternalLink(fileUrl((vault.adapter as FileSystemAdapter).getFullPath(path)),shell);
   }
 
@@ -1629,9 +1695,11 @@ export class NativeHost {
       if (!this.ready || previous !== this.selection || !current()) return;
       if (step) this.select({ step: ref, plan: step.plan }, true);
     }
+    // A chip takes no typing, and a redraw replaces it. Go back to the text it stands in.
+    const back = opener?.matches('.le .tchip') ? opener.closest<HTMLElement>('.le') : opener;
     if (this.peek?.leaf === leaf && this.peek.current() && this.peek.panel.isConnected) {
       if (this.peek.panel.inert) {
-        this.peek.opener = opener;
+        this.peek.opener = back;
         this.peek.panel.parentElement?.removeClass('mi-closing');
         openWithMotion(this.peek.panel);
       }
@@ -1678,7 +1746,7 @@ export class NativeHost {
       event.stopPropagation();
       this.closePeek();
     };
-    this.peek = { leaf, current, panel, mount, opener, escape };
+    this.peek = { leaf, current, panel, mount, opener: back, escape };
     container.ownerDocument.addEventListener('keydown', escape);
     mount.show('');
     openWithMotion(panel);
@@ -1830,7 +1898,14 @@ export class NativeHost {
         break;
       }
       case 'back': this.selection = this.history.pop() ?? {}; this.refresh('inspector'); break;
+      case 'html-back':
+      case 'html-forward': {
+        const key = name==='html-back' ? 'ArrowLeft' : 'ArrowRight';
+        if (!this.visitTab(key)) this.app.commands?.executeCommandById(historyCommands[key]);
+        break;
+      }
       case 'palette':
+        if (ref==='html-key' && !this.paletteKeyEnabled()) return;
         this.pendingPalette = false;
         inOwnerWindow(this.viewDocument(),()=>openPalette(this.app, ctx, this.commands(), this.density, ref === 'S-' ? ctx.selection.issue : undefined));
         break;
@@ -1920,7 +1995,7 @@ export class NativeHost {
         if (name==='undo' && focused?.closest('[data-type="mi-nav"]') && undoFileDrop(ctx)) break;
         // A focused dock owns the shortcut even while trashing the active file clears activeLeaf.
         const leaf = dock ? null : this.historyLeaf();
-        const target = dock ? {open:this.openPaths()} : leaf && this.historyTarget(leaf);
+        const target = dock ? {open:this.openPaths(),screen:this.mainLeaf()?.view.getViewType()} : leaf && this.historyTarget(leaf);
         if (!target) { refuse(); break; }
         const offer = name === 'undo' && leaf?.view.containerEl.querySelector<HTMLButtonElement>('.toast.show button');
         if (offer && offer.getClientRects().length) { offer.click(); break; }
@@ -1929,7 +2004,7 @@ export class NativeHost {
         this.run(afterActions(ctx.data, async () => {
           // A queued move may have renamed the files on screen, but never another day or list.
           // Undoing a new note closes its pane. A redo pressed in the note tree meanwhile still means the files on screen.
-          const scope = dock ? dock.getClientRects().length && {open:this.openPaths()}
+          const scope = dock ? dock.getClientRects().length && {open:this.openPaths(),screen:this.mainLeaf()?.view.getViewType()}
             : leaf && this.historyLeaf()?.view.containerEl === leaf.view.containerEl && this.historyTarget(leaf);
           if (!scope || typeof scope !== typeof target || (typeof scope === 'string' && scope !== target)) return refuse();
           let changed = false;
@@ -1941,6 +2016,9 @@ export class NativeHost {
           finally { stop?.(); release(); }
           if (board && changed) board.dispatchEvent(new Event('mi-undo'));
           ctx.refresh();
+          // The open detail redraws what was undone, and the keyboard would be left on the page behind it.
+          const open = this.peek, doc = open?.panel.ownerDocument;
+          if (open && !open.panel.inert && open.current() && doc?.activeElement === doc?.body) open.mount.focus();
         }));
         break;
       }
@@ -2008,7 +2086,8 @@ export class NativeHost {
         return;
       }
       const buffer = !page ? bufferFirstInput(input,message=>this.context.notify(message),
-        fieldDraft(doc,this.context,folder ?? 'MI/노트',input.value.trim(),'newNoteBody','')) : undefined;
+        fieldDraft(doc,this.context,folder ?? 'MI/노트',input.value.trim(),'newNoteBody',''),
+        (path,text)=>putFirstBody(this.context,path,text)) : undefined;
       const title = input.value;
       const create = async () => {
         const target = child ? await destination(noteTitle(title)) : folder;
@@ -2021,8 +2100,7 @@ export class NativeHost {
           return;
         }
         modal.close();
-        buffer.open(note.path);
-        await this.context.open('note', note.id);
+        if (buffer.open(note.path)) await this.context.open('note', note.id);
       }).catch(error=>{ buffer?.failed(); throw error; }).finally(() => { button.disabled = false; }));
     });
     inOwnerWindow(doc,()=>modal.open());
@@ -2127,9 +2205,10 @@ export class NativeHost {
     // Let Structure and column editors handle their local arrows before history.
     root.addEventListener('keydown', event => {
       if (event.altKey && !(event.target as Element).closest('dialog,[role=dialog],.modal-container') &&
-          !root.ownerDocument.querySelector('dialog:modal,.modal-container,.prompt')) navigateHistory(this.app,event);
+          !root.ownerDocument.querySelector('dialog:modal,.modal-container,.prompt')) navigateHistory(this.app,event,this.visitTab);
     }, {signal:abort.signal});
     const palette = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && (event.code==='KeyK' || event.key.toLowerCase()==='k') && !this.paletteKeyEnabled()) return;
       if (isElement(event.target) && root.contains(event.target) && event.target.hasAttribute('data-inline-input') &&
           (event.isComposing || event.keyCode === 229 || event.target.hasAttribute('data-inline-composing')) &&
           (event.ctrlKey || event.metaKey) && ['k', ' '].includes(event.key.toLowerCase())) {

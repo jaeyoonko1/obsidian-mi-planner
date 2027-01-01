@@ -43,7 +43,7 @@ scenario('a ready editor waits for the Escape decision and consumes the recovere
     const host=document.body.createDiv(), root=host.createDiv({cls:'le'});
     const log:unknown[]=[];
     const buffer=api.bufferFirstInput(input,()=>{},{
-      prior:{text:'합성 초안'},update:(text:string)=>log.push(text),drop:()=>log.push('drop'),
+      prior:{text:'합성 초안'},update:(text:string)=>log.push(text),move() {},drop:()=>log.push('drop'),
     });
     const field=document.activeElement as HTMLTextAreaElement;
     field.value+='!';field.dispatchEvent(new Event('input'));field.setSelectionRange(1,3,'backward');

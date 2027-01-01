@@ -373,6 +373,7 @@ test('navigator keeps menu order, product colours and virtual note positions acr
   }
   assert.equal(await page.locator('[data-toggle=Z] [data-tone]').getAttribute('data-tone'), '2');
   assert.equal(await page.locator('[data-toggle=Z] .rt').textContent(), '50%');
+  assert.equal(await page.locator('[data-nav=today] .ct').textContent(),'이월 0 · 오늘 0');
   assert.equal(await page.locator('[data-nav=today]').evaluate(el => getComputedStyle(el).fontWeight), '600');
   assert.deepEqual(await page.locator('.find').evaluate(el => {
     const side = el.closest('#side')!.getBoundingClientRect();

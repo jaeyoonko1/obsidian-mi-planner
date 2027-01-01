@@ -4,9 +4,22 @@ import { todayCounts, todaySummary } from '../core/today';
 import { DENSITIES, type Density } from '../settings';
 import { esc } from '../util/dom';
 
+type Totals = ReturnType<typeof todayCounts>;
+const summaries = new WeakMap<Context['data'], {day:string; me:string; all:boolean; marked:boolean; totals:Totals}>();
+const watching = new WeakSet<Context['data']>();
+
 export function counts(ctx: Context) {
-  return todayCounts(ctx.data.issues.values(), ctx.today, ctx.me,
-    ctx.data.state('todayScope',{all:false,marked:false}));
+  const {data,today,me} = ctx;
+  const {all,marked} = data.state('todayScope',{all:false,marked:false}) ?? {all:true,marked:false};
+  const prior = summaries.get(data);
+  if (prior && prior.day === today && prior.me === me && prior.all === all && prior.marked === marked) return prior.totals;
+  const totals = todayCounts(data.issues.values(), today, me, {all,marked});
+  if (typeof data.subscribe === 'function' && !watching.has(data)) {
+    watching.add(data);
+    data.subscribe(() => { summaries.delete(data); });
+  }
+  if (watching.has(data)) summaries.set(data,{day:today,me,all,marked,totals});
+  return totals;
 }
 
 const rendered = new WeakMap<HTMLElement, { ctx: Context; markup: string; problemCount: number }>();

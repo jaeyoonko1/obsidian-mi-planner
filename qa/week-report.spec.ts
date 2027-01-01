@@ -71,7 +71,7 @@ for (const skin of ['Aurora','Graphite']) for (const theme of ['light','dark'] a
       expect(typed).not.toContain('외곽 검출 재확인');
       await add.click();
       await expect.poll(disk).toBe(added);
-      await page.locator('.mi-undo-toast:visible button').last().click();
+      await page.locator('.mi-undo-toast:visible').filter({hasText:'넣었어요'}).getByRole('button',{name:'되돌리기'}).click();
       await expect.poll(disk).toBe(typed);
       expect(await readFile(file,'utf8')).toBe(journalBefore);
       await copy.press('Enter');

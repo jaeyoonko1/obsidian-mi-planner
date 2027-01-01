@@ -1,4 +1,4 @@
-import { collapseAt, focusedRow } from '../editor/selection';
+import { caretRange, caretRect, collapseAt, focusedRow } from '../editor/selection';
 import type { Context, Issue } from '../contract';
 import { addDays, isDateKey, isoWeek } from '../core/dates';
 import { journalPath } from '../core/journal/link';
@@ -7,7 +7,7 @@ import { JournalSaveFailure } from '../editor/conflictNotice';
 import { editorBookmark, flushEditor, focusStart, mountEditor } from '../editor/LineEditor';
 import { journalInput } from '../editor/lineEditor/journalInput';
 import { workspaceBlocked } from '../editor/keys';
-import { drawDayTasks, journalRecord } from './journalDayTasks';
+import { drawDayTasks, journalRecord, stopDayTasks } from './journalDayTasks';
 import { selectWeekColumn } from './journalMotion';
 import type { JournalBar } from './journalContract';
 import { dayName, eventTarget } from './today';
@@ -96,6 +96,39 @@ export function mountJournalDays(options: {
     select(date);
   }
   host.addEventListener('focusout', remember, { signal });
+  function edgeLine(editor: Element, first: boolean) {
+    let row = first ? editor.firstElementChild : editor.lastElementChild;
+    while (row) {
+      const line = row.matches('.le-l') && row.querySelector<HTMLElement>(':scope > .le-t');
+      if (line && line.getClientRects().length) return line;
+      row = first ? row.nextElementSibling : row.previousElementSibling;
+    }
+  }
+  // LineEditor handles movement within a day first. Cross only from an outer visual line.
+  host.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey || current.view !== 'week' || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+    const root = eventTarget(event,'.le');
+    if (!root || event.target !== root || root !== doc.activeElement || getComputedStyle(host).flexDirection !== 'column') return;
+    const range = caretRange(root);
+    const up = event.key === 'ArrowUp';
+    const line = edgeLine(root,up);
+    if (!range?.collapsed || !line?.contains(range.startContainer)) return;
+    const box = caretRect(range), rect = line.getBoundingClientRect();
+    if ((up ? box.top-rect.top : rect.bottom-box.bottom) >= parseFloat(getComputedStyle(line).lineHeight)*.8) return;
+    const date = root.closest<HTMLElement>('.jr-day')?.dataset.day;
+    if (!date || date !== current.date) return;
+    const next = mounted.get(addDays(date,up ? -1 : 1));
+    const editor = next?.editor.querySelector<HTMLElement>('.le');
+    const target = editor && edgeLine(editor,!up);
+    if (!editor || !target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    editor.focus({preventScroll:true});
+    if (doc.activeElement !== editor) return;
+    collapseAt(target,up);
+    target.scrollIntoView({block:'nearest'});
+  }, {signal});
   host.addEventListener('focusin', event => {
     const date = eventTarget(event, '.jr-day')?.dataset.day;
     if (!date || !eventTarget(event, '.jr-editor')) return;
@@ -122,6 +155,7 @@ export function mountJournalDays(options: {
   }
 
   function remove(date: string, day: Day) {
+    stopDayTasks(day.tasks);
     mounted.delete(date);
     day.cleanup?.();
     day.section.remove();
@@ -242,6 +276,7 @@ export function mountJournalDays(options: {
     current = place;
     records.clear();
     const { view, date } = place;
+    if (view !== 'week') for (const day of mounted.values()) stopDayTasks(day.tasks);
     if (view === 'month') return false;
     host.dataset.layout = view;
     const { monday, sunday } = isoWeek(date);
@@ -250,6 +285,7 @@ export function mountJournalDays(options: {
     const dates = view === 'day' ? [date] : Array.from({ length: weekends ? 7 : 5 }, (_, i) => addDays(monday, i));
     for (const [key, day] of mounted) {
       day.section.hidden = !dates.includes(key);
+      if (day.section.hidden) stopDayTasks(day.tasks);
       if (view === 'week' && (key < monday || key > sunday)) remove(key, day);
     }
     const selected = placeDay(date, 1);

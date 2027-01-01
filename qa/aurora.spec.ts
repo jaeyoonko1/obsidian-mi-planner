@@ -500,7 +500,7 @@ test('CR-028 · 계획 전체와 미완료, 취소와 날짜 변경', async ({},
       await expect(day.locator('.jr-days:not(.mi-ghost) .jr-day.selected .jr-editor:visible .le-l:has(.tchip).m-done')).toHaveCount(total-left);
       const date = total ? '2026-12-15' : '2027-02-01';
       await expect(day.locator('.today-task:not(.done)[data-planned="'+date+'"]')).toHaveCount(left);
-      await expect(nav(p).locator('[data-nav=today]')).toHaveAccessibleName('일지 · 오늘 미완료 '+left+'건');
+      await expect(nav(p).locator('[data-nav=today]')).toHaveAccessibleName('일지 · '+summary);
       await expect(p.locator('.mi-status')).toContainText(summary);
     };
     await verify(5,4);

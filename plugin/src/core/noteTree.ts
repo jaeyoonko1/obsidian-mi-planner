@@ -7,6 +7,7 @@ export type Zone = 'in' | 'b' | 'a';
 export interface TreeNode { path: string; name: string; note?: Note; file?: string; children: TreeNode[]; order: number }
 export const inNoteTree = (path:string) => path.startsWith(notesRoot + '/') &&
   path.split('/').every(part => part && !part.startsWith('.'));
+export const isAttached = (path:string) => /^MI\/첨부\/[^/\\]+$/.test(path);
 export const extension = (path:string) => path.match(/\.[^./]+$/)?.[0] ?? '';
 export const isPresentation = (path: string) => /\.pptx$/i.test(path);
 export const isBranch = (node: TreeNode) => node.file !== node.path && node.note?.path !== node.path;

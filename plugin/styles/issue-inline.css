@@ -98,10 +98,6 @@
   gap: var(--mi-px-4);
   min-width: 0;
 }
-.mi-root .wk .ir .mi-inline-meta {
-  flex-basis: var(--mi-pct-100);
-  height: calc(var(--mi-t-sm) * var(--mi-meta-lh));
-}
 .mi-root .ir .mi-inline-meta .meta { flex: 1 1 0; }
 .mi-root .mi-inline-editor { position: relative; display: inline-flex; min-inline-size: 0; flex: 1; }
 .mi-root .mi-inline-editor > :is(input, select) {
@@ -163,8 +159,6 @@
   flex-wrap: wrap;
   padding-inline: var(--mi-px-8);
 }
-.mi-root [data-inline-assignee] [data-inline-value=""] { color: var(--mi-meta-fg); }
-.mi-root [data-week-date][aria-pressed=true] { color: var(--mi-accent); }
 
 .mi-root #insp.mi-issue-mode {
   .mi-child-row {

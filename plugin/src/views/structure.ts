@@ -129,13 +129,32 @@ export const renderStructure: Render = (host, owner, ref) => {
   const scroller = host.querySelector<HTMLElement>(".st")!;
   const body = host.querySelector<HTMLElement>("[data-structure-rows]")!;
   const header = scroller.querySelector<HTMLElement>(".sth")!;
+  const preview = host.querySelector<HTMLElement>(".mi-title-anchor .mi-task-preview")!;
+  let previewFrame = 0;
+  function previewTitle() {
+    if (previewFrame || !scroller.contains(host.ownerDocument.activeElement)) return;
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = 0;
+      if (!active()) return;
+      const focused = host.ownerDocument.activeElement;
+      const row = focused === scroller ? body.querySelector(".str.cur") : focused?.closest(".str");
+      const title = row && body.contains(row) ? row.querySelector<HTMLElement>(".mi-structure-title") : null;
+      preview.hidden = !title || !focused?.matches(":focus-visible") || title.scrollWidth <= title.clientWidth;
+      if (!preview.hidden) preview.textContent = title!.textContent;
+    });
+  }
+  scroller.addEventListener("focusin", previewTitle, options);
+  scroller.addEventListener("focusout", () => { preview.hidden = true; }, options);
   const table = tableWidths(scroller,header,() => body.querySelectorAll(".str[data-issue]"),
-    () => view.columns.map(key => ({
-      key, header: header.querySelector<HTMLElement>(key === 8 ? ".mi-board-code" : ":scope > div:nth-child(" + (key+1) + ")")!,
-      min: [170,50,116,72,84,60,88,64,68][key], weight: [4,1,1,2,2,1,1,1,1][key],
-      padding: [84,8,46,8,24,8,12,10,10][key], width: view.fixed.includes(key) ? view.widths[key] : undefined,
-      cell: row => row.children[key === 8 && !view.columns.includes(7) ? 8 : key+1],
-    })), count => {
+    () => {
+      const compact = getComputedStyle(scroller).getPropertyValue("--mi-board-compact") === "1";
+      return view.columns.map(key => ({
+        key, header: header.querySelector<HTMLElement>(key === 8 ? ".mi-board-code" : ":scope > div:nth-child(" + (key+1) + ")")!,
+        min: [170,50,116,72,84,60,88,64,68][key], weight: compact && key !== 0 ? 0 : [4,1,1,2,2,1,1,1,1][key],
+        padding: [84,8,46,8,24,8,12,10,10][key], width: view.fixed.includes(key) ? view.widths[key] : undefined,
+        cell: row => row.children[key === 8 && !view.columns.includes(7) ? 8 : key+1],
+      }));
+    }, count => {
       const style = getComputedStyle(header);
       return ((count-1) * parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) /
         (Number(style.getPropertyValue("--mi-wide")) || 1);
@@ -143,6 +162,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     (sizes,total) => {
       scroller.style.setProperty("--mi-board-grid", sizes.map(scaled).join(" "));
       scroller.style.setProperty("--mi-board-min", scaled(total));
+      previewTitle();
     }, (key,width) => {
       view.widths[key] = width;
       if (!view.fixed.includes(key)) view.fixed.push(key);
@@ -587,6 +607,7 @@ export const renderStructure: Render = (host, owner, ref) => {
   }
 
   function updateSelection(): void {
+    previewTitle();
     childButton.disabled = !view.cursor && !inlineParent;
     childButton.setAttribute("aria-pressed", String(!!inlineParent));
     inlineArea.querySelector("[data-inline-context]")!.textContent = inlineParent
@@ -1363,6 +1384,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     const id = focused?.closest<HTMLElement>("[data-inline-id]")?.dataset.inlineId;
     redraw();
     if (id && focused && !focused.isConnected) reveal(id);
+    if (id && focused?.isConnected && !focused.getClientRects().length) restoreFocus(scroller);
     if (group !== undefined && focused && !focused.isConnected) {
       body.querySelector<HTMLElement>('[data-inline-group="' + CSS.escape(group) + '"] [data-inline-input=title]')?.focus();
     }
@@ -1637,6 +1659,7 @@ export const renderStructure: Render = (host, owner, ref) => {
     clearTimeout(detail);
     if (dirty) persist(true);
     clearTimeout(saveTimer);
+    cancelAnimationFrame(previewFrame);
     listeners.abort();
     resize.disconnect();
     unsubscribe();

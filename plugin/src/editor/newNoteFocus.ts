@@ -72,6 +72,20 @@ interface Request {
   failed(): void;
 }
 const waiting = new WeakMap<Document,Request>();
+/** Writes what these fields hold into the files. Quitting runs them, so a normal quit never relies on a draft. */
+export const unopenedInput = new Set<() => Promise<void>>();
+// How long a field may wait for its note after the keyboard went somewhere else.
+const handoff = 1200;
+/** A press anywhere else means the person went on. The note that opens later must not take the keyboard back. */
+function watchLeave(field: HTMLElement) {
+  const view = field.ownerDocument.defaultView!;
+  let left = false;
+  const press = (event: Event) => {
+    if (isElement(event.target) && !field.contains(event.target) && !event.target.closest('dialog,.modal-container,.notice')) left = true;
+  };
+  view.addEventListener('pointerdown',press,true);
+  return {left:() => left, stop:() => view.removeEventListener('pointerdown',press,true)};
+}
 
 export function readyForFirstInput(host: HTMLElement, path: string) {
   if (pendingStarts.delete(host)) focusStart(host);
@@ -123,7 +137,8 @@ export function protectFirstInput(field: HTMLTextAreaElement, discard:()=>void, 
 // The name of a new note can be typed before its title field exists.
 const titles = new WeakMap<Document,{adopt(input:HTMLInputElement):void}>();
 
-export function bufferTitle(doc: Document) {
+export function bufferTitle(doc: Document, notify: (message:string)=>void, draft: ReturnType<typeof fieldDraft>,
+  put: (title:string, body:string)=>Promise<void>) {
   const field = doc.createElement('textarea');
   field.className = 'mi-first-input mi-root';
   // Shown only when the note takes long enough to notice.
@@ -133,48 +148,105 @@ export function bufferTitle(doc: Document) {
   let composing = false, input: HTMLInputElement | undefined;
   field.addEventListener('compositionstart',()=>{ composing = true; });
   field.addEventListener('compositionend',()=>{ composing = false; queueMicrotask(deliver); });
+  field.addEventListener('input',()=>draft.update(field.value));
+  field.addEventListener('focusout',settle);
   function deliver() {
     if (!input?.isConnected || composing || !field.isConnected) return;
     // Enter ends the name. The rest is already the body.
     const [title,...body] = field.value.split('\n');
     const [start,end] = fieldBounds(field);
     const active = doc.activeElement;
-    const mine = active === field || active === input || active === doc.body;
-    stop();
+    // Opening the note may have moved the focus into it before the last syllable was finished.
+    const mine = active === field || !leave.left() && (active === input || active === doc.body || !!input.closest('.mi-root')?.contains(active));
+    if (!mine && body.some(line=>line.trim())) { void hand().catch(()=>undefined); return; }
+    remove();
     if (title || mine) {
       input.value = title;
       input.dispatchEvent(new Event('input',{bubbles:true}));
     }
     if (!mine) {
       if (title) input.dispatchEvent(new Event('change'));
+      draft.drop();
       return;
     }
     input.focus({preventScroll:true});
-    if (!body.length) return selectField(input,start,end);
+    if (!body.length) { draft.drop(); return selectField(input,start,end); }
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     const next = doc.activeElement as HTMLTextAreaElement;
-    if (!next.matches('textarea.mi-first-input')) return;
+    if (!next.matches('textarea.mi-first-input')) {
+      // The name cannot be used as it is. The body does not wait for a better one.
+      if (body.some(line=>line.trim())) void store('',body.join('\n')).catch(()=>undefined);
+      else draft.drop();
+      return;
+    }
     next.value = body.join('\n');
     selectField(next,next.value.length);
     next.dispatchEvent(new Event('input',{bubbles:true}));
+    draft.drop();
+  }
+  async function store(title:string, body:string) {
+    try { await put(title,body); draft.drop(); }
+    catch (error) {
+      draft.retire();
+      notify('새 노트에 쓴 글을 넣지 못했어요. 앱을 다시 켜면 노트에 넣어요.');
+      throw error;
+    }
+  }
+  /** The note opens without the keyboard, so the text goes into its file. */
+  async function hand() {
+    if (!field.isConnected) return;
+    const [title,...body] = field.value.split('\n');
+    remove();
+    if (title.trim() || body.some(line=>line.trim())) await store(title,body.join('\n'));
+    else draft.drop();
+  }
+  function settle() {
+    setTimeout(()=>{
+      if (field.isConnected && !input && !composing && !field.readOnly && doc.activeElement !== field) void hand().catch(()=>undefined);
+    },handoff);
+  }
+  function failed() {
+    if (!field.isConnected) return;
+    if (!field.value.trim()) { remove(); draft.drop(); return; }
+    leave.stop();
+    clearTimeout(timer);
+    unopenedInput.delete(hand);
+    if (titles.get(doc) === request) titles.delete(doc);
+    field.className = 'mi-first-recovery mi-root';
+    field.readOnly = true;
+    field.addEventListener('keydown',event=>{ if (event.key === 'Escape') { field.remove(); draft.drop(); } });
+    field.focus({preventScroll:true});
+    selectField(field);
+    notify('노트를 만들지 못했어요. 입력한 글을 복사하고 Esc로 닫으세요.');
   }
   const request = {adopt(target:HTMLInputElement) { input = target; deliver(); }};
-  function stop() {
+  const leave = watchLeave(field);
+  function remove() {
+    leave.stop();
     clearTimeout(timer);
+    unopenedInput.delete(hand);
     if (titles.get(doc) === request) titles.delete(doc);
     field.remove();
   }
+  unopenedInput.add(hand);
   titles.set(doc,request);
   doc.body.append(field);
   field.focus({preventScroll:true});
-  return stop;
+  return {failed, opened:settle,
+    /** False when the person already went on. The text then goes into the file and the note stays closed. */
+    made(path:string, id:string) {
+      draft.move(path,field.value,id);
+      if (!leave.left() || doc.activeElement === field) return true;
+      void hand().catch(()=>undefined);
+      return false;
+    }};
 }
 
 export const titleWaiting = (doc: Document) => titles.has(doc);
 export function adoptTitle(input: HTMLInputElement) { titles.get(input.ownerDocument)?.adopt(input); }
 
 export function bufferFirstInput(input: HTMLInputElement, notify: (message:string)=>void,
-  draft?: ReturnType<typeof fieldDraft>) {
+  draft?: ReturnType<typeof fieldDraft>, write?: (path:string, text:string)=>Promise<void>) {
   const doc = input.ownerDocument;
   waiting.get(doc)?.failed();
   const field = doc.createElement('textarea');
@@ -201,16 +273,45 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     const next = event.relatedTarget;
     if (isElement(next) && next.closest('.workspace-leaf') && !next.matches('.mi-root') && !request.host?.contains(next))
       destination = next;
+    settle();
   });
+  const leave = watchLeave(field);
+  let writing = false;
+  let opened = () => {};
+  const path = new Promise<void>(resolve=>{ opened = resolve; });
+  /** The editor never took the text, so it goes into the file. */
+  async function put() {
+    if (done || writing || !write || !field.value.trim()) return;
+    await Promise.race([path,new Promise(resolve=>setTimeout(resolve,6000))]);
+    // Without a file yet, the draft is what the next start uses.
+    if (done || writing || !request.path) return;
+    writing = true;
+    try { await write(request.path,field.value); }
+    finally { writing = false; }
+    finish();
+  }
+  if (write) unopenedInput.add(put);
+  function settle() {
+    if (write) setTimeout(()=>{
+      if (done || !request.path || composing || asking() || doc.activeElement === field ||
+          request.host?.isConnected && request.readyPath === request.path && !leave.left()) return;
+      if (doc.activeElement === doc.body) field.focus({preventScroll:true});
+      else void put().catch(()=>failed());
+    },handoff);
+  }
   // Chromium may forget a field's caret when the field moves in the page.
+  let movesLater = false;
   function toBody() {
-    if (field.parentNode === doc.body) return;
+    if (!field.isConnected) composing = false;
+    // Moving the field would cut the syllable that is being composed.
+    movesLater = composing;
+    if (composing || field.parentNode === doc.body) return;
     const bounds = fieldBounds(field);
     doc.body.append(field);
     selectField(field,...bounds);
   }
   const request: Request = {failed, deliver(host) {
-    if (done || composing || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
+    if (done || writing || composing || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
     const active = doc.activeElement as HTMLElement | null;
     if (active && active !== field && active !== doc.body && !host.contains(active) && active !== host.closest('.mi-root'))
       destination = active;
@@ -221,22 +322,30 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       if (!moved) field.focus({preventScroll:true});
       return;
     }
-    if (starts.get(root)?.focus(field.value,fieldBounds(field))) finish();
+    if (starts.get(root)?.focus(field.value,fieldBounds(field))) finish(true);
   }};
   waiting.set(doc,request);
   const resume = () => { if (request.host && request.path) request.deliver(request.host); };
-  const asking = protectFirstInput(field,finish,resume);
-  function finish() {
+  const asking = protectFirstInput(field,()=>finish(),resume);
+  /** The editor that just took the text has the keyboard only because of that. */
+  function finish(handed = false) {
     done = true;
+    leave.stop();
+    unopenedInput.delete(put);
     if (waiting.get(doc) === request) waiting.delete(doc);
     clearTimeout(timer);
     draft?.drop();
+    const active = doc.activeElement;
     field.remove();
-    if (destination?.isConnected) destination.focus({preventScroll:true});
+    // Someone typing in another editor by now keeps the keyboard.
+    if (destination?.isConnected && (handed || active === field || active === doc.body))
+      destination.focus({preventScroll:true});
   }
   function failed() {
     if (done) return;
     done = true;
+    leave.stop();
+    unopenedInput.delete(put);
     if (!field.value) return finish();
     if (waiting.get(doc) === request) waiting.delete(doc);
     clearTimeout(timer);
@@ -260,18 +369,28 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   field.addEventListener('compositionstart',()=>{ composing = true; });
   field.addEventListener('compositionend',()=>{
     composing = false;
+    if (movesLater) toBody();
     queueMicrotask(resume);
   });
   return {
     failed,
+    /** False when the text goes straight into the file and the note need not come to the front. */
     open(path:string) {
-      if (done) return;
+      if (done) return true;
       request.path = path;
+      opened();
+      draft?.move(path,field.value);
       field.classList.add('mi-note-opening');
+      if (leave.left() && write && doc.activeElement !== field) {
+        void put().catch(()=>failed());
+        return false;
+      }
       toBody();
       destination = undefined;
       field.focus({preventScroll:true});
       resume();
+      settle();
+      return true;
     },
   };
 }

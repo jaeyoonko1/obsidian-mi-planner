@@ -17,7 +17,7 @@ export function showOwnedMenu(doc: Document, show: () => void, menu?: Menu, onHi
     el.classList.add('mi-overlay');
     // Obsidian routes menu arrows, but leaves ordinary input and editor shortcuts
     // at the old caret. Give the menu focus until its hide callback restores it.
-    if (doc.activeElement?.closest('.mi-jr, .mi-root:has(#tl2)')) {
+    if (doc.activeElement?.closest('.mi-jr, .mi-root:has(#tl2), .le')) {
       el.tabIndex = -1;
       el.focus({preventScroll:true});
     }

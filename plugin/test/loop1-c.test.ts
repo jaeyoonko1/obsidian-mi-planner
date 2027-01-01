@@ -245,5 +245,36 @@ test('journal and keyboard navigation in Chromium', async t => {
       assert.deepEqual(result, [true, true, 2, true]);
     }
   });
+  await t.test('workspace routes keys from the focused MI file only, before the editor handles them',async()=>{
+    const results = await p.evaluate(`(() => {
+      const field=document.body.appendChild(document.createElement('div'));
+      field.contentEditable='true';
+      const seen=[];
+      let file='MI/노트/합성.pdf';
+      plugin.manifest={id:'mi-planner'};
+      plugin.app.hotkeyManager={customKeys:{}};
+      plugin.app.commands={executeCommandById:id=>{seen.push(id);return true}};
+      workspace.activeLeaf={view:{containerEl:field},getRoot:()=>workspace.rootSplit,getViewState:()=>({state:{file}})};
+      ctx.action=name=>seen.push(name);
+      field.addEventListener('keydown',event=>{if(!event.defaultPrevented)seen.push('native')});
+      field.focus();
+      const key=options=>field.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,cancelable:true,...options}));
+      const k={key:'k',code:'KeyK',ctrlKey:true};
+      key(k);
+      file='MI/노트/합성.md';
+      key(k);
+      key({...k,isComposing:true});
+      key({...k,keyCode:229});
+      key({key:'ArrowLeft',altKey:true});
+      key({key:'ArrowRight',altKey:true});
+      plugin.app.hotkeyManager.customKeys['mi-planner:palette']=[{key:'P',modifiers:['Mod']}];
+      key(k);
+      plugin.app.hotkeyManager.customKeys={};
+      file='일반.md';
+      key(k);
+      return seen;
+    })()`);
+    assert.deepEqual(results,['palette','palette','native','native','app:go-back','app:go-forward','native','native']);
+  });
   assert.deepEqual(errors, []);
 });

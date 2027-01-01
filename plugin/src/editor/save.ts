@@ -15,7 +15,17 @@ type FileText = string | null;
 export type SaveStatus = 'saved' | 'pending' | 'saving' | 'failed' | 'conflict';
 /** Typing saves after this pause, or this long after the first unsaved letter when it never stops. */
 export const SAVE_PAUSE = 2000, SAVE_AT_LEAST = 5000;
-export interface Draft { before: FileText; text: string }
+/** Tells one state of a text from another. Two sums of 32 bits and the length, not for security. */
+export function textMark(text: string): string {
+  let a = 17, b = 31;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x9E3779B1);
+    b = Math.imul(b, 33) + text.charCodeAt(i) | 0;
+  }
+  return [text.length, a >>> 0, b >>> 0].join('-');
+}
+/** `wrote` is the mark of an older state of this text that was on its way to the file. */
+export interface Draft { before: FileText; text: string; wrote?: string }
 
 interface SaveOptions {
   initial: FileText;
@@ -39,6 +49,7 @@ export class EditorSave {
   private due?: number;
   private periodicThrough?: number;
   private composing?: string;
+  private writing?: string;
   private running?: Promise<boolean>;
   private version = 0;
   private checkVersion = 0;
@@ -49,9 +60,12 @@ export class EditorSave {
   constructor(private readonly options: SaveOptions) {
     const {draft,initial} = options;
     this.text = draft?.text ?? initial;
-    this.before = draft && draft.text !== initial ? draft.before : initial;
-    // The file is still what the draft was typed on, so a crash or a forced quit only cut the save off.
-    if (draft && draft.text !== initial && draft.before === initial) {
+    // The file is still what the draft was typed on, or what its own last save wrote.
+    // A crash or a forced quit only cut the rest off.
+    const resumes = draft && draft.text !== initial &&
+      (draft.before === initial || initial !== null && !!draft.wrote && draft.wrote === textMark(initial));
+    this.before = draft && draft.text !== initial && !resumes ? draft.before : initial;
+    if (resumes) {
       this.setState('pending');
       this.schedule();
     } else if (draft && draft.text !== initial) this.conflict(initial);
@@ -72,7 +86,7 @@ export class EditorSave {
     const state = this.state, text = this.draft;
     // Returning to the old bytes still needs a write if an earlier edit is in flight.
     const draft = text !== this.before || state === 'conflict' || state === 'saving' && text !== null && !!this.running
-      ? { before: this.before, text: text! } : undefined;
+      ? { before: this.before, text: text!, ...(this.running && this.writing !== undefined && this.writing !== text && this.writing !== this.before ? {wrote:textMark(this.writing)} : {}) } : undefined;
     this.options.recover(draft, draft && durable && state !== 'conflict' ? 'failed' : state);
   }
 
@@ -217,6 +231,7 @@ export class EditorSave {
       if (after === before) continue;
       const replay = checkpoint ? undefined : this.replay;
       const version = checkpoint?.version ?? this.version;
+      this.writing = after;
       this.setState('saving');
       try {
         const written = await this.options.commit(before, after, replay, checkpoint ? checkpoint.group : this.group);
@@ -246,7 +261,12 @@ export class EditorSave {
         try {
           const actual = await this.options.read();
           if (actual === after) { this.before = after; continue; }
-          if (actual !== before) { this.conflict(actual); return false; }
+          if (actual !== before) {
+            // What was typed is gone again. Only its undo steps were left to write.
+            if (!this.dirty && this.composing === undefined) { this.adopt(actual); return true; }
+            this.conflict(actual);
+            return false;
+          }
         } catch { /* Keep the original expectation and the recoverable draft. */ }
         this.setState('failed');
         return false;

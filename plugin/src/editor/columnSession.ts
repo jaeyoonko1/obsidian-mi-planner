@@ -4,7 +4,7 @@ import type { Data, HistoryDetail, Write } from '../contract';
 import { separateFrontmatter } from '../core/markdown/serialize';
 import { rowsOf } from '../core/markdown/columns';
 import { columnDocument, columnText, layoutFor, layoutMeta, verified, type Columns, type Layout, type LayoutMeta } from '../core/markdown/columnLayout';
-import { recoverEditorDraft, type Draft, type SaveStatus, type TableReplay } from './save';
+import { recoverEditorDraft, textMark, type Draft, type SaveStatus, type TableReplay } from './save';
 
 export interface Frame {
   columns: Columns;
@@ -35,6 +35,8 @@ export class ColumnSession {
   private retired = false;
   /** A draft cut off by a crash or a forced quit is on its way to the file. */
   private resuming = false;
+  /** What is on its way to the file now. */
+  private writing?: string;
   conflict = false;
   layoutFailed = false;
   frame: Frame;
@@ -57,7 +59,7 @@ export class ColumnSession {
     this.key = 'column-layout:' + (this.noteId ?? origin);
     this.recovery = recoverEditorDraft(data, origin, this.noteId);
     const draft = this.recovery.draft;
-    this.resuming = !!draft && draft.text !== text && draft.before === text;
+    this.resuming = !!draft && draft.text !== text && (draft.before === text || !!draft.wrote && draft.wrote === textMark(text));
     this.conflict = !!draft && draft.text !== text && !this.resuming;
     this.expected = this.conflict ? draft?.before ?? text : text;
     this.outside = text;
@@ -118,7 +120,9 @@ export class ColumnSession {
   private recover(state: SaveStatus = 'pending') {
     if (this.retired) return;
     const pending = this.failed || this.resuming || this.live.size > 0;
-    this.recovery.update(pending ? {before:this.expected,text:this.text} : undefined,
+    const text = this.text;
+    const wrote = this.writing !== undefined && this.writing !== text && this.writing !== this.expected;
+    this.recovery.update(pending ? {before:this.expected,text,...(wrote ? {wrote:textMark(this.writing!)} : {})} : undefined,
       this.conflict ? 'conflict' : this.failed ? 'failed' : !pending ? 'saved' : state === 'saved' ? 'pending' : state);
   }
 
@@ -237,8 +241,12 @@ export class ColumnSession {
         if (this.noteId && !this.data.notes.has(this.noteId)) throw Error('노트가 없어졌어요. 초안을 확인하세요.');
         attempted = this.path;
         submitted = true;
-        await this.data.commit(label, [{path:attempted,text,expected:this.expected},...extra],
-          joint ? {...detail,note:attempted} : detail);
+        this.writing = text;
+        this.recover('saving');
+        try {
+          await this.data.commit(label, [{path:attempted,text,expected:this.expected},...extra],
+            joint ? {...detail,note:attempted} : detail);
+        } finally { this.writing = undefined; }
       };
       let acceptedHeader = false;
       for (;;) {

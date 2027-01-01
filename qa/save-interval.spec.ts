@@ -75,6 +75,12 @@ for (const kind of ['note', 'journal'] as const) for (const [end, wait] of [['ki
             await p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ }).click();
             await closeTrustSettings(p);
           }
+          else {
+            // The app can close before Chromium stores that the vault is trusted.
+            const trust = p.getByRole('button', { name: /작성자를 신뢰하고 플러그인 사용하기|Trust author and enable plugins/ });
+            await expect(trust.or(nav(p).locator('[data-nav=today]')).first()).toBeVisible({ timeout: 30000 });
+            if (await trust.isVisible()) { await trust.click(); await closeTrustSettings(p); }
+          }
           await expect(nav(p).locator('[data-nav=today]')).toBeVisible({ timeout: 30000 });
           await p.waitForTimeout(1500);
           await p.screenshot({ path: info.outputPath(round + '.png') });

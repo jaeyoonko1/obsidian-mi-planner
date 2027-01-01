@@ -13,6 +13,7 @@ import { escapeHtml } from '../core/markdown/sanitize';
 import { mountEditor, flushEditor, resumeNote } from '../editor/LineEditor';
 import { isFindKey } from '../editor/keys';
 import { fieldDraft } from '../data/plans';
+import { putFirstBody } from '../editor/newNoteRecovery';
 import { adoptTitle, bufferFirstInput, focusStart, keyBlocker, readyForFirstInput, takeEarlyKeys, titleFirst, titleWaiting } from '../editor/newNoteFocus';
 import { findShortcut } from '../editor/findBar';
 import { undoToast } from '../ui/undoToast';
@@ -167,7 +168,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
     enterBody = false;
     input.disabled = true;
     const buffer = bodyRequested ? bufferFirstInput(input,message=>ctx.notify(message),
-      fieldDraft(shell.ownerDocument,ctx,savedPath,ref,'newNoteBody','')) : undefined;
+      fieldDraft(shell.ownerDocument,ctx,savedPath,ref,'newNoteBody',''),(path,text)=>putFirstBody(ctx,path,text,ref)) : undefined;
     editor.inert = true;
     try {
       if (note) pageName(value);

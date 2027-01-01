@@ -44,6 +44,21 @@ export function addDays(date: string, days: number): string {
   return fromDayNumber(dayNumber(date) + days);
 }
 
+export function nextWeekday(today:string, day:string):string {
+  const weekday = new Date(today + 'T00:00:00Z').getUTCDay();
+  return addDays(today, ('일월화수목금토'.indexOf(day) - weekday + 7) % 7);
+}
+
+export function nearestMonthDay(today:string, month:string, day:string):string | undefined {
+  const year = Number(today.slice(0, 4));
+  const suffix = '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
+  // Leap days can be eight years apart across a non-leap century.
+  const offsets = suffix === '-02-29' ? [0, 1, -1, 2, -2, 3, -3, 4, -4] : [0, 1, -1];
+  const dates = offsets.map(offset => String(year + offset).padStart(4, '0') + suffix).filter(isDateKey);
+  const distance = (date: string) => Math.abs(Date.parse(date) - Date.parse(today));
+  if (dates.length) return dates.reduce((best, date) => distance(date) < distance(best) ? date : best);
+}
+
 export function dateChoices(kind: 'planned' | 'due', today: string): Array<[date: string, label: string]> {
   const choices: Array<[string, string]> = [['', '없음'], [today, '오늘'], [addDays(today, 1), '내일']];
   if (kind === 'due') choices.push([addDays(today, 3), '3일 후']);

@@ -11,6 +11,8 @@ import type { Board } from '../core/structure/tree';
 import { expanded, moveEntry, pendingChild } from '../data/folderNotes';
 import { bodyShortcut } from '../editor/keys';
 import { showFileDrop } from './fileDrop';
+import { fieldDraft } from '../data/plans';
+import { putFirstText } from '../editor/newNoteRecovery';
 import { bufferTitle, titleFirst } from '../editor/newNoteFocus';
 import { quickNoteTarget } from './pageModel';
 import { pageError, showOtherPage } from './pageDialog';
@@ -19,6 +21,7 @@ import { drawNoteIcons, fileGlyph, watchNoteIcons, type MiIcon } from '../ui/ico
 import { drawIcons, esc, icon, noteGlyph } from '../util/dom';
 import { getStepIndex } from './palette';
 import { counts } from './statusbar';
+import { todaySummary } from '../core/today';
 
 function indent(depth: number): string { return `style="--mi-depth:${depth}"`; }
 
@@ -167,11 +170,13 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   let boardError = '';
   let boardRequest = 0;
   let boardMarkup = '';
+  let markedStructure = false;
 
   function paintBoards(): void {
     const slot = host.querySelector<HTMLElement>('.mi-board-nav');
     if (!slot) return;
     const showingStructure = host.dataset.screen === 'structure';
+    markedStructure = showingStructure;
     const row = (id: string, name: string, count: number) =>
       `<button type="button" class="nv${showingStructure && id === currentBoard ? ' mi-board-current' : ''}" data-board-id="${esc(id)}"${
         showingStructure && id === currentBoard ? ' aria-current="true"' : ''}>${icon('tree', 'xs')}<span class="mi-board-nav-name">${esc(name)}</span><span class="ct">${count}</span></button>`;
@@ -222,7 +227,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
 
   const taskCount = () => (c.overdue ? `<span class="warn">지남 ${c.overdue}</span> · ` : '') + c.tasks;
   const nav = (kind: Kind, glyph: string, label: string, count?: string | number) =>
-    `<button type="button" class="nv${ref === kind ? ' on' : ''}" data-nav="${kind}"${ref === kind ? ' aria-current="page"' : ''}${kind === 'today' ? ` aria-label="일지 · 오늘 미완료 ${c.today}건"` : ''}>
+    `<button type="button" class="nv${ref === kind ? ' on' : ''}" data-nav="${kind}"${ref === kind ? ' aria-current="page"' : ''}${kind === 'today' ? ` aria-label="일지 · ${todaySummary(c)}"` : ''}>
       <span data-nav-icon="${glyph}" aria-hidden="true"></span><span class="lb">${label}</span>${count === undefined ? '' : `<span class="ct">${count}</span>`}</button>`;
   const treeRow = (depth: number, glyph: MiIcon | { tone: number; percent: number }, label: string, attrs: string,
     group = false, expanded = false, count = '', noteId?: string) => {
@@ -242,7 +247,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   host.innerHTML = `<div id="lbody">
     <div class="mi-nav-main">
     <button type="button" class="find" data-action="palette" title="찾기 · 이동 · 명령">${icon('search')}<span>찾기</span><kbd>Ctrl K</kbd></button>
-    ${nav('today', 'notebook-pen', '일지', '오늘 미완료 ' + c.today + '건')}${nav('tasks', 'circle-check', '할 일', taskCount())}
+    ${nav('today', 'notebook-pen', '일지', todaySummary(c))}${nav('tasks', 'circle-check', '할 일', taskCount())}
     <div class="sec" id="mi-issue-nav-label">이슈</div>
     <div class="mi-issue-nav" role="group" aria-labelledby="mi-issue-nav-label">
       ${nav('issues', 'list-filter', '검색')}${nav('kanban', 'columns-3', '칸반')}${nav('structure', 'list-tree', '구조', data.issues.size)}
@@ -361,8 +366,10 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
     markPlan();
   }
 
+  let markedPlan: string | undefined;
   function markPlan() {
     const id = host.dataset.activePlan;
+    markedPlan = id;
     const plan = id ? data.plans.get(id) : undefined;
     const product = plan?.productId;
     const excel = body.querySelector<HTMLButtonElement>('[data-action=import]')!;
@@ -610,11 +617,16 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       const selected = ctx.activeTreeItem ? current : nodePath(data.notes.get(ctx.selection.note ?? '')?.path ?? '');
       const {folder,title} = quickNoteTarget(selected,path => !!data.tree?.kind(path) || nodes.has(path));
       button.setAttribute('aria-busy','true');
-      const stop = bufferTitle(doc);
-      void ctx.newNote(title,undefined,folder).then(async note => {
+      const created = ctx.newNote(title,undefined,folder);
+      const typed = bufferTitle(doc,message=>ctx.notify(message),
+        fieldDraft(doc,ctx,folder || notesRoot,String(Date.now()),'newNoteText',''),
+        async (name,body) => putFirstText(ctx,(await created).id,name,body));
+      void created.then(async note => {
+        if (!typed.made(note.path,note.id)) return;
         titleFirst.set(doc,note.id);
         await ctx.open('note',note.id);
-      }).catch(error => { stop(); ctx.notify(error instanceof Error ? error.message : '새 노트를 열지 못했어요. 트리를 확인하세요.'); })
+        typed.opened();
+      }).catch(error => { typed.failed(); ctx.notify(error instanceof Error ? error.message : '새 노트를 열지 못했어요. 트리를 확인하세요.'); })
         .finally(() => button.removeAttribute('aria-busy'));
       return;
     }
@@ -840,7 +852,7 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
       if (el.textContent !== value) el.textContent = value;
       return el;
     };
-    badge('today', '오늘 미완료 ' + c.today + '건').parentElement!.setAttribute('aria-label', `일지 · 오늘 미완료 ${c.today}건`);
+    badge('today', todaySummary(c)).parentElement!.setAttribute('aria-label', `일지 · ${todaySummary(c)}`);
     const tasks = body.querySelector<HTMLElement>('[data-nav="tasks"] .ct')!;
     if (tasks.innerHTML !== taskCount()) tasks.innerHTML = taskCount();
     badge('structure', String(data.issues.size));
@@ -859,11 +871,11 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
 
   function update(paths: ReadonlySet<string>) {
     if (!paths.size) {
-      paintBoards();
-      markPlan();
+      if (markedStructure !== (host.dataset.screen === 'structure')) paintBoards();
+      if (markedPlan !== host.dataset.activePlan) markPlan();
       if (!ctx.activeTreeItem && paintedNote !== ctx.selection.note) previous = -1;
       follow();
-      paintNotes();
+      if (previous === -1) paintNotes();
       return;
     }
     const force = paths.has('');

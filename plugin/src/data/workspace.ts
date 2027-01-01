@@ -500,7 +500,9 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }
 
   const readState = performance.now();
-  const [state, snapshot] = await Promise.all([loadCache(STATE), loadCache(INDEX), drafts.load()]);
+  const [state, snapshot, ranks] = await Promise.all([
+    loadCache(STATE), loadCache(INDEX), 'getBasePath' in app.vault.adapter ? loadCache(treePath) : undefined, drafts.load(),
+  ]);
   const archives = new ArchiveIndex(Object.fromEntries(Object.entries(
     object(state.archivePaths) ? state.archivePaths : {}).filter(([,value])=>typeof value==='string')) as Record<string,string>);
   const relocated = new Map<string,string>();
@@ -537,14 +539,16 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   let scanned = 0, missing = 0;
   indexTree();
   // Unknown extensions can be absent from Vault.getFiles even after a restart.
-  if ('getBasePath' in app.vault.adapter) {
-    const ranks = await loadCache(treePath);
-    for (const path of Object.keys(ranks)) {
-      if (!inNoteTree(path) || /[\\:\x00-\x1f]/.test(path) || files.has(path) || folders.has(path)) continue;
-      if ((await app.vault.adapter.stat(path))?.type==='file') {
-        unindexed.add(path);
-        files.add(path);
-      }
+  if (ranks) {
+    const unknown = Object.keys(ranks).filter(path =>
+      inNoteTree(path) && !/[\\:\x00-\x1f]/.test(path) && !files.has(path) && !folders.has(path));
+    const found = new Set<string>();
+    await readPool(unknown, 8, async path => {
+      if ((await app.vault.adapter.stat(path))?.type === 'file') found.add(path);
+    }, () => disposed);
+    for (const path of unknown) if (found.has(path)) {
+      unindexed.add(path);
+      files.add(path);
     }
   }
   for (const file of app.vault.getMarkdownFiles()) {
@@ -788,8 +792,10 @@ export async function createWorkspaceData(app: App, plugin: Plugin, yaml: Yaml, 
   }
   startupReads = undefined;
   for (const path of problems.keys()) if (indexable(path)) missingHeaders.add(path);
-  await readPool([...missingHeaders],8,inspectHeader,()=>disposed);
-  await readPool([...tables], 8, checkTable, () => disposed);
+  await Promise.all([
+    readPool([...missingHeaders], 8, inspectHeader, () => disposed),
+    readPool([...tables], 8, checkTable, () => disposed),
+  ]);
   performance.measure('mi-planner:index:fallback', { start: fallbackStart, detail: { readCount } });
   scheduleSnapshot();
 

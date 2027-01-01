@@ -4,6 +4,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
+// 구조 화면의 제목 너비(px). 0.8.27을 이 시험의 화면에서 잰 값이며, 같은 폭에서 이보다 좁아지면 안 된다.
+const titleWidth0827 = new Map<number,number>([[430,258],[460,282],[461,180],[600,290],[601,219],[680,272],[760,312],[761,133],[766,137],[800,159],[850,179],[880,191],[920,207],[921,168],[960,181],[1440,341]]);
+
 test('responsive tables use only visible tracks', async t => {
   const load = createRequire(resolve('package.json'));
   const { chromium } = load('playwright') as typeof import('playwright');
@@ -63,7 +66,7 @@ test('responsive tables use only visible tracks', async t => {
       const widthOf = (selector:string)=>p.locator(selector).first().evaluate(el=>el.getBoundingClientRect().width);
       let dragged = 0;
       const widths = [680,800,850,960,1000,1440];
-      if (kind==='Structure' && !custom) widths.push(680,1440);
+      if (kind==='Structure' && !custom) widths.splice(-1,1,...[...titleWidth0827.keys()].filter(w=>!widths.includes(w)),1440,680,1440);
       for (const width of widths) {
         await p.locator('.view').evaluate((view,w)=>{view.style.width=w+'px'},width);
         await p.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>done())))));
@@ -74,7 +77,7 @@ test('responsive tables use only visible tracks', async t => {
         }
         if (kind==='Structure' || kind==='Plan') {
           const structure=kind==='Structure';
-          const count=structure ? (custom || width>920 ? 7 : width>760 ? 6 : 4) : (width>840 ? 9 : 8);
+          const count=structure ? (custom || width>920 ? 7 : width>760 ? 6 : width>600 ? 4 : width>460 ? 3 : 2) : (width>840 ? 9 : 8);
           if (!dragged && width===680 && (!structure || !custom)) {
             const hidden=structure ? '.sth .cpath' : '.grh .c-tool';
             assert.equal(await p.locator(hidden+' [data-resize-column]').count(),0);
@@ -84,6 +87,21 @@ test('responsive tables use only visible tracks', async t => {
             assert.ok(await row.count(),await p.locator('.view').innerText());
             assert.equal(await row.locator(':scope > div:visible').count(),count,selector+' '+width);
             assert.equal(await row.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),count);
+          }
+          if (structure && !custom) {
+            const title=p.locator('.str .mi-structure-title').first();
+            const was=titleWidth0827.get(width), now=Math.round(await widthOf('.str .mi-structure-title'));
+            if (was && !dragged) assert.ok(now>=was,`title at ${width}: ${now}, 0.8.27 ${was}`);
+            if (width<=920) {
+              assert.ok(await title.evaluate(el=>el.title.includes(el.textContent!) && getComputedStyle(el).whiteSpace==='nowrap'));
+              await p.locator('.st').focus();
+              await p.keyboard.press('Home');
+              const preview=p.locator('.mi-structure [role=tooltip]:visible');
+              await preview.waitFor({timeout:1500});
+              assert.equal(await preview.textContent(),await title.textContent());
+              await p.locator('[data-board-search]').focus();
+              assert.ok(await preview.isHidden());
+            }
           }
           if (structure && !custom && width===1440) {
             const handle=p.locator('.sth .cpath [data-resize-column]');

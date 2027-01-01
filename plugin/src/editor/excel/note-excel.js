@@ -662,7 +662,11 @@ export function mountNoteExcel(block, host) {
     const cell = event.target.closest("td[data-excel-row]");
     if (!cell || !block.hasAttribute("data-excel-visible")) return;
     event.stopPropagation();
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229) {
+      // A Korean letter starts here. Give it a field before the composition begins.
+      if (/^Key/.test(event.code)) edit(cell);
+      return;
+    }
     const mod = event.ctrlKey || event.metaKey;
     const column = event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && event.code === "Space";
     if (event.altKey && !column) {

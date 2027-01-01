@@ -353,23 +353,22 @@ export const renderPlan: Render = (host, ctx, requested) => {
     ui.content.querySelector('button')?.focus();
   }
 
-  function build(): void {
-    const query = state.query.trim().toLowerCase();
+  // A text search changes membership only. Recompute totals and chip filters
+  // when the underlying rows, linked issues or filter change.
+  let candidates: ViewRow[] = [];
+  let totalSteps = 0;
+  let searchFrame = 0;
+  let origin: { top:number; cursor?:Cursor; moved?:boolean } | undefined;
+  function build(top?: number): void {
     const segments = [0, 0, 0, 0, 0, 0];
     const counts = { all: 0, warn: 0, mine: 0, iss: 0 };
     let warn = 0, bad = 0;
     let current: ViewRow | undefined;
-    let groupRows: ViewRow[] = [];
-    shown = [];
-    const flush = () => {
-      if (current && (groupRows.length || (!query && state.filter === 'all'))) shown.push(current);
-      if (!current || !state.folded.has(current.step.id)) shown.push(...groupRows);
-      groupRows = [];
-    };
+    candidates = [];
     for (const row of rows) {
       if (row.kind === 'proc') {
-        flush();
         current = { step: row, group: { total: 0, ready: 0 } };
+        candidates.push(current);
         continue;
       }
       const ready = Number(row.stage) >= 5;
@@ -385,16 +384,9 @@ export const renderPlan: Render = (host, ctx, requested) => {
       counts.all++;
       if (/^[1-6]$/.test(row.stage)) segments[Number(row.stage) - 1]++;
       if (row.id !== revealed && ((state.filter === 'warn' && !attention) || (state.filter === 'mine' && !mine) || (state.filter === 'iss' && !linked))) continue;
-      if (row.id !== revealed && query && ![row.code, row.name, row.tool_group, row.tool, row.ppid, row.owner, row.method, current?.step.name]
-        .some(value => value?.toLowerCase().includes(query))) continue;
-      groupRows.push({ step: row });
+      candidates.push({ step: row });
     }
-    flush();
-    locations = new Map(shown.map(({ step }, index) => [step.id, index]));
-    if (editor && !locations.has(editor.id)) { editor.draft.retire(); editor = undefined; }
-    if ((!state.cursor || !locations.has(state.cursor.id)) && shown.length) {
-      state.cursor = { id: shown[0].step.id, col: state.cursor?.col ?? 0 };
-    }
+    totalSteps = counts.all;
     const ready = segments[4] + segments[5];
     const ratio = counts.all ? Math.round(ready / counts.all * 100) : 0;
     summary.innerHTML = '<div><div class="big">' + ratio + '%</div><div class="meta">셋업률 · 연동+안정 ' + ready + '/' + counts.all
@@ -409,14 +401,42 @@ export const renderPlan: Render = (host, ctx, requested) => {
       + filters[key] + ' <span class="n">' + counts[key] + '</span></button>').join('');
     if (revealed && positions.has(revealed)) filterBar.insertAdjacentHTML('beforeend',
       '<button type="button" class="chip" data-a="hide-replay">' + h(rows[positions.get(revealed)!].code) + ' 임시 표시 해제</button>');
+    filterRows(top);
+  }
+
+  function filterRows(top?: number): void {
+    const query = state.query.trim().toLowerCase();
+    shown = [];
+    locations = new Map();
+    let group: ViewRow | undefined;
+    const append = (entry: ViewRow) => {
+      locations.set(entry.step.id, shown.length);
+      shown.push(entry);
+    };
+    for (const entry of candidates) {
+      const row = entry.step;
+      if (entry.group) {
+        group = entry;
+        if (!query && state.filter === 'all') append(entry);
+        continue;
+      }
+      if (row.id !== revealed && query && ![row.code, row.name, row.tool_group, row.tool, row.ppid, row.owner, row.method, group?.step.name]
+        .some(value => value?.toLowerCase().includes(query))) continue;
+      if (group && !locations.has(group.step.id)) append(group);
+      if (!group || !state.folded.has(group.step.id)) append(entry);
+    }
+    if (editor && !locations.has(editor.id)) { editor.draft.retire(); editor = undefined; }
+    if ((!state.cursor || !locations.has(state.cursor.id)) && shown.length) {
+      state.cursor = { id: shown[0].step.id, col: state.cursor?.col ?? 0 };
+    }
     grid.setAttribute('aria-rowcount', String(shown.length + 1));
     empty.hidden = shown.length > 0;
-    if (loaded && !shown.length) empty.innerHTML = counts.all
+    if (loaded && !shown.length) empty.innerHTML = totalSteps
       ? emptyAction('조건에 맞는 Step이 없어요.','조건 해제','data-a="clear-filter"')
       : !canWrite() ? emptyAction('Step이 없어요. 최신 제품 팩을 가져오세요.','팩 가져오기','data-a="packin"')
       : emptyAction('Step이 없어요. 엑셀에서 목록을 가져오세요.','Step 가져오기','data-a="import"') + '<p class="meta">' + Object.values(planTerms).map(h).join('<br>') + '</p>';
     lastRange = '';
-    drawVisible();
+    drawVisible(top);
   }
 
   function rowHeight(): number {
@@ -524,7 +544,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
 
   const hint = find('[data-edit-hint]');
   hint.setAttribute('role','alert');
-  function drawVisible(): void {
+  function drawVisible(top?: number): void {
     if (signal.aborted) return;
     const cursor = state.cursor;
     const entry = cursor && shown[locations.get(cursor.id) ?? -1];
@@ -535,7 +555,9 @@ export const renderPlan: Render = (host, ctx, requested) => {
     if (hint.textContent !== text) hint.textContent = text;
     const height = rowHeight();
     const usable = Math.max(0, grid.clientHeight - find('.grh').offsetHeight);
-    const { start, end } = planWindow(shown.length, grid.scrollTop, usable, height, shown.length > 1000 ? 2 : 7);
+    const previousTop = grid.scrollTop;
+    const scroll = top === undefined ? previousTop : Math.min(top, Math.max(0, shown.length * height - usable));
+    const { start, end } = planWindow(shown.length, scroll, usable, height, shown.length > 1000 ? 2 : 7);
     const key = start + ':' + end + ':' + height;
     if (lastRange === key) return;
     const reuse=!!lastRange && !editor && shown.length>200;
@@ -550,6 +572,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       body.innerHTML = shown.slice(start, end).map((entry, index) => rowHtml(entry, start + index)).join('');
       hydrateIcons(body);
     }
+    if (scroll !== previousTop) grid.scrollTop = scroll;
     sizing.ready();
     windowStart=start;
     const selected = state.cursor ? locations.get(state.cursor.id) : undefined;
@@ -567,6 +590,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const entry = shown[index];
     if (!entry) return;
     state.cursor = { id: entry.step.id, col };
+    if (origin) { origin.cursor = state.cursor; origin.moved = true; }
     const height = rowHeight();
     const visibleHeight = grid.clientHeight - find('.grh').offsetHeight;
     if (focus) {
@@ -642,7 +666,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
     savedRows = next.slice();
     submittedRows = savedRows;
     positions = new Map(rows.map((row, index) => [row.id, index]));
-    risks = new Map(rows.map(row => [row.id, status(row, ctx.today)]));
+    const today = ctx.today;
+    risks = new Map(rows.map(row => [row.id, status(row, today)]));
     parent = new Map();
     let group = '';
     for (const row of rows) {
@@ -1051,13 +1076,18 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const target = event.target as HTMLElement;
     const button = target.closest<HTMLButtonElement>('button');
     const action = button?.dataset.a;
-    if (action === 'hide-replay') { revealed = ''; build(); restoreFocus(grid); return; }
+    if (action === 'hide-replay') {
+      if (!commitEditor()) return;
+      revealed = ''; build(); restoreFocus(grid); return;
+    }
     if (action === 'clear-filter') {
       revealed = '';
       state.filter = 'all';
       search.value = state.query = '';
-      grid.scrollTop = 0;
-      remember(); build(); restoreFocus(search);
+      const top = origin?.top ?? 0;
+      if (origin) state.cursor = origin.cursor;
+      origin = undefined;
+      remember(); build(top); restoreFocus(search);
       return;
     }
     if (action === 'undo-cell') {
@@ -1091,8 +1121,12 @@ export const renderPlan: Render = (host, ctx, requested) => {
       return;
     }
     const gridRow = target.closest<HTMLElement>('[data-row]');
-    if (!gridRow || target.closest('[data-edit]') || !commitEditor()) return;
-    const index = Number(gridRow.dataset.row);
+    if (!gridRow || target.closest('[data-edit]')) return;
+    const id = gridRow.dataset.step ?? gridRow.dataset.g;
+    if (!id || !commitEditor()) return;
+    // A commit can change which rows match. Never apply the click by the old index.
+    const index = locations.get(id);
+    if (index === undefined) return;
     const row = shown[index];
     if (!row) return;
     if (row.group) { toggle(row.step.id); return; }
@@ -1107,22 +1141,54 @@ export const renderPlan: Render = (host, ctx, requested) => {
     startEdit();
   }, { signal });
 
+  function applySearch() {
+    win.cancelAnimationFrame(searchFrame);
+    searchFrame = 0;
+    if (signal.aborted || state.query === search.value) return;
+    if (!state.query) origin = { top:grid.scrollTop, cursor:state.cursor };
+    state.query = search.value;
+    const top = state.query ? 0 : origin?.top ?? 0;
+    const moved = !state.query && origin?.moved;
+    if (!state.query && origin) {
+      state.cursor = origin.cursor;
+      origin = undefined;
+    }
+    // Keep an unfinished cell and its draft visible without submitting it.
+    const pinned = state.query && editor ? editor.id : '';
+    if (revealed !== pinned) {
+      revealed = pinned;
+      build(top);
+    } else filterRows(top);
+    if (moved && state.cursor) {
+      const index = locations.get(state.cursor.id);
+      if (index !== undefined) { scrollToRow(index); drawVisible(); }
+    }
+  }
+  function queueSearch() {
+    if (!searchFrame) searchFrame = win.requestAnimationFrame(applySearch);
+  }
   bindFilterEscape(search, grid, () => {
     search.dispatchEvent(new Event('input', { bubbles: true }));
+    applySearch();
     remember();
   });
   search.addEventListener('input', event => {
     if ((event as InputEvent).isComposing) return;
-    if (!commitEditor()) return;
-    revealed = '';
-    state.query = search.value;
-    grid.scrollTop = 0;
-    build();
+    queueSearch();
+    // A whole pasted code can paint before the next frame. Respect a later
+    // input or composition that supersedes it in the same turn.
+    const value = search.value;
+    if (((event as InputEvent).data?.length ?? 0) > 1) queueMicrotask(() => {
+      if (searchFrame && search.value === value) applySearch();
+    });
   }, { signal });
-  search.addEventListener('compositionend', () => {
-    if (commitEditor()) { revealed = ''; state.query = search.value; grid.scrollTop = 0; build(); }
+  search.addEventListener('compositionstart', () => {
+    win.cancelAnimationFrame(searchFrame);
+    searchFrame = 0;
   }, { signal });
-  search.addEventListener('change', remember, { signal });
+  search.addEventListener('compositionend', queueSearch, { signal });
+  search.addEventListener('change', () => { if (searchFrame) applySearch(); remember(); }, { signal });
+  search.addEventListener('blur', () => { if (searchFrame) applySearch(); }, { signal });
   guardFieldHistory(host,signal);
   grid.addEventListener('input', event => {
     const input = event.target as HTMLInputElement;
@@ -1227,7 +1293,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
   observer.observe(grid);
   // The grid viewport can stay the same size while the virtual row stride changes.
   const root = host.closest('.mi-root');
-  const spacing = new MutationObserver(drawVisible);
+  const spacing = new MutationObserver(() => drawVisible());
   if (root) spacing.observe(root, { attributes: true, attributeFilter: ['data-density', 'data-line-spacing'] });
   root?.addEventListener('focusin', event => {
     if (event.target === event.currentTarget) revealSelection();
@@ -1256,6 +1322,10 @@ export const renderPlan: Render = (host, ctx, requested) => {
     enterGrid();
   });
   return () => {
+    if (searchFrame) {
+      win.cancelAnimationFrame(searchFrame);
+      state.query = search.value;
+    }
     Object.assign(remembered, state);
     controller.abort();
     // Closing an Obsidian tab with Ctrl+W can remove the input without a focusout.

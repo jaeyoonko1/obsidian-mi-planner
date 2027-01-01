@@ -364,7 +364,7 @@ scenario('journal task due uses the same relative date as the task list',async p
     api.mountTodayTasks(root,ctx,controller.signal,wait,ctx.notify);
     root.insertAdjacentHTML('beforeend',api.issueRow(ctx,issue));
   `);
-  assert.equal(await p.innerText('.today-task .today-when'),await p.innerText('.ir .due'));
+  assert.equal(await p.innerText('.today-task .today-when'),'납기 '+await p.innerText('.ir .due'));
 });
 
 scenario('a failed readback retries verification without making a second issue',async p=>{

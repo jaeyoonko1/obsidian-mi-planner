@@ -18,6 +18,7 @@ export interface MiSettings {
   journalLine: number;
   appearance?: 'system' | 'dark' | 'light';
   editorShortcuts: boolean;
+  linkSelection: boolean;
   quickAddRemember: boolean;
   explorerVaultWide: boolean;
   explorerDrag: boolean;
@@ -56,6 +57,7 @@ export function readSettings(value: unknown): MiSettings {
     journalLine: linePitch(data.journalLine),
     appearance: data.appearance === 'system' || data.appearance === 'light' || data.appearance === 'dark' ? data.appearance : undefined,
     editorShortcuts: data.editorShortcuts !== false,
+    linkSelection: data.linkSelection === true,
     quickAddRemember: data.quickAddRemember !== false,
     explorerVaultWide: data.explorerVaultWide === true,
     explorerDrag: data.explorerDrag !== false,
@@ -253,6 +255,9 @@ export class MiSettingTab extends PluginSettingTab {
       .addToggle(toggle => toggle.setValue(current.officeEnabled).onChange(officeEnabled => update({ officeEnabled })));
     new Setting(items).setName('줄 편집 단축키').setDesc('Ctrl·Alt 단축키를 사용합니다.').addToggle(toggle => toggle
       .setValue(current.editorShortcuts).onChange(editorShortcuts => update({ editorShortcuts })));
+    new Setting(items).setName('글을 고르고 Ctrl+K를 누르면 링크 넣기')
+      .setDesc('노트와 일지에서 글을 고르지 않으면 찾기를 열어요.')
+      .addToggle(toggle => toggle.setValue(current.linkSelection).onChange(linkSelection => update({ linkSelection })));
     const conflicts = actions.conflicts();
     if (conflicts.length) new Setting(items).setName('Obsidian과 겹치는 단축키').setDesc(conflicts.join(' · '));
     new Setting(items).setName('볼트 전체에 적용').setDesc('기본 범위는 MI/노트 아래입니다. 켜면 다른 폴더에도 이름 동기화와 자동 생성 설정이 적용됩니다.')

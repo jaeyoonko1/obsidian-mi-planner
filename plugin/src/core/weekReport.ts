@@ -126,7 +126,8 @@ export function reportBody(plan:ReturnType<typeof planReport>, today:string, mem
       lines.push('### '+columns[status]);
       for (const issue of issues) {
         lines.push(reportLine(issue,today,plan));
-        const memo = memos.get(issue.id);
+        // The memo may itself begin as a list or a heading.
+        const memo = memos.get(issue.id)?.replace(/^(?:(?:[-*+]|\d+[.)]|#{1,6})\s+)+/,'').trim();
         if (status!=='todo' && memo) lines.push('  - '+memo);
       }
     }

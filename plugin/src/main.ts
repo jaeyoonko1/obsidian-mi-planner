@@ -177,6 +177,7 @@ export default class MiPlannerPlugin extends Plugin {
       rebuild: async () => {
         if (!this.miPreferences.firstRunDone) throw new Error('첫 실행 설정을 먼저 완료하세요.');
         await this.loadIndex();
+        void this.prepareGuide();
         miNotice('MI 색인을 다시 만들었어요.');
       },
       notify: message => { miNotice(message); },
@@ -193,7 +194,6 @@ export default class MiPlannerPlugin extends Plugin {
           this.registerInterval(window.setInterval(check, 12 * 60 * 60 * 1000));
         }, 60_000);
       }
-      void installBundledThemes(this.app.vault, this.manifest.dir);
       void this.start().catch(error => {
         console.error('MI Planner could not initialize the workspace.', error);
         miNotice('MI 화면을 열지 못했어요. 볼트를 다시 열어 주세요.');
@@ -242,6 +242,17 @@ export default class MiPlannerPlugin extends Plugin {
     const state = beginGuide(firstRunDone, firstFive, files.map(file => file.path));
     await this.host.showStart(!firstRunDone);
     if (this.unloaded) return;
+    // Guide/schema maintenance and bundled theme checks don't supply editor data.
+    const scope = this.dataScope;
+    const win = this.app.workspace.containerEl.ownerDocument.defaultView!;
+    let frame = win.requestAnimationFrame(() => {
+      frame = win.requestAnimationFrame(() => {
+        if (this.unloaded) return;
+        void installBundledThemes(this.app.vault, this.manifest.dir);
+        if (scope === this.dataScope) void this.prepareGuide();
+      });
+    });
+    this.register(() => win.cancelAnimationFrame(frame));
     if (bundled) {
       finishTrust(this.app);
       // The detached community tab can finish attaching after the vault layout.
@@ -250,7 +261,6 @@ export default class MiPlannerPlugin extends Plugin {
     if (!firstRunDone) {
       void this.update({firstRunDone:true, firstFive:state ?? firstFive}).catch(() =>
         miNotice('첫 실행 설정을 저장하지 못했어요. 설정 파일 권한을 확인하세요.'));
-      void this.prepareGuide();
     }
     const saved = state ?? firstFive;
     if (saved) this.host.guide?.show(saved);
@@ -273,7 +283,6 @@ export default class MiPlannerPlugin extends Plugin {
       if (this.host && !this.refreshExplorer) {
         this.refreshExplorer = installExplorer(this, this.host.context, () => this.miPreferences);
       }
-      if (this.miPreferences.firstRunDone) void this.prepareGuide();
     } catch (error) {
       this.removeChild(scope);
       throw error;

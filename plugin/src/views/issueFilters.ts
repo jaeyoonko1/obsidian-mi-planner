@@ -118,7 +118,7 @@ function dateLabel(field: DateField, bound: typeof dateBounds[number]): string {
 
 export function mountFilters(
   el: HTMLElement, ctx: Context, host: FilterHost, signal: AbortSignal,
-): { set(q: Query): void; refresh(): void } {
+): { set(q: Query): void; refresh(readSaved?: boolean): void } {
   let query = host.initial;
   let invalidRef = host.invalidRef ?? false;
   let basic = toBasic(query);
@@ -778,7 +778,7 @@ export function mountFilters(
       }
       if (!problem) validation(null);
     },
-    refresh() {
+    refresh(readSaved = true) {
       if (lastUser !== ctx.me) {
         lastUser = ctx.me;
         if (!problem && !composing) validation(null);
@@ -786,7 +786,7 @@ export function mountFilters(
       candidateCache = new Map();
       paintChips();
       if (openedFacet && composing !== valueSearch) paintValues(true);
-      void reloadFilters();
+      if (readSaved) void reloadFilters();
     },
   };
 }

@@ -135,6 +135,12 @@ interface NamedStep { step: Step; plan: Plan }
 
 // Only display data is shared. Reports and edits still read the current Plan.
 const displaySteps = new WeakMap<Context['data'],Promise<NamedStep[]>>();
+const resolvedSteps = new WeakMap<Promise<NamedStep[]>,NamedStep[]>();
+export function cachedStepNames(data: Context['data']) {
+  const request = displaySteps.get(data);
+  const steps = request && resolvedSteps.get(request);
+  return steps && stepNames(steps);
+}
 const watching = new WeakSet<Context['data']>();
 export function listSteps(ctx: Context): Promise<NamedStep[]> {
   const {data} = ctx;
@@ -147,8 +153,11 @@ export function listSteps(ctx: Context): Promise<NamedStep[]> {
   }
   const previous = displaySteps.get(data);
   if (previous) return previous;
-  const request = loadSteps(ctx,()=>{
+  const request: Promise<NamedStep[]> = loadSteps(ctx,()=>{
     if (displaySteps.get(data) === request) displaySteps.delete(data);
+  }).then(steps => {
+    resolvedSteps.set(request,steps);
+    return steps;
   });
   displaySteps.set(data,request);
   return request;

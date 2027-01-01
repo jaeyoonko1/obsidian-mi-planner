@@ -106,7 +106,17 @@
 .mi-root .mi-board-zones { border: 0; margin-top: var(--mi-px-8); }
 .mi-root .mi-board-zones label { display: inline-flex; align-items: center; gap: var(--mi-px-4); }
 
+.mi-root .mi-structure .mi-title-anchor { position: relative; }
+.mi-root .mi-structure .mi-title-anchor .pop {
+  position: absolute; bottom: 0; left: var(--mi-pad); width: max-content;
+  max-width: calc(100% - 2 * var(--mi-pad)); pointer-events: none; overflow-wrap: anywhere;
+}
+
 /* Factory layouts hide cells here. The width controller sizes the remaining tracks. */
+/* Below this the title takes the spare width. The other columns keep their smallest width. */
+@container (max-width: 1200px) {
+  .mi-root .mi-structure .st.mi-board-auto { --mi-board-compact: 1; }
+}
 @container (max-width: 920px) {
   .mi-root .mi-structure .mi-board-grid.mi-board-auto :is(.sth, .str) > div.cpath { display: none !important; }
 }

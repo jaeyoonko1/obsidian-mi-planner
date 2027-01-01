@@ -2327,19 +2327,49 @@ test('undo on another screen leaves writing in an unseen note alone', async t =>
   t.after(f.close);
   const data = await createWorkspaceData(f.app,f.plugin,yaml);
   await data.commit('노트',[{path:notePath,expected:null,text:'---\n{}\n---\n첫 줄'}]);
-  await data.commit('수정',[{path:issuePath,expected:null,text:'이전'}]);
-  await data.commit('수정',[{path:issuePath,expected:'이전',text:'이후'}]);
+  const before = '---\n{"mi_status":"todo"}\n---\n메모', after = before.replace('todo','done');
+  await data.commit('수정',[{path:issuePath,expected:null,text:before}]);
+  await data.commit('수정',[{path:issuePath,expected:before,text:after}]);
   const written = '---\n{}\n---\n첫 줄\n회의 기록';
   await data.commit('노트 편집',[{path:notePath,expected:'---\n{}\n---\n첫 줄',text:written}]);
   await data.undo({open:[]});
-  assert.equal(await data.read(issuePath),'이전');
+  assert.equal(await data.read(issuePath),before);
   assert.equal(await data.read(notePath),written);
   await data.redo({open:[]});
-  assert.equal(await data.read(issuePath),'이후');
+  assert.equal(await data.read(issuePath),after);
   await data.undo({open:[notePath]});
-  assert.equal(await data.read(issuePath),'이전');
+  assert.equal(await data.read(issuePath),before);
   await data.undo({open:[notePath]});
   assert.equal(await data.read(notePath),'---\n{}\n---\n첫 줄');
+});
+
+test('undo on another screen leaves a memo, a board of Structure and says what it undid', async t => {
+  const f = fixture();
+  t.after(f.close);
+  const messages: string[] = [];
+  const data = await createWorkspaceData(f.app,f.plugin,yaml,message => { messages.push(message); });
+  const fields = '---\n{"mi_status":"todo"}\n---\n', board = 'MI/.mi/boards/personal.json';
+  await data.commit('추가',[{path:issuePath,expected:null,text:fields}]);
+  await data.commit('T-0001 수정',[{path:issuePath,expected:fields,text:fields.replace('todo','done')}]);
+  const memo = fields.replace('todo','done') + '회의 기록';
+  await data.commit('메모',[{path:issuePath,expected:fields.replace('todo','done'),text:memo}]);
+  await data.commit('분류 기준 변경',[{path:board,expected:null,text:'{}'}],{listAction:'개인 분류 기준 변경'});
+  messages.length = 0;
+  for (const screen of ['mi-kanban','mi-issues']) {
+    await data.undo({open:[],screen});
+    assert.equal(await data.read(issuePath),memo);
+    assert.equal(await data.read(board),'{}');
+    assert.equal(messages.pop(),'여기서 되돌릴 변경이 없어요.');
+  }
+  await data.undo({open:[],screen:'mi-structure'});
+  assert.equal(await data.read(board),null);
+  assert.match(messages.pop()!,/되돌렸어요/);
+  await data.undo({open:[issuePath]});
+  assert.equal(await data.read(issuePath),fields.replace('todo','done'));
+  messages.length = 0;
+  await data.undo({open:[],screen:'mi-kanban'});
+  assert.equal(await data.read(issuePath),fields);
+  assert.match(messages.pop()!,/T-0001 수정.*되돌렸어요/);
 });
 
 test('list history never consumes offscreen typing, skips unrelated edits and binds redo to its entry', async t => {

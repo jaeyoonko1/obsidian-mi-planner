@@ -1,6 +1,7 @@
 import { createIssuePage, quickFields } from '../actions';
 import { taskPreview } from '../core/journal/promote';
 import { fieldDraft } from '../data/plans';
+import { putFirstBody } from '../editor/newNoteRecovery';
 import { bufferFirstInput, focusStart } from '../editor/newNoteFocus';
 import type { Context, Issue, Note, RecordFields } from '../contract';
 import { addDays } from '../core/dates';
@@ -315,7 +316,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
         }
       }
       if (!existing && state.kind === 'note') buffer = bufferFirstInput(input,message=>ctx.notify(message),
-        fieldDraft(doc,ctx,target,title,'newNoteBody',''));
+        fieldDraft(doc,ctx,target,title,'newNoteBody',''),(path,text)=>putFirstBody(ctx,path,text));
       if (data.tree?.kind(selected) === 'file') target = await ensureFolderNote(ctx, selected);
       let note: Note | undefined;
       if (presentation) {
@@ -333,8 +334,7 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
       }
       if (buffer && note) {
         dialog.close();
-        buffer.open(note.path);
-        void Promise.resolve(ctx.open('note', note.id)).catch(error=>{ buffer?.failed(); pageError(ctx,error); });
+        if (buffer.open(note.path)) void Promise.resolve(ctx.open('note', note.id)).catch(error=>{ buffer?.failed(); pageError(ctx,error); });
       }
       if (generated.length) {
         const folders = new Set([...data.state<string[]>('autoPageFolders',[]), ...generated]);

@@ -201,6 +201,10 @@ test('HTML mounted frame handles trusted F11, key routing, escape and conflictin
   await page.waitForFunction(()=>document.body.dataset.action==='palette');
   await page.keyboard.press('Control+Shift+Tab');
   await page.waitForFunction(()=>document.body.dataset.previous==='true');
+  for (const [key,action] of [['ArrowLeft','html-back'],['ArrowRight','html-forward']]) {
+    await page.keyboard.press('Alt+'+key);
+    await page.waitForFunction(value=>document.body.dataset.action===value,action);
+  }
   await page.evaluate(()=>htmlTest.htmlCommand(document.querySelector('.view-content'),'MI/노트/합성.htm','edit'));
   const textarea=page.locator('textarea');
   await textarea.press('Control+s');

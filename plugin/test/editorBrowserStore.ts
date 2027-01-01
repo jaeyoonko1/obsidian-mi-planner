@@ -25,7 +25,7 @@ window.start = async (path, text) => {
   const mount = () => (journal ? bundle.mountEditor : bundle.mountColumnEditor)(host, ctx, path);
   let dispose = await mount();
   let secondHost, closeSecond;
-  window.t = { second:async()=>{
+  window.t = { ctx, second:async()=>{
       secondHost=host.parentElement.createDiv();
       closeSecond=await bundle.mountColumnEditor(secondHost,ctx,path);
     }, flushSecond:()=>bundle.flushColumnEditor(secondHost), text:()=>bundle.editorsFor(data,path)[0].text(), data, dispose:()=>{closeSecond?.();secondHost?.remove();dispose()}, reopen:async()=>{dispose();host.replaceChildren();dispose=await mount()}, hold:()=>{

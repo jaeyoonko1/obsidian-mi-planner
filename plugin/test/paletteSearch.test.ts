@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Data } from '../src/contract';
-import { invalidateBodies, loadPaletteBodies, orderedGroups, PalettePage, snippet } from '../src/editor/paletteSearch';
+import { invalidateBodies, journalQuery, loadPaletteBodies, orderedGroups, PalettePage, snippet } from '../src/editor/paletteSearch';
+
+test('day searches accept whole dates and use the task calendar across year boundaries', () => {
+  const today = '2026-12-30';
+  for (const [query,date] of Object.entries({
+    그제:'2026-12-28', 어제:'2026-12-29', 오늘:today, 내일:'2026-12-31', 월요일:'2027-01-04', 수요일:today,
+    '12월 29일':'2026-12-29', '12/29':'2026-12-29', '12.29':'2026-12-29', '1/1':'2027-01-01',
+    '2026-12-29':'2026-12-29',
+  })) assert.equal(journalQuery(query,today),date,query);
+  for (const text of ['오늘 할 일','12/32','2026-02-29','2.30','어제까지','1046','']) {
+    assert.equal(journalQuery(text,today),undefined,text);
+  }
+});
 
 function notes(texts: string[]) {
   const entries = texts.map((_, i) => ({

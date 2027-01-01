@@ -365,7 +365,7 @@ test('B10 주간 · 월~일 가로·세로 편집, 계획·납기·날짜 없음
     const planned = list.locator('.today-task:not(.done):not([data-planned=""])');
     expect((await ids(planned)).sort()).toEqual(['T-0509','T-0510','T-0511','T-0512','T-0513','T-0520']);
     for (const [id, date] of [['T-0509','17'],['T-0510','16'],['T-0511','18'],['T-0512','19']]) {
-      await expect(list.locator('[data-iss=' + id + '] .today-when').last()).toHaveText(date === '16' ? '내일' : '12/' + date + ' · D-' + (Number(date) - 15));
+      await expect(list.locator('[data-iss=' + id + '] .today-when').last()).toHaveText('납기 ' + (date === '16' ? '내일' : '12/' + date + ' · D-' + (Number(date) - 15)));
       expect(await read(issue(id))).toContain('due: "2026-12-' + date + '"');
     }
     const weekend = week.locator('[data-jr-weekend]');

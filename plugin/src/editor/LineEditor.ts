@@ -30,7 +30,7 @@ import { foldPlan, restoredFolds, saveFolds } from './fold';
 import { formatText, tools } from './format';
 import type { Style } from '../core/markdown/inline';
 import { linkAddress, pageBlock, pageLink, pageStyle } from './pageFormat';
-import { mountRibbon, type JournalRibbon } from './ribbon';
+import { editorPreferences, mountRibbon, type JournalRibbon } from './ribbon';
 import { addColumns, childPage, linkStep } from './ribbonInsert';
 import { undoToast } from '../ui/undoToast';
 import { resizeEmbed } from '../core/markdown/image';
@@ -142,6 +142,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let closed = false;
   let retiring = false;
   let formatEnabled = ctx.data.state('editor-paste-format', true);
+  let savingFormat = 0;
   let shortcuts = ctx.data.state('shortcuts', true);
   let composition: EditorSelection | null = null;
   let composing = false;
@@ -269,6 +270,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (owned && root.ownerDocument.activeElement !== root) root.focus({preventScroll:true});
       draw(owned ? selection ?? undefined : undefined);
       if (selection) lastSelection = visibleRange(model.rows,shown,selection);
+      // The line may have moved while a panel has the focus.
+      if (behind && !owned) behind = selection && lastSelection || undefined;
       if (!selection) recoverCaret();
     }
   }
@@ -427,7 +430,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (!retiring) toc?.update(root,headingsOf(model.rows),jumpToHeading);
   }
 
+  /** Where the caret was when something without text of its own took the focus. */
+  let behind: EditorSelection | undefined;
   function place(range: EditorSelection) {
+    behind = undefined;
     lastSelection = visibleRange(model.rows,shown,range);
     // A drawn formula hides its source, and a caret inside a hidden element cannot take text.
     if (!quiet && root.ownerDocument.activeElement === root) math.sync(lastSelection);
@@ -1731,16 +1737,18 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     else structuralEdit(action,selection);
   }
 
-  /** Where the caret was when a panel opened over the page. */
-  let behind: EditorSelection | undefined;
   // Obsidian consumes its own shortcuts before the DOM keydown reaches the editor.
   root.addEventListener('focus', () => {
     shortcuts = ctx.data.state('shortcuts', true);
-    formatEnabled = ctx.data.state('editor-paste-format', true);
+    // Closing the menu brings the focus back before the new choice is stored.
+    if (!savingFormat) formatEnabled = ctx.data.state('editor-paste-format', true);
+    (view as Window & typeof globalThis).CSS?.highlights?.delete('mi-held');
     queueMicrotask(() => {
       if (root.ownerDocument.activeElement !== root || composing) return;
       // Chromium puts the caret at the top of a page that has none. A click still places its own afterwards.
-      if (behind && model.rows[behind.start.index] && model.rows[behind.end.index] && !edge && !selectedImage)
+      // Text selected right after the focus, as Ctrl+A does, is newer than the remembered caret.
+      const now = behind && currentSelection();
+      if (behind && !(now && !samePoint(now.start,now.end)) && model.rows[behind.start.index] && model.rows[behind.end.index] && !edge && !selectedImage)
         place(visibleRange(model.rows,shown,behind));
       behind = undefined;
       math.sync(currentSelection());
@@ -1771,6 +1779,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     });
     bindEditorScope(app,scope,root,abort.signal);
   }
+  root.addEventListener('keydown', event => {
+    // The shortcut that follows may open a dialog, which takes the caret away before the blur event.
+    if (['Alt','Control','Meta'].includes(event.key) && !composing && !replays) lastSelection = currentSelection() ?? lastSelection;
+  }, { ...bind, capture: true });
   root.addEventListener('keydown', onKey, { ...bind, capture: true });
   root.addEventListener('keyup', event => { if (event.key === imageKey) imageKey = ''; }, bind);
   function acceptInput(event: InputEvent, replayed = false) {
@@ -1901,7 +1913,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       if (current) refreshCompletion(current);
     });
   }, bind);
-  root.addEventListener('blur', () => {
+  root.addEventListener('blur', event => {
     prefix = undefined;
     hideCompletion();
     if (composing) {
@@ -1910,13 +1922,25 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       try { settle(); } finally { quiet = false; }
     }
     math.sync(null);
+    // A dialog takes the page's caret into its own field before this event.
+    const left = composing ? null : currentSelection() ?? lastSelection;
     void flush();
     queueMicrotask(() => {
-      const to = root.ownerDocument.activeElement;
-      if (closed || composing || !to?.closest('.mi-peek,dialog,.modal-container') || root.contains(to)) return;
+      // A click moves the focus only after this event.
+      const to = event.relatedTarget as Element | null ?? root.ownerDocument.activeElement;
+      if (closed || composing || !(root.contains(to) ? to!.matches('.tchip,td[data-excel-row],[data-editor=done]') :
+          to?.closest('.mi-peek,dialog,.modal-container,.menu,.le [data-editor=done]'))) return;
       // Korean input goes to the page's caret, not to the focus, and would write behind the panel.
-      behind = currentSelection() ?? undefined;
-      if (behind) root.ownerDocument.getSelection()?.removeAllRanges();
+      const at = currentSelection();
+      if (!at) {
+        if (left) lastSelection = behind = left;
+        return;
+      }
+      const native = root.ownerDocument.getSelection();
+      const win = view as Window & typeof globalThis;
+      if (native?.rangeCount && !native.isCollapsed) win.CSS?.highlights?.set('mi-held',new win.Highlight(native.getRangeAt(0).cloneRange()));
+      native?.removeAllRanges();
+      lastSelection = behind = at;
     });
   }, { ...bind, capture: false });
 
@@ -2205,8 +2229,28 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   let pressed: EditorSelection | undefined;
   shell.addEventListener('mousedown', event => {
     if (dndFix(event)?.closest('.ftb,.le-link-complete,.le-promote,.le-f')) event.preventDefault();
-    pressed = dndFix(event)?.closest('[data-editor=done]') && root.ownerDocument.activeElement === root
-      ? currentSelection() ?? undefined : undefined;
+    const doc = root.ownerDocument, active = doc.activeElement as HTMLElement | null;
+    const mark = !event.button && dndFix(event)?.closest('[data-editor=done]');
+    const chip = !event.button && dndFix(event)?.closest<HTMLElement>('.tchip');
+    // Coming from a table cell, the page has no caret to go back to. Closing the detail then lands on the pressed line.
+    if (chip && active !== root && root.contains(active) && !behind) {
+      const index = currentRowAction(chip), row = model.rows[index];
+      if (row && editable(row)) behind = caret(index,row.text.length);
+    }
+    pressed = mark && active === root ? currentSelection() ?? undefined : undefined;
+    if (mark && active?.matches('.le')) {
+      // The day being written keeps the keyboard, also when the mark of another day is clicked or dragged.
+      const done = new AbortController();
+      const held = active === root ? currentSelection() ?? lastSelection : null;
+      const giveBack = (ended: Event) => {
+        done.abort();
+        // A cancelled drag changes nothing, so the caret goes back even if the focus left before it was remembered.
+        if (held && ended.type === 'dragend' && doc.activeElement !== root) behind ??= held;
+        if (active.isConnected && doc.activeElement !== active) active.focus({preventScroll:true});
+      };
+      for (const type of ['click','drop','dragend']) doc.addEventListener(type,giveBack,{signal:done.signal});
+      doc.addEventListener('mousedown',()=>done.abort(),{signal:done.signal,capture:true});
+    }
     if (!date || event.button || event.target !== root || composing || !enabled()) return;
     let index = model.rows.length - 1;
     while (index >= 0 && shown[index]?.hidden) index--;
@@ -2262,7 +2306,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
             break;
           }
           void journalAction(() => ctx.patchIssue(id,{status:done ? 'todo' : 'done'}));
-        } else if (enabled() && !composing && !composingRelease) structuralEdit('done',caret(index));
+        } else if (enabled() && !composing && !composingRelease) {
+          const at = root.ownerDocument.activeElement === root ? currentSelection() : null;
+          structuralEdit('done',caret(index));
+          if (at && root.ownerDocument.activeElement === root) place(at);
+        }
         break;
       case 'fold': {
         if (!row || !enabled() || composing || composingRelease) break;
@@ -2486,6 +2534,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       checkpoint: () => save.checkpoint(), changed, format: applyFormat, paste: () => ribbonClipboard('paste'),
       journalRows,
       unlink: () => structuralEdit('backspace',caret(selection.start.index)),
+      move: direction => structuralEdit(direction,selection),
       patch: (issue,fields) => journalAction(async()=>{
         if (closed || selectedModel !== model || original !== writeDocument(model)) throw Error(stale);
         const edit = new IssueEdit(ctx,issue);
@@ -2501,7 +2550,9 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         parent.addSeparator();
         command(parent,'붙여넣기 서식', () => {
           formatEnabled = !formatEnabled;
-          void ctx.data.remember('editor-paste-format', formatEnabled).catch(error => notify(error, '설정을 저장하지 못했어요.'));
+          savingFormat++;
+          void ctx.data.remember('editor-paste-format', formatEnabled)
+            .catch(error => notify(error, '설정을 저장하지 못했어요.')).finally(() => { savingFormat--; });
         }, { checked: formatEnabled });
         command(parent,'편집기 단축키', () => void ribbon.run('shortcuts'), { checked: shortcuts });
         columnMenu?.(parent);
@@ -2771,6 +2822,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     columns:() => addColumns(shell,owner),
     step:() => linkStep(shell,owner,path,id => insertText(ribbonSelection(),'[['+id+']]'),flush),
   },abort.signal,journalRibbon);
+  if (note || date) root.addEventListener('mi-link-selection', event => {
+    if (!editorPreferences(owner)?.settings().linkSelection || !enabled() || composing || composingRelease ||
+        root.ownerDocument.activeElement !== root) return;
+    const selection = currentSelection();
+    if (!selection || samePoint(selection.start,selection.end)) return;
+    event.preventDefault();
+    void ribbon.run('link');
+  },bind);
   updateStatus(save.state);
   if (recovery.draft) showVersions();
   const finder: FindEditor = {

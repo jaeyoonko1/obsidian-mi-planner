@@ -75,6 +75,8 @@
 .mi-find [data-hit]>span:first-child { flex:none; }
 /* Inherit highlights from the editor instead of matching every cell in large tables. */
 .mi-find mark,.mi-root .le::highlight(mi-match) { background-color:var(--mi-hl); color:var(--mi-text); }
+/* A menu or dialog holds the focus. The selected text it is about stays visible. */
+.mi-root .le::highlight(mi-held) { background-color:var(--text-selection); }
 .mi-root .le::highlight(mi-current),.mi-root.mi-flash {
   background-color:hsl(from var(--mi-hl) h 100% 56%); color:var(--mi-text);
 }

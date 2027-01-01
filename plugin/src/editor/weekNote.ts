@@ -1,5 +1,5 @@
 import type { Context } from '../contract';
-import { journalItems, remainingItems, insertItem, type JournalItem } from '../core/reportJournal';
+import { journalItems, remainingItems, insertItem, itemSection, type JournalItem } from '../core/reportJournal';
 import { reportCopy, reportDate, reportFolder, reportInfo } from '../core/weekReport';
 import { readWeek } from '../views/reportFiles';
 import { drawIcons, esc, icon } from '../util/dom';
@@ -136,7 +136,7 @@ export function mountWeekNote(ctx:Context, editor:FindEditor, signal:AbortSignal
       items = fresh;
       paint();
       if (!list.querySelector('button') && doc.activeElement===copy) stack.querySelector<HTMLElement>('.le')?.focus({preventScroll:true});
-      dismiss = historyNotice('‘그 밖의 일’에 넣었어요',{label:'되돌리기',async run(){
+      dismiss = historyNotice('‘그 밖의 일’의 ‘'+itemSection(item.source)+'’에 넣었어요',{label:'되돌리기',async run(){
         if (!ready() || editor.text()!==after) return ctx.notify('보고가 바뀌었어요. 최근 편집을 확인하세요.');
         await undo();
         if (ready()) stack.querySelector<HTMLElement>('.le')?.focus({preventScroll:true});

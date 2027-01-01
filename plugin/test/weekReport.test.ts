@@ -133,3 +133,15 @@ test('same title with a longer subtree matches the selected source first',()=>{
   const after = insertItem('',entries[1].source);
   assert.deepEqual(remainingItems(entries,after).map(i=>i.source),['- 반복']);
 });
+
+test('an open checkbox goes to next week, and a memo that is a list keeps one mark',()=>{
+  assert.equal(insertItem('','- [ ] 남은 일'),'## 그 밖의 일\n### 다음 주\n- [ ] 남은 일\n');
+  assert.equal(insertItem('','- [x] 끝난 일'),'## 그 밖의 일\n### 한 일\n- [x] 끝난 일\n');
+  const both = '## 그 밖의 일\n### 한 일\n- 값\n### 막힌 일\n- 별도\n';
+  assert.equal(insertItem(both,'- [!] 급한 일'),both.replace('### 막힌','### 다음 주\n- [!] 급한 일\n### 막힌'));
+  assert.equal(insertItem('## 그 밖의 일\n### 한 일\n- 값\n## 다른 일\n- 글\n','- [ ] 남은 일'),
+    '## 그 밖의 일\n### 한 일\n- 값\n### 다음 주\n- [ ] 남은 일\n## 다른 일\n- 글\n');
+  const rows = [issue(1001,0,'issue',{status:'done',updated:date+'T10:00:00+09:00'})];
+  const body = weekReport(date,rows,new Map(),new Map([['T-1001','- 배경']]));
+  assert.match(body,/\n  - 배경\n/);
+});

@@ -53,7 +53,25 @@ export function fieldDraft(doc:Document, ctx:Context, path:string, id:string, fi
       ctx.notify?.('초안을 저장하지 못했어요. 저장을 확인한 뒤 창을 닫으세요.');
     }
   }
-  return { prior, update, retire, drop:()=>{ update(); retire(); } };
+  /** The draft belongs to a file made after the typing began. */
+  function move(next:string, text:string, nextId = id) {
+    path = next;
+    id = nextId;
+    if (text !== before) update(text);
+  }
+  return { prior, update, move, retire, drop:()=>{ update(); retire(); } };
+}
+
+/** Takes the drafts of one field that no pane holds, for example after the app was closed while a note was opening. */
+export function orphanDrafts(app:Pick<App,'loadLocalStorage'|'saveLocalStorage'>, field:string) {
+  const records:Record<string,Field> = app.loadLocalStorage(draftKey) ?? {};
+  return Object.entries(records).filter(([key,item])=>!leased.has(key) && item?.field === field && typeof item.text === 'string')
+    .map(([key,item])=>({...item, done() {
+      const now:Record<string,Field> = app.loadLocalStorage(draftKey) ?? {};
+      delete now[key];
+      app.saveLocalStorage(draftKey,Object.keys(now).length ? now : null);
+      flushLocalSoon();
+    }}));
 }
 
 type Loaded = {

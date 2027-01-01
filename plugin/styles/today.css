@@ -143,6 +143,8 @@
   white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
 }
 .mi-root .jr-list .today-task { container-type: inline-size; }
+.mi-root .jr-list .today-when.due-named { display: inline-flex; align-items: center; }
+.mi-root .jr-list .today-task .today-when .today-due { white-space: pre; }
 @container (max-width: 22rem) {
   .mi-root .jr-list .today-task [data-carry]:has(+ .today-when:not(:empty)) { display: none; }
   .mi-root .jr-list .today-task .today-end { flex: 0 1 auto; min-width: min-content; margin-inline-start: calc(-1 * var(--mi-px-4)); }
@@ -152,6 +154,7 @@
 }
 /* The date gives up its D-day first, so an ordinary title stays on one line. */
 @container (max-width: 17rem) {
+  .mi-root .jr-list .today-late .today-due { display: none; }
   .mi-root .jr-list .today-task .today-text { flex: 1 1 100%; min-width: 0; }
   .mi-root .jr-list .today-task .today-end { flex-shrink: 10000; }
 }

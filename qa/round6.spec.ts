@@ -63,11 +63,13 @@ test('Popout · a closed window leaves no listener behind, and a linked HTML fil
     await p.keyboard.press('Control+k'); await p.keyboard.press('Escape');
     expect(errors).toEqual([]);
     await openNote(p);
-    // Record the request instead of opening the browser of the test PC.
+    // Until 0.8.27 an attached HTML file opened outside Obsidian. Since 0.8.28 it opens in the app.
     await p.evaluate(()=>{ const w=window as any; w.__opened=[]; w.require('electron').shell.openPath=async (path:string)=>{ w.__opened.push(path); return ''; }; });
-    const tabs=await p.locator('.workspace-tab-header').count();
     await p.locator('.le:visible .wl').filter({hasText:'보고'}).click({modifiers:['Control']});
-    await expect.poll(()=>p.evaluate(()=>(window as any).__opened.length)).toBe(1);
-    expect(await p.locator('.workspace-tab-header').count()).toBe(tabs);
+    await expect.poll(()=>p.evaluate(()=>{
+      const leaf=window.app.workspace.getMostRecentLeaf(window.app.workspace.rootSplit);
+      return leaf?.getViewState().type+' '+leaf?.getViewState().state?.file;
+    })).toBe('mi-html-file MI/첨부/보고.html');
+    expect(await p.evaluate(()=>(window as any).__opened.length)).toBe(0);
   });
 });

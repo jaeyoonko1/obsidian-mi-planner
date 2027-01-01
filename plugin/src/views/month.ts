@@ -239,7 +239,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
       if (issue.planned.startsWith(month) || issue.due.startsWith(month)) {
         total++;
         if (issue.status === 'done') done++;
-        else if ((issueDueDays(issue, ctx.today) ?? 0) < 0) late++;
+        else if ((issueDueDays(issue, today) ?? 0) < 0) late++;
       }
       for (const date of [issue.planned, issue.due]) {
         if (!cells.has(date)) continue;

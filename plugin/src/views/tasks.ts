@@ -9,7 +9,6 @@ import { closeWithMotion, openWithMotion } from '../ui/motion';
 import { listHistory } from '../ui/undoToast';
 import { keyboard, restoreFocus, type Issue, type Render } from '../contract';
 import { dDay } from '../core/dates';
-import { counts } from './statusbar';
 import { inScope, todaySummary, todayCounts } from '../core/today';
 import { splitDocument } from '../core/journal/link';
 import { bindIssueList, dueOrder, escapeHTML, eventTarget, icon, icons, inspect, issueMeta, issueRow, listSteps, notifyError, stepNames, toggleIssue, viewRoot } from './today';
@@ -91,8 +90,10 @@ export const renderTasks: Render = (host, owner) => {
       const viewport = box.clientHeight;
       if (!viewport) return;
       const height = rowHeight();
-      first = Math.max(0, Math.floor(box.scrollTop / height) - 6);
-      end = Math.min(list.length, first + Math.ceil(viewport / height) + 12);
+      const top = Math.floor(box.scrollTop / height);
+      // Paint less on entry, but retain the full buffer in both scroll directions.
+      first = Math.max(0, top - 6);
+      end = Math.min(list.length, first + Math.ceil(viewport / height) + (top ? 12 : 4));
     }
     const key = `${first}:${end}`;
     if (rendered === key) return;
@@ -109,7 +110,7 @@ export const renderTasks: Render = (host, owner) => {
     // overscan, then attach distant rows in small skippable subtrees.
     const win = view.ownerDocument.defaultView!;
     const medium = list.length > 60 && list.length <= 200;
-    const split = medium && !scrollTop && !query.value ? 36 : end;
+    const split = medium && !scrollTop && !query.value ? 28 : end;
     finishRows = undefined;
     box.classList.toggle('mi-long-list', medium);
     const previous = box.querySelector<HTMLElement>(':focus');
@@ -133,7 +134,7 @@ export const renderTasks: Render = (host, owner) => {
       let start = split;
       const append = (all = false) => {
         if (signal.aborted || finishRows !== finish) return;
-        const stop = all ? end : Math.min(start+16,end);
+        const stop = all ? end : Math.min(start+8,end);
         const part = box.ownerDocument.createElement('div');
         part.className = 'mi-task-tail';
         part.style.setProperty('--mi-virtual-rows',String(stop-start));
@@ -184,7 +185,7 @@ export const renderTasks: Render = (host, owner) => {
     const term = query.value.trim().toLocaleLowerCase('ko');
     const focused = seg.querySelector<HTMLElement>(':focus')?.dataset.f;
     const label = (!ctx.me || scope.all ? '모두' : '나와 미지정') + (scope.marked ? ' · 중요' : '');
-    const totals = counts(ctx);
+    const totals = todayCounts(all,ctx.today);
     view.querySelector('.vh .sub')!.textContent = '열림 '+buckets.open.length+'개 · 전체 '+all.length+'개 · '+label+' · '+todaySummary(totals)+' · 지남 '+totals.overdue;
     seg.innerHTML = (Object.keys(FILTERS) as Filter[]).map(key => `<button type="button" data-f="${key}" class="${filter === key ? 'on' : ''}" aria-pressed="${filter === key}">${FILTERS[key]} <span class="n${key === 'over' && buckets[key].length ? ' warn' : ''}">${buckets[key].length}</span></button>`).join('');
     if (focused) restoreFocus(seg.querySelector<HTMLElement>(`[data-f="${CSS.escape(focused)}"]`));

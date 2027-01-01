@@ -301,6 +301,40 @@ test('a draft whose late save arrives after reopening is no longer a conflict', 
   assert.equal([...drafts.states].filter(item=>item.draft).length,0);
 });
 
+test('a draft cut off after its own write reached the file goes on, and a foreign text still asks', async () => {
+  const {data,files,path,initial} = movingNote();
+  const local = new Map<string,unknown>();
+  const store = {loadLocalStorage:(key:string)=>local.get(key),saveLocalStorage:(key:string,value:unknown)=>{local.set(key,value);}};
+  const open = () => new Drafts({enqueueState:async(run:()=>Promise<void>)=>run(),updateInternal:async()=>{},
+    read:async()=>null} as never,()=>{},store as never);
+  data.drafts = open();
+  const first = initial+' 하나', typed = initial+' 하나 둘';
+  const commit = data.commit.bind(data);
+  let reached!:()=>void;
+  const written = new Promise<void>(done=>{reached=done;});
+  data.commit = async()=>{files.set(path,first);reached();await new Promise(()=>{});};
+  const cut = new ColumnSession(data,path,initial,()=>{});
+  const id = cut.frame.ids[0];
+  const body = cut.frame.columns.parts[0];
+  cut.input(id,{before:body,text:body+' 하나'},'pending');
+  void cut.commit(id,'노트 편집',[{path,text:body+' 하나',expected:body}]);
+  await written;
+  cut.input(id,{before:body,text:body+' 하나 둘'},'saving');
+  const left = structuredClone(local.get('mi-planner.pending-drafts'));
+  for (const foreign of [false,true]) {
+    local.set('mi-planner.pending-drafts',structuredClone(left));
+    files.set(path,foreign ? initial+' 남의 글' : first);
+    data.commit = commit;
+    data.drafts = open();
+    await data.drafts.load();
+    const next = new ColumnSession(data,path,files.get(path)!,()=>{});
+    assert.equal(next.conflict,foreign);
+    assert.equal(next.text,typed);
+    await next.drain();
+    assert.equal(files.get(path),foreign ? initial+' 남의 글' : typed);
+  }
+});
+
 test('a draft cut off before its save goes on to the file without a question', async () => {
   for (const broken of [false,true]) {
     const {data,files,path,initial} = movingNote();

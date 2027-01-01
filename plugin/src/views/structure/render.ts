@@ -38,7 +38,9 @@ export function mark(issue: Issue): string {
     : issue.mark === "urgent" ? '<span class="mk urgent" aria-label="긴급">!</span>' : "";
 }
 
-export const structureMarkup = '<div class="tb mi-board-bar"></div><div data-structure-toolbar></div><div class="st" tabindex="0" role="region" aria-label="구조 표"><div class="sth">' +
+export const structureMarkup = '<div class="tb mi-board-bar"></div><div data-structure-toolbar></div>' +
+  '<div class="mi-title-anchor"><div class="pop mi-task-preview" role="tooltip" hidden></div></div>' +
+  '<div class="st" tabindex="0" role="region" aria-label="구조 표"><div class="sth">' +
   '<div>계층 / 이슈</div><div class="clv">수준</div><div>상태 · 완료</div><div class="cpath">상위 경로</div>' +
   '<div>제품 · Step</div><div>요청자</div><div class="mi-structure-due">납기</div></div><div data-structure-rows></div></div>' +
   '<div data-structure-inline><div class="mi-structure-inline-context"><span class="meta" data-inline-context>최상위</span>' +

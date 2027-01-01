@@ -25,7 +25,7 @@ const buckets = Object.keys(titles) as TodayBucket[];
 const guide = '<b>~금</b> 납기  <b>@이름</b> 요청  <b>!</b> 긴급  <b>#라벨</b>  <b>제품:이름</b>';
 
 function when({due,planned}: Issue, today: string): string {
-  if (due) return issueDate(due,today);
+  if (due) return '납기 ' + issueDate(due,today);
   return planned > today ? issueDate(planned,today,'planned') : '';
 }
 
@@ -58,12 +58,12 @@ function paint(row: HTMLElement, issue: Issue, bucket: TodayBucket, ctx: Context
       <button type="button" data-a="tomorrow" tabindex="-1" title="하루 미루기  T" aria-label="하루 미루기">${icon('move')}</button>
       <button type="button" data-a="menu" tabindex="-1" title="더 보기" aria-label="할 일 메뉴" aria-haspopup="menu">${icon('more')}</button></span>
       ${carry ? '<time data-carry class="today-when" datetime="'+esc(issue.planned)+'">'+esc(carry)+'</time>' : ''}
-      <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}">${date ? issue.due ? dueLabel(issue,ctx.today) : dateLabel(issue.planned,ctx.today,'planned') : ''}</span></span>`;
+      <span class="today-when${bucket === 'late' && !done ? ' today-late' : ''}${date && issue.due ? ' due-named' : ''}">${date ? issue.due ? '<span class="today-due">납기 </span>' + dueLabel(issue,ctx.today) : dateLabel(issue.planned,ctx.today,'planned') : ''}</span></span>`;
   icons(row);
 }
 
 export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSignal, flush: () => Promise<void>,
-  report: (error: unknown) => void) {
+  report: (error: unknown) => void, names = new Map<string,string>()) {
   const doc = view.ownerDocument;
   const list = view.querySelector<HTMLElement>('[data-tasks]')!;
   listHistory(list,ctx,signal);
@@ -78,7 +78,6 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   let later = false;
   let more = false;
   let selected = '';
-  let names = new Map<string,string>();
   const leaving = new Map<string, Issue>();
   const completed = new Set<string>();
   let open = new Set<string>();
@@ -166,6 +165,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     const caption = scopeButton.querySelector('span')!;
     if (caption.textContent !== label) caption.textContent = label;
     view.querySelector('.today-scroll')!.classList.toggle('today-marked',scope.marked);
+    let remaining = 24;
     for (const {key,section,head,grid,expand,collapse} of sections) {
       const group = groups[key];
       const held = editing?.parentElement === grid;
@@ -187,7 +187,8 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       let cursor = grid.firstElementChild;
       // Only defer the new suffix. Existing controls, inline drafts and focus stay mounted.
       let eager = visible.length;
-      while (eager > 24 && !nodes.has(visible[eager-1].id)) eager--;
+      while (eager > Math.max(1,remaining) && !nodes.has(visible[eager-1].id)) eager--;
+      remaining -= eager;
       const insert = (issue: Issue) => {
         const id = issue.id;
         let row = nodes.get(id);
@@ -224,7 +225,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
       let start = 0;
       const append = (all = false) => {
         if (signal.aborted || finishRows !== finish) return;
-        const end = all ? laterRows.length : Math.min(start+16,laterRows.length);
+        const end = all ? laterRows.length : Math.min(start+8,laterRows.length);
         while (start < end) laterRows[start++]();
         if (start < laterRows.length) doc.defaultView!.requestAnimationFrame(()=>append());
         else finishRows = undefined;
@@ -505,6 +506,7 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
   draw();
   return {draw, focus:()=>input.focus(),
     names(value: Map<string,string>) {
+      if (value === names) return;
       // Step labels cannot change the order. Avoid measuring the whole list
       // for a move animation when the labels finish loading after first paint.
       const changed = [...nodes.keys()].some(id => {
