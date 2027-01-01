@@ -789,6 +789,8 @@ textarea.mi-note-opening, textarea.mi-first-recovery {
 .mi-root .mi-editor .le-source-actions { padding: var(--mi-px-4) var(--mi-pad); }
 .mi-root .mi-editor .le-status button { margin-inline-start: var(--mi-px-6); }
 .mi-root .mi-editor .le-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--mi-px-6); padding: var(--mi-px-8) var(--mi-pad); background: var(--mi-bg-input); }
+.mi-root .mi-editor.le-conflict-dock:not([hidden]) { display: contents; }
+.mi-root .le-conflict-dock .le-conflict { position: sticky; top: var(--mi-conflict-top); z-index: 4; }
 .mi-root .mi-editor .le-conflict span { color: var(--mi-error-fg); margin-inline-end: var(--mi-px-4); }
 .mi-root .mi-editor .le-compare { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--mi-px-8); padding: var(--mi-px-8) var(--mi-pad); }
 .mi-root .mi-editor .le-compare section { min-width: 0; max-height: var(--mi-px-300); overflow: auto; border: var(--mi-px-1) solid var(--mi-line); padding: var(--mi-px-8); }
@@ -1859,7 +1861,7 @@ body .mi-root.mi-palette-panel {
 .mi-root .pal .pi :is(mark,b) { font-weight:700; color:inherit; background:none; padding:0; }
 .mi-root .pal .pi:not(.on) .mi-reveal-key { display:none; }
 .mi-root .pal .mi-reveal-key { flex:none; font-size:var(--mi-t-xs); white-space:nowrap; }
-.mi-root .pal .pi.on,.mi-root .pal .pi.on .k { color:var(--mi-on-accent); }
+.mi-root .pal .pi.on,.mi-root .pal .pi.on .k,.mi-root .pal .pi.on .mi-date { color:var(--mi-on-accent); }
 .mi-root .pal .mi-ring { font-size:calc(var(--jr-u) * 16); }
 .mi-root .pal .pi.on .mi-ring { --mi-tone:var(--mi-on-accent); color:var(--mi-primary-bg); }
 .mi-root .pal .dot { width:calc(var(--jr-u) * 6); height:calc(var(--jr-u) * 6); margin:0 calc(var(--jr-u) * 5); background:var(--mi-muted); }
@@ -7455,6 +7457,8 @@ body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }
   outline: var(--mi-px-3) solid color-mix(in srgb, var(--mi-accent) 50%, transparent) !important;
   outline-offset: var(--mi-px-1) !important;
 }
+/* The page only holds the keyboard after a redraw. It is not a control. */
+.mi-root .mi-eval-page:focus-visible { outline: none !important; }
 /* Lists, rows and cells clip their content, so the line goes inside the control. */
 .mi-root :is(.pscroll, .mi-issues, .kb-list, .st, .jr-days, #lbody, .mi-toc-rail, .mi-excel) :focus-visible,
 .mi-root .mi-issues-scroll:focus-visible {
