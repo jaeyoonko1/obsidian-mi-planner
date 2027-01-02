@@ -15,7 +15,7 @@ import { isFindKey } from '../editor/keys';
 import { fieldDraft } from '../data/plans';
 import { putFirstBody } from '../editor/newNoteRecovery';
 import { adoptTitle, bufferFirstInput, focusStart, keyBlocker, readyForFirstInput, takeEarlyKeys, titleFirst, titleWaiting } from '../editor/newNoteFocus';
-import { givenCaret } from '../editor/givenCaret';
+import { givenCaret, keepScroll } from '../editor/givenCaret';
 import { findShortcut } from '../editor/findBar';
 import { undoToast } from '../ui/undoToast';
 import { renameEntry, setBranchColor, watchNote } from '../data/folderNotes';
@@ -242,18 +242,9 @@ export const renderNote: Render = async (host, ctx, ref) => {
     const enter = () => {
       if (away || pressed || editor.inert || !shell.isConnected || !shell.getClientRects().length || shell.ownerDocument.activeElement !== pane ||
           shell.querySelector('[data-editor=raw][aria-pressed=true]') || shell.ownerDocument.querySelector(keyBlocker)) return;
-      const scroll = shell.querySelector<HTMLElement>('.pscroll')!;
-      const {scrollTop,scrollLeft} = scroll;
-      if (!resumeNote(editor,savedPath) || !editor.contains(shell.ownerDocument.activeElement)) return;
       // Opening a note shows where it was being read, not where its caret is.
-      scroll.scrollTop = scrollTop;
-      scroll.scrollLeft = scrollLeft;
-      give();
-      // An editor that begins beside a table or picture shows its caret a frame later.
-      shell.ownerDocument.defaultView!.requestAnimationFrame(() => {
-        if (!('givenCaret' in shell.dataset)) return;
-        scroll.scrollTop = scrollTop;
-        scroll.scrollLeft = scrollLeft;
+      keepScroll(shell,() => {
+        if (resumeNote(editor,savedPath) && editor.contains(shell.ownerDocument.activeElement)) give();
       });
     };
     const win = shell.ownerDocument.defaultView!;
@@ -276,6 +267,7 @@ export const renderNote: Render = async (host, ctx, ref) => {
       else if (!(inside = pane.contains(target))) away = false;
     },{capture:true,signal:abort.signal});
     enter();
+    shell.dataset.ready = '';
   }
   const observer = new MutationObserver(updateMeta);
   if (status) observer.observe(status, { childList: true });

@@ -7,7 +7,7 @@ import { JournalSaveFailure } from '../editor/conflictNotice';
 import { journalPath } from '../core/journal/link';
 import type { JournalPreview } from '../core/journal/month';
 import { flushEditor, focusStart, mountEditor } from '../editor/LineEditor';
-import { inputWaiting, journalInput } from '../editor/lineEditor/journalInput';
+import { inputWaiting, journalInput, pasteKey } from '../editor/lineEditor/journalInput';
 import { ring } from '../ui/ring';
 import { M, leave, motionOff, picture, play } from '../ui/spring';
 import { issueTone } from '../ui/tones';
@@ -233,7 +233,9 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
       const { panel, body } = current;
       cells.get(date)!.classList.add('open');
       draw();
-      panel.focus({ preventScroll: true });
+      // The title takes its letters at once. It need not wait for the text of the day.
+      if (mode === 'add') current.inline.focusAdd();
+      else panel.focus({ preventScroll: true });
       if (from) {
         const to = panel.getBoundingClientRect();
         play(panel, [{ transform: `translate(${from.left - to.left}px,${from.top - to.top}px)` }, { transform: 'none' }], M.move);
@@ -255,16 +257,17 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     const current = active;
     await current.ready;
     if (ticket !== request || current !== active) return;
-    if (mode === 'add') current.inline.focusAdd();
-    else if (!inputWaiting(doc)) current.body.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
+    if (mode === 'add') {
+      if (!current.panel.querySelector('[data-inline-add]')!.contains(doc.activeElement)) current.inline.focusAdd();
+    } else if (!inputWaiting(doc)) current.body.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
   }
 
   /** Letters typed right after a day is chosen wait for its text. They are not commands for the month. */
   function hold(event: KeyboardEvent) {
     const current = active;
-    if (!current || current.opened || event.target !== current.panel || event.ctrlKey || event.metaKey || event.altKey ||
-        event.key.length !== 1 && event.keyCode !== 229) return false;
-    const give = journalInput(current.panel, message => ctx.notify(message));
+    if (!current || current.opened || event.target !== current.panel || !pasteKey(event) && (
+        event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 && event.keyCode !== 229)) return false;
+    const give = journalInput(current.panel, ctx, journalPath(current.date));
     void (current.ready ?? Promise.resolve()).catch(() => {}).then(() => give(text => {
       const editor = active === current && current.body.querySelector<HTMLElement>('.le');
       if (!editor) return false;

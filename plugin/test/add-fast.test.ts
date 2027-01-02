@@ -244,7 +244,7 @@ scenario('picker keeps a new search typed while linking',async p=>{
   assert.ok(await p.isVisible(search));
 });
 scenario('journal and new note keep the native IME buffer until delivery or recovery',async p=>{
-  await p.evaluate(`window.deliver=api.journalInput(root,ctx.notify)`);
+  await p.evaluate(`window.deliver=api.journalInput(root,{...ctx,data:{}},'MI/일지/2026/2026-12-15.md')`);
   const buffer='.mi-first-input';
   await p.dispatchEvent(buffer,'compositionstart');
   await p.keyboard.insertText('한');

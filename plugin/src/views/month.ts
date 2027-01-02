@@ -18,6 +18,7 @@ import { issueTone } from '../ui/tones';
 import { M, motionOff, play } from '../ui/spring';
 import { bindCalendarDrop } from './week';
 import type { JournalMonth, JournalMonthOptions } from './journalContract';
+import { pasteKey } from '../editor/lineEditor/journalInput';
 import { monthPanel } from './monthPanel';
 import { bindIssueMenu } from './issueMenu';
 
@@ -370,11 +371,12 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
 
   const root = view.closest('.mi-root');
   win.addEventListener('keydown', event => {
-    if (view.dataset.view !== 'month' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey ||
+    if (view.dataset.view !== 'month' || event.defaultPrevented || event.altKey || (event.ctrlKey || event.metaKey) && !pasteKey(event) ||
         !(isNode(event.target) && (view.contains(event.target) || event.target === root)) ||
         eventTarget(event, '.jr-list, .jr-list-head') ||
         !(view.contains(doc.activeElement) || doc.activeElement === root)) return;
     if (panel.hold(event)) { event.stopPropagation(); return; }
+    if (event.ctrlKey || event.metaKey) return;
     const cell = eventTarget(event, '.mog [data-day]');
     if (typing(event) || eventTarget(event, '.jr-editor, .jr-tools, [data-inline-editor]')) {
       if (cell && event.key === 'F2') event.stopPropagation();

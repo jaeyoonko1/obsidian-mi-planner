@@ -542,6 +542,24 @@ export async function promote(ctx: Context, path: string, index: number): Promis
   });
 }
 
+/** Adds text that no editor took at the end of its day or note. */
+export function putLateText(ctx: Context, path: string, text: string): Promise<void> {
+  return serial(ctx.data, async () => {
+    const before = await ctx.data.read(path), day = path.startsWith('MI/일지/');
+    if (before === null && !day) throw Error('노트 파일을 찾을 수 없어요.');
+    const entry = day ? journalEdit(path, before) : { doc: splitDocument(before!) };
+    const lines = text.replace(/\r?\n$/,'').split(/\r?\n/).map(line => ({ text: line, end: entry.doc.end }));
+    try { appendLines(entry.doc, lines); }
+    catch {
+      // An unclosed code block takes the text in. Losing it would be worse.
+      const last = entry.doc.lines.at(-1)!;
+      last.end ||= entry.doc.end;
+      entry.doc.lines.push(...lines);
+    }
+    await ctx.data.commit('쓰던 글 넣기', 'date' in entry ? journalWrites(ctx.data, [entry]) : [textWrite(path, before, joinDocument(entry.doc))]);
+  });
+}
+
 export async function commitJournal(ctx: Context, path: string, before: string | null, after: string,
   mode: 'edit' | 'body' = 'edit', typingGroup?: symbol): Promise<string | void> {
   return serial(ctx.data, async () => {

@@ -69,7 +69,7 @@ scenario('Escape asks before discarding either recovery field', NOTE, '기존', 
     await e.p.evaluate(async journal=>{
       const api = (window as any).bundle;
       const input = document.body.createEl('input');
-      const buffer = journal ? api.journalInput(document.body,()=>{}) : api.bufferFirstInput(input,()=>{});
+      const buffer = journal ? api.journalInput(document.body,{data:{},notify(){}},'MI/일지/2026/2026-12-15.md') : api.bufferFirstInput(input,()=>{});
       (document.activeElement as HTMLTextAreaElement).value = '남길 글';
       if (journal) await buffer(); else buffer.failed();
     },journal);

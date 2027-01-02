@@ -114,3 +114,74 @@ test('노트를 연 뒤 한/영이나 Caps Lock을 눌러도 커서가 글에 �
     }
   }, 'light');
 });
+
+// 글이 없거나 표로 끝나는 노트에서는 커서가 줄이 아니라 가장자리에 있다.
+for (const [name, text] of [['빈 노트', ''], ['표만 있는 노트', '| 가 | 나 |\n| --- | --- |\n| 1 | 2 |\n'], ['표로 끝나는 노트', '앞 글\n\n| 가 | 나 |\n| --- | --- |\n| 1 | 2 |\n']] as const)
+  test(name + '를 연 뒤 Ctrl+S·Ctrl+C·Backspace·Delete를 누르고 친 글이 남는다', async ({}, info) => {
+    test.setTimeout(150000);
+    await desktop(info, async (p, vault) => {
+      const path = join(vault, note), source = await readFile(path, 'utf8');
+      const front = source.slice(0, source.indexOf('\n---\n') + 5);
+      for (const key of ['Control+s', 'Control+c', 'Backspace', 'Delete']) {
+        await nav(p).locator('[data-nav=today]').first().click();
+        await expect(main(p).locator('.mi-jr')).toBeVisible();
+        await writeFile(path, front + text);
+        await p.waitForTimeout(1200);
+        await open(p);
+        await p.keyboard.press(key);
+        await p.waitForTimeout(300);
+        if (key === 'Delete') {
+          await expect(p.locator('dialog[open]:visible, .modal:visible').first()).toBeVisible();
+          await p.keyboard.press('Escape');
+          await expect(p.locator('dialog[open]:visible, .modal:visible')).toHaveCount(0);
+          // 물음을 닫은 뒤의 첫 글자는 글쪽이 받는다.
+          await p.keyboard.type('글 more', { delay: 20 });
+          await expect.poll(async () => (await readFile(path, 'utf8')).slice(front.length).trimEnd().endsWith('글 more'), { message: key, timeout: 12000 }).toBe(true);
+          expect(await readFile(path, 'utf8')).toContain(text.trim());
+          continue;
+        }
+        const cdp = await p.context().newCDPSession(p);
+        for (const part of ['ㅎ', '하', '한']) await cdp.send('Input.imeSetComposition', { text: part, selectionStart: 1, selectionEnd: 1 });
+        await cdp.send('Input.insertText', { text: '한' });
+        await p.keyboard.type('글 more', { delay: 20 });
+        await expect.poll(async () => (await readFile(path, 'utf8')).slice(front.length).split('한글 more').length, { message: key, timeout: 12000 }).toBe(2);
+        expect(await readFile(path, 'utf8')).toContain(text.trim());
+      }
+      await p.screenshot({ path: info.outputPath('typed.png') });
+    }, 'light');
+  });
+
+// 본문에 남는 단축키를 누른 뒤에도 글 칸에 커서가 있어야 한글 입력기가 첫 글자부터 조합한다.
+test('노트를 연 뒤 Ctrl+C·Ctrl+S·Backspace를 눌러도 커서가 글에 있고, Shift+Tab은 앞 단추로 간다', async ({}, info) => {
+  test.setTimeout(150000);
+  await desktop(info, async (p, vault) => {
+    for (const key of ['Control+c', 'Control+s', 'Backspace', 'Control+b']) {
+      await nav(p).locator('[data-nav=today]').first().click();
+      await expect(main(p).locator('.mi-jr')).toBeVisible();
+      const before = await files(vault);
+      await open(p);
+      const at = () => p.evaluate(() => { const s = getSelection()!; return [s.anchorNode?.textContent, s.anchorOffset]; });
+      const caret = await at();
+      await p.keyboard.press(key);
+      await expect(body(p), key).toBeFocused();
+      expect(await at(), key).toEqual(caret);
+      await p.keyboard.press(key);
+      await p.waitForTimeout(300);
+      await expect(body(p), key).toBeFocused();
+      expect(await files(vault), key).toEqual(before);
+      // 커서는 여전히 화면이 둔 것이다.
+      await p.keyboard.press('Alt+1');
+      await expect(main(p).locator('.mi-jr')).toBeVisible();
+      expect(await files(vault), key).toEqual(before);
+    }
+    await open(p);
+    await p.keyboard.press('Shift+Tab');
+    const back = await p.evaluate(() => {
+      const now = document.activeElement!, text = [...document.querySelectorAll('.mi-note .le')].at(-1)!;
+      return { tag: now.tagName, before: !!(text.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_PRECEDING), note: !!now.closest('.mi-note') };
+    });
+    expect(back).toMatchObject({ before: true, note: true });
+    expect(['BUTTON', 'INPUT']).toContain(back.tag);
+    await p.screenshot({ path: info.outputPath('shift-tab.png') });
+  }, 'light');
+});

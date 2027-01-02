@@ -139,12 +139,14 @@ export const renderStructure: Render = (host, owner, ref) => {
       const focused = host.ownerDocument.activeElement;
       const row = focused === scroller ? body.querySelector(".str.cur") : focused?.closest(".str");
       const title = row && body.contains(row) ? row.querySelector<HTMLElement>(".mi-structure-title") : null;
-      preview.hidden = !title || !focused?.matches(":focus-visible") || title.scrollWidth <= title.clientWidth;
-      if (!preview.hidden) preview.textContent = title!.textContent;
+      const hidden = !title || !focused?.matches(":focus-visible") || title.scrollWidth <= title.clientWidth;
+      // Writing an unchanged attribute or text still restyles every visible row through the :has() rules.
+      if (preview.hidden !== hidden) preview.hidden = hidden;
+      if (!hidden && preview.textContent !== title!.textContent) preview.textContent = title!.textContent;
     });
   }
   scroller.addEventListener("focusin", previewTitle, options);
-  scroller.addEventListener("focusout", () => { preview.hidden = true; }, options);
+  scroller.addEventListener("focusout", () => { if (!preview.hidden) preview.hidden = true; }, options);
   const table = tableWidths(scroller,header,() => body.querySelectorAll(".str[data-issue]"),
     () => {
       const compact = getComputedStyle(scroller).getPropertyValue("--mi-board-compact") === "1";
@@ -610,8 +612,9 @@ export const renderStructure: Render = (host, owner, ref) => {
     previewTitle();
     childButton.disabled = !view.cursor && !inlineParent;
     childButton.setAttribute("aria-pressed", String(!!inlineParent));
-    inlineArea.querySelector("[data-inline-context]")!.textContent = inlineParent
-      ? "하위 · " + (data.issues.get(inlineParent)?.title ?? inlineParent) : "최상위";
+    const context = inlineArea.querySelector("[data-inline-context]")!;
+    const contextText = inlineParent ? "하위 · " + (data.issues.get(inlineParent)?.title ?? inlineParent) : "최상위";
+    if (context.textContent !== contextText) context.textContent = contextText;
     const count = toolbar.querySelector<HTMLElement>("[data-selected-count]");
     if (count) count.textContent = view.selected.size > 1 ? view.selected.size + "개 선택" : "";
     for (const row of Array.from(body.querySelectorAll<HTMLElement>("[data-issue]"))) {

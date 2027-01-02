@@ -83,6 +83,40 @@ for (const [how, time] of [['dblclick', 700], ['click', 700], ['dblclick', 1600]
     });
   });
 
+for (const key of ['Control+v', 'Shift+Insert', 'n'] as const) for (const time of [0, 700, 1600])
+  test('느린 디스크에서 월간 날짜를 고르고 바로 한 일이 그 날짜에 남는다 · ' + key + ' · ' + time, async ({}, info) => {
+    test.setTimeout(120000);
+    await desktop(info, async (p, vault) => {
+      const target = '2026-12-09', words = key === 'n' ? 'tnv late title' : '늦은 붙여넣기';
+      await mkdir(join(vault, 'MI/일지/2026'), { recursive: true });
+      await writeFile(join(vault, 'MI/일지/2026/' + target + '.md'), '---\nmi_type: "journal"\nmi_id: "jr/' + target + '"\n---\n- 지난 글\n');
+      await p.evaluate(words => navigator.clipboard.writeText(words), words);
+      await open(p);
+      await expect(editor(p, day)).toBeFocused();
+      await p.keyboard.press('Alt+3');
+      const cell = main(p).locator('.jr-month:not(.mi-ghost) .mog [data-day="' + target + '"]:visible');
+      await expect(cell).toBeVisible();
+      await p.waitForTimeout(900);
+      await slow(p, time);
+      if (key === 'n') {
+        await cell.focus();
+        await p.keyboard.press('n');
+        await p.keyboard.type(words, { delay: 30 });
+        await p.keyboard.press('Enter');
+        await expect.poll(async () => p.evaluate(words => [...(window.app as any).plugins.plugins['mi-planner'].host.context.data.issues.values()]
+          .filter((issue: any) => issue.title === words).map((issue: any) => issue.planned), words), { timeout: 30000 }).toEqual([target]);
+        await p.screenshot({ path: info.outputPath('title.png') });
+      } else {
+        await cell.click({ position: { x: 60, y: 60 } });
+        await p.keyboard.press(key);
+        await expect.poll(() => holding(vault, words), { timeout: 25000 }).toEqual(['2026/' + target + '.md']);
+        expect((await journals(vault))['2026/' + target + '.md']!.split(words)).toHaveLength(2);
+      }
+      await expect(p.locator('.mi-first-input, .mi-first-recovery')).toHaveCount(0);
+      await p.screenshot({ path: info.outputPath('done.png') });
+    });
+  });
+
 for (const from of ['Escape', 'month, Enter'] as const) for (const key of ['Control+v', 'Shift+Insert'])
   test('커서 없이 붙여 넣은 글이 화면의 날짜에 들어간다 · ' + from + ' · ' + key, async ({}, info) => {
     test.setTimeout(120000);

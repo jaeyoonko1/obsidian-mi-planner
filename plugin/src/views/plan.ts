@@ -47,6 +47,8 @@ type Editor = Cursor & { value: string; draft: ReturnType<typeof fieldDraft>; co
 type ViewRow = { step: Step; group?: { total: number; ready: number } };
 type ViewState = { filter: Filter; query: string; folded: Set<string>; cursor?: Cursor; scroll: number; left: number };
 const viewStates = new WeakMap<object, Map<string, ViewState>>();
+// The last measured columns of each Plan, so that opening it again draws the table once.
+const shownSizes = new WeakMap<object, Map<string, {sizes:number[]; total:number}>>();
 let gridSequence = 0;
 
 function planWindow(count: number, scroll: number, height: number, rowHeight: number, buffer = 7) {
@@ -160,6 +162,14 @@ export const renderPlan: Render = (host, ctx, requested) => {
   const widthKey = 'planWidths:' + ref;
   const widths = storedWidths(ctx.data.state(widthKey,{}));
   const head = find('.grh');
+  const known = shownSizes.get(ctx.data) ?? new Map<string, {sizes:number[]; total:number}>();
+  shownSizes.set(ctx.data,known);
+  const applySizes = (sizes:number[], total:number) => {
+    grid.style.setProperty('--mi-table-grid',sizes.map(scaled).join(' '));
+    grid.style.setProperty('--mi-table-min',scaled(total));
+  };
+  const last = known.get(ref);
+  if (last) applySizes(last.sizes,last.total);
   const sizing = tableWidths(grid,head,() => body.querySelectorAll('.grr[data-step]'),
     () => {
       const minima = toolHeader.offsetWidth ? [80,110,84,100,80,152,60,108,72] : [80,100,30,100,80,128,60,100,72];
@@ -169,12 +179,12 @@ export const renderPlan: Render = (host, ctx, requested) => {
         padding:[20,32,40,30,22,96,20,20,24][key], cell:row => row.children[key],
       }));
     }, () => 6, (sizes,total) => {
-      grid.style.setProperty('--mi-table-grid',sizes.map(scaled).join(' '));
-      grid.style.setProperty('--mi-table-min',scaled(total));
+      known.set(ref,{sizes,total});
+      applySizes(sizes,total);
     }, (key,width) => {
       widths[key] = width;
       void ctx.data.remember(widthKey,{...widths}).catch(error => ctx.notify(message(error)));
-    },signal);
+    },signal,() => !loaded && !!last);
   const empty = find('.mi-plan-empty');
   const search = find<HTMLInputElement>('#pq');
   hydrateIcons(host);
@@ -544,7 +554,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
 
   const hint = find('[data-edit-hint]');
   hint.setAttribute('role','alert');
-  function drawVisible(top?: number): void {
+  function drawVisible(top?: number, settling = false): void {
     if (signal.aborted) return;
     const cursor = state.cursor;
     const entry = cursor && shown[locations.get(cursor.id) ?? -1];
@@ -560,6 +570,12 @@ export const renderPlan: Render = (host, ctx, requested) => {
     const { start, end } = planWindow(shown.length, scroll, usable, height, shown.length > 1000 ? 2 : 7);
     const key = start + ':' + end + ':' + height;
     if (lastRange === key) return;
+    // A viewport that settles by a row or two while opening keeps the rows it has. The buffer already covers them.
+    if (settling && lastRange) {
+      const [from, to, stride] = lastRange.split(':').map(Number);
+      const visible = planWindow(shown.length, scroll, usable, height, 2);
+      if (stride === height && from <= visible.start && to >= visible.end) return;
+    }
     const reuse=!!lastRange && !editor && shown.length>200;
     lastRange = key;
     const focused = doc.activeElement as HTMLInputElement | null;
@@ -1288,7 +1304,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
       state.cursor.col++;
       lastRange = '';
     }
-    drawVisible();
+    drawVisible(undefined, true);
   });
   observer.observe(grid);
   // The grid viewport can stay the same size while the virtual row stride changes.
@@ -1320,7 +1336,7 @@ export const renderPlan: Render = (host, ctx, requested) => {
     if (signal.aborted) return;
     if (!ctx.selection.step || !positions.has(ctx.selection.step)) grid.scrollTop = scroll;
     grid.scrollLeft = left;
-    drawVisible();
+    drawVisible(undefined, true);
     enterGrid();
   });
   return () => {

@@ -6,7 +6,9 @@ import { collectWeek } from './views/week';
 import { pageHost } from './views/pageDialog';
 import { filterEscape } from './views/filterEscape';
 import { fieldDraft } from './data/plans';
-import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, unopenedInput } from './editor/newNoteFocus';
+import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, titleFirst, titleWaiting, unopenedInput } from './editor/newNoteFocus';
+import { inputWaiting } from './editor/lineEditor/journalInput';
+import { openingInput, stopOpening } from './editor/openingInput';
 import { putFirstBody, recoverFirstInput } from './editor/newNoteRecovery';
 import { historyCommands, navigateHistory, renderHelp } from './ui/shortcutHelp';
 import { FileVisits, filePaletteEnabled, miWorkspaceFile, type CustomKeys } from './ui/fileNavigation';
@@ -1256,12 +1258,31 @@ export class NativeHost {
   }
 
   async open(kind: Kind, ref = '', newTab = false): Promise<void> {
-    const doc = kind === 'note' && this.ready && this.mainLeaf()?.view.containerEl.ownerDocument;
-    if (!doc) { await this.openNow(kind,ref,newTab); return; }
-    if (ref.endsWith('.md')) ref = this.refForPath('note',ref);
+    const doc = this.ready && this.mainLeaf()?.view.containerEl.ownerDocument;
+    if (doc && kind !== 'note' && kind !== 'inspector') stopOpening(doc);
+    if (!doc || kind !== 'note' && kind !== 'day') { await this.openNow(kind,ref,newTab); return; }
+    if (kind === 'note' && ref.endsWith('.md')) ref = this.refForPath('note',ref);
+    const opened = this.waitsForInput(doc,kind,ref) ? openingInput(doc,this.context,kind,ref,() => this.mainLeaf()?.view.containerEl) : undefined;
+    let done = false;
+    try { done = !!(kind === 'note' ? await this.openNote(doc,ref,newTab) : await this.openNow(kind,ref,newTab)); }
+    finally { opened?.(done || kind === 'day'); }
+  }
+
+  /** Whether another page is about to replace the one that has the keyboard. */
+  private waitsForInput(doc: Document, kind: 'note' | 'day', ref: string) {
+    const active = doc.activeElement, leaf = this.mainLeaf()!;
+    // A new note brings a field of its own, and a dialog or a name being typed keeps the keyboard.
+    if (titleFirst.get(doc) === ref || titleWaiting(doc) || active?.closest('dialog[open],.modal-container,.mi-peek') ||
+        isEditing(active) && !leaf.view.containerEl.contains(active) && !active!.matches('textarea[aria-label="노트 입력"]')) return false;
+    if (kind === 'day') return isDateKey(ref) && !isJournal(this.activeKind() || 'note');
+    const note = this.context.data.notes.get(ref), shown = leaf.getViewState();
+    return !!note && note.page !== 'html' && !(shown.type === viewType('note') && readRef(shown.state ?? {}) === ref);
+  }
+
+  private async openNote(doc: Document, ref: string, newTab: boolean) {
     const early = collectEarlyKeys(doc,ref);
     let leaf: WorkspaceLeaf | void = undefined;
-    try { leaf = await this.openNow(kind,ref,newTab); }
+    try { leaf = await this.openNow('note',ref,newTab); }
     finally {
       const keys = early();
       const root = leaf?.view.containerEl.querySelector<HTMLElement>('.mi-root');
@@ -1269,6 +1290,7 @@ export class NativeHost {
       if (keys.length && root) for (const event of keys) root.dispatchEvent(new KeyboardEvent('keydown',event));
       else if (keys.length) this.context.notify('노트가 열리기 전에 위치가 바뀌었어요. 입력한 글을 확인하세요.');
     }
+    return leaf;
   }
 
   private async openNow(kind: Kind, ref: string, newTab: boolean): Promise<WorkspaceLeaf | void> {
@@ -1359,8 +1381,12 @@ export class NativeHost {
         if (!this.disposed) await leaf.setViewState({type:viewType(kind),state});
       }), queued: 0 };
       this.switching.set(leaf, change);
+      // Nothing more is typed into the note that is going away.
+      const text = reuse && leaf.view.containerEl.ownerDocument.activeElement as HTMLElement | null;
+      if (text && text.matches('.le') && leaf.view.containerEl.contains(text)) text.blur();
+      if (editor) editor.inert = true;
       try { await change.ready; }
-      finally { this.switching.delete(leaf); }
+      finally { this.switching.delete(leaf); if (editor) editor.inert = false; }
       if (change.queued || this.disposed) return;
       // Replacing the view in the active leaf doesn't emit active-leaf-change.
       // Rebind the word counter so it releases the previous editor immediately.
@@ -1370,7 +1396,7 @@ export class NativeHost {
     // The palette may have opened while startup was restoring the saved tab.
     const doc = leaf.view.containerEl.ownerDocument;
     // Taking the focus would end a syllable that is still being composed.
-    const typing = !!doc.activeElement?.matches('textarea.mi-first-input');
+    const typing = inputWaiting(doc);
     const preserveFocus = !!doc.querySelector('.mi-palette input, .mi-page-rename:not(.mi-closing)') || page && (
       !!doc.querySelector('.modal-container, dialog[open], .prompt') ||
       !leaf.view.containerEl.contains(doc.activeElement) && isEditing(doc.activeElement));

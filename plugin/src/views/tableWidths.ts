@@ -22,13 +22,13 @@ interface Column {
 export function tableWidths(viewport: HTMLElement, header: HTMLElement, rows: () => NodeListOf<Element>,
   columns: () => Column[], overhead: (count: number) => number,
   apply: (sizes: number[], total: number) => void, save: (key: number, width: number) => void,
-  signal: AbortSignal) {
+  signal: AbortSignal, waiting: () => boolean = () => false) {
   const doc = header.ownerDocument;
   const win = doc.defaultView!;
   const canvas = doc.createElement('canvas').getContext('2d')!;
   const samples = new Map<number,number>();
   const scale = () => Number(win.getComputedStyle(viewport).getPropertyValue('--mi-wide')) || 1;
-  let frame = 0;
+  let frame = 0, applied = '';
   let drag: { id:number; key:number; x:number; start:number; width:number } | undefined;
   function measure(cols: Column[], unit: number) {
     const visible = Array.from(rows()).slice(0,48);
@@ -47,7 +47,7 @@ export function tableWidths(viewport: HTMLElement, header: HTMLElement, rows: ()
     }
   }
   function layout() {
-    if (signal.aborted || !viewport.clientWidth) return;
+    if (signal.aborted || waiting() || !viewport.clientWidth) return;
     const cols = columns().filter(c => win.getComputedStyle(c.header).display !== 'none');
     const unit = scale();
     const missing = cols.filter(c => !samples.has(c.key));
@@ -63,7 +63,11 @@ export function tableWidths(viewport: HTMLElement, header: HTMLElement, rows: ()
     const sizes = preferred.reduce((a,b) => a+b,0) > available
       ? columnSizes(min, growth, available)
       : columnSizes(preferred, cols.map((c,i) => fixed[i] ? 0 : c.weight), available);
-    apply(sizes, sizes.reduce((a,b) => a+b,extra));
+    const key = JSON.stringify([sizes,extra]);
+    if (key !== applied) { applied = key; apply(sizes, sizes.reduce((a,b) => a+b,extra)); }
+    addHandles(cols);
+  }
+  function addHandles(cols: Column[]) {
     for (const col of cols) {
       if (col.header.querySelector('[data-resize-column]')) continue;
       const button = doc.createElement('button');

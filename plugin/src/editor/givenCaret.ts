@@ -25,18 +25,38 @@ const commands = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || eve
   ? event.key.length === 1 || /^(Arrow.*|Home|End|Page(Up|Down)|Enter|Backspace|Delete|Insert|Tab|Escape|F\d+)$/.test(event.key)
   : /^(Backspace|Delete|Tab|Escape|F\d+)$/.test(event.key);
 
+/** Gives the caret without moving the page to it. */
+export function keepScroll(shell: HTMLElement, give: () => void) {
+  const scroll = shell.querySelector<HTMLElement>('.pscroll')!;
+  const {scrollTop,scrollLeft} = scroll;
+  const restore = () => { scroll.scrollTop = scrollTop; scroll.scrollLeft = scrollLeft; };
+  give();
+  restore();
+  // An editor that begins beside a table or picture shows its caret a frame later.
+  shell.ownerDocument.defaultView!.requestAnimationFrame(() => { if ('givenCaret' in shell.dataset) restore(); });
+}
+
 /** In a note, a command key means the page until the person types or clicks. It is sent on as if the caret were not there. */
-export function pageCommand(root: HTMLElement, event: KeyboardEvent): boolean {
+export function pageCommand(root: HTMLElement, event: KeyboardEvent, back: () => void): boolean {
   const shell = root.closest<HTMLElement>('.mi-note[data-given-caret]');
   const pane = shell?.closest<HTMLElement>('.mi-root');
   if (!shell || !pane || event.target !== root || switches(event) || writes(event) || !commands(event)) return false;
+  const buttons = () => [...pane.querySelectorAll<HTMLElement>('button:not(:disabled,[tabindex="-1"]),input:not(:disabled)')]
+    .filter(el => el.getClientRects().length);
   pane.focus({preventScroll:true});
   event.preventDefault();
   event.stopImmediatePropagation();
   const key = new KeyboardEvent('keydown',event);
   pane.dispatchEvent(key);
   // Only a real key press moves the focus.
-  if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !key.defaultPrevented)
-    pane.querySelector<HTMLElement>('button:not(:disabled,[tabindex="-1"]),input:not(:disabled)')?.focus();
+  if (event.key === 'Tab') {
+    if (event.ctrlKey || event.altKey || key.defaultPrevented) return true;
+    if (!event.shiftKey) buttons()[0]?.focus();
+    else buttons().filter(el => root.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.focus();
+  } else if (!event.altKey && !/^(Escape|Delete|F\d+)$/.test(event.key) && root.isConnected && root.ownerDocument.activeElement === pane) {
+    // The command left the page where it was, so the next letter still needs a caret.
+    // Delete, Alt and F keys may ask something a moment later. Closing that gives the focus back to the page, which takes letters too.
+    keepScroll(shell,back);
+  }
   return true;
 }

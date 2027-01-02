@@ -14,7 +14,8 @@ const pane = (p: Page) => p.locator('.mod-root [data-type=mi-note]:visible .mi-n
 const viewport = { width: 1440, height: 900 };
 
 async function columnTool(p: Page, name: string, index = 0) {
-  await pane(p).locator('.col-cell .le').nth(index).focus();
+  // 노트를 연 직후의 단축키는 글이 아니라 화면의 것이라(0.8.33), 쓰는 사람처럼 먼저 글을 누른다.
+  await pane(p).locator('.col-cell .le').nth(index).locator('.le-t').first().click();
   await p.keyboard.press('Control+Alt+Slash');
   await pane(p).locator('.mi-ribbon-pop:visible').getByRole('button', { name, exact: true }).click({ timeout: 5000 });
 }

@@ -49,7 +49,11 @@ const fields = (p: Page) => p.evaluate(`[...document.querySelectorAll('textarea'
 const written = (p: Page) => p.evaluate(`files.filter(x=>x.split('|')[1].includes('첫 줄')).length`) as Promise<number>;
 const once = async (p: Page) => assert.equal(await fields(p) + await written(p),1);
 const inField = async (p: Page) => assert.equal(await fields(p),1);
-const opened = async (p: Page) => assert.equal(await p.inputValue('#title'),'회의록');
+// 조합이 끝난 글자는 다음 글자가 이어지는지 40 ms를 본 뒤에 제목 칸으로 간다.
+const opened = async (p: Page) => {
+  await p.waitForFunction("document.querySelector('#title').value || files.length",undefined,{timeout:1000}).catch(()=>{});
+  assert.equal(await p.inputValue('#title'),'회의록');
+};
 
 const scenario = (name: string, run: (p: Page) => Promise<void>) => test(name, async t => {
   const p = await browser.newPage({offline:true});

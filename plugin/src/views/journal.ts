@@ -1,6 +1,7 @@
 import { editorBookmark } from '../editor/LineEditor';
 import { focusedRow } from '../editor/selection';
 import { workspaceBlocked } from '../editor/keys';
+import { pasteKey } from '../editor/lineEditor/journalInput';
 import { givenCaret } from '../editor/givenCaret';
 import { keyBlocker } from '../editor/newNoteFocus';
 import { listContext } from '../actions';
@@ -456,10 +457,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
       write();
       return;
     }
-    // Paste goes wherever the caret is, and without one it used to go nowhere.
-    if (!event.defaultPrevented && !event.isComposing && !release && !event.altKey && event.target === root && writable() &&
-        ((event.ctrlKey || event.metaKey) && !event.shiftKey && (event.code === 'KeyV' || event.key.toLowerCase() === 'v') ||
-         event.shiftKey && !event.ctrlKey && !event.metaKey && event.key === 'Insert')) {
+    if (!event.defaultPrevented && !event.isComposing && !release && event.target === root && writable() && pasteKey(event)) {
       write();
       return;
     }

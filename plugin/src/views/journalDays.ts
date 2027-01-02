@@ -362,7 +362,7 @@ export function mountJournalDays(options: {
 
   /** Takes the key being pressed now, and the ones after it, into the day that is still opening. */
   async function hold(opening: () => Promise<unknown>, date: string) {
-    const give = journalInput(host.closest<HTMLElement>('.mi-root')!, message => ctx.notify(message));
+    const give = journalInput(host.closest<HTMLElement>('.mi-root')!, ctx, journalPath(date));
     try {
       await opening();
       await mounted.get(date)?.ready;
@@ -404,7 +404,7 @@ export function mountJournalDays(options: {
     if (!day || held() || (before !== doc.body && !pane?.contains(before)) ||
         before?.closest('.jr-pane, .jr-tools, [data-inline-editor]')) return;
     const waiting = last && before === pane && !day.editor.querySelector('.le') && !workspaceBlocked(doc)
-      ? journalInput(day.section, message=>ctx.notify(message)) : undefined;
+      ? journalInput(day.section, ctx, journalPath(date)) : undefined;
     try { await day.ready; }
     catch (error) { await waiting?.(); throw error; }
     if (waiting) {
