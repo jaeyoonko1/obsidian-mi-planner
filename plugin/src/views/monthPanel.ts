@@ -7,6 +7,7 @@ import { JournalSaveFailure } from '../editor/conflictNotice';
 import { journalPath } from '../core/journal/link';
 import type { JournalPreview } from '../core/journal/month';
 import { flushEditor, focusStart, mountEditor } from '../editor/LineEditor';
+import { previewStart } from '../editor/newNoteFocus';
 import { inputWaiting, journalInput, pasteKey } from '../editor/lineEditor/journalInput';
 import { ring } from '../ui/ring';
 import { M, leave, motionOff, picture, play } from '../ui/spring';
@@ -273,7 +274,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
       if (!editor) return false;
       editor.focus({ preventScroll: true });
       return !text || focusStart(current.body, text);
-    })).catch(report);
+    }, node => active === current ? previewStart(current.body, node) : undefined)).catch(report);
     return true;
   }
 

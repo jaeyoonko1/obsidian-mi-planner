@@ -1,3 +1,4 @@
+import { lateWrite } from '../editor/lineEditor/journalInput';
 import { replaceField } from '../editor/selection';
 import { IssueEdit } from '../actions';
 import { chooseIssueValue } from './issueConflict';
@@ -114,6 +115,8 @@ export const renderNote: Render = async (host, ctx, ref) => {
   let cleanup = () => {};
   const flush = () => note ? flushColumnEditor(editor) : flushEditor(editor);
   async function mount(current:string) {
+    const late = lateWrite(current);
+    if (late) await late;
     if (!note) return mountEditor(editor, ctx, current);
     const close = await mountColumnEditor(editor, ctx, current, ref);
     // The editor replaces everything in its host.

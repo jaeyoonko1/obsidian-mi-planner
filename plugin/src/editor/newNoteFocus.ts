@@ -4,9 +4,10 @@ import { Scope, type App } from 'obsidian';
 import { pushScope } from '../util/keyScope';
 import { isFindKey } from './keys';
 import { fieldBounds, selectField } from './selection';
+import { inputPreview, type MountPreview } from './lineEditor/inputPreview';
 // Only the leaf opening this newly committed note should clear its title control.
 export const titleFirst = new WeakMap<Document,string>();
-type Start = {path: string; focus: (text: string, bounds?: ReturnType<typeof fieldBounds>) => boolean};
+type Start = {path: string; focus: (text: string, bounds?: ReturnType<typeof fieldBounds>) => boolean; preview?:MountPreview};
 const starts = new WeakMap<HTMLElement,Start>();
 const pendingStarts = new WeakSet<HTMLElement>();
 
@@ -18,8 +19,13 @@ export function focusStart(host: HTMLElement, text = ''): boolean {
   return false;
 }
 
-export function registerStart(host: HTMLElement, root: HTMLElement, path: string, focus: Start['focus'], signal: AbortSignal) {
-  starts.set(root,{path,focus});
+export function previewStart(host:HTMLElement,node:HTMLElement) {
+  const root = host.querySelector<HTMLElement>('.le');
+  return root ? starts.get(root)?.preview?.(node) : undefined;
+}
+
+export function registerStart(host: HTMLElement, root: HTMLElement, path: string, focus: Start['focus'], signal: AbortSignal, preview?:MountPreview) {
+  starts.set(root,{path,focus,preview});
   signal.addEventListener('abort',()=>starts.delete(root),{once:true});
   if (pendingStarts.delete(host)) focusStart(host);
   const request = waiting.get(host.ownerDocument);
@@ -56,6 +62,9 @@ export function collectEarlyKeys(doc: Document, ref: string): () => KeyboardEven
   view.addEventListener('keydown',key,true);
   return () => { stop(); return events.splice(0); };
 }
+
+/** Another page was asked for. What is typed from now on is not for the note before it. */
+export const stopEarlyKeys = (doc: Document) => early.get(doc)?.stop();
 
 export function takeEarlyKeys(doc: Document, ref: string): KeyboardEvent[] {
   const request = early.get(doc);
@@ -117,6 +126,9 @@ export function watchComposing(field: HTMLElement, settled = () => {}) {
   field.addEventListener('compositionend',()=>{ composing = false; if (timer === undefined) pause(40); });
   // A space ends a word, and the next one usually follows at once.
   field.addEventListener('keydown',event=>{ if (event.isComposing || event.keyCode === 229) pause(160); });
+  // A field made by the first key never sees that key. The syllable starts a moment later.
+  const made = field.ownerDocument?.defaultView?.event as KeyboardEvent | undefined;
+  if (made?.type === 'keydown' && made.keyCode === 229) pause(160);
   return {active:() => composing || timer !== undefined, drop() { clearTimeout(timer); timer = undefined; composing = false; }};
 }
 
@@ -296,6 +308,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   field.addEventListener('input',event=>{
     event.stopPropagation();
     draft?.update(field.value);
+    if (composing.active()) resume();
   });
   field.setAttribute('aria-label','새 노트 본문');
   const editor = input.closest('.mi-note')?.querySelector('[data-editor-host]');
@@ -322,6 +335,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   const path = new Promise<void>(resolve=>{ opened = resolve; });
   /** The editor never took the text, so it goes into the file. */
   async function put() {
+    preview.clear();
     if (done || writing || !write || !field.value.trim()) return;
     await Promise.race([path,new Promise(resolve=>setTimeout(resolve,6000))]);
     // Without a file yet, the draft is what the next start uses.
@@ -352,20 +366,34 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     doc.body.append(field);
     selectField(field,...bounds);
   }
+  function matching(host:HTMLElement) {
+    if (!host.isConnected || host !== request.host || host.inert || waiting.get(doc) !== request ||
+        request.readyPath !== request.path) return;
+    return [...host.querySelectorAll<HTMLElement>('.le')].find(el=>starts.get(el)?.path === request.path);
+  }
   const request: Request = {failed, replaced, deliver(host) {
-    if (done || writing || composing.active() || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
+    if (done || writing || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
     const active = doc.activeElement as HTMLElement | null;
+    const root = matching(host);
+    if (composing.active()) {
+      if (root && active === field) preview.show(node=>{
+        const current = matching(host);
+        return current ? starts.get(current)?.preview?.(node) : undefined;
+      },root);
+      return;
+    }
+    preview.clear();
     if (active && active !== field && active !== doc.body && !host.contains(active) && active !== host.closest('.mi-root'))
       destination = active;
     const moved = destination?.isConnected;
     if (moved && !field.value) return finish();
-    const root = [...host.querySelectorAll<HTMLElement>('.le')].find(el=>starts.get(el)?.path === request.path);
     if (!root) {
-      if (!moved) field.focus({preventScroll:true});
+      if (!moved && host.isConnected) field.focus({preventScroll:true});
       return;
     }
     if (!field.value && active === field && !giving) return hold(root);
     if (starts.get(root)?.focus(field.value,fieldBounds(field))) finish(true);
+    else if (field.value) failed();
   }};
   // Windows and Linux input methods reset a syllable that begins just as the focus moves. So an empty field keeps
   // the keyboard over the first syllable, and gives it up when another key needs the editor or nobody types.
@@ -427,6 +455,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   const asking = protectFirstInput(field,()=>finish(),resume);
   /** The editor that just took the text has the keyboard only because of that. */
   function finish(handed = false) {
+    preview.clear();
     done = true;
     leave.stop();
     unopenedInput.delete(put);
@@ -443,8 +472,9 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       destination.focus({preventScroll:true});
   }
   // The dialog of the next note pulls the focus back into its own fields, so this field must not take it.
-  let passed = false;
+  let passed = false, failing = false;
   function replaced() {
+    preview.clear();
     if (!field.value.trim()) return finish();
     passed = true;
     if (waiting.get(doc) === request) waiting.delete(doc);
@@ -454,6 +484,16 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   }
   function failed() {
     if (done) return;
+    preview.clear();
+    if (waiting.get(doc) === request) waiting.delete(doc);
+    clearTimeout(timer);
+    clearTimeout(idle);
+    if (hint) hint.style.visibility = '';
+    if (composing.active() && doc.activeElement === field) {
+      failing = true;
+      field.className = 'mi-first-recovery mi-root';
+      return;
+    }
     const takes = !passed && mayTakeFocus(field);
     done = true;
     leave.stop();
@@ -464,8 +504,6 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       if (takes && !destination && !input.disabled) input.focus({preventScroll:true});
       return;
     }
-    if (waiting.get(doc) === request) waiting.delete(doc);
-    clearTimeout(timer);
     field.className = 'mi-first-recovery mi-root';
     field.readOnly = true;
     const dialog = input.closest('dialog[open]');
@@ -482,13 +520,19 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     notify('본문을 열지 못했어요. 입력한 글을 복사하고 Esc로 닫은 뒤 다시 여세요.');
   }
   // A slow creation is still live. Keep accepting text and deliver it once.
-  const timer = setTimeout(()=>{
+  function show() {
     if (!field.value && doc.activeElement !== field) return;
-    field.classList.add('mi-first-recovery');
+    if (field.classList.contains('mi-note-start')) field.classList.add('mi-first-recovery');
+    else field.className = 'mi-first-recovery mi-root';
     if (!field.isConnected) toBody();
     notify('노트를 여는 중이에요. 입력한 글은 여기에 남아 있어요.');
-  },1000);
+  }
+  const timer = setTimeout(show,1000);
+  const preview = inputPreview(field,()=>{ clearTimeout(timer); clearTimeout(idle); },show);
   const composing = watchComposing(field,()=>{
+    if (done) return;
+    if (failing) return failed();
+    preview.clear();
     if (movesLater) toBody();
     resume();
   });
@@ -515,7 +559,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       }
       toBody();
       destination = undefined;
-      field.focus({preventScroll:true});
+      if (!composing.active()) field.focus({preventScroll:true});
       resume();
       settle();
       return true;

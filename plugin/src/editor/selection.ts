@@ -88,7 +88,7 @@ export function rowText(root: HTMLElement, rows: readonly Row[], index: number):
   return row ? root.querySelector<HTMLElement>('[data-row="' + row.id + '"] .le-t') : null;
 }
 
-function domPoint(root: HTMLElement, rows: readonly Row[], point: Point): [Node, number] | null {
+export function domPoint(root: HTMLElement, rows: readonly Row[], point: Point): [Node, number] | null {
   const text = rowText(root, rows, point.index);
   if (!text) return null;
   const walker = root.ownerDocument.createTreeWalker(text, 4, {

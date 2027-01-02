@@ -6,9 +6,9 @@ import { collectWeek } from './views/week';
 import { pageHost } from './views/pageDialog';
 import { filterEscape } from './views/filterEscape';
 import { fieldDraft } from './data/plans';
-import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, titleFirst, titleWaiting, unopenedInput } from './editor/newNoteFocus';
+import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, stopEarlyKeys, titleFirst, titleWaiting, unopenedInput } from './editor/newNoteFocus';
 import { inputWaiting } from './editor/lineEditor/journalInput';
-import { openingInput, openingRef, stopOpening } from './editor/openingInput';
+import { isOpening, openingInput, stopOpening } from './editor/openingInput';
 import { putFirstBody, recoverFirstInput } from './editor/newNoteRecovery';
 import { historyCommands, navigateHistory, renderHelp } from './ui/shortcutHelp';
 import { FileVisits, filePaletteEnabled, miWorkspaceFile, type CustomKeys } from './ui/fileNavigation';
@@ -149,7 +149,7 @@ class Mount {
 
   restore(position?:ViewPosition) {
     const root = this.root;
-    if (!root || !position?.scroll) return;
+    if (!root || !position?.scroll || root.querySelector('.mi-input-preview')) return;
     this.restoring?.abort();
     const controller = this.restoring = new AbortController();
     const {signal} = controller;
@@ -1268,7 +1268,7 @@ export class NativeHost {
 
   async open(kind: Kind, ref = '', newTab = false): Promise<void> {
     const doc = this.ready && this.mainLeaf()?.view.containerEl.ownerDocument;
-    if (doc && kind !== 'note' && kind !== 'inspector') stopOpening(doc);
+    if (doc && kind !== 'note' && kind !== 'inspector') { stopEarlyKeys(doc); stopOpening(doc); }
     if (!doc || kind !== 'note' && kind !== 'day') { await this.openNow(kind,ref,newTab); return; }
     if (kind === 'note' && ref.endsWith('.md')) ref = this.refForPath('note',ref);
     const opened = this.waitsForInput(doc,kind,ref) ? openingInput(doc,this.context,kind,ref,() => this.mainLeaf()?.view.containerEl) : undefined;
@@ -1294,7 +1294,7 @@ export class NativeHost {
         isEditing(active) && !leaf.view.containerEl.contains(active) && !(leaf.view.getViewType() === 'empty' && active!.closest('.mod-root .le')) && !active!.matches('textarea[aria-label="노트 입력"]')) return false;
     if (kind === 'day') return isDateKey(ref) && !isJournal(this.activeKind() || 'note');
     const note = this.context.data.notes.get(ref), shown = leaf.getViewState();
-    return !!note && note.page !== 'html' && (openingRef(doc) === ref || !(shown.type === viewType('note') && readRef(shown.state ?? {}) === ref));
+    return !!note && note.page !== 'html' && (isOpening(doc) || !(shown.type === viewType('note') && readRef(shown.state ?? {}) === ref));
   }
 
   private async openNote(doc: Document, ref: string, newTab: boolean) {

@@ -44,7 +44,7 @@ import { attachNoteFiles, clipboardImage, clipboardMarkdown, noteFiles, tableCli
 import { offerPpt, registerPptTarget } from './pptDrop';
 import { conflictFeedback, editorFailure } from './conflictNotice';
 import { closedSave, closingSave, EditorSave, recoverEditorDraft, type EditorData, type SaveStatus } from './save';
-import { atVisualEdge, caretRange, caretRect, clearCaret, collapseAt, fieldBounds, followRows, hasCaret, moveSelection,
+import { atVisualEdge, caretRange, caretRect, clearCaret, collapseAt, domPoint, fieldBounds, followRows, hasCaret, moveSelection,
   placeSelection as placeDomSelection, pointerSelection, readSelection, rowText, selectAll, selectField, textRange, withFocus } from './selection';
 import { button, completionMarkup, editorMarkup } from './lineEditor/markup';
 import { changeJournalRows, journalFileMessage, noteTask, promoteButton, promoteRows, promotionTargets, renderEditorRows, richText,
@@ -57,7 +57,9 @@ import { bindBulletDrag } from './lineEditor/bulletDrag';
 import { editorMath } from './lineEditor/math';
 import { chooseIssueValue } from '../views/issueConflict';
 import { historyNotice } from '../ui/notice';
-import { inputWaiting } from './lineEditor/journalInput';
+import { inputWaiting, lateWrite } from './lineEditor/journalInput';
+import { boundaryPlace, notePlace, type InputPlace } from './lineEditor/inputPlace';
+import type { MountPreview } from './lineEditor/inputPreview';
 import { keepScroll, pageCommand } from './givenCaret';
 import { rememberDetached, restoreDetached } from './lineEditor/detached';
 
@@ -79,16 +81,21 @@ interface ImageSelection { valid(): boolean; remove(): void; copy(cut: boolean):
 const selectedImages = new WeakMap<Context, ImageSelection>();
 const bookmarks = new WeakMap<HTMLElement, () => (() => void) | undefined>();
 const noteCarets = new WeakMap<Document,Map<string,{column:number;index:number;offset:number}>>();
-const resume = new WeakMap<HTMLElement,(event?:KeyboardEvent | string)=>void>();
+const resume = new WeakMap<HTMLElement,{start:(event?:KeyboardEvent | string)=>boolean; preview:MountPreview}>();
+
+function resumeColumn(host:HTMLElement,path:string) {
+  const columns = host.querySelectorAll<HTMLElement>('.le');
+  const column = noteCarets.get(host.ownerDocument)?.get(path)?.column ?? columns.length-1;
+  return resume.get(columns[column] ?? columns[columns.length-1]);
+}
+
+export function previewNote(host:HTMLElement,path:string,node:HTMLElement) {
+  return resumeColumn(host,path)?.preview(node);
+}
 
 /** Puts the caret where this note was last written, or at its end. A key or text given with it is then applied there. */
 export function resumeNote(host:HTMLElement,path:string,event?:KeyboardEvent | string) {
-  const columns = host.querySelectorAll<HTMLElement>('.le');
-  const column = noteCarets.get(host.ownerDocument)?.get(path)?.column ?? columns.length-1;
-  const start = resume.get(columns[column] ?? columns[columns.length-1]);
-  if (!start) return false;
-  start(event);
-  return true;
+  return resumeColumn(host,path)?.start(event) ?? false;
 }
 
 export function editorBookmark(root: HTMLElement): (() => void) | undefined {
@@ -122,6 +129,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   noteToc?: ReturnType<typeof createNoteToc>, journalRibbon?: JournalRibbon,
   columnMenu?: (menu: Menu) => void): Promise<() => void> {
   await closedSave(ctx.data, path);
+  const late = lateWrite(path);
+  if (late) await late;
   const initial = await ctx.data.read(path);
   const document = host.ownerDocument;
   const view = document.defaultView!;
@@ -659,15 +668,19 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     edge?.node.remove();
     edge = undefined;
   }
-  function showEdge(index:number,object=false) {
-    clearEdge();
+  function edgeLine(index:number) {
     const node = document.createElement('div');
     node.className = 'le-l k-p m-none';
     node.innerHTML = '<span class="le-m" contenteditable="false"></span><div class="le-t"><br></div>';
-    edge = {node,index,object};
     const next = model.rows.find((_,i)=>i>=index && !shown[i].hidden);
     const line = next && root.querySelector('[data-row="'+next.id+'"]');
     root.insertBefore(node,line?.closest('.le > *') ?? null);
+    return node;
+  }
+  function showEdge(index:number,object=false) {
+    clearEdge();
+    const node = edgeLine(index);
+    edge = {node,index,object};
     collapseAt(node.lastElementChild!);
     revealCaret();
   }
@@ -679,14 +692,35 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     draw(caret(index));
     return index;
   }
-  function documentBoundary(end:boolean) {
+  function previewAt(at:InputPlace, node:HTMLElement) {
+    if (!enabled() || retiring || root.closest('[hidden],[inert],.mi-ghost') || !root.getClientRects().length) return;
+    if ('edge' in at) {
+      const line = edgeLine(at.edge);
+      line.contentEditable = 'false';
+      line.setAttribute('aria-hidden','true');
+      line.lastElementChild!.replaceChildren(node);
+      return line;
+    }
+    const point = domPoint(root,model.rows,at);
+    if (!point) return;
+    const range = document.createRange();
+    range.setStart(...point);
+    range.collapse(true);
+    // A rendered inline formula hides its source, including the point just after its last character.
+    const source = point[0].parentElement?.closest('.mi-math-source');
+    if (source && point[1] === point[0].textContent?.length)
+      range.setStartAfter(source.nextElementSibling?.matches('.mi-math-preview') ? source.nextElementSibling : source);
+    if (range.startContainer.parentElement?.closest('[hidden],.mi-math-hidden')) return;
+    range.insertNode(node);
+    return node;
+  }
+  function applyPlace(at:InputPlace) {
     clearEdge();
-    let index = end ? model.rows.length-1 : 0;
-    while (shown[index]?.hidden) index += end ? -1 : 1;
-    const row = model.rows[index];
-    if (!editable(row) && !codeBody(row)) return showEdge(end ? model.rows.length : 0);
-    const length = editable(row) ? visibleLength(row) : codeBody(row)!.text.length;
-    place(caret(index,end ? length : 0));
+    if ('edge' in at) return showEdge(at.edge,at.object);
+    place(caret(at.index,at.offset));
+  }
+  function documentBoundary(end:boolean) {
+    applyPlace(boundaryPlace(model.rows,shown,end));
   }
 
   function moveCaret(event:KeyboardEvent) {
@@ -704,23 +738,24 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       edgeLeft = edge && hasCaret(edge.node) ? edge : undefined;
       clearEdge();
     },bind);
-    resume.set(root,event=>{
+    const location = () => notePlace(model.rows,shown,saved.get(path),math.inBlock(model.rows.length-1));
+    resume.set(root,{preview:node=>previewAt(location(),node),start(event) {
+      if (!enabled() || retiring || !root.isConnected) return false;
       if (root.ownerDocument.activeElement!==root) {
         root.focus({preventScroll:true});
-        if (root.ownerDocument.activeElement!==root) return;
+        if (root.ownerDocument.activeElement!==root) return false;
+        applyPlace(location());
         const point = saved.get(path);
-        if (point && model.rows[point.index]) recoverCaret(point);
-        // Writing goes on below a formula at the end, as below a table. Text after its $$ would break it.
-        else if (math.inBlock(model.rows.length-1)) showEdge(model.rows.length);
-        else documentBoundary(true);
+        if (point && model.rows[point.index]) revealCaret();
       }
-      if (!event) return;
+      if (!event) return true;
       // A page restored from the history must not move the caret from here on.
       root.dispatchEvent(new Event('mi-resumed',{bubbles:true}));
       if (typeof event === 'string') {
         beginEdge();
-        typeAtCaret(event);
-        return revealCaret();
+        const inserted = typeAtCaret(event);
+        revealCaret();
+        return inserted;
       }
       if (event.ctrlKey && (event.key === 'Home' || event.key === 'End')) documentBoundary(event.key === 'End');
       else if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') moveCaret(event);
@@ -732,7 +767,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       }
       event.preventDefault();
       revealCaret();
-    });
+      return true;
+    }});
   }
 
   bookmarks.set(root, () => {
@@ -998,22 +1034,22 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       model.rows.includes(row) && !!plainText(row.text).trim(), false);
   }
 
-  function insertText(selection: EditorSelection, text: string, typingInput = false): void {
+  function insertText(selection: EditorSelection, text: string, typingInput = false): boolean {
     if (!allowEdit(selection)) {
       // The rows were folded. Drop the selection, or the next letter would replace rows the user has only just seen.
       const focus = selection.backward ? selection.start : selection.end;
       if (typingInput) place(caret(focus.index,focus.offset));
-      return;
+      return false;
     }
-    if (editCode(selection,text,typingInput)) return;
+    if (editCode(selection,text,typingInput)) return true;
     const mathCaret = !selection.whole && math.replace(selection, text);
     if (mathCaret) {
       const same = selection.start.index === selection.end.index && mathCaret.start.index === selection.start.index;
       changed(mathCaret, same, same ? writeActiveRow(selection.start.index) : undefined);
-      return;
+      return true;
     }
     const point = removeSelection(model, selection);
-    if (!point) { ctx.notify('읽기 전용 블록과 연결 줄을 확인하세요.'); return; }
+    if (!point) { ctx.notify('읽기 전용 블록과 연결 줄을 확인하세요.'); return false; }
     const row = model.rows[point.index] as EditableRow;
     const chars = styledChars(row.text);
     const prior = chars[point.offset - 1];
@@ -1052,9 +1088,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       typing.edit(save,writeDocument(model),selection,nextSelection,value);
       row.text = serializeInline(chars);
       changed(caret(point.index,formatted),sameRow,undefined,nextSelection);
-      return;
+      return true;
     }
     changed(nextSelection,sameRow,sameRow ? writeActiveRow(point.index) : undefined,selection,typingInput ? value : undefined);
+    return true;
   }
 
   function insertMarkdown(selection: EditorSelection, md: string, image = false, tableSource = false): void {
@@ -1510,10 +1547,11 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       ? shown.slice(start.offset, shown.length - tail.length) : composed;
   }
 
-  function breakLine(selection: EditorSelection): void {
-    if (!allowEdit(selection,'enter') || editCode(selection,'\n')) return;
+  function breakLine(selection: EditorSelection): boolean {
+    if (!allowEdit(selection,'enter')) return false;
+    if (editCode(selection,'\n')) return true;
     const mathCaret = math.replace(selection, '\n');
-    if (mathCaret) { changed(mathCaret); return; }
+    if (mathCaret) { changed(mathCaret); return true; }
     const row = model.rows[selection.start.index];
     if (date === ctx.today && editable(row) && !composing && !composingRelease)
       ctx.guideLine?.(root, () => !!plainText(row.text).trim(), true);
@@ -1523,7 +1561,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       code.eol = row.eol;
       model.rows.splice(selection.start.index,1,code);
       changed(caret(selection.start.index),false,undefined,selection);
-      return;
+      return true;
     }
     if (editable(row) && row.kind === 'p' && !row.depth && !row.link && !row.mark &&
         samePoint(selection.start,selection.end) && selection.start.offset === 3 && plainText(row.text) === '---') {
@@ -1532,13 +1570,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       divider.eol = model.eol;
       model.rows.splice(selection.start.index,1,divider,makeRow({},row.eol));
       changed(caret(selection.start.index+1),false,undefined,selection);
-      return;
+      return true;
     }
     if (editable(row) && !row.link && samePoint(selection.start,selection.end)) {
       const chars = styledChars(row.text);
       if (linkAddress(chars,selection.start.offset)) row.text = serializeInline(chars);
     }
     changed(runStructural('enter', model, selection, folds),false,undefined,selection,'');
+    return true;
   }
 
   function onKey(event: KeyboardEvent, replayed = false): void {
@@ -1790,7 +1829,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return false;
     });
     scope.register(null, null, event => {
-      if (pageCommand(root,event,()=>resume.get(root)?.())) return false;
+      if (pageCommand(root,event,()=>resume.get(root)?.start())) return false;
       if (!composing && !composingRelease && root.contains(root.ownerDocument.activeElement) && routePaletteKey(event, ctx)) return false;
       if (findShortcut(document,event)) return false;
       if (dndFix(event)?.closest('[data-excel-slot]')) {
@@ -2934,20 +2973,28 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   function typeAtCaret(text:string) {
     for (const [i,value] of text.split(/\r\n?|\n/).entries()) {
       let selection = currentSelection();
-      if (!selection) return recoverCaret();
-      if (i) { breakLine(selection); selection = currentSelection(); }
-      if (value && selection && !typedList(selection,value)) insertText(selection,value,true);
+      if (!selection) { recoverCaret(); return false; }
+      if (i) {
+        if (!breakLine(selection)) return false;
+        selection = currentSelection();
+      }
+      if (value && (!selection || !typedList(selection,value) && !insertText(selection,value,true))) return false;
     }
+    return true;
+  }
+  function startIndex(hasText:boolean) {
+    let index = date ? model.rows.length-1 : model.rows.findIndex((r,i)=>editable(r) && !shown[i].hidden && !r.text && !r.mark && !r.link);
+    // Opening a report must not append a synthetic blank to a hand-edited final line.
+    if (report && !hasText && index<0) index = model.rows.findIndex((row,i)=>editable(row) && !shown[i].hidden);
+    const last = model.rows[index];
+    if (date && (!editable(last) || shown[index].hidden || last.text || last.mark || last.link || last.kind !== 'p')) index = -1;
+    return index;
   }
   function startInput(text: string, reveal = true, bounds?: ReturnType<typeof fieldBounds>) {
     if (!enabled() || composing || composingRelease || !root.isConnected) return false;
     root.focus({preventScroll:true});
     if (root.ownerDocument.activeElement !== root) return false;
-    let index = date ? model.rows.length-1 : model.rows.findIndex((r,i)=>editable(r) && !shown[i].hidden && !r.text && !r.mark && !r.link);
-    // Opening a report must not append a synthetic blank to a hand-edited final line.
-    if (report && !text && index<0) index = model.rows.findIndex((row,i)=>editable(row) && !shown[i].hidden);
-    const last = model.rows[index];
-    if (date && (!editable(last) || shown[index].hidden || last.text || last.mark || last.link || last.kind !== 'p')) index = -1;
+    let index = startIndex(!!text);
     if (index < 0) {
       index = model.rows.length;
       if (revealRows(model.rows,shown,folds,index-1)) persistFolds();
@@ -2955,7 +3002,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       draw();
     }
     place(caret(index));
-    if (text) typeAtCaret(text);
+    if (text && !typeAtCaret(text)) return false;
     if (text && bounds && (bounds[0] !== text.length || bounds[1] !== text.length)) {
       const point = (offset:number) => {
         const lines = text.slice(0,offset).split('\n');
@@ -2969,7 +3016,10 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     if (reveal) revealCaret();
     return true;
   }
-  registerStart(host,root,path,(text,bounds)=>startInput(text,true,bounds),abort.signal);
+  registerStart(host,root,path,(text,bounds)=>startInput(text,true,bounds),abort.signal,node=>{
+    const index = startIndex(true);
+    return previewAt(index < 0 ? {edge:model.rows.length} : {index,offset:0},node);
+  });
   if (date && root.querySelector('.tchip')) refreshTones();
   if (date && host.closest('.mi-month-edit') && !inputWaiting(document)) startInput('',false);
   void save.changedOutside();

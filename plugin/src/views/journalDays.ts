@@ -5,6 +5,7 @@ import { journalPath } from '../core/journal/link';
 import { formatJournalRef, parseJournalRef, type JournalPlace } from '../core/journal/view';
 import { JournalSaveFailure } from '../editor/conflictNotice';
 import { editorBookmark, flushEditor, focusStart, mountEditor } from '../editor/LineEditor';
+import { previewStart } from '../editor/newNoteFocus';
 import { inputWaiting, journalInput } from '../editor/lineEditor/journalInput';
 import { workspaceBlocked } from '../editor/keys';
 import { drawDayTasks, journalRecord, stopDayTasks } from './journalDayTasks';
@@ -372,6 +373,9 @@ export function mountJournalDays(options: {
       if (!usable(day)) return false;
       focusEnd(day.section);
       return !text || focusStart(day.editor, text);
+    }, node => {
+      const day = mounted.get(date);
+      return usable(day) ? previewStart(day.editor, node) : undefined;
     });
   }
 
@@ -413,7 +417,7 @@ export function mountJournalDays(options: {
             workspaceBlocked(doc) || (ctx.activeHtml && !ctx.activeHtml(host))) return false;
         focusEnd(day.section);
         return !text || focusStart(day.editor,text);
-      });
+      },node=>signal.aborted || generation !== request || day.section.hidden ? undefined : previewStart(day.editor,node));
       return;
     }
     if (signal.aborted || generation !== request || day.section.hidden || !day.section.getClientRects().length ||

@@ -12,6 +12,14 @@ textarea.mi-first-input:not(.mi-note-start) {
   position: fixed; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
   width: var(--mi-px-1); height: var(--mi-px-1);
 }
+.mi-root .mi-input-preview { pointer-events: none; white-space: pre-wrap; }
+.mi-root .mi-input-preview::before, .mi-root .mi-input-preview > [data-text]::before { content: attr(data-text); }
+.mi-root .mi-input-preview > [data-composing] { text-decoration: underline; }
+.mi-root .mi-input-caret {
+  display: inline-block; height: var(--mi-fs); border-left: var(--mi-px-1) solid var(--mi-accent);
+  margin-right: calc(-1 * var(--mi-px-1)); vertical-align: text-bottom; scroll-margin-block: var(--mi-row);
+}
+.mi-root .le.mi-previewing > .le-ph { display: none; }
 textarea.mi-note-start, textarea.mi-first-recovery {
   display: block; box-sizing: border-box; width: 100%; height: calc(6 * var(--mi-row));
   color: var(--mi-text); background: var(--mi-bg); padding: var(--mi-pad);

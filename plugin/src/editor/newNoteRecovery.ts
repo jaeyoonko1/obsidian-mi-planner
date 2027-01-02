@@ -72,6 +72,11 @@ export async function putFirstText(ctx: Context, id: string, title: string, body
   }
 }
 
+/** Whether the part of the file behind its old size holds this text. */
+export function addedSince(now: string | null, size: string | undefined, text: string) {
+  return !!size && timesHeld(new TextDecoder().decode(new TextEncoder().encode(now ?? '').slice(Number(size))),text) > 0;
+}
+
 /** Text typed while a new note was still opening, when the app closed before the editor took it. */
 export async function recoverFirstInput(app: App, ctx: Context) {
   let count = 0;
@@ -117,7 +122,7 @@ export async function recoverFirstInput(app: App, ctx: Context) {
       const now = await ctx.data.read(path);
       // Quitting writes the text too. The draft then says how often the file held it before.
       const held = draft.id.split('-')[2];
-      if (held !== undefined && timesHeld(now,draft.text) > Number(held)) { draft.done(); continue; }
+      if (held !== undefined ? timesHeld(now,draft.text) > Number(held) : addedSince(now,draft.id.split('-')[0].split('.')[2],draft.text)) { draft.done(); continue; }
       const parent = path.slice(0,path.lastIndexOf('/'));
       // The note was deleted meanwhile.
       if (now === null && !path.startsWith('MI/일지/')) await createFree(ctx,path.slice(parent.length + 1,-3),parent,draft.text);

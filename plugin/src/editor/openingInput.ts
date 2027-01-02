@@ -2,18 +2,18 @@ import { dropCaret } from './givenCaret';
 import { Scope, type App } from 'obsidian';
 import type { Context } from '../contract';
 import { journalPath } from '../core/journal/link';
-import { journalInput, pasteKey } from './lineEditor/journalInput';
-import { isFindKey } from './keys';
-import { focusStart, keyBlocker } from './newNoteFocus';
-import { resumeNote } from './LineEditor';
+import { holdLate, journalInput, pasteKey } from './lineEditor/journalInput';
+import { isFindKey, searchKey } from './keys';
+import { focusStart, keyBlocker, previewStart } from './newNoteFocus';
+import { previewNote, resumeNote } from './LineEditor';
 import { pushScope } from '../util/keyScope';
 
 const waiting = new WeakMap<Document,{ref:string; opening:number; stop:()=>void; resume:()=>void}>();
 
 /** Another page was asked for. What was typed for the last one stays in its box. */
 export const stopOpening = (doc: Document) => waiting.get(doc)?.stop();
-/** The page being opened here, if it is not on screen yet. */
-export const openingRef = (doc: Document) => waiting.get(doc)?.ref;
+export const isOpening = (doc: Document) => waiting.has(doc);
+
 
 /** Opening a note or a day takes a moment. Until it is on screen, what is typed or pasted waits for it
     in a field of its own, so that none of it goes into the page being left. */
@@ -38,9 +38,12 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
   } };
   waiting.set(doc,request);
   function stop() {
+    if (arrived && !over) give?.now();
     over = true;
-    if (!arrived) keys.abort();
+    keys.abort();
     if (waiting.get(doc) === request) waiting.delete(doc);
+    if (arrived || !waited?.value) return;
+    holdLate(path,work);
   }
   function hold() {
     give = journalInput(doc.body,ctx,path);
@@ -53,6 +56,7 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
       for (const type of data.types) if (type !== 'Files') clip.setData(type,data.getData(type));
       for (const file of data.files) clip.items.add(file);
     });
+    doc.addEventListener('pointerdown',event => { if (arrived && event.target !== field) give?.now(); },{capture:true,signal:keys.signal});
     if (kind !== 'note' || !app) return;
     const scope = new Scope(app.scope);
     // Obsidian's own F2 and the page's keys come before any listener on the field.
@@ -63,15 +67,15 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     field.addEventListener('blur',leave,{signal:keys.signal});
     keys.signal.addEventListener('abort',leave);
   }
-  function resend(key: KeyboardEvent, field: HTMLTextAreaElement) {
+  function resend(key: KeyboardEvent, field: HTMLTextAreaElement, composing = give?.composing()) {
+    // Let the palette itself take focus. Forcing a blur and refocus here cuts off the syllable.
+    if (composing && searchKey(key) === 'palette') {
+      ctx.action('palette');
+      return;
+    }
     // After a text, Alt+1 and the like mean the line being written. The text goes in first, and then the key does its work there.
-    if (arrived || key.altKey && (field.value || clip)) {
+    if (arrived || composing || key.altKey && (field.value || clip)) {
       left = () => setTimeout(() => (doc.activeElement ?? doc.body).dispatchEvent(key));
-      if (arrived) {
-        // Only the last syllable was waited for.
-        field.blur();
-        field.focus({preventScroll:true});
-      }
       return;
     }
     field.blur();
@@ -89,9 +93,9 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     const named = /^(?:Key|Digit)(.)$/.exec(event.code)?.[1].toLowerCase();
     if (event.target === field && (event.isComposing || event.keyCode === 229) && (event.ctrlKey || event.altKey || event.metaKey) &&
         !event.getModifierState('AltGraph') && named && (event.altKey || !/[acvxyzfh]/.test(named))) {
-      // The last syllable is still being written. Leaving the field finishes it, and then the key does its work.
+      // A composing key can have a code without a printable key name.
       resend(new KeyboardEvent('keydown',{key:named,code:event.code,ctrlKey:event.ctrlKey,altKey:event.altKey,metaKey:event.metaKey,
-        shiftKey:event.shiftKey,bubbles:true,cancelable:true,composed:true}),field);
+        shiftKey:event.shiftKey,bubbles:true,cancelable:true,composed:true}),field,true);
       return true;
     }
     if (event.target !== field || event.isComposing || event.keyCode === 229 || pasteKey(event) ||
@@ -143,11 +147,11 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     if (origin?.closest('.le')) origin.blur();
     doc.defaultView!.addEventListener('keydown',event => {
       const target = event.target as HTMLElement;
-      if (give || event.defaultPrevented || event.isComposing || target !== doc.body && !target.matches('[data-date]') || doc.querySelector(keyBlocker)) return;
+      if (give || event.defaultPrevented || event.isComposing || target !== doc.body && !target.matches('[data-date],.mi-root:not(textarea)') || doc.querySelector(keyBlocker)) return;
       if (pasteKey(event) || event.keyCode === 229 || !event.ctrlKey && !event.altKey && !event.metaKey && event.key.length === 1 && event.key !== ' ') hold();
     },{capture:true,signal:keys.signal});
   }
-  void (async () => {
+  const work = (async () => {
     let target: HTMLElement | undefined;
     // A dialog opened meanwhile, such as Ctrl+K, keeps the keyboard until it closes.
     const busy = () => give && !!doc.activeElement?.closest('.modal-container,dialog[open]');
@@ -158,14 +162,21 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     }
     const ready = !over && target;
     arrived = !!ready;
-    stop();
+    if (!ready) stop();
     // A closed dialog leaves the keyboard with a page or with the new text, not with the field.
-    if (ready && (doc.activeElement === doc.body || doc.activeElement?.matches('.mi-root:not(textarea)') || ready.contains(doc.activeElement))) waited?.focus({preventScroll:true});
+    if (ready && !give?.composing() && (doc.activeElement === doc.body || doc.activeElement?.matches('.mi-root:not(textarea)') ||
+        ready.contains(doc.activeElement))) waited?.focus({preventScroll:true});
     let taken = !clip;
-    await give?.(ready ? text => taken = deliver(ready,text) : undefined);
-    keys.abort();
-    if (ready) left();
-    if (!taken && !clip!.getData('text/plain')) ctx.notify('노트가 열리기 전에 위치가 바뀌었어요. 다시 붙여 넣으세요.');
+    if (ready) {
+      const current = () => !over && find() === ready;
+      await give?.(text => taken = current() && deliver(ready,text),node=>{
+        if (!current()) return;
+        return kind === 'day' ? previewStart(ready,node) : previewNote(ready,ctx.data.notes.get(ref)?.path ?? path,node);
+      },keys.signal);
+    } else await give?.();
+    if (ready && !over && taken) left();
+    stop();
+    if (!taken && clip && !clip.getData('text/plain')) ctx.notify('노트가 열리기 전에 위치가 바뀌었어요. 다시 붙여 넣으세요.');
     if (!ready && doc.activeElement === doc.body && origin?.isConnected) origin.focus({preventScroll:true});
   })();
   /** False when nothing was opened. */
