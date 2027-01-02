@@ -53,7 +53,8 @@ export function journalInput(host: HTMLElement, ctx: Context, path: string) {
   let late = false;
   function show() {
     late = false;
-    field.className = 'mi-first-recovery';
+    // The box gets its size and place from the variables of .mi-root.
+    field.className = 'mi-first-recovery mi-root';
     if (!field.isConnected) doc.body.append(field);
     notify(name + '를 여는 중이에요. 입력한 글은 여기에 남아 있어요.');
   }

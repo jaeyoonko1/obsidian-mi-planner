@@ -337,6 +337,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       if (done || !request.path || composing.active() || asking() || doc.activeElement === field ||
           request.host?.isConnected && request.readyPath === request.path && !leave.left()) return;
       if (doc.activeElement === doc.body) field.focus({preventScroll:true});
+      else if (!field.value.trim()) finish();
       else void put().catch(()=>failed());
     },handoff);
   }
@@ -482,6 +483,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   }
   // A slow creation is still live. Keep accepting text and deliver it once.
   const timer = setTimeout(()=>{
+    if (!field.value && doc.activeElement !== field) return;
     field.classList.add('mi-first-recovery');
     if (!field.isConnected) toBody();
     notify('노트를 여는 중이에요. 입력한 글은 여기에 남아 있어요.');
@@ -507,7 +509,8 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       draft?.move(path,field.value);
       field.classList.add('mi-note-opening');
       if ((passed || leave.left()) && write && doc.activeElement !== field) {
-        void put().catch(()=>failed());
+        if (field.value.trim()) void put().catch(()=>failed());
+        else finish();
         return false;
       }
       toBody();

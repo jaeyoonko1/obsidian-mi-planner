@@ -8,7 +8,7 @@ import { filterEscape } from './views/filterEscape';
 import { fieldDraft } from './data/plans';
 import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, titleFirst, titleWaiting, unopenedInput } from './editor/newNoteFocus';
 import { inputWaiting } from './editor/lineEditor/journalInput';
-import { openingInput, stopOpening } from './editor/openingInput';
+import { openingInput, openingRef, stopOpening } from './editor/openingInput';
 import { putFirstBody, recoverFirstInput } from './editor/newNoteRecovery';
 import { historyCommands, navigateHistory, renderHelp } from './ui/shortcutHelp';
 import { FileVisits, filePaletteEnabled, miWorkspaceFile, type CustomKeys } from './ui/fileNavigation';
@@ -748,7 +748,8 @@ export class NativeHost {
       if (miWorkspaceFile(leaf.getViewState().state?.file)) return leaf.view;
     };
     const onWorkspaceKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      // What was typed for an opening note goes into it first. The field sends the key on by itself.
+      if (event.defaultPrevented || inputWaiting(doc) && doc.activeElement!.matches('[aria-label="노트 입력"]')) return;
       const ctrlK = (event.ctrlKey || event.metaKey) && (event.code==='KeyK' || event.key.toLowerCase()==='k');
       if (ctrlK && !this.paletteKeyEnabled()) return;
       if (this.ready && (ctrlK || event.altKey) && fileView() && event.target===doc.activeElement &&
@@ -884,6 +885,11 @@ export class NativeHost {
             }
           } finally { opened?.(true); }
         };
+      }));
+      // Showing a page takes the keyboard from everything outside it. What is being typed for that page waits outside it.
+      plugin.register(around(WorkspaceLeaf.prototype, 'setEphemeralState', original => function (this: WorkspaceLeaf, state) {
+        const waits = state?.focus && (this.view instanceof MiView || this.view instanceof MiFileView) && inputWaiting(this.view.containerEl.ownerDocument);
+        original.call(this, waits ? {...state, focus: false} : state);
       }));
     } catch (error) { console.warn('MI Planner could not intercept native Markdown opens.', error); }
     // Obsidian calls getViewType in its base constructor, before parameter properties exist.
@@ -1285,10 +1291,10 @@ export class NativeHost {
     const active = doc.activeElement, leaf = this.mainLeaf()!;
     // A new note brings a field of its own, and a dialog or a name being typed keeps the keyboard.
     if (titleFirst.get(doc) === ref || titleWaiting(doc) || active?.closest('dialog[open],.modal-container,.mi-peek') ||
-        isEditing(active) && !leaf.view.containerEl.contains(active) && !active!.matches('textarea[aria-label="노트 입력"]')) return false;
+        isEditing(active) && !leaf.view.containerEl.contains(active) && !(leaf.view.getViewType() === 'empty' && active!.closest('.mod-root .le')) && !active!.matches('textarea[aria-label="노트 입력"]')) return false;
     if (kind === 'day') return isDateKey(ref) && !isJournal(this.activeKind() || 'note');
     const note = this.context.data.notes.get(ref), shown = leaf.getViewState();
-    return !!note && note.page !== 'html' && !(shown.type === viewType('note') && readRef(shown.state ?? {}) === ref);
+    return !!note && note.page !== 'html' && (openingRef(doc) === ref || !(shown.type === viewType('note') && readRef(shown.state ?? {}) === ref));
   }
 
   private async openNote(doc: Document, ref: string, newTab: boolean) {

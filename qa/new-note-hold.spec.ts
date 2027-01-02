@@ -93,3 +93,30 @@ test('새 노트에서 다른 키를 먼저 누르면 바로 편집기가 받고
     await p.screenshot({ path: info.outputPath('title.png') });
   }, 'light');
 });
+
+for (const time of [100, 300])
+  test('느릴 때 새 노트를 만들고 바로 다른 노트를 눌러도 빈 칸이 남지 않는다 · ' + time, async ({}, info) => {
+    test.setTimeout(120000);
+    await desktop(info, async (p, vault) => {
+      // 이미 열려 있는 노트로 돌아간다.
+      await nav(p).locator('[data-node$=".md"]').first().click();
+      await p.waitForTimeout(1500);
+      await p.evaluate(time => {
+        const vault = (window as any).app.vault;
+        for (const owner of [vault, vault.adapter]) for (const name of time === 100 ? ['read', 'cachedRead', 'process', 'write', 'create'] : ['read', 'cachedRead']) {
+          const real = owner[name];
+          if (real) owner[name] = async function (...args: unknown[]) { await new Promise(done => setTimeout(done, time)); return real.apply(this, args); };
+        }
+      }, time);
+      await p.evaluate(() => { (window as any).app.commands.executeCommandById('mi-planner:new-note'); });
+      await p.waitForTimeout(400);
+      await p.keyboard.type('empty box', { delay: 20 });
+      await p.keyboard.press('Enter');
+      await nav(p).locator('[data-node$=".md"]').first().click();
+      await p.waitForTimeout(9000);
+      await p.screenshot({ path: info.outputPath('after.png') });
+      await expect(p.locator('textarea.mi-first-input, textarea.mi-first-recovery')).toHaveCount(0);
+      await expect(body(p)).toBeFocused();
+      expect(await saved(vault, 'empty box')).toBeDefined();
+    }, 'light');
+  });

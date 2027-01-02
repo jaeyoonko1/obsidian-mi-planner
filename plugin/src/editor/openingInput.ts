@@ -8,10 +8,12 @@ import { focusStart, keyBlocker } from './newNoteFocus';
 import { resumeNote } from './LineEditor';
 import { pushScope } from '../util/keyScope';
 
-const waiting = new WeakMap<Document,{ref:string; opening:number; stop:()=>void}>();
+const waiting = new WeakMap<Document,{ref:string; opening:number; stop:()=>void; resume:()=>void}>();
 
 /** Another page was asked for. What was typed for the last one stays in its box. */
 export const stopOpening = (doc: Document) => waiting.get(doc)?.stop();
+/** The page being opened here, if it is not on screen yet. */
+export const openingRef = (doc: Document) => waiting.get(doc)?.ref;
 
 /** Opening a note or a day takes a moment. Until it is on screen, what is typed or pasted waits for it
     in a field of its own, so that none of it goes into the page being left. */
@@ -19,6 +21,7 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
   const before = waiting.get(doc);
   if (before?.ref === ref) {
     before.opening++;
+    before.resume();
     return () => { before.opening--; };
   }
   before?.stop();
@@ -28,12 +31,15 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
   const row = origin?.closest('[data-node]');
   const keys = new AbortController();
   let waited: HTMLTextAreaElement | undefined;
-  let over = false, give: ReturnType<typeof journalInput> | undefined, clip: DataTransfer | undefined;
-  const request = { ref, opening: 1, stop };
+  let over = false, arrived = false, left = () => {}, give: ReturnType<typeof journalInput> | undefined, clip: DataTransfer | undefined;
+  // A second click on the same row takes the keyboard to the row. What is typed next still belongs to the note.
+  const request = { ref, opening: 1, stop, resume() {
+    if (waited?.isConnected && !waited.readOnly && !doc.activeElement?.closest('input,textarea,select,.modal-container,dialog')) waited.focus({preventScroll:true});
+  } };
   waiting.set(doc,request);
   function stop() {
     over = true;
-    keys.abort();
+    if (!arrived) keys.abort();
     if (waiting.get(doc) === request) waiting.delete(doc);
   }
   function hold() {
@@ -58,6 +64,16 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     keys.signal.addEventListener('abort',leave);
   }
   function resend(key: KeyboardEvent, field: HTMLTextAreaElement) {
+    // After a text, Alt+1 and the like mean the line being written. The text goes in first, and then the key does its work there.
+    if (arrived || key.altKey && (field.value || clip)) {
+      left = () => setTimeout(() => (doc.activeElement ?? doc.body).dispatchEvent(key));
+      if (arrived) {
+        // Only the last syllable was waited for.
+        field.blur();
+        field.focus({preventScroll:true});
+      }
+      return;
+    }
     field.blur();
     // The workspace takes over the keys a moment after the field lets go. Before that, Ctrl+K is Obsidian's own.
     queueMicrotask(() => {
@@ -81,11 +97,12 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     if (event.target !== field || event.isComposing || event.keyCode === 229 || pasteKey(event) ||
         /^(Control|Shift|Alt|Meta|CapsLock|Process|Lang\d|HangulMode|HanjaMode|Escape)$/.test(event.key)) return false;
     const finds = isFindKey(event);
+    if (arrived && !event.ctrlKey && !event.altKey && !event.metaKey) return false;
     if (event.ctrlKey || event.altKey || event.metaKey) {
       // Editing keys work in the field itself.
       if (!event.altKey && /^([acxyz]|Arrow.*|Home|End|Backspace|Delete|Insert)$/i.test(event.key) && (field.value || !/^[yz]$/i.test(event.key))) return false;
-      if (finds && (field.value || clip)) return true;
-      if (!finds) {
+      if (finds && !arrived && (field.value || clip)) return true;
+      if (!finds || arrived) {
         // Commands of the app, such as Ctrl+K, answer as they do when nothing has the keyboard. The field goes on waiting.
         resend(new KeyboardEvent('keydown',event),field);
         return true;
@@ -104,7 +121,8 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
   function find() {
     const target = page()?.querySelector<HTMLElement>(kind === 'day' ? '.jr-days:not(.mi-ghost) .jr-day[data-day="' + ref + '"]:has(.le)' :
       '.mi-note[data-note-id="' + CSS.escape(ref) + '"][data-ready] [data-editor-host]');
-    return target?.getClientRects().length ? target : undefined;
+    // An inert editor is about to be replaced, even if it shows the note that was asked for last.
+    return target?.getClientRects().length && !target.inert ? target : undefined;
   }
   function deliver(target: HTMLElement, text: string) {
     if (kind === 'day') return !text || focusStart(target,text);
@@ -139,11 +157,14 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
       await new Promise(resolve => setTimeout(resolve,16));
     }
     const ready = !over && target;
+    arrived = !!ready;
     stop();
     // A closed dialog leaves the keyboard with a page or with the new text, not with the field.
     if (ready && (doc.activeElement === doc.body || doc.activeElement?.matches('.mi-root:not(textarea)') || ready.contains(doc.activeElement))) waited?.focus({preventScroll:true});
     let taken = !clip;
     await give?.(ready ? text => taken = deliver(ready,text) : undefined);
+    keys.abort();
+    if (ready) left();
     if (!taken && !clip!.getData('text/plain')) ctx.notify('노트가 열리기 전에 위치가 바뀌었어요. 다시 붙여 넣으세요.');
     if (!ready && doc.activeElement === doc.body && origin?.isConnected) origin.focus({preventScroll:true});
   })();

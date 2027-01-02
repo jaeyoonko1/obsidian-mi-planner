@@ -75,7 +75,7 @@ scenario('본문을 파일에 넣지 못해도 다른 편집기에서 치던 커
   assert.equal(await p.inputValue('.mi-first-recovery'),'본문');
 });
 scenario('일지가 늦게 열려도 다른 편집기에서 치던 커서를 가져가지 않는다', async p => {
-  await p.evaluate(`window.deliver=api.journalInput(day,{data:{},notify:text=>notes.push(text)},'MI/일지/2026/2026-12-15.md')`);
+  await p.evaluate(`window.deliver=api.journalInput(day,{data:{notes:new Map()},notify:text=>notes.push(text)},'MI/일지/2026/2026-12-15.md')`);
   await p.keyboard.insertText('일지 글');
   await p.click('#editor');
   await p.keyboard.type('ab');
