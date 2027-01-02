@@ -84,7 +84,8 @@ test('1·4·7·8 표 취소와 줄 삽입, 입력 변환, 연결 이슈 열기',
 test('2 목록 완료와 다시 실행은 화면 밖 날짜의 글을 건드리지 않는다',async({},info)=>run(info,async(p,vault)=>{
   const j=journal(p);
   await j.locator('[data-jr-nav=next]').click();
-  await day(p,tomorrow).locator('[data-editor=first]').click();
+  // The day opens with the caret in its first line.
+  await expect(day(p,tomorrow).locator('.le')).toBeFocused();
   await p.keyboard.insertText('다른 날의 기록');
   await j.locator('[data-jr-nav=today]').click();
   await expect(j).toHaveAttribute('data-ref','day:'+today);

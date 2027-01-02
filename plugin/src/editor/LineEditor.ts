@@ -1773,6 +1773,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         return;
       }
       if (event.target !== root || !(event.ctrlKey || event.metaKey || event.altKey)) return;
+      // The page put the caret here by itself, so the page's own shortcut still means the page.
+      if (root.closest('[data-given-caret]') && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey &&
+          (event.code === 'Period' || event.code === 'Comma')) {
+        if (event.code === 'Period') ctx.action('density');
+        event.preventDefault();
+        return false;
+      }
       if (!keyAction(event, shortcuts) && !(selectedImage && (event.code === 'KeyX' || event.code === 'KeyC'))) return;
       onKey(event);
       if (event.defaultPrevented) return false;

@@ -430,6 +430,8 @@ export function mountTodayTasks(view: HTMLElement, ctx: Context, signal: AbortSi
     if (event.target === root && view.dataset.view === 'month') return;
     const row = eventTarget(event,'[data-iss]');
     if (event.target !== root && (!row || event.target !== row || !list.contains(row))) return;
+    // Without a row in focus these keys are somebody typing, not a command for a row they are not looking at.
+    if (event.target === root && (event.key.length === 1 || event.key === 'Delete')) return;
     const key = event.key.toLowerCase();
     if (key === 'end' || (key === 'arrowdown' || key === 'j') && row && !row.nextElementSibling) finishRows?.();
     const order = rows();

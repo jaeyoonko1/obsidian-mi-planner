@@ -2266,6 +2266,8 @@ export class NativeHost {
     for (const [key, action] of shortcuts) if (!(action === 'palette' && (key.key !== '/' || kind === 'tasks'))) scope.register(key.modifiers, key.key, event => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || isEditing(event.target) || !root.contains(root.ownerDocument.activeElement)) return;
       if (action === 'quick' && isJournal(kind) && root.querySelector('.mi-jr[data-view="month"]')) return;
+      // The journal itself tells a command from the first letter of a sentence.
+      if (action === 'quick' && isJournal(kind) && !(isElement(event.target) && event.target.closest('.jr-pane, .jr-tools, .jr-day-tasks'))) return;
       if (action === 'quick' && !isJournal(kind) && kind !== 'structure' && !root.querySelector('.mi-inline-compact')) return;
       if ((action === 'undo' || action === 'redo') && kind === 'structure' && event.target === root) {
         // An undo is drawing the view again, so nothing in it can take this key.

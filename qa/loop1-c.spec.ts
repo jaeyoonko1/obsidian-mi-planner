@@ -152,6 +152,7 @@ test('C2–C4 · editor, menu, dialog, date and view changes preserve keyboard r
     await p.keyboard.press('PageDown');
     await expect(j).toHaveAttribute('data-ref', 'day:' + today);
     await focused(p);
+    await p.keyboard.press('Escape');
     await p.keyboard.press('n');
     await expect(j.locator('#qa')).toBeFocused();
     await p.keyboard.press('Escape');
@@ -170,6 +171,7 @@ test('C2–C4 · editor, menu, dialog, date and view changes preserve keyboard r
     await palette(p);
     await p.keyboard.press('PageUp');
     await expect(j).toHaveAttribute('data-ref', 'day:2026-12-14');
+    await p.keyboard.press('Escape');
     await p.keyboard.press('t');
     await expect(j).toHaveAttribute('data-ref', 'day:' + today);
     await expect(editor(p)).toBeFocused();

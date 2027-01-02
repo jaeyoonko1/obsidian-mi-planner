@@ -315,6 +315,7 @@ export function mountJournalDays(options: {
       scroll();
       void Promise.allSettled(dates.map(key => mounted.get(key)!.ready)).then(scroll);
     }
+    if (held()) return true;
     if (restore && selected.bookmark && !workspaceBlocked(doc) &&
         (doc.activeElement === doc.body || host.closest('.mi-root')?.contains(doc.activeElement))) {
       selected.editor.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
@@ -342,13 +343,47 @@ export function mountJournalDays(options: {
     if (failed.length) throw new JournalSaveFailure(failed);
   }
 
+  /** Keys typed while a day is opening wait in a field of their own. It hands them over itself. */
+  const held = () => !!doc.activeElement?.classList.contains('mi-first-input');
+  const usable = (day?: Day): day is Day => !!day && !signal.aborted && !day.section.hidden && !!day.section.getClientRects().length &&
+    !workspaceBlocked(doc) && (!ctx.activeHtml || ctx.activeHtml(host));
+
+  /** Puts the caret back where it was on this day, or at the end. */
+  function enter(date: string) {
+    const day = mounted.get(date);
+    const root = usable(day) && day.editor.querySelector<HTMLElement>('.le');
+    if (!root) return false;
+    if (day!.bookmark) {
+      root.focus({ preventScroll: true });
+      day!.bookmark();
+    } else focusEnd(day!.section);
+    return day!.editor.contains(doc.activeElement);
+  }
+
+  /** Takes the key being pressed now, and the ones after it, into the day that is still opening. */
+  async function hold(opening: () => Promise<unknown>, date: () => string) {
+    const give = journalInput(host.closest<HTMLElement>('.mi-root')!, message => ctx.notify(message));
+    try {
+      await opening();
+      await mounted.get(date())?.ready;
+    } catch (error) { await give(); throw error; }
+    await give(text => {
+      const day = mounted.get(date());
+      if (!usable(day)) return false;
+      focusEnd(day.section);
+      return !text || focusStart(day.editor, text);
+    });
+  }
+
   async function focusFirst(date: string, preferBlank = false) {
     const day = mounted.get(date);
-    if (!day) return;
+    if (!day || held()) return;
     const request = generation;
     const focused = doc.activeElement;
+    const pane = host.closest('.mi-root');
     await day.ready;
-    if (signal.aborted || generation !== request || focused !== doc.activeElement ||
+    // Hiding the screen that had the focus drops it to the page.
+    if (signal.aborted || generation !== request || (focused !== doc.activeElement && doc.activeElement !== pane && doc.activeElement !== doc.body) ||
         day.section.hidden || !day.section.getClientRects().length || workspaceBlocked(doc) ||
         (ctx.activeHtml && !ctx.activeHtml(host))) return;
     const root = day.editor.querySelector<HTMLElement>('.le');
@@ -366,7 +401,7 @@ export function mountJournalDays(options: {
     const request = generation;
     const pane = host.closest('.mi-root');
     const before = doc.activeElement;
-    if (!day || (before !== doc.body && !pane?.contains(before)) ||
+    if (!day || held() || (before !== doc.body && !pane?.contains(before)) ||
         before?.closest('.jr-pane, .jr-tools, [data-inline-editor]')) return;
     const waiting = last && before === pane && !day.editor.querySelector('.le') && !workspaceBlocked(doc)
       ? journalInput(day.section, message=>ctx.notify(message)) : undefined;
@@ -393,5 +428,5 @@ export function mountJournalDays(options: {
     focusedRow(day.editor)?.scrollIntoView({block:'nearest'});
   }
 
-  return { show, flush, refresh, focusFirst, focusBlank };
+  return { show, flush, refresh, focusFirst, focusBlank, enter, hold };
 }

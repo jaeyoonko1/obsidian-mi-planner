@@ -400,11 +400,12 @@ test('B10 주간 · 월~일 가로·세로 편집, 계획·납기·날짜 없음
     await week.locator('[data-jr-nav=next]').click();
     await expect(days.first()).toHaveAttribute('data-day', '2026-12-21');
     await settleJournal(page);
-    await expect(week.locator('.le:focus')).toHaveCount(0);
-    await expect(days.locator('.le-ph')).toHaveCount(7);
+    // The day under the caret takes the letters. The other six still show their hint.
+    await expect(week.locator('.jr-day.selected .le:focus')).toHaveCount(1);
+    await expect(days.locator('.le-ph')).toHaveCount(6);
     for (let index = 0; index < 7; index++) {
       const day = days.nth(index);
-      await day.locator('.le-ph').click();
+      await day.locator('.le-ph, .le-t').first().click();
       await page.keyboard.insertText('일지 확인 ' + index);
       await page.keyboard.press('Control+s');
     }

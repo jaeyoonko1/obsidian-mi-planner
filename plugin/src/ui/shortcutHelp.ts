@@ -63,7 +63,7 @@ export const shortcutHelp:Record<string,string[]> = {
   ],
   '일지': [
     'Alt+1 · 일 보기', 'Alt+2 / Alt+3 · 주 / 월 보기',
-    'PageUp / PageDown, ← / → · 이전 / 다음 기간', 'T · 일지에서 오늘로',
+    'PageUp / PageDown, ← / → · 이전 / 다음 기간', 'Esc 다음 T · 일지에서 오늘로',
     'F6 · 글에서 할 일 목록으로', 'Esc · 목록에서 글로 돌아가기',
     'Alt+PageUp / Alt+PageDown · 입력 중 이전 / 다음 기간', 'Alt+Home · 입력 중 오늘',
     'V · 축 바꾸기 (월 보기)', 'F2 · 날짜 편집',

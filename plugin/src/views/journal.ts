@@ -1,5 +1,6 @@
 import { editorBookmark } from '../editor/LineEditor';
 import { focusedRow } from '../editor/selection';
+import { workspaceBlocked } from '../editor/keys';
 import { listContext } from '../actions';
 import { Menu, setIcon } from 'obsidian';
 import type { Render } from '../contract';
@@ -261,18 +262,27 @@ export const renderJournal: Render = (host, ctx, ref) => {
   }
 
   let queue = Promise.resolve();
+  // Escape and the single paging keys leave the text on purpose, so nothing but a letter brings the caret back.
+  let browsing = false;
+  // T and N are commands only as the first key after Escape. Anywhere else they start a word.
+  let commands = false;
+  const outside = '.jr-pane, .jr-tools, .jr-day-tasks, [data-day-panel]';
   function go(next: JournalPlace, action?: MoveAction) {
     desired = next;
+    // Letters typed from here on belong to the day that is opening, not to the one being left.
+    if (next.view !== 'month' && action && action !== 'browse' && action !== 'add' && !composing &&
+        dayHost.contains(doc.activeElement) && doc.activeElement?.matches('.le')) root.focus({ preventScroll: true });
     const request = ++version;
     queue = queue.then(() => move(request, next, action)).catch(report).finally(() => {
       if (request === version) desired = place;
     });
   }
-  function navigate(to: 'prev' | 'today' | 'next') {
+  /** A button or an Alt key leaves the writer ready to type. The single keys T, N, ←, → keep browsing. */
+  function navigate(to: 'prev' | 'today' | 'next', write = false) {
     const grid = desired === place && place.view === 'month' ? month?.displayedMonth : undefined;
     const date = to === 'today' ? ctx.today : shiftJournal(desired, to === 'prev' ? -1 : 1, grid);
     const editing = dayHost.contains(doc.activeElement) && doc.activeElement?.closest('.jr-editor');
-    go({ ...desired, date }, editing ? 'blank' : to === 'today' && desired.view === 'day' ? 'end' : 'browse');
+    go({ ...desired, date }, editing ? 'blank' : (to === 'today' && desired.view === 'day') || (write && desired.view !== 'month') ? 'end' : 'browse');
   }
   async function toggleWeekends() {
     await flush();
@@ -387,12 +397,15 @@ export const renderJournal: Render = (host, ctx, ref) => {
     const button = eventTarget(event, 'button');
     if (!button) return;
     const { jrView, jrNav, jrOpen } = button.dataset;
-    if (jrView === 'day' || jrView === 'week' || jrView === 'month') go({ ...desired, view: jrView });
-    else if (jrNav === 'prev' || jrNav === 'today' || jrNav === 'next') navigate(jrNav);
+    // Enter on a button repeats it, so only a pointer hands the keyboard to the text.
+    const pointer = event.detail > 0;
+    if (pointer && (jrView === 'day' || jrNav || jrOpen && place.view === 'day')) root.focus({ preventScroll: true });
+    if (jrView === 'day' || jrView === 'week' || jrView === 'month') go({ ...desired, view: jrView }, pointer && jrView === 'day' ? 'open' : undefined);
+    else if (jrNav === 'prev' || jrNav === 'today' || jrNav === 'next') navigate(jrNav, pointer);
     else if (jrOpen) {
       // Keep the existing editor live while a pending save delays the day transition.
       if (place.view === 'week') void days.focusFirst(jrOpen, true).catch(report);
-      go({ view: 'day', date: jrOpen }, place.view === 'week' ? 'weekEdit' : undefined);
+      go({ view: 'day', date: jrOpen }, place.view === 'week' ? 'weekEdit' : pointer ? 'open' : undefined);
     }
     else if (button.hasAttribute('data-jr-left')) ctx.action('left');
     else if (button.hasAttribute('data-jr-undo')) ctx.action('undo');
@@ -403,21 +416,52 @@ export const renderJournal: Render = (host, ctx, ref) => {
     }
     else if (button.hasAttribute('data-jr-report')) gather();
     else if (button === weekend) queue = queue.then(toggleWeekends).catch(report);
-    else if (button === todo) toggleList(view.dataset.todo !== 'open');
+    else if (button === todo) {
+      toggleList(view.dataset.todo !== 'open');
+      if (pointer && !overlay && place.view !== 'month') days.enter(place.date);
+    }
     else if (button === more) menu();
   }, { signal });
 
   // Alt+2, Alt+3 and back to Alt+1 is one trip. It ends at the line being written.
   let resume = false;
   let returnToText: (() => void) | undefined;
-  view.addEventListener('pointerdown', event => { resume = false; if (!eventTarget(event,'.jr-pane')) returnToText = undefined; }, { capture: true, signal });
+  view.addEventListener('pointerdown', event => { resume = false; delete view.dataset.givenCaret; if (!eventTarget(event,'.jr-pane')) returnToText = undefined; }, { capture: true, signal });
+  view.addEventListener('beforeinput', () => { delete view.dataset.givenCaret; }, { capture: true, signal });
   win.addEventListener('keydown', event => {
+    if (!['Control','Shift','Meta'].includes(event.key) && !((event.ctrlKey || event.metaKey) && event.shiftKey)) delete view.dataset.givenCaret;
     if (event.altKey) resume ||= typing(event);
     else resume = false;
+    // An input method hides which key it is. It is somebody writing either way.
+    if (event.keyCode === 229 && !event.isComposing && !event.defaultPrevented && !release && event.target === root &&
+        raw.hidden && desired.view !== 'month' && !workspaceBlocked(doc)) {
+      commands = false;
+      if (desired !== place || moving || !days.enter(place.date)) void days.hold(() => queue, () => place.date).catch(report);
+      return;
+    }
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || release ||
-        event.ctrlKey || event.metaKey || event.shiftKey || eventTarget(event, 'dialog') || !root.contains(event.target as Node)) return;
+        event.ctrlKey || event.metaKey || (event.shiftKey && event.key.length !== 1) || eventTarget(event, 'dialog') || !root.contains(event.target as Node)) return;
     const { key, code, altKey } = event;
+    const leaving = key === 'Escape' && eventTarget(event, '.jr-editor');
+    if (leaving) {
+      browsing = commands = true;
+      // Escape may only have closed a list inside the text.
+      win.setTimeout(() => { if (dayHost.contains(doc.activeElement)) browsing = commands = false; }, 0);
+    }
     const digit = code.match(/^Digit([123])$/)?.[1] ?? key;
+    const letter = !altKey && !typing(event) && key.length === 1 && !'/?'.includes(key) &&
+      (key !== ' ' || event.target === root && !browsing) && !eventTarget(event,outside) && raw.hidden &&
+      desired.view !== 'month' && !workspaceBlocked(doc);
+    const single = !event.shiftKey && (code === 'KeyT' || code === 'KeyN' || /^[tn]$/i.test(key));
+    const command = commands && single;
+    if (key !== 'Escape') commands = false;
+    if (letter && !command) {
+      // The key itself lands in the text, because the caret is there before the browser inserts it.
+      if (desired !== place || moving || !days.enter(place.date)) void days.hold(() => queue, () => place.date).catch(report);
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (event.shiftKey) return;
     const editor = eventTarget(event,'.jr-editor .le');
     if (!altKey && key === 'F6' && editor && !eventTarget(event,'input,textarea,select')) {
       const restore = editorBookmark(editor);
@@ -433,16 +477,17 @@ export const renderJournal: Render = (host, ctx, ref) => {
       (row ?? view.querySelector<HTMLElement>('.jr-pane [data-iss]') ?? el('[data-a=scope]')).focus();
     } else if (altKey && (digit === '1' || digit === '2' || digit === '3')) {
       const mode = digit === '1' ? 'day' : digit === '2' ? 'week' : 'month';
-      if (desired.view !== mode || !raw.hidden) go({ ...desired, view: mode }, resume ? undefined : 'browse');
-    } else if (altKey && key === 'Home') navigate('today');
-    else if ((key === 'PageUp' || key === 'PageDown') && (altKey || !typing(event))) navigate(key === 'PageUp' ? 'prev' : 'next');
-    else if (!altKey && !typing(event) && !eventTarget(event, '.jr-pane, .jr-tools, .jr-day-tasks, [data-day-panel]')) {
+      if (desired.view !== mode || !raw.hidden) go({ ...desired, view: mode }, mode === 'day' ? resume ? 'open' : 'end' : resume ? undefined : 'browse');
+    } else if (altKey && key === 'Home') navigate('today', true);
+    else if ((key === 'PageUp' || key === 'PageDown') && (altKey || !typing(event))) navigate(key === 'PageUp' ? 'prev' : 'next', altKey);
+    else if (!altKey && !typing(event) && !eventTarget(event, outside)) {
       if (code === 'KeyT' || key.toLowerCase() === 't') navigate('today');
       else if (place.view === 'month' && eventTarget(event, '[data-day]')) return;
       else if (key === 'ArrowLeft' || key === 'ArrowRight') navigate(key === 'ArrowLeft' ? 'prev' : 'next');
       else if ((code === 'KeyN' || key.toLowerCase() === 'n') && place.view !== 'month') quick();
       else return;
     } else return;
+    if (!altKey) browsing = true;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, { capture: true, signal });
@@ -458,7 +503,22 @@ export const renderJournal: Render = (host, ctx, ref) => {
     else if (overlay) { toggleList(false); todo.focus(); }
     else if (!raw.hidden) go(place);
     else if (returnDate && place.view === 'day') go({ view: 'month', date: returnDate });
-    else root.focus({ preventScroll: true });
+    else {
+      browsing = commands = true;
+      root.focus({ preventScroll: true });
+    }
+  }, { signal });
+  // Coming back by the tab, a closed menu or a dialog lands on the page. The writer expects the caret.
+  let pressed = false, left: Element | null = null;
+  root.addEventListener('pointerdown', () => { pressed = true; win.setTimeout(() => { pressed = false; }, 0); }, { capture: true, signal });
+  root.addEventListener('focusin', event => {
+    if (event.target !== root) {
+      left = event.target as Element;
+      if (left.closest('.jr-editor')) browsing = commands = false;
+      return;
+    }
+    if (pressed || browsing || moving || desired !== place || place.view === 'month' || !raw.hidden || left?.closest(outside)) return;
+    if (days.enter(place.date)) view.dataset.givenCaret = '';
   }, { signal });
 
   desired = place = visiblePlace(place);
