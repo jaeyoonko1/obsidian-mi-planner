@@ -1,12 +1,13 @@
 import { guardFieldHistory, keyboard, restoreFocus as focusVisible } from '../contract';
 import { fieldDraft } from '../data/plans';
+import { unopenedInput } from '../editor/newNoteFocus';
 import { quickFields } from '../actions';
 import { taskPreview } from '../core/journal/promote';
 import type { Context, Issue } from '../contract';
 import { ring } from '../ui/ring';
 import { dateParts, type DateMode } from '../core/issueDate';
 export { issueDate } from '../core/issueDate';
-import { isDateKey, todayInSeoul } from '../core/dates';
+import { isDateKey, isTypedDate, todayInSeoul } from '../core/dates';
 import { ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { splitDocument } from '../data/markdown';
 import { miNotice } from '../ui/notice';
@@ -36,7 +37,7 @@ type Snapshot = { path: string; text: string; value: string };
 type Edit = {
   button: HTMLButtonElement; box: HTMLElement; input: Control; id: string; field: InlineField;
   path: string; data: Context['data']; initial: string; snapshot: Promise<Snapshot | null>;
-  draft:ReturnType<typeof fieldDraft>; resubmit?: string; saving: boolean; failed: boolean; review: boolean;
+  draft:ReturnType<typeof fieldDraft>; resubmit?: string; leave(): Promise<void>; saving: boolean; failed: boolean; review: boolean;
 };
 
 function valueOf(issue: Issue, field: InlineField): string {
@@ -378,7 +379,9 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     if (edit !== current) return;
     const hadFocus = current.box.contains(doc.activeElement);
     edit = undefined;
+    unopenedInput.delete(current.leave);
     current.draft.drop();
+    if (signal.aborted) return;
     if (current.box.popover) current.box.remove();
     else current.box.replaceWith(current.button);
     const active = doc.activeElement;
@@ -416,7 +419,14 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
       '<button type="button" class="btn" data-inline-retry>다시 저장</button></span>';
     const input = box.querySelector<Control>('[data-inline-input]')!;
     const snapshot = readSnapshot(data, id, issue.path, field).catch(() => null);
-    edit = { button, box, input, id, field, path: issue.path, data, initial, snapshot, draft, saving: false, failed: false, review: false };
+    const current: Edit = { button, box, input, id, field, path: issue.path, data, initial, snapshot, draft, saving: false, failed: false, review: false,
+      async leave() {
+        unopenedInput.delete(current.leave);
+        composing.delete(input);
+        await save(current,false,true);
+      } };
+    edit = current;
+    unopenedInput.add(current.leave);
     setHeld();
     if (field === 'title') button.replaceWith(box);
     else {
@@ -447,6 +457,12 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   root.addEventListener('scroll',positionEditor,{signal,capture:true});
 
   function problem(current: Edit, text: string, review: boolean): void {
+    if (signal.aborted) {
+      // The draft stays and comes back in the same cell.
+      current.draft.retire();
+      ctx.notify(current.id + ' ' + labels[current.field] + '을(를) 저장하지 못했어요. 그 칸을 다시 열면 쓰던 글이 나와요.');
+      return;
+    }
     const preview = current.box.querySelector<HTMLElement>('[data-quick-preview]');
     if (preview) preview.hidden = true;
     current.failed = true;
@@ -468,7 +484,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
     try {
       if (current.input.hasAttribute('data-quick-title')) quick = quickFields(ctx,raw);
       value = current.field === 'title' ? singleLine(quick?.title ?? raw) : raw.trim();
-      if ((current.field === 'due' || current.field === 'planned') && (current.input.validity.badInput || value && !isDateKey(value))) {
+      if ((current.field === 'due' || current.field === 'planned') && (current.input.validity.badInput || value && !isTypedDate(value))) {
         throw new Error(current.field === 'planned' ? '할 날을 확인하세요.' : '납기 날짜를 확인하세요.');
       }
     } catch (error) {
@@ -483,19 +499,18 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
 
     try {
       const base = await current.snapshot;
-      if (signal.aborted || edit !== current) return;
+      if (edit !== current) return;
       const latest = await readSnapshot(current.data,current.id,current.path,current.field);
       if (!base || base.value !== current.initial || ctx.data !== current.data || latest.value !== current.initial) {
         problem(current, '내 값 ‘' + labelOf(current.field,value) + '’ · 바깥 값 ‘' +
           labelOf(current.field,latest.value) + '’ · Esc로 바깥 값을 쓰거나 최신 값을 확인하세요.', true);
         return;
       }
-      if (signal.aborted || edit !== current) return;
+      if (edit !== current) return;
       if (quick && base.text !== latest.text) throw new Error('이슈가 바뀌었어요. 최신 값을 확인한 뒤 다시 입력하세요.');
       await ctx.patchIssue(current.id, quick ?? { [current.field]: value }, latest);
       const saved = await readSnapshot(current.data,current.id,current.path,current.field);
       if (saved.value !== value) throw Error('저장한 값이 달라요. 최신 값을 확인하세요.');
-      if (signal.aborted) return;
       if (current.input.value === raw && !composing.has(current.input)) finish(current, restoreFocus, current.id);
       else {
         current.failed = false;
@@ -507,12 +522,12 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
         current.box.querySelector<HTMLElement>('[data-field-state]')!.hidden = false;
       }
     } catch (error) {
-      if (!signal.aborted) problem(current, error instanceof Error ? error.message :
+      problem(current, error instanceof Error ? error.message :
         '이슈를 저장하지 못했어요. 파일을 확인하고 다시 시도하세요.', error instanceof Error && error.name === 'Conflict');
     } finally {
       current.saving = false;
       current.box.removeAttribute('aria-busy');
-      if (!signal.aborted && edit === current && !current.failed && current.resubmit === current.input.value)
+      if (edit === current && !current.failed && current.resubmit === current.input.value)
         void save(current, doc.activeElement === current.input, true);
       if (!signal.aborted && edit === current && restoreFocus && hadFocus && doc.activeElement === doc.body) {
         focusVisible(current.input);
@@ -602,7 +617,7 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
         const field = input.dataset.inlineInput as InlineField;
         if (field === 'title' || !fields.includes(field)) continue;
         const value = input.value.trim();
-        if (field === 'due' && (input.validity.badInput || value && !isDateKey(value))) throw new Error('납기 날짜를 확인하세요.');
+        if (field === 'due' && (input.validity.badInput || value && !isTypedDate(value))) throw new Error('납기 날짜를 확인하세요.');
         if ((field === 'status' || field === 'priority') && !value) continue;
         if (value || dirty.has(input)) Object.assign(values, { [field]: value });
       }
@@ -791,7 +806,8 @@ export function bindInline(root: HTMLElement, ctx: Context, options: InlineOptio
   }, listen);
   signal.addEventListener('abort', () => {
     clearTimeout(delayed);
-    edit?.draft.retire();
+    // Alt+Left and the like replace the page without a blur that could save first.
+    void edit?.leave();
     if (edit?.box.popover) edit.box.remove();
     for (const [input,draft] of additions) if (input.dataset.inlineInput !== 'title') draft.retire();
     roots.delete(root);

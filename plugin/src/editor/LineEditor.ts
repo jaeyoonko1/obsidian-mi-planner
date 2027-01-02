@@ -2971,12 +2971,23 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   else if (owner !== ctx) lineEditors.set(host,finder);
   draw();
   function typeAtCaret(text:string) {
-    for (const [i,value] of text.split(/\r\n?|\n/).entries()) {
+    for (let [i,value] of text.split(/\r\n?|\n/).entries()) {
       let selection = currentSelection();
       if (!selection) { recoverCaret(); return false; }
       if (i) {
         if (!breakLine(selection)) return false;
         selection = currentSelection();
+      }
+      // A marker starts a list here as it does when it is typed in the editor.
+      const marker = /^(?:- \[ \] |\[ ?\] |[-*] |1\. |> |#{1,3} )/.exec(value)?.[0];
+      if (marker && selection) {
+        const row = model.rows[selection.start.index];
+        // Enter already went on with the list.
+        const goes = editable(row) && !row.text && !row.mark && row.kind === 'b' && marker === '- ';
+        if (goes || typedList(selection,marker)) {
+          value = value.slice(marker.length);
+          selection = currentSelection();
+        }
       }
       if (value && (!selection || !typedList(selection,value) && !insertText(selection,value,true))) return false;
     }

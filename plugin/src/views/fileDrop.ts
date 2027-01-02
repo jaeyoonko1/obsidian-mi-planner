@@ -15,11 +15,12 @@ const reason = (error:unknown) => error instanceof Error && /[가-힣]/.test(err
 const history = new WeakMap<Data,Array<()=>Promise<void>>>();
 const preparing = new WeakSet<HTMLElement>();
 
-export function undoFileDrop(ctx:Context) {
+/** A file that was renamed or edited since cannot go back yet. That later change is undone first. */
+export function undoFileDrop(ctx:Context, later:()=>void) {
   const undo = history.get(ctx.data)?.at(-1);
   if (!undo) return false;
   dismissUndo(ctx);
-  void undo().catch(error=>ctx.notify(reason(error)));
+  void undo().catch(later);
   return true;
 }
 

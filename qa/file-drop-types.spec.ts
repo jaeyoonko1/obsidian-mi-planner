@@ -102,6 +102,22 @@ test('Explorer files · dialog, links, safe tree, sheets and list undo',async ({
     for (const name of ['합성.exe','자료','묶음.zip']) await expect(row('MI/노트/'+name)).toBeAttached();
     await undo.click();
     for (const name of ['합성.exe','자료','묶음.zip']) await expect(row('MI/노트/'+name)).toHaveCount(0);
+    // 넣은 파일의 이름을 바꿨으면 그 이름부터 되돌아간다.
+    await drop(['합성.exe'],true);
+    await button('복사하기').click();
+    await expect(row('MI/노트/합성.exe')).toBeFocused();
+    await page.keyboard.press('F2');
+    const rename=page.locator('.mi-page-rename');
+    await rename.press('Control+a');
+    await rename.pressSequentially('바꾼 이름');
+    await rename.press('Enter');
+    await expect(row('MI/노트/바꾼 이름.exe')).toBeVisible();
+    await row('MI/노트/바꾼 이름.exe').focus();
+    await page.keyboard.press('Control+z');
+    await expect(row('MI/노트/합성.exe')).toBeVisible();
+    await row('MI/노트/합성.exe').focus();
+    await page.keyboard.press('Control+z');
+    await expect(row('MI/노트/합성.exe')).toHaveCount(0);
     await row(note).click();
     await drop([book]);
     await button('표로 넣기').click();

@@ -2,11 +2,12 @@ import { keyboard, guardFieldHistory } from '../contract';
 import { replay } from '../ui/undoToast';
 import { fieldDraft } from '../data/plans';
 import { bodyShortcut } from '../editor/keys';
+import { unopenedInput } from '../editor/newNoteFocus';
 import { emptyProduct } from '../import/importModal';
 import { placeUndo } from '../ui/noticeLayout';
 import { Menu } from 'obsidian';
 import { closeWithMotion, openWithMotion } from '../ui/motion';
-import type { Render } from '../contract';
+import type { Context, Render } from '../contract';
 import { EVAL_PATH, evaluationApi, parseEvaluations } from '../core/eval/evalData';
 import { exportXlsx } from '../core/eval/evalExport';
 import { bindEvaluation, type BoardControls, type Groups } from './eval/eval-bind.js';
@@ -64,6 +65,20 @@ function registerContext(root:HTMLElement,build:(arg:{target:Element})=>Groups|n
   });
 }
 
+/** A broken file keeps its bytes. The page says so and opens by itself once the file is readable again. */
+function unreadable(host:HTMLElement,ctx:Context,ref:string,main:HTMLElement) {
+  main.innerHTML='<div class="empty mi-empty-action" role="alert"><span>평가 파일을 읽지 못했어요. 파일은 그대로 두었어요.<br>'+EVAL_PATH+
+    '</span><div data-choices><button type="button" class="btn pri">이전 글 보기</button></div></div>';
+  main.querySelector('button')!.onclick=()=>ctx.action('history',EVAL_PATH);
+  let gone=false, cleanup:Awaited<ReturnType<Render>>;
+  const unsubscribe=ctx.data.subscribe(path=>{
+    if (path!==EVAL_PATH) return;
+    unsubscribe();
+    void Promise.resolve(renderEvaluation(host,ctx,ref)).then(next=>{ if (gone) next?.(); else cleanup=next; });
+  });
+  return ()=>{ gone=true; unsubscribe(); cleanup?.(); };
+}
+
 export const renderEvaluation:Render = async (host,ctx,ref) => {
   const {data}=ctx;
   const doc=host.ownerDocument;
@@ -77,7 +92,8 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
   page.append(status,main);
   host.replaceChildren(page);
   let raw=await data.read(EVAL_PATH);
-  let db=parseEvaluations(raw);
+  let db:ReturnType<typeof parseEvaluations>;
+  try { db=parseEvaluations(raw); } catch { return unreadable(host,ctx,ref,main); }
   async function keepCopy(text:string) {
     parseEvaluations(text);
     const path=`MI/평가/복구-${crypto.randomUUID()}.json`;
@@ -287,6 +303,9 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
       if (!closed) await replay(ctx,page,EVAL_PATH,redo,'평가 현황판 편집');
     })());
   }
+  // Quitting must not drop a field that is still being typed in.
+  const leave=async()=>{ await controls?.flush(); await flush(); };
+  unopenedInput.add(leave);
   guardFieldHistory(page);
   page.addEventListener('keydown',event=>{
     const action=bodyShortcut(event);
@@ -308,6 +327,6 @@ export const renderEvaluation:Render = async (host,ctx,ref) => {
     unsubscribe();
     controls?.close();
     draft.retire();
-    run((async()=>{await controls?.flush();await flush();})().finally(()=>pending?.retire()));
+    run(leave().finally(()=>{ unopenedInput.delete(leave); pending?.retire(); }));
   };
 };

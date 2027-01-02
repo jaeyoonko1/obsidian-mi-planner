@@ -8,7 +8,7 @@ import type { Render } from '../contract';
 import { offerUndo } from './structure/dialogs';
 import { branchIds, buildTree } from '../core/structure/tree';
 import { trashBranch } from './structure/records';
-import { addDays, isDateKey, todayInSeoul } from '../core/dates';
+import { addDays, isDateKey, isTypedDate, todayInSeoul } from '../core/dates';
 import { escapeHtml as esc } from '../core/markdown/sanitize';
 import { ISSUE_MARK_LABELS, ISSUE_PRIORITY_LABELS, ISSUE_STATUS_LABELS } from '../core/model';
 import { formatQuery, runQuery, type Query, type Row, type Sort } from '../core/query';
@@ -115,7 +115,7 @@ function readBulk(form: HTMLFormElement): BulkDraft {
     const mode = get(field + 'Mode');
     if (mode === 'keep') continue;
     const value = mode === 'clear' ? '' : get(field).trim();
-    if (mode === 'set' && (!value || (field === 'due' && !isDateKey(value)))) {
+    if (mode === 'set' && (!value || (field === 'due' && !isTypedDate(value)))) {
       throw new Error(`${label} 값을 확인하세요. 값을 지우려면 비우기를 선택하세요.`);
     }
     if (field === 'labels') change.labels = value ? value.split(/\r?\n/).map(item => item.trim()).filter(Boolean) : [];

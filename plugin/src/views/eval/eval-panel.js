@@ -29,7 +29,8 @@ export function bindCellNote(area, cell, save, release, showCount) {
     const text = area.value === original ? original : area.value.trim();
     if (text === (cell.note || "") || running) return;
     running = save(text).then(() => {
-      if (area.value === text || area.value.trim() === text) area.value = cell.note || "";
+      // Trimming a field that is still being typed in would eat the space before the next word.
+      if (area !== area.ownerDocument.activeElement && area.value.trim() === text) area.value = cell.note || "";
       area.removeAttribute("aria-invalid");
     }, () => {
       // queueSave reports the error. Keep the draft for retry.
@@ -290,32 +291,40 @@ export function createPanel(ctx) {
     input.setAttribute("aria-describedby", err.id);
     const shown = () => (current() === undefined || current() === null ? "" : String(current()));
     input.value = shown();
-    let saving = false;
-    const commit = async () => {
+    let original = input.value, saving, timer;
+    // While typing, a half-written number waits and the text stays as it was typed.
+    const commit = async (typing = false) => {
+      clearTimeout(timer);
+      if (saving) await saving;
       const text = input.value.trim();
-      if (text === shown() || saving) return;
+      const tidy = () => { if (!typing && input.value.trim() === text) input.value = shown(); };
       let value = text === "" ? null : text;
       if (field.type === "number" && value !== null) {
         value = Number(value.replace(/,/g, ""));
         if (!Number.isFinite(value)) {
+          if (typing) return;
           input.setAttribute("aria-invalid", "true");
           err.textContent = `'${field.label}'에는 숫자를 입력해 주세요.`;
           return;
         }
       }
       input.removeAttribute("aria-invalid");
-      saving = true;
-      const ok = await save(value);
-      saving = false;
-      if (ok) input.value = shown();
+      if ((value === null ? "" : String(value)) === shown()) return tidy();
+      saving = save(value);
+      const ok = await saving;
+      saving = undefined;
+      if (ok) tidy();
       else input.setAttribute("aria-invalid", "true");
     };
-    input.addEventListener("input", () => { input.removeAttribute("aria-invalid"); err.textContent = ""; });
-    input.addEventListener("blur", commit);
+    const schedule = () => { clearTimeout(timer); timer = setTimeout(() => commit(true), 300); };
+    input.addEventListener("focus", () => { original = shown(); });
+    input.addEventListener("input", (event) => { input.removeAttribute("aria-invalid"); err.textContent = ""; if (!event.isComposing) schedule(); });
+    input.addEventListener("compositionend", schedule);
+    input.addEventListener("blur", () => commit());
     input.addEventListener("keydown", (event) => {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter") { event.preventDefault(); commit(); }
-      else if (event.key === "Escape") { event.stopPropagation(); input.value = shown(); err.textContent = ""; input.removeAttribute("aria-invalid"); ctx.release(); }
+      else if (event.key === "Escape") { event.stopPropagation(); input.value = original; err.textContent = ""; input.removeAttribute("aria-invalid"); commit(); ctx.release(); }
     });
     commits.push(commit);
     row.append(label, input, err);

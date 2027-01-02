@@ -24,7 +24,7 @@ before(async () => {
       builder.onLoad({filter:/data[\\/]noteIssue\.ts$/},()=>({contents:
         'export const linkNoteIssue=ctx=>ctx.link(), createNoteIssue=linkNoteIssue, issueNotes=()=>[], prepareChildIssues=()=>[];'}));
     }}]});
-  script = `window.require=()=>new Proxy({
+  script = `window.require=()=>new Proxy({Scope:class{register(){}},
     parseYaml:text=>Object.fromEntries(text.trim().split('\\n').map(s=>s.split(': '))),
     realpathSync:{native(){}}, promises:{}, promisify:f=>f
   },{get:(o,k)=>o[k]||function(){}});` + result.outputFiles[0].text;
@@ -244,6 +244,7 @@ scenario('picker keeps a new search typed while linking',async p=>{
   assert.ok(await p.isVisible(search));
 });
 scenario('journal and new note keep the native IME buffer until delivery or recovery',async p=>{
+  await p.evaluate(`window.app.keymap??={pushScope(){},popScope(){}}`);
   await p.evaluate(`window.deliver=api.journalInput(root,{...ctx,data:{notes:new Map()}},'MI/일지/2026/2026-12-15.md')`);
   const buffer='.mi-first-input';
   await p.dispatchEvent(buffer,'compositionstart');

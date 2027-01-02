@@ -14,7 +14,7 @@ before(async () => {
     export { journalInput } from './src/editor/lineEditor/journalInput';
     export { fieldDraft } from './src/data/plans';
   `},platform:'browser',bundle:true,external:['obsidian','electron','node:*','mi:sample'],globalName:'api',write:false});
-  script = `window.require=()=>new Proxy({realpathSync:{native(){}},promises:{},promisify:f=>f},{get:(o,k)=>o[k]||function(){}});` + result.outputFiles[0].text;
+  script = `window.require=()=>new Proxy({Scope:class{register(){}},realpathSync:{native(){}},promises:{},promisify:f=>f},{get:(o,k)=>o[k]||function(){}});` + result.outputFiles[0].text;
   browser = await chromium.launch(process.env.MI_BROWSER ? {executablePath:process.env.MI_BROWSER} : {channel:'msedge'});
 });
 after(()=>browser?.close());

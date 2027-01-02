@@ -83,8 +83,13 @@ interface Request {
   failed(): void;
   /** Another new note takes the keyboard. */
   replaced(): void;
+  /** The person asked for this same note again. */
+  back(path: string, made?: number): boolean;
 }
 const waiting = new WeakMap<Document,Request>();
+/** True when this new note is still opening. Its field then takes the keyboard back.
+    The tree can show the file before the note is known. Its name and the time it was made then tell. */
+export const resumeFirstInput = (doc: Document, path: string, made?: number) => !!waiting.get(doc)?.back(path,made);
 /** Writes what these fields hold into the files. Quitting runs them, so a normal quit never relies on a draft. */
 export const unopenedInput = new Set<() => Promise<void>>();
 // How long a field may wait for its note after the keyboard went somewhere else.
@@ -102,11 +107,31 @@ function watchLeave(field: HTMLElement) {
     if (isElement(event.target) && !field.contains(event.target) && !event.target.closest('dialog,.modal-container,.notice')) left = true;
   };
   view.addEventListener('pointerdown',press,true);
-  return {left:() => left, stop:() => view.removeEventListener('pointerdown',press,true)};
+  return {left:() => left, back:() => { left = false; }, stop:() => view.removeEventListener('pointerdown',press,true)};
 }
 
-export function readyForFirstInput(host: HTMLElement, path: string) {
-  if (pendingStarts.delete(host)) focusStart(host);
+const inPalette = (doc: Document) => !!doc.activeElement?.closest('.mi-palette');
+/** Ctrl+K in a field that waits. Obsidian's own Ctrl+K comes before any listener on the field, and a syllable hides the key. */
+function paletteKey(event: KeyboardEvent, field: HTMLElement) {
+  if (event.target !== field || event.repeat || event.altKey || event.shiftKey || event.ctrlKey === event.metaKey ||
+      event.code !== 'KeyK' && !(event.ctrlKey && event.code === 'Space')) return;
+  const app = (field.ownerDocument.defaultView as Window & {app?:App & {commands:{executeCommandById(id:string):boolean}}}).app;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  app?.commands.executeCommandById('mi-planner:palette');
+  return false;
+}
+function listenPalette(field: HTMLElement) {
+  const doc = field.ownerDocument, app = (doc.defaultView as Window & {app?:App}).app;
+  if (!app) return;
+  const scope = new Scope(app.scope);
+  scope.register(null,null,event => paletteKey(event,field));
+  field.addEventListener('focus',()=>pushScope(app,scope,doc));
+  field.addEventListener('blur',()=>app.keymap.popScope(scope));
+}
+
+export function readyForFirstInput(host: HTMLElement, path: string, quiet = false) {
+  if (!quiet && pendingStarts.delete(host)) focusStart(host);
   const request = waiting.get(host.ownerDocument);
   if (!request || request.path && request.path !== path) return;
   request.readyPath = path;
@@ -270,6 +295,7 @@ export function bufferTitle(doc: Document, notify: (message:string)=>void, draft
   unopenedInput.add(hand);
   titles.set(doc,request);
   doc.body.append(field);
+  listenPalette(field);
   field.focus({preventScroll:true});
   return {failed, opened:settle,
     /** False when the person already went on. The text then goes into the file and the note stays closed. */
@@ -296,6 +322,7 @@ export function adoptTitle(input: HTMLInputElement) { titles.get(input.ownerDocu
 export function bufferFirstInput(input: HTMLInputElement, notify: (message:string)=>void,
   draft?: ReturnType<typeof fieldDraft>, write?: (path:string, text:string)=>Promise<void>) {
   const doc = input.ownerDocument;
+  const name = input.value.trim(), started = Date.now();
   waiting.get(doc)?.replaced();
   const field = doc.createElement('textarea');
   field.className = 'mi-first-input mi-note-start mi-root';
@@ -320,6 +347,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     field.classList.add('mi-note-opening');
     doc.body.append(field);
   }
+  listenPalette(field);
   field.focus({preventScroll:true});
   let done = false;
   let destination: HTMLElement | undefined;
@@ -328,6 +356,12 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     if (isElement(next) && next.closest('.workspace-leaf') && !next.matches('.mi-root') && !request.host?.contains(next))
       destination = next;
     settle();
+  });
+  // Tab would leave for another control, and everything typed after it would be lost. An empty field over the note hands it on.
+  field.addEventListener('keydown',event=>{
+    if (event.key !== 'Tab' || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey || holding && !field.value) return;
+    event.preventDefault();
+    event.stopPropagation();
   });
   const leave = watchLeave(field);
   let writing = false;
@@ -348,6 +382,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   if (write) unopenedInput.add(put);
   function settle() {
     if (write) setTimeout(()=>{
+      if (inPalette(doc)) return settle();
       if (done || !request.path || composing.active() || asking() || doc.activeElement === field ||
           request.host?.isConnected && request.readyPath === request.path && !leave.left()) return;
       if (doc.activeElement === doc.body) field.focus({preventScroll:true});
@@ -371,8 +406,17 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
         request.readyPath !== request.path) return;
     return [...host.querySelectorAll<HTMLElement>('.le')].find(el=>starts.get(el)?.path === request.path);
   }
-  const request: Request = {failed, replaced, deliver(host) {
-    if (done || writing || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
+  const request: Request = {failed, replaced, back(path,made) {
+    // The first request after open() is the one that brings the note itself.
+    if (bringing) return bringing = false;
+    if (request.path ? request.path !== path : !made || made < started || !path.endsWith('/' + name + '.md')) return false;
+    if (done || writing || field.readOnly || asking()) return false;
+    leave.back();
+    destination = undefined;
+    field.focus({preventScroll:true});
+    return doc.activeElement === field;
+  }, deliver(host) {
+    if (done || writing || asking() || inPalette(doc) || waiting.get(doc) !== request || request.readyPath !== request.path) return;
     const active = doc.activeElement as HTMLElement | null;
     const root = matching(host);
     if (composing.active()) {
@@ -425,6 +469,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     field.addEventListener('input',()=>{ if (!composing.active()) resume(); });
     field.addEventListener('focusout',()=>setTimeout(()=>{ if (!done && !field.value && doc.hasFocus() && doc.activeElement !== field) finish(); }));
     const key = (event: KeyboardEvent) => {
+      if (field.value && paletteKey(event,field) === false) return false;
       if (event.target !== field || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key === 'Escape' ||
           /^(Control|Shift|Alt|Meta|CapsLock|Process|Lang\d|HangulMode|HanjaMode)$/.test(event.key)) return;
       give();
@@ -472,7 +517,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       destination.focus({preventScroll:true});
   }
   // The dialog of the next note pulls the focus back into its own fields, so this field must not take it.
-  let passed = false, failing = false;
+  let passed = false, failing = false, bringing = false;
   function replaced() {
     preview.clear();
     if (!field.value.trim()) return finish();
@@ -536,6 +581,8 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     if (movesLater) toBody();
     resume();
   });
+  // The palette gives the keyboard back.
+  field.addEventListener('focus',()=>{ if (!composing.active()) resume(); });
   return {
     failed,
     /** Opening has ended. A note closed in the meantime has no editor to wait for. */
@@ -557,9 +604,10 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
         else finish();
         return false;
       }
+      bringing = true;
       toBody();
       destination = undefined;
-      if (!composing.active()) field.focus({preventScroll:true});
+      if (!composing.active() && !inPalette(doc)) field.focus({preventScroll:true});
       resume();
       settle();
       return true;

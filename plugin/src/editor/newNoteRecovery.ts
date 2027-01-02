@@ -72,9 +72,21 @@ export async function putFirstText(ctx: Context, id: string, title: string, body
   }
 }
 
-/** Whether the part of the file behind its old size holds this text. */
-export function addedSince(now: string | null, size: string | undefined, text: string) {
-  return !!size && timesHeld(new TextDecoder().decode(new TextEncoder().encode(now ?? '').slice(Number(size))),text) > 0;
+/** Which of the texts of one file it already holds. The same text can wait twice while the file got it only once.
+    An id ends in the file's size from before, or, once quitting began to write, in how often the file held the text. */
+export function writtenTexts(now: string | null, drafts: {id: string; text: string}[]) {
+  const bytes = new TextEncoder().encode(now ?? '');
+  const marks = drafts.map(({id,text}) => {
+    const [name,,held] = id.split('-'), size = name.split('.')[2];
+    const added = held !== undefined ? timesHeld(now,text) - Number(held) :
+      size ? timesHeld(new TextDecoder().decode(bytes.slice(Number(size))),text) : 0;
+    return {text,added};
+  });
+  const written = new Set<number>();
+  // The draft that began last can only own the copies behind it, so it chooses first.
+  for (const [at,{text,added}] of [...marks.entries()].sort((a,b) => a[1].added - b[1].added))
+    if (added > [...written].filter(n => marks[n].text === text).length) written.add(at);
+  return drafts.map((_,at) => written.has(at));
 }
 
 /** Text typed while a new note was still opening, when the app closed before the editor took it. */
@@ -115,22 +127,26 @@ export async function recoverFirstInput(app: App, ctx: Context) {
     } catch (error) { console.warn('MI Planner could not restore the first lines of a note.',error); }
   }
   let late = 0;
+  const waiting = new Map<string,ReturnType<typeof orphanDrafts>>();
   for (const draft of orphanDrafts(app,'lateText')) {
     if (!draft.text.trim()) { draft.done(); continue; }
-    try {
-      const path = ctx.data.notes.get('N-' + draft.id.split('-')[0].split('.')[1])?.path ?? draft.path;
-      const now = await ctx.data.read(path);
-      // Quitting writes the text too. The draft then says how often the file held it before.
-      const held = draft.id.split('-')[2];
-      if (held !== undefined ? timesHeld(now,draft.text) > Number(held) : addedSince(now,draft.id.split('-')[0].split('.')[2],draft.text)) { draft.done(); continue; }
-      const parent = path.slice(0,path.lastIndexOf('/'));
-      // The note was deleted meanwhile.
-      if (now === null && !path.startsWith('MI/일지/')) await createFree(ctx,path.slice(parent.length + 1,-3),parent,draft.text);
-      else await putLateText(ctx,path,draft.text);
-      draft.done();
-      late++;
-    } catch (error) { console.warn('MI Planner could not restore the text typed while a page opened.',error); }
+    const path = ctx.data.notes.get('N-' + draft.id.split('-')[0].split('.')[1])?.path ?? draft.path;
+    waiting.set(path,[...waiting.get(path) ?? [],draft]);
   }
+  for (const [path,drafts] of waiting) try {
+    const now = await ctx.data.read(path), written = writtenTexts(now,drafts);
+    const parent = path.slice(0,path.lastIndexOf('/'));
+    // The note was deleted meanwhile, or its old encoding takes no text.
+    const apart = !path.startsWith('MI/일지/') && (now === null || now.includes('\uFFFD'));
+    for (const [at,draft] of drafts.entries()) {
+      if (!written[at]) {
+        if (apart) await createFree(ctx,path.slice(parent.length + 1,-3),parent,draft.text);
+        else await putLateText(ctx,path,draft.text);
+        late++;
+      }
+      draft.done();
+    }
+  } catch (error) { console.warn('MI Planner could not restore the text typed while a page opened.',error); }
   if (late) ctx.notify('닫기 전에 쓰던 글을 노트나 일지에 넣었어요.');
   if (count) ctx.notify('닫기 전에 쓰던 새 노트 본문을 노트에 넣었어요.');
 }

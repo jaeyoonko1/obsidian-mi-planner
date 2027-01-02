@@ -186,6 +186,12 @@ test('loop1 A4–A7 problems, source, backup suggestions, dirty and broken decks
   },async p=>{
     await start(p);
     await p.locator('.mi-status').getByText(/못 읽은 파일/).click();
+    await p.keyboard.press('Escape');
+    await expect(p.getByRole('dialog',{name:'못 읽은 파일'})).toHaveCount(0);
+    await p.keyboard.press('Control+k');
+    await expect(p.locator('.mi-palette input')).toBeVisible();
+    await p.keyboard.press('Escape');
+    await p.locator('.mi-status').getByText(/못 읽은 파일/).click();
     const problems=p.getByRole('dialog',{name:'못 읽은 파일'});
     await expect(problems).toContainText('bad.md');
     await expect(problems).toContainText('겹쳐요');

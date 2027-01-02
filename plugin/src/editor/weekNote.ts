@@ -84,10 +84,14 @@ export function mountWeekNote(ctx:Context, editor:FindEditor, signal:AbortSignal
     visible = next;
     list.innerHTML = '<div class="mi-toc-cap">일지에만 적은 일 <span>'+visible.length+'</span></div>'+
       (message || !visible.length ? '<div class="meta">'+esc(message || '모두 보고에 넣었어요')+'</div>' :
-        visible.map(({day,text},i)=>{
+        visible.map(({day,text,source},i)=>{
           const short = Number(day.slice(5,7))+'/'+Number(day.slice(8));
-          return '<button type="button" data-add-item="'+i+'" title="보고에 넣기" aria-label="'+
-            esc(short+' '+text+' 보고에 넣기')+'"><time>'+short+'</time><span>'+esc(text)+'</span>'+icon('plus','xs')+'</button>';
+          // The lines below an item go along, so they are shown before the press.
+          const under = source.split(/\r?\n/).slice(1).filter(line=>line.trim());
+          const along = under.length ? '아래 '+under.length+'줄도 함께' : '';
+          return '<button type="button" data-add-item="'+i+'" title="'+esc(['보고에 넣기',...under].join('\n'))+'" aria-label="'+
+            esc([short,text,along,'보고에 넣기'].filter(Boolean).join(' '))+'"><time>'+short+'</time><span>'+esc(text)+
+            (along ? '<small>'+along+'</small>' : '')+'</span>'+icon('plus','xs')+'</button>';
         }).join(''));
     drawIcons(list);
     if (focused>=0) (list.querySelectorAll('button')[Math.min(focused,visible.length-1)] ?? copy).focus({preventScroll:true});

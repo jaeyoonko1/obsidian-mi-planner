@@ -1172,7 +1172,7 @@ export function boardView({ api, toast, store, registerContext, openMosPaste, op
     }
     host.replaceChildren(root);
     await focusLinkedCell();
-    return { flush: panel.flush, close: () => editor.close() };
+    return { flush: async () => { await editor.flush(); await panel.flush(); }, close: () => editor.close() };
 
     // "#/page/<board>?cell=ID" (the 오늘 screen's "밀린 단계") opens the board with that cell selected.
     async function focusLinkedCell() {

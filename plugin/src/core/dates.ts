@@ -31,6 +31,9 @@ export function isDateKey(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(dayNumber(value));
 }
 
+/** A date field reads the year 2 or 202 while 2026 is still being typed. */
+export const isTypedDate = (value: string) => isDateKey(value) && value >= '1000';
+
 export function todayInSeoul(at: Date | number = Date.now()): string {
   const parts = seoulDate.formatToParts(at);
   const year = parts.find(part => part.type === 'year')!.value.padStart(4, '0');

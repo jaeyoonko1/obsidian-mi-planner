@@ -6,7 +6,7 @@ import { collectWeek } from './views/week';
 import { pageHost } from './views/pageDialog';
 import { filterEscape } from './views/filterEscape';
 import { fieldDraft } from './data/plans';
-import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, stopEarlyKeys, titleFirst, titleWaiting, unopenedInput } from './editor/newNoteFocus';
+import { bufferFirstInput, collectEarlyKeys, readyForFirstInput, resumeFirstInput, stopEarlyKeys, titleFirst, titleWaiting, unopenedInput } from './editor/newNoteFocus';
 import { inputWaiting } from './editor/lineEditor/journalInput';
 import { isOpening, openingInput, stopOpening } from './editor/openingInput';
 import { putFirstBody, recoverFirstInput } from './editor/newNoteRecovery';
@@ -847,7 +847,8 @@ export class NativeHost {
     // Typing waits a few seconds for its save. Quitting must not.
     plugin.registerEvent(app.workspace.on('quit', tasks => {
       if (this.context?.data) for (const editor of editorsFor(this.context.data)) tasks.add(async () => { await editor.flush(); });
-      for (const write of unopenedInput) tasks.add(write);
+      // One field that cannot be saved must not end the wait for the others.
+      for (const write of unopenedInput) tasks.add(() => write().catch(error => console.error('MI Planner could not save a field on quit.',error)));
     }));
     plugin.registerEvent(app.workspace.on('active-leaf-change', syncWorkspaceScope));
     plugin.registerEvent(app.workspace.on('file-open', syncWorkspaceScope));
@@ -1271,6 +1272,8 @@ export class NativeHost {
     if (doc && kind !== 'note' && kind !== 'inspector') { stopEarlyKeys(doc); stopOpening(doc); }
     if (!doc || kind !== 'note' && kind !== 'day') { await this.openNow(kind,ref,newTab); return; }
     if (kind === 'note' && ref.endsWith('.md')) ref = this.refForPath('note',ref);
+    const asked = kind === 'note' && !newTab && this.app.vault.getFileByPath(this.context.data.notes.get(ref)?.path ?? '');
+    if (asked && resumeFirstInput(doc,asked.path,asked.stat.ctime)) return;
     const opened = this.waitsForInput(doc,kind,ref) ? openingInput(doc,this.context,kind,ref,() => this.mainLeaf()?.view.containerEl) : undefined;
     let done = false;
     try { done = !!(kind === 'note' ? await this.openNote(doc,ref,newTab) : await this.openNow(kind,ref,newTab)); }
@@ -1424,7 +1427,10 @@ export class NativeHost {
     for (const mount of this.mounts) mount.updateActive(activeKind);
     enter?.(surface(leaf));
     if (!preserveFocus && !typing && (leaf.view instanceof MiView || leaf.view instanceof MiFileView)) leaf.view.mount.focus();
-    if (kind === 'note' && file && !preserveFocus) readyForFirstInput(leaf.view.containerEl, file.path);
+    // A link to the note it is written in opens nothing. The keyboard goes back from the link to the text.
+    const link = kind === 'note' && !preserveFocus && !typing && doc.activeElement;
+    if (link && !link.matches('.le') && leaf.view.containerEl.contains(link)) link.closest<HTMLElement>('.le')?.focus({preventScroll:true});
+    if (kind === 'note' && file) readyForFirstInput(leaf.view.containerEl, file.path, preserveFocus);
     if (kind === 'note' && data.notes.has(ref)) this.selectNote(ref);
     else if (kind !== 'note' && this.selection.note) this.select(this.priorToNote);
     if (page) {
@@ -1476,6 +1482,7 @@ export class NativeHost {
     if (!file || external || (!canLaunch(path) && !/\.(canvas|base)$/i.test(path))) {
       return openExternalLink(fileUrl((vault.adapter as FileSystemAdapter).getFullPath(path)),shell);
     }
+    if (resumeFirstInput(this.viewDocument(),path,file.stat.ctime)) return;
     const reusable = /\.(?:html?|png|jpe?g|gif|bmp|svg|webp|avif|p[op]tx)$/i.test(path);
     const origin = miWorkspaceFile(path) ? this.mainLeaf() : undefined;
     const opener = origin?.view;
@@ -2039,7 +2046,7 @@ export class NativeHost {
         const dock = focused?.closest('.mod-left-split,.mod-right-split');
         const refuse = () => ctx.notify('작업한 파일이나 목록을 열고 다시 시도하세요.');
         if (dock && (!dock.getClientRects().length || focused?.closest('[inert],.mi-ghost'))) { refuse(); break; }
-        if (name==='undo' && focused?.closest('[data-type="mi-nav"]') && undoFileDrop(ctx)) break;
+        if (name==='undo' && ref!=='later' && focused?.closest('[data-type="mi-nav"]') && undoFileDrop(ctx,()=>this.action('undo','later'))) break;
         // A focused dock owns the shortcut even while trashing the active file clears activeLeaf.
         const leaf = dock ? null : this.historyLeaf();
         // The evaluation saves its own pending edit before it goes back.
@@ -2321,7 +2328,9 @@ export class NativeHost {
     scope.register(['Mod'],'F',event=>{
       if (root.contains(event.target as Node) && findShortcut(root.ownerDocument,event)) return false;
     });
-    for (const [key, action] of shortcuts) if (!(action === 'palette' && (key.key !== '/' || kind === 'tasks'))) scope.register(key.modifiers, key.key, event => {
+    for (const [key, action] of shortcuts) if (!(action === 'palette' && (key.key !== '/' || kind === 'tasks'))) // The '?' key comes with Shift, which an empty list would refuse.
+      scope.register(action === 'help' ? null : key.modifiers, key.key, event => {
+      if (action === 'help' && (event.ctrlKey || event.metaKey || event.altKey)) return;
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || isEditing(event.target) || !root.contains(root.ownerDocument.activeElement)) return;
       if (action === 'quick' && isJournal(kind) && root.querySelector('.mi-jr[data-view="month"]')) return;
       // The journal itself tells a command from the first letter of a sentence.

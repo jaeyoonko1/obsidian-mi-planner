@@ -434,6 +434,8 @@ test('issue screens with synthetic rows', { timeout: 60000 }, async t => {
     await p.evaluate(()=>(window as any).boardParent(''));
     await parent.first().waitFor({state:'detached'});
     assert.equal(await el('[data-input=f_old]').inputValue(),'입력 중');
+    // Leaving now saves what was typed (qa/quit-fields.spec.ts). This fixture has no file to save to.
+    await el('[data-input=f_old]').press('Escape');
   });
   await t.test('search and kanban independently restore queries, sort and scroll',async()=>{
     await p.evaluate('data.read=async()=>null');

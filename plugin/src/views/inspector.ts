@@ -9,6 +9,7 @@ import { dirname, nodePath, notesRoot } from '../core/noteTree';
 import { showIssuePage } from './pageDialog';
 import { openLinkedNote } from './noteIssue';
 import { bindDateInputs, bindPanelPopovers } from "./panelPopover";
+import { unopenedInput } from "../editor/newNoteFocus";
 import { newChild } from '../data/folderNotes';
 import { stringifyYaml } from "obsidian";
 import type { Data, Issue, Note, Plan, Render, Selection, Step } from "../contract";
@@ -308,7 +309,13 @@ export const renderInspector: Render = (host, ctx) => {
   controller.signal.addEventListener("abort", watchNoteIcons(host, data));
   bindDateInputs(host, 'input[type=date][data-input]', controller.signal, input => {
     if (!cancelled.has(input)) patch(input.dataset.input!, input.value, false, edits.get(input)?.edit);
-  });
+  }, input => { if (!cancelled.has(input)) unfinished(input); });
+  /** The field reads empty or as another year, so saving it would replace the good value. */
+  function unfinished(input: DetailInput) {
+    clearPending(input);
+    input.value = edits.get(input)?.value ?? input.defaultValue;
+    ctx.notify((input.ariaLabel || '날짜') + ' 입력이 끝나지 않아 저장하지 않았어요. 이전 값을 그대로 뒀어요.');
+  }
   // Keep the input mounted throughout composition. Only the choice buttons change.
   const filterPeople = (event:Event) => {
     const input = event.target as HTMLInputElement;
@@ -371,7 +378,8 @@ export const renderInspector: Render = (host, ctx) => {
   };
 
   async function finishMemo(): Promise<void> {
-    if (editor && !await flushEditor(editor)) throw new Error("메모 저장 상태를 확인한 뒤 다시 시도하세요.");
+    // The title is saved into the same file, and a memo that meets that save has to go again.
+    if (editor && !await flushEditor(editor) && !await flushEditor(editor)) throw new Error("메모 저장 상태를 확인한 뒤 다시 시도하세요.");
   }
 
   async function finishEdits(): Promise<void> {
@@ -1091,6 +1099,7 @@ export const renderInspector: Render = (host, ctx) => {
     const input = event.target as DetailInput;
     if (input.dataset.input !== 'title') clearPending(input);
     if (input.type === "date" || cancelled.has(input)) return;
+    if (input.validity.badInput) { unfinished(input); return; }
     const name = input.dataset.input;
     if (name === "title" && issue) {
       if (!input.value.trim()) {
@@ -1196,7 +1205,18 @@ export const renderInspector: Render = (host, ctx) => {
     if (!active()) return;
     display('<div class="iempty" role="alert">' + esc(error instanceof Error ? error.message : "상세를 불러오지 못했어요.") + '</div>');
   });
+  /** A field saves when it loses the keyboard. Quitting and a page change take it away without that. */
+  const takeField = () => {
+    const input = host.ownerDocument.activeElement;
+    if (input && host.contains(input) && input.matches('[data-input]')) (input as HTMLElement).blur();
+    const label = host.querySelector<DetailInput>('[data-label-input]');
+    if (label && !label.hidden && label.value.trim()) changeLabel();
+  };
+  const leave = async () => { takeField(); await finishEdits(); };
+  unopenedInput.add(leave);
   return () => {
+    unopenedInput.delete(leave);
+    takeField();
     unsubscribe();
     controller.abort();
     saveTitle();

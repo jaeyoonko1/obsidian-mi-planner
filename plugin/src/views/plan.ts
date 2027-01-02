@@ -12,6 +12,7 @@ import { placeUndo } from '../ui/noticeLayout';
 
 import { bindFilterEscape } from './filterEscape';
 import { bodyShortcut, routePaletteKey } from '../editor/keys';
+import { unopenedInput } from '../editor/newNoteFocus';
 import { pushScope } from '../util/keyScope';
 import * as obsidian from 'obsidian';
 import type { Issue, RecordFields, Render, Step } from '../contract';
@@ -1289,6 +1290,8 @@ export const renderPlan: Render = (host, ctx, requested) => {
     else if (key === 'Enter' && entry && !entry.group && cursor?.col === 8) stepIssues(entry.step, event.shiftKey);
     else if (key === 'Enter' || key === 'F2') startEdit();
     else if (/^[1-6]$/.test(key) && entry && !entry.group && cursor?.col === 5) change(entry.step.id, { stage: key });
+    // In a cell that takes text '?' is a letter.
+    else if (key === '?' && (!entry || entry.group || ['code','iss'].includes(columns[cursor!.col][0]))) ctx.action('help');
     else if (key.length === 1 && key !== ' ') startEdit(key);
     else return;
     event.preventDefault();
@@ -1339,7 +1342,11 @@ export const renderPlan: Render = (host, ctx, requested) => {
     drawVisible(undefined, true);
     enterGrid();
   });
+  // Quitting must not drop a cell that is still being typed in.
+  const leave = async () => { if (!failed) commitEditor(); await saving; };
+  unopenedInput.add(leave);
   return () => {
+    unopenedInput.delete(leave);
     if (searchFrame) {
       win.cancelAnimationFrame(searchFrame);
       state.query = search.value;

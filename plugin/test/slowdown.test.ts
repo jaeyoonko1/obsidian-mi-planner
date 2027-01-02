@@ -119,13 +119,13 @@ test('workspace regressions in offline Edge', async t => {
   await t.test('HTML, picture and attachment reuse only their own tab', async () => {
     const counts = await page.evaluate(async () => {
       const leaves:any[] = [], activated:string[] = [];
-      const workspace = {
+      const workspace = {containerEl:document.body,
         getLeavesOfType:(type:string)=>leaves.filter(l=>l.getViewState().type===type),
         iterateAllLeaves:(fn:any)=>leaves.forEach(fn),
         getMostRecentLeaf:()=>leaves.at(-1),
         getLeaf:()=>{
           let state:any;
-          const leaf = {getViewState:()=>state,setViewState:(s:any)=>state=s,
+          const leaf = {view:{containerEl:document.body},getViewState:()=>state,setViewState:(s:any)=>state=s,
             openFile:(file:any)=>state={type:'image',state:{file:file.path}}};
           leaves.push(leaf);
           return leaf;
@@ -133,7 +133,7 @@ test('workspace regressions in offline Edge', async t => {
         revealLeaf(){}, setActiveLeaf:(leaf:any)=>activated.push(leaf.getViewState().state.file),
       };
       const h=Object.create((window as any).api.NativeHost.prototype);
-      h.plugin={app:{workspace,vault:{getFileByPath:(path:string)=>({path,extension:path.split('.').pop()})}}};
+      h.plugin={app:{workspace,vault:{getFileByPath:(path:string)=>({path,stat:{ctime:0},extension:path.split('.').pop()})}}};
       const paths=['MI/노트/합성.html','MI/노트/합성.png','MI/첨부/합성.png'];
       for(const path of [...paths,...paths]) await h.openFile(path);
       return [leaves.length,activated];
@@ -143,7 +143,7 @@ test('workspace regressions in offline Edge', async t => {
   await t.test('presentation is routed to the Office tab owner', async () => {
     assert.equal(await page.evaluate(async()=>{
       const h=Object.create((window as any).api.NativeHost.prototype);
-      h.plugin={app:{workspace:{},vault:{getFileByPath:(path:string)=>({path,extension:'pptx'})}}};
+      h.plugin={app:{workspace:{activeLeaf:{view:{containerEl:document.body}}},vault:{getFileByPath:(path:string)=>({path,stat:{ctime:0},extension:'pptx'})}}};
       h.context={office:{open:(path:string)=>path}};
       return h.openFile('MI/노트/합성.pptx');
     }),'MI/노트/합성.pptx');

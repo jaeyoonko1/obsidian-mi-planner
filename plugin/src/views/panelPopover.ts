@@ -1,8 +1,9 @@
+import { isTypedDate } from '../core/dates';
 import { bindTopLayerMotion } from '../ui/motion';
 
 // Chromium emits change for each keyboard edit of a date segment.
 export function bindDateInputs(host: HTMLElement, selector: string, signal: AbortSignal,
-  commit: (input: HTMLInputElement) => void): void {
+  commit: (input: HTMLInputElement) => void, unfinished?: (input: HTMLInputElement) => void): void {
   let typing: HTMLInputElement | undefined;
   const options = { signal, capture: true };
   host.addEventListener('keydown', event => {
@@ -22,8 +23,11 @@ export function bindDateInputs(host: HTMLElement, selector: string, signal: Abor
     const input = event.target as HTMLInputElement;
     if (!input.matches(selector) || (event.type === 'change' && input === typing)) return;
     typing = undefined;
-    if (input.matches(':disabled') || input.validity.badInput || input.value === input.defaultValue) return;
-    commit(input);
+    if (input.matches(':disabled')) return;
+    if (input.validity.badInput || input.value && !isTypedDate(input.value)) {
+      // The picker and the typed year both pass through here on their way to a whole date.
+      if (event.type === 'blur') unfinished?.(input);
+    } else if (input.value !== input.defaultValue) commit(input);
   }
   host.addEventListener('change', finish, options);
   host.addEventListener('blur', finish, options);

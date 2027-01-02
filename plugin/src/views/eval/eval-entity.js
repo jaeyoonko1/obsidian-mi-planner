@@ -53,9 +53,17 @@ export function createEntityEditor(ctx) {
     return { wrap, err };
   }
 
+  // A press outside or a screen change takes the popover away before its fields lose focus.
+  let saved;
+  async function flush() {
+    if (pop) saved = pop._save();
+    await saved;
+  }
+
   function close(restore = true) {
     if (!pop) return;
     const { kind, id, anchor } = state;
+    saved = pop._save();
     for (const fn of off) fn();
     off = [];
     closeWithMotion(pop);
@@ -226,6 +234,7 @@ export function createEntityEditor(ctx) {
         }
       });
     }
+    box._save = save;
     box._revert = () => inputs.forEach((item) => { item.input.value = item.original; });
     return box;
   }
@@ -281,5 +290,5 @@ export function createEntityEditor(ctx) {
     if (opts.focus === "name") target?.select();
   }
 
-  return { open, close, isOpen: () => Boolean(pop), refresh() { if (pop) { pop.querySelector(".eb-schips")?.replaceWith(statusChips()); } } };
+  return { open, close, flush, isOpen: () => Boolean(pop), refresh() { if (pop) { pop.querySelector(".eb-schips")?.replaceWith(statusChips()); } } };
 }

@@ -35,6 +35,7 @@
 }
 .mi-root .mi-report-items time { color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
 .mi-root .mi-report-items [data-host-icon] { color: var(--mi-meta-fg); margin-top: var(--mi-px-2); }
+.mi-root .mi-report-items small { display: block; color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
 .mi-root .mi-report-items button:is(:hover,:focus-visible) { background: var(--mi-hover); }
 .mi-root .mi-report-items button:is(:hover,:focus-visible) [data-host-icon] { color: var(--mi-accent); }
 .mi-root .mi-week-note .col-stack[hidden] + .mi-report-side,

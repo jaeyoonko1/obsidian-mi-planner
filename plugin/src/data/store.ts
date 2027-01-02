@@ -1141,7 +1141,9 @@ export class Store {
       // A replay scoped to one file is the page on screen, where the change itself is visible.
       const unseen = typeof path === 'object' && !('text' in path) &&
         !('open' in path && applied.every(change => path.open.includes(change.path)));
-      if (typeof path !== 'string' && (unseen || entry.listAction || applied.some(change => journalFile.test(change.path)))) {
+      // An issue made from a journal goes to the trash with its line. The page does not show that.
+      const removed = typeof path === 'string' && applied.some(change => change.path !== path && change.after === null);
+      if (removed || typeof path !== 'string' && (unseen || entry.listAction || applied.some(change => journalFile.test(change.path)))) {
         const what = entry.listAction ?? entry.label;
         const particle = objectParticle(what);
         if (backwards && to === this.future) {

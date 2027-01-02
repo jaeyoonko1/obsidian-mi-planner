@@ -56,7 +56,13 @@ export function renderStatusbar(host: HTMLElement, ctx: Context, density: Densit
       const footer = form.createDiv({cls:'mf'});
       footer.createSpan({cls:'sp'});
       footer.createEl('button',{cls:'btn pri',text:'닫기',attr:{type:'submit'}});
-      dialog.onclose = () => dialog.remove();
+      dialog.onclose = () => {
+        dialog.remove();
+        // Ctrl+K and the other keys belong to the page, not to this button.
+        const doc = host.ownerDocument;
+        if (doc.activeElement === button || doc.activeElement === doc.body)
+          doc.querySelector<HTMLElement>('.workspace-leaf.mod-active .mi-root')?.focus({preventScroll:true});
+      };
       host.append(dialog);
       dialog.showModal();
     };

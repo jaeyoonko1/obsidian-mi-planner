@@ -5,6 +5,7 @@ import { commandHistory } from './core/tocSlash';
 import { shelfSettings, type ShelfFilter } from './ui/recentShelfFlow';
 import type { AgentFiles } from './data/agents';
 import type { UpdateBadge } from './ui/updateBadge';
+import { unopenedInput } from './editor/newNoteFocus';
 
 export type Density = 'compact' | 'normal' | 'cozy';
 type LineSpacing = 'compact' | 'normal' | 'cozy';
@@ -147,7 +148,13 @@ export class MiSettingTab extends PluginSettingTab {
     super(plugin.app, plugin);
   }
 
+  private saveName: () => Promise<void> = async () => undefined;
+  private readonly leaving = () => this.saveName();
+
   hide(): void {
+    unopenedInput.delete(this.leaving);
+    void this.leaving().catch(() => this.actions.notify('이름을 저장하지 못했어요. 설정을 다시 여세요.'));
+    this.saveName = async () => undefined;
     this.actions.backup?.();
     this.actions.updates.onChange = undefined;
   }
@@ -156,10 +163,11 @@ export class MiSettingTab extends PluginSettingTab {
     const actions = this.actions;
     const current = actions.settings();
     const { containerEl } = this;
-    const update = (change: Partial<MiSettings>) => void actions.update(change).catch(error => {
+    const failed = (error: unknown) => {
       console.error('MI Planner could not save settings.', error);
       actions.notify('설정을 저장하지 못했어요. 다시 시도하세요.');
-    });
+    };
+    const update = (change: Partial<MiSettings>) => void actions.update(change).catch(failed);
     containerEl.empty();
     containerEl.classList.add('mi-settings');
     const section = (name:string) => {
@@ -168,7 +176,13 @@ export class MiSettingTab extends PluginSettingTab {
       return group.createDiv({cls:'setting-items'});
     };
     let items = section('시작');
-    new Setting(items).setName('내 이름').setDesc('내 담당 이슈와 Step을 찾을 때 씁니다.').addText(text => text.setValue(current.name).onChange(name => update({ name })));
+    new Setting(items).setName('내 이름').setDesc('내 담당 이슈와 Step을 찾을 때 씁니다.').addText(text => {
+      text.setValue(current.name);
+      // Obsidian draws this page again after a save, which would take the keyboard away in the middle of a name.
+      this.saveName = async () => { if (text.getValue() !== actions.settings().name) await actions.update({ name: text.getValue() }); };
+      text.inputEl.addEventListener('blur', () => { void this.saveName().catch(failed); });
+    });
+    unopenedInput.add(this.leaving);
     const segment = <T extends string>(name:string, desc:string, choices:Record<T,string>, selected:string, save:(value:T)=>Promise<void>) => {
       const group = new Setting(items).setName(name).setDesc(desc).controlEl.createDiv({cls:'mi-setting-segment'});
       group.setAttribute('role','group');

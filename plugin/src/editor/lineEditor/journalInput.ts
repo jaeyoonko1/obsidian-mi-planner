@@ -96,6 +96,15 @@ export function journalInput(host: HTMLElement, ctx: Context, path: string) {
     else refused = true;
     settled();
   }
+  // In an editor Tab works on the line, so here it does too, and the focus never leaves the text.
+  field.addEventListener('keydown',event=>{
+    if (event.key !== 'Tab' || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey ||
+        event.defaultPrevented || !field.value || field.readOnly) return;
+    event.preventDefault();
+    event.stopPropagation();
+    now();
+    if (ended) doc.activeElement?.dispatchEvent(new KeyboardEvent('keydown',event));
+  });
   async function give(deliver?: (text:string)=>boolean, place?:MountPreview, signal?:AbortSignal) {
     if (composing.active() && doc.activeElement === field) await new Promise<void>(resolve => {
       settled = resolve;
