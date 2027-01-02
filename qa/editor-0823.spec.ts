@@ -11,10 +11,8 @@ for (const theme of ['light','dark'] as const) test('Editor · formula line, add
     await writeFile(file,header+'$a+b$ 첫 줄\n참고 https://example.com/_next_/?a==b==c\n[설명](https://example.com/a "풍선말") 뒤\n끝 $a+b$\n');
     await openNote(p);
     const le=p.locator('.le:visible').filter({hasText:'참고'});
-    // 열면 커서가 글 끝에 있다. 커서가 닿은 수식은 원문으로 보이고, 다른 줄로 가면 다시 수식으로 보인다.
-    await expect(le.locator('.mi-math-preview')).toHaveCount(1,{timeout:20000});
+    await expect(le.locator('.mi-math-preview')).toHaveCount(2,{timeout:20000});
     await le.locator('.le-t').filter({hasText:'참고'}).click();
-    await expect(le.locator('.mi-math-preview')).toHaveCount(2);
     await p.keyboard.press('End');
     await p.keyboard.press('Enter');
     await expect.poll(text).toContain('참고 https://example.com/_next_/?a==b==c\n');

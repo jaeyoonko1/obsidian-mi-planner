@@ -72,14 +72,22 @@ test('월간에서 날짜가 열리는 중에 쓰고 바로 끝낸 글이 남는
           // 파일이 없는 날은 읽을 것이 없어 바로 열린다.
           if (written) expect(await p.locator('.mi-first-input').inputValue()).toBe(words);
           else await expect(main(p).locator('[data-day-panel] .le')).toContainText(words);
+          // 파일에 쓰기 직전의 초안에는 그 글이 파일에 몇 번 있었는지가 붙는다.
+          if (i === 1) await p.evaluate(words => {
+            const app = window.app as any, key = Object.keys(localStorage).find(key => localStorage[key].includes(words) && localStorage[key].includes('lateText'))!;
+            const drafts = JSON.parse(localStorage[key]);
+            for (const draft of Object.values<any>(drafts)) if (draft.field === 'lateText') draft.id += '-0';
+            localStorage[key] = JSON.stringify(drafts);
+            app.saveLocalStorage = () => {};
+          }, words);
           const closed = p.waitForEvent('close', { timeout: 15000 }).catch(() => undefined);
           await p.evaluate(() => { setTimeout(() => window.close(), 0); });
           await closed;
           await new Promise(done => setTimeout(done, 1500));
           console.log('FILE AT QUIT', JSON.stringify(cases[i]), JSON.stringify(await holding(words)));
-          // 끝내면서 파일에 쓰고, 쓰던 글을 지우기 전에 창이 닫힌 때와 같다. 다음에 켤 때 한 번 더 넣으면 안 된다.
+          // 끝내면서 파일에 쓰고, 쓰던 글을 지우기 전에 창이 닫힌 때와 같다. 그 뒤에 다른 프로그램이 줄을 더해도 다음에 켤 때 한 번 더 넣으면 안 된다.
           const file = join(vault, 'MI/일지', date.slice(0, 4), date + '.md');
-          if (i === 1 && !(await holding(words)).length) await writeFile(file, (await text(file)).trimEnd() + '\n\n' + words + '\n');
+          if (i === 1 && !(await holding(words)).length) await writeFile(file, (await text(file)).trimEnd() + '\n\n' + words + '\n- 다른 프로그램의 줄\n');
         }
       } finally {
         await run.close();

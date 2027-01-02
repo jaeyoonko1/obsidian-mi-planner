@@ -1,5 +1,5 @@
 import type { App } from 'obsidian';
-import { createIssuePage, noteTitle, putLateText } from '../actions';
+import { createIssuePage, noteTitle, putLateText, timesHeld } from '../actions';
 import type { Context } from '../contract';
 import { separateFrontmatter } from '../core/markdown/serialize';
 import { childFolder, renameEntry } from '../data/folderNotes';
@@ -113,14 +113,19 @@ export async function recoverFirstInput(app: App, ctx: Context) {
   for (const draft of orphanDrafts(app,'lateText')) {
     if (!draft.text.trim()) { draft.done(); continue; }
     try {
-      // Quitting writes the text too, and the window may close before the draft is dropped.
-      const since = Number(draft.id.split('-')[0]), written = app.vault.getFileByPath(draft.path)?.stat.mtime ?? 0;
-      const lines = (text: string | null) => '\n' + separateFrontmatter(text ?? '').body.replace(/\r\n?/g,'\n').trimEnd();
-      if (written < since || !lines(await ctx.data.read(draft.path)).endsWith(lines(draft.text))) await putLateText(ctx,draft.path,draft.text);
+      const path = ctx.data.notes.get('N-' + draft.id.split('-')[0].split('.')[1])?.path ?? draft.path;
+      const now = await ctx.data.read(path);
+      // Quitting writes the text too. The draft then says how often the file held it before.
+      const held = draft.id.split('-')[2];
+      if (held !== undefined && timesHeld(now,draft.text) > Number(held)) { draft.done(); continue; }
+      const parent = path.slice(0,path.lastIndexOf('/'));
+      // The note was deleted meanwhile.
+      if (now === null && !path.startsWith('MI/일지/')) await createFree(ctx,path.slice(parent.length + 1,-3),parent,draft.text);
+      else await putLateText(ctx,path,draft.text);
       draft.done();
       late++;
     } catch (error) { console.warn('MI Planner could not restore the text typed while a page opened.',error); }
   }
-  if (late) ctx.notify('닫기 전에 쓰던 글을 노트나 일지 끝에 넣었어요.');
+  if (late) ctx.notify('닫기 전에 쓰던 글을 노트나 일지에 넣었어요.');
   if (count) ctx.notify('닫기 전에 쓰던 새 노트 본문을 노트에 넣었어요.');
 }

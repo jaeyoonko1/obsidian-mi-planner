@@ -58,7 +58,7 @@ import { editorMath } from './lineEditor/math';
 import { chooseIssueValue } from '../views/issueConflict';
 import { historyNotice } from '../ui/notice';
 import { inputWaiting } from './lineEditor/journalInput';
-import { pageCommand } from './givenCaret';
+import { keepScroll, pageCommand } from './givenCaret';
 import { rememberDetached, restoreDetached } from './lineEditor/detached';
 
 let popupSequence = 0;
@@ -653,6 +653,8 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   // A caret beside an atomic block needs an editable DOM position, but it is
   // not a paragraph in the document until actual input arrives.
   let edge: {node:HTMLElement;index:number;object:boolean} | undefined;
+  // Where the caret stood beside a table, or in an empty note, when a dialog took the focus.
+  let edgeLeft: typeof edge;
   function clearEdge() {
     edge?.node.remove();
     edge = undefined;
@@ -699,6 +701,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       const columns = root.closest('.mi-note')?.querySelectorAll('.le');
       if (selection && columns) saved.set(path,{column:Array.from(columns).indexOf(root),
         ...(selection.backward ? selection.start : selection.end)});
+      edgeLeft = edge && hasCaret(edge.node) ? edge : undefined;
       clearEdge();
     },bind);
     resume.set(root,event=>{
@@ -707,9 +710,13 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         if (root.ownerDocument.activeElement!==root) return;
         const point = saved.get(path);
         if (point && model.rows[point.index]) recoverCaret(point);
+        // Writing goes on below a formula at the end, as below a table. Text after its $$ would break it.
+        else if (math.inBlock(model.rows.length-1)) showEdge(model.rows.length);
         else documentBoundary(true);
       }
       if (!event) return;
+      // A page restored from the history must not move the caret from here on.
+      root.dispatchEvent(new Event('mi-resumed',{bubbles:true}));
       if (typeof event === 'string') {
         beginEdge();
         typeAtCaret(event);
@@ -1754,6 +1761,14 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
     (view as Window & typeof globalThis).CSS?.highlights?.delete('mi-held');
     queueMicrotask(() => {
       if (root.ownerDocument.activeElement !== root || composing) return;
+      const left = edgeLeft, page = root.closest<HTMLElement>('.mi-note[data-given-caret]');
+      edgeLeft = undefined;
+      // No line holds this caret, so the browser cannot bring it back, and the next letters would be lost.
+      if (left && !edge && page && left.index <= model.rows.length) {
+        behind = undefined;
+        keepScroll(page,() => showEdge(left.index,left.object));
+        return;
+      }
       // Chromium puts the caret at the top of a page that has none. A click still places its own afterwards.
       // Text selected right after the focus, as Ctrl+A does, is newer than the remembered caret.
       const now = behind && currentSelection();

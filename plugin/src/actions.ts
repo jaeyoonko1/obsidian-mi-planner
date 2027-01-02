@@ -542,8 +542,18 @@ export async function promote(ctx: Context, path: string, index: number): Promis
   });
 }
 
+/** How often a text stands in a file as whole lines. */
+export function timesHeld(file: string | null, text: string): number {
+  const lines = (value: string) => '\n' + value.replace(/\r\n?/g,'\n').trimEnd() + '\n';
+  const body = lines(file ?? ''), typed = lines(text);
+  let count = 0;
+  // Two copies share the line end between them.
+  for (let at = body.indexOf(typed); at >= 0; at = body.indexOf(typed,at + typed.length - 1)) count++;
+  return count;
+}
+
 /** Adds text that no editor took at the end of its day or note. */
-export function putLateText(ctx: Context, path: string, text: string): Promise<void> {
+export function putLateText(ctx: Context, path: string, text: string, writing?: (held: number) => void): Promise<void> {
   return serial(ctx.data, async () => {
     const before = await ctx.data.read(path), day = path.startsWith('MI/일지/');
     if (before === null && !day) throw Error('노트 파일을 찾을 수 없어요.');
@@ -556,6 +566,7 @@ export function putLateText(ctx: Context, path: string, text: string): Promise<v
       last.end ||= entry.doc.end;
       entry.doc.lines.push(...lines);
     }
+    writing?.(timesHeld(before,text));
     await ctx.data.commit('쓰던 글 넣기', 'date' in entry ? journalWrites(ctx.data, [entry]) : [textWrite(path, before, joinDocument(entry.doc))]);
   });
 }

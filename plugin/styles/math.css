@@ -1,6 +1,7 @@
 .mi-root .mi-editor .le-l.mi-math-hidden,
 .mi-root .mi-editor .le-t[hidden],
 .mi-root .mi-editor .mi-math-source[hidden] { display: none; }
+.mi-root .mi-editor .mi-math-under { position: absolute; max-width: 100%; overflow: hidden; opacity: 0; pointer-events: none; }
 .mi-root .mi-editor .mi-math-preview {
   display: inline-block;
   height: auto;

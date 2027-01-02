@@ -1,3 +1,4 @@
+import { dropCaret } from './givenCaret';
 import { Scope, type App } from 'obsidian';
 import type { Context } from '../contract';
 import { journalPath } from '../core/journal/link';
@@ -56,8 +57,27 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     field.addEventListener('blur',leave,{signal:keys.signal});
     keys.signal.addEventListener('abort',leave);
   }
+  function resend(key: KeyboardEvent, field: HTMLTextAreaElement) {
+    field.blur();
+    // The workspace takes over the keys a moment after the field lets go. Before that, Ctrl+K is Obsidian's own.
+    queueMicrotask(() => {
+      // Keys such as Alt+1 belong to the page, not to the tree it was opened from.
+      page()?.querySelector<HTMLElement>('.mi-root')?.focus({preventScroll:true});
+      const at = doc.activeElement ?? doc.body;
+      at.dispatchEvent(key);
+      if (doc.activeElement === at && field.isConnected) field.focus({preventScroll:true});
+    });
+  }
   /** A command key goes to the tree or the page as before. True when it was taken. */
   function command(event: KeyboardEvent, field: HTMLTextAreaElement) {
+    const named = /^(?:Key|Digit)(.)$/.exec(event.code)?.[1].toLowerCase();
+    if (event.target === field && (event.isComposing || event.keyCode === 229) && (event.ctrlKey || event.altKey || event.metaKey) &&
+        !event.getModifierState('AltGraph') && named && (event.altKey || !/[acvxyzfh]/.test(named))) {
+      // The last syllable is still being written. Leaving the field finishes it, and then the key does its work.
+      resend(new KeyboardEvent('keydown',{key:named,code:event.code,ctrlKey:event.ctrlKey,altKey:event.altKey,metaKey:event.metaKey,
+        shiftKey:event.shiftKey,bubbles:true,cancelable:true,composed:true}),field);
+      return true;
+    }
     if (event.target !== field || event.isComposing || event.keyCode === 229 || pasteKey(event) ||
         /^(Control|Shift|Alt|Meta|CapsLock|Process|Lang\d|HangulMode|HanjaMode|Escape)$/.test(event.key)) return false;
     const finds = isFindKey(event);
@@ -67,16 +87,7 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
       if (finds && (field.value || clip)) return true;
       if (!finds) {
         // Commands of the app, such as Ctrl+K, answer as they do when nothing has the keyboard. The field goes on waiting.
-        const key = new KeyboardEvent('keydown',event);
-        field.blur();
-        // The workspace takes over the keys a moment after the field lets go. Before that, Ctrl+K is Obsidian's own.
-        queueMicrotask(() => {
-          // Keys such as Alt+1 belong to the page, not to the tree it was opened from.
-          page()?.querySelector<HTMLElement>('.mi-root')?.focus({preventScroll:true});
-          const at = doc.activeElement ?? doc.body;
-          at.dispatchEvent(key);
-          if (doc.activeElement === at && field.isConnected) field.focus({preventScroll:true});
-        });
+        resend(new KeyboardEvent('keydown',event),field);
         return true;
       }
     } else if (/^(F2|Tab)$/.test(event.key) && (!row || field.value || clip)) return true;
@@ -101,7 +112,7 @@ export function openingInput(doc: Document, ctx: Context, kind: 'note' | 'day', 
     if (!text && !clip) return true;
     const now = ctx.data.notes.get(ref)?.path ?? path;
     if (!resumeNote(target,now) || !target.contains(doc.activeElement)) return false;
-    delete target.closest<HTMLElement>('.mi-note')!.dataset.givenCaret;
+    dropCaret(target.closest<HTMLElement>('.mi-note')!);
     const pasted = clip?.getData('text/plain').replace(/\r\n?/g,'\n') ?? '';
     if (clip && text.startsWith(pasted)) {
       doc.activeElement!.dispatchEvent(new ClipboardEvent('paste',{clipboardData:clip,bubbles:true,cancelable:true}));

@@ -116,13 +116,13 @@ test('노트를 연 뒤 한/영이나 Caps Lock을 눌러도 커서가 글에 �
 });
 
 // 글이 없거나 표로 끝나는 노트에서는 커서가 줄이 아니라 가장자리에 있다.
-for (const [name, text] of [['빈 노트', ''], ['표만 있는 노트', '| 가 | 나 |\n| --- | --- |\n| 1 | 2 |\n'], ['표로 끝나는 노트', '앞 글\n\n| 가 | 나 |\n| --- | --- |\n| 1 | 2 |\n']] as const)
-  test(name + '를 연 뒤 Ctrl+S·Ctrl+C·Backspace·Delete를 누르고 친 글이 남는다', async ({}, info) => {
-    test.setTimeout(150000);
+for (const [name, text] of [['빈 노트', ''], ['글로 끝나는 노트', '앞 글\n끝 글\n'], ['표만 있는 노트', '| 가 | 나 |\n| --- | --- |\n| 1 | 2 |\n'], ['표로 끝나는 노트', '앞 글\n\n| 가 | 나 |\n| --- | --- |\n| 1 | 2 |\n']] as const)
+  test(name + '를 연 뒤 단축키를 누르거나 물음을 닫고 친 한글이 남는다', async ({}, info) => {
+    test.setTimeout(240000);
     await desktop(info, async (p, vault) => {
       const path = join(vault, note), source = await readFile(path, 'utf8');
       const front = source.slice(0, source.indexOf('\n---\n') + 5);
-      for (const key of ['Control+s', 'Control+c', 'Backspace', 'Delete']) {
+      for (const key of ['Control+s', 'Control+c', 'Backspace', 'Delete', 'Control+k', 'Alt+ArrowUp', 'Alt+q', 'F4', 'F7']) {
         await nav(p).locator('[data-nav=today]').first().click();
         await expect(main(p).locator('.mi-jr')).toBeVisible();
         await writeFile(path, front + text);
@@ -130,15 +130,12 @@ for (const [name, text] of [['빈 노트', ''], ['표만 있는 노트', '| 가 
         await open(p);
         await p.keyboard.press(key);
         await p.waitForTimeout(300);
-        if (key === 'Delete') {
-          await expect(p.locator('dialog[open]:visible, .modal:visible').first()).toBeVisible();
+        if (/Delete|k$/.test(key)) {
+          const asked = p.locator('dialog[open]:visible, .modal:visible');
+          await expect(asked.first()).toBeVisible();
           await p.keyboard.press('Escape');
-          await expect(p.locator('dialog[open]:visible, .modal:visible')).toHaveCount(0);
-          // 물음을 닫은 뒤의 첫 글자는 글쪽이 받는다.
-          await p.keyboard.type('글 more', { delay: 20 });
-          await expect.poll(async () => (await readFile(path, 'utf8')).slice(front.length).trimEnd().endsWith('글 more'), { message: key, timeout: 12000 }).toBe(true);
-          expect(await readFile(path, 'utf8')).toContain(text.trim());
-          continue;
+          await expect(asked).toHaveCount(0);
+          await p.waitForTimeout(300);
         }
         const cdp = await p.context().newCDPSession(p);
         for (const part of ['ㅎ', '하', '한']) await cdp.send('Input.imeSetComposition', { text: part, selectionStart: 1, selectionEnd: 1 });

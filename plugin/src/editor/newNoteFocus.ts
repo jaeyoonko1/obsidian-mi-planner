@@ -1,5 +1,7 @@
 import type { fieldDraft } from '../data/plans';
 import { isElement } from '../util/node';
+import { Scope, type App } from 'obsidian';
+import { pushScope } from '../util/keyScope';
 import { isFindKey } from './keys';
 import { fieldBounds, selectField } from './selection';
 // Only the leaf opening this newly committed note should clear its title control.
@@ -268,7 +270,7 @@ export function bufferTitle(doc: Document, notify: (message:string)=>void, draft
 }
 
 /** The name keeps its place on screen while a word is still being composed in the waiting field. */
-function cover(field: HTMLElement, input: HTMLInputElement) {
+function cover(field: HTMLElement, input: HTMLElement) {
   const {left,top,width,height} = input.getBoundingClientRect();
   const {fontFamily,fontSize,fontWeight,letterSpacing,paddingLeft,borderLeftWidth} = getComputedStyle(input);
   field.classList.add('mi-note-start','mi-note-opening','mi-note-title');
@@ -361,8 +363,64 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
       if (!moved) field.focus({preventScroll:true});
       return;
     }
+    if (!field.value && active === field && !giving) return hold(root);
     if (starts.get(root)?.focus(field.value,fieldBounds(field))) finish(true);
   }};
+  // Windows and Linux input methods reset a syllable that begins just as the focus moves. So an empty field keeps
+  // the keyboard over the first syllable, and gives it up when another key needs the editor or nobody types.
+  let giving = false, holding = false, idle: ReturnType<typeof setTimeout> | undefined, hint: HTMLElement | undefined;
+  let release = () => {};
+  function give() {
+    if (done || field.value || composing.active() || asking()) return;
+    giving = true;
+    try { if (request.host) request.deliver(request.host); }
+    finally { giving = false; }
+  }
+  function hold(root: HTMLElement) {
+    clearTimeout(timer);
+    // It lies where the first line will be, measured on a line that is never painted.
+    const line = doc.createElement('div');
+    line.className = 'le-l k-p m-none';
+    line.innerHTML = '<span class="le-m"></span><div class="le-t"><br></div>';
+    root.prepend(line);
+    cover(field,line.querySelector<HTMLElement>('.le-t')!);
+    line.remove();
+    field.placeholder = '';
+    hint = root.querySelector<HTMLElement>('.le-ph') ?? undefined;
+    if (hint) hint.style.visibility = 'hidden';
+    clearTimeout(idle);
+    idle = setTimeout(give,1200);
+    if (holding) return;
+    holding = true;
+    field.addEventListener('compositionstart',()=>clearTimeout(idle));
+    field.addEventListener('input',()=>{ if (!composing.active()) resume(); });
+    field.addEventListener('focusout',()=>setTimeout(()=>{ if (!done && !field.value && doc.hasFocus() && doc.activeElement !== field) finish(); }));
+    const key = (event: KeyboardEvent) => {
+      if (event.target !== field || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key === 'Escape' ||
+          /^(Control|Shift|Alt|Meta|CapsLock|Process|Lang\d|HangulMode|HanjaMode)$/.test(event.key)) return;
+      give();
+      const editor = doc.activeElement;
+      // A letter or a paste goes on into the editor by itself. Other keys were meant for the editor's own listeners.
+      const writes = event.ctrlKey || event.metaKey ? event.code === 'KeyV' : !event.altKey && event.key.length === 1;
+      if (!done || writes || !editor) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      // The editor settles its caret right after it takes the focus.
+      const again = new KeyboardEvent('keydown',event);
+      queueMicrotask(()=>editor.dispatchEvent(again));
+      return false;
+    };
+    field.addEventListener('keydown',key);
+    const app = (doc.defaultView as Window & {app?:App}).app;
+    if (!app) return;
+    // Obsidian's own Ctrl+B and F2 come before any listener on the field.
+    const scope = new Scope(app.scope);
+    scope.register(null,null,key);
+    pushScope(app,scope,doc);
+    field.addEventListener('blur',()=>app.keymap.popScope(scope));
+    field.addEventListener('focus',()=>pushScope(app,scope,doc));
+    release = () => app.keymap.popScope(scope);
+  }
   waiting.set(doc,request);
   const resume = () => { if (request.host && request.path) request.deliver(request.host); };
   const asking = protectFirstInput(field,()=>finish(),resume);
@@ -373,6 +431,9 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     unopenedInput.delete(put);
     if (waiting.get(doc) === request) waiting.delete(doc);
     clearTimeout(timer);
+    clearTimeout(idle);
+    if (hint) hint.style.visibility = '';
+    release();
     draft?.drop();
     const active = doc.activeElement;
     field.remove();

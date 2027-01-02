@@ -156,7 +156,7 @@ class Mount {
     const win = root.ownerDocument.defaultView!;
     // A slow read or a virtual list may finish after the history callback. User input always wins.
     const cancel = () => controller.abort();
-    for (const type of ['wheel','pointerdown','keydown'] as const) root.addEventListener(type,cancel,{signal,capture:true});
+    for (const type of ['wheel','pointerdown','keydown','mi-resumed']) root.addEventListener(type,cancel,{signal,capture:true});
     let frames = 0;
     const apply = () => {
       if (signal.aborted || !root.isConnected) return;
@@ -873,13 +873,16 @@ export class NativeHost {
         const host = this;
         return async function (this: WorkspaceLeaf, state, ...args) {
           const redirected = host.redirect(this, state);
-          if (redirected === state) return original.call(this, restoredTab(state), ...args);
-          try { await original.call(this, redirected, ...args); }
-          catch (error) {
-            console.warn('MI Planner fell back to the native Markdown editor.', error);
-            await original.call(this, state, ...args);
-            host.banner(this);
-          }
+          const opened = host.expectInput(this, redirected);
+          try {
+            if (redirected === state) return await original.call(this, restoredTab(state), ...args);
+            try { await original.call(this, redirected, ...args); }
+            catch (error) {
+              console.warn('MI Planner fell back to the native Markdown editor.', error);
+              await original.call(this, state, ...args);
+              host.banner(this);
+            }
+          } finally { opened?.(true); }
         };
       }));
     } catch (error) { console.warn('MI Planner could not intercept native Markdown opens.', error); }
@@ -1266,6 +1269,15 @@ export class NativeHost {
     let done = false;
     try { done = !!(kind === 'note' ? await this.openNote(doc,ref,newTab) : await this.openNow(kind,ref,newTab)); }
     finally { opened?.(done || kind === 'day'); }
+  }
+
+  /** Going back or forward, and links Obsidian opens itself, do not pass through open(). */
+  private expectInput(leaf: WorkspaceLeaf, state: ViewState) {
+    if (!this.ready || this.app.workspace.activeLeaf !== leaf || this.mainLeaf() !== leaf) return;
+    const doc = leaf.view.containerEl.ownerDocument, ref = readRef(state.state ?? {});
+    const kind = state.type === viewType('note') ? 'note' : state.type === viewType('day') ? 'day' : undefined;
+    if (!kind) { if (leaf.getViewState().type !== state.type) stopOpening(doc); return; }
+    if (ref && this.waitsForInput(doc,kind,ref)) return openingInput(doc,this.context,kind,ref,() => leaf.view.containerEl);
   }
 
   /** Whether another page is about to replace the one that has the keyboard. */

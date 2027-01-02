@@ -8,7 +8,7 @@ const local = createRequire(resolve('package.json'));
 test('letters typed between the click and the new note wait for that note, in order', async () => {
   const { build } = local('esbuild') as typeof import('esbuild');
   const { chromium } = local('playwright') as typeof import('playwright');
-  const code = (await build({ entryPoints: ['src/editor/newNoteFocus.ts'], bundle: true, write: false, format: 'iife', globalName: 'focus', platform: 'browser', external: ['obsidian'] })).outputFiles[0].text;
+  const code = (await build({ entryPoints: ['src/editor/newNoteFocus.ts'], bundle: true, write: false, format: 'iife', globalName: 'focus', platform: 'browser', external: ['obsidian'], banner: { js: 'var require = () => ({});' } })).outputFiles[0].text;
   const browser = await chromium.launch(process.env.MI_BROWSER ? { executablePath: process.env.MI_BROWSER } : { channel: 'msedge' });
   try {
     const page = await browser.newPage();

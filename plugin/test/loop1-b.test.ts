@@ -272,7 +272,9 @@ test('loop 1 editor in offline Chromium', async t => {
       firstInput.open(path);
     `);
     await p.evaluate("editor('',true)");
-    assert.equal(await p.evaluate('host.contains(document.activeElement)'),true);
+    // The empty field keeps the keyboard for the first syllable, then the editor has it.
+    assert.equal(await p.evaluate('document.activeElement.matches(".mi-first-input")'),true);
+    await p.waitForFunction('host.contains(document.activeElement)',undefined,{timeout:3000});
     await p.evaluate('opener2.remove()');
   });
   await t.test('a late child mount respects focus moved to the navigator',async()=>{

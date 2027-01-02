@@ -29,12 +29,26 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
   const intersects = (range: MathRange, selection: EditorSelection | null) =>
     selection && range.start <= selection.end.index && range.end >= selection.start.index;
 
+  // A caret nobody placed must not open the formula it stands in.
+  const given = () => !!root.closest('[data-given-caret]');
+
+  /** Draws the formula over its source. A source that holds the caret stays laid out, or an input method could not write in it. */
+  function cover(item: Preview) {
+    const held = !!intersects(item.range, active);
+    item.source.hidden = !held;
+    item.source.classList.toggle('mi-math-under', held);
+    for (const line of item.extra) {
+      line.classList.toggle('mi-math-hidden', !held);
+      line.classList.toggle('mi-math-under', held);
+    }
+  }
+
   function reveal(item: Preview) {
     item.button?.remove();
     item.button = undefined;
     item.source.hidden = false;
-    item.source.classList.remove('mi-math-error');
-    for (const line of item.extra) line.classList.remove('mi-math-hidden', 'mi-math-error');
+    item.source.classList.remove('mi-math-error', 'mi-math-under');
+    for (const line of item.extra) line.classList.remove('mi-math-hidden', 'mi-math-error', 'mi-math-under');
   }
 
   function error(item: Preview) {
@@ -48,7 +62,7 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
       await loadMathJax();
       if (signal.aborted || version !== generation) return;
       for (const item of items) {
-        if (!root.contains(item.source) || intersects(item.range, active)) continue;
+        if (!root.contains(item.source) || intersects(item.range, active) && !given()) continue;
         try {
           const formula = renderMath(item.range.source, item.display);
           const failed = 'mjx-merror, merror, .mjx-merror, [data-mjx-error], [data-mml-node="merror"]';
@@ -64,8 +78,7 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
           button.append(formula);
           item.source.after(button);
           item.button = button;
-          item.source.hidden = true;
-          for (const line of item.extra) line.classList.add('mi-math-hidden');
+          cover(item);
         } catch {
           // A malformed expression must not prevent the rest of the note from rendering.
           error(item);
@@ -75,7 +88,7 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
     } catch {
       if (signal.aborted || version !== generation) return;
       console.warn('MI-Planner: MathJax could not prepare the note preview.');
-      for (const item of items) if (!intersects(item.range, active)) error(item);
+      for (const item of items) if (!intersects(item.range, active) || given()) error(item);
     }
   }
 
@@ -126,14 +139,15 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
     }
   }
 
-  function sync(selection: EditorSelection | null, redraw = false) {
-    if (!redraw && active?.start.index === selection?.start.index && active?.end.index === selection?.end.index) return;
+  function sync(selection: EditorSelection | null, redraw = false, again = false) {
+    if (!redraw && !again && active?.start.index === selection?.start.index && active?.end.index === selection?.end.index) return;
     active = selection;
     if (redraw || dirty) scan();
     const pending: Preview[] = [];
     for (const item of previews) {
-      if (intersects(item.range, selection)) reveal(item);
-      else if (!item.button && !item.source.classList.contains('mi-math-error') && item.range.source.trim()) pending.push(item);
+      if (intersects(item.range, selection) && !given()) reveal(item);
+      else if (item.button) cover(item);
+      else if (!item.source.classList.contains('mi-math-error') && item.range.source.trim()) pending.push(item);
     }
     const version = ++generation;
     if (pending.length) void render(pending, version);
@@ -143,6 +157,7 @@ export function editorMath(root: HTMLElement, model: () => DocumentModel, signal
     const button = (event.target as Element).closest('.mi-math-preview');
     return button && previews.find(item => item.button === button);
   }
+  root.addEventListener('mi-given-caret', () => sync(active, false, true), { signal });
   root.addEventListener('mousedown', event => {
     if (preview(event)) event.preventDefault();
   }, { signal });

@@ -21,7 +21,10 @@ export function journalInput(host: HTMLElement, ctx: Context, path: string) {
   const name = path.startsWith('MI/일지/') ? '일지' : '노트';
   field.setAttribute('aria-label',name + ' 입력');
   // Each field has a draft of its own, so a text left from before is never written over.
-  const draft = fieldDraft(doc,ctx,path,Date.now() + '-' + crypto.getRandomValues(new Uint32Array(1))[0],'lateText','');
+  // The number of the note finds it again after another program has renamed it.
+  const number = [...ctx.data.notes.values()].find(note => note.path === path)?.id.slice(2) ?? '';
+  const id = Date.now() + '.' + number + '-' + crypto.getRandomValues(new Uint32Array(1))[0];
+  const draft = fieldDraft(doc,ctx,path,id,'lateText','');
   field.addEventListener('input',()=>{ draft.update(field.value); if (late) show(); });
   let writing = false;
   function end() {
@@ -33,7 +36,12 @@ export function journalInput(host: HTMLElement, ctx: Context, path: string) {
   async function put() {
     if (writing || !field.value.trim()) return;
     writing = field.readOnly = true;
-    try { await putLateText(ctx,path,field.value); end(); }
+    try {
+      const text = field.value;
+      // The window may close before the draft is dropped. The next start then counts again, so it never writes the text twice.
+      await putLateText(ctx,path,text,held => draft.move(path,text,id + '-' + held));
+      end();
+    }
     finally { writing = false; }
   }
   unopenedInput.add(put);
