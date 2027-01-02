@@ -684,6 +684,8 @@ export const renderNavigator: Render = async (host, ctx, ref) => {
   // Opening a note focuses its view root. Keep the tree shortcut until the user moves on.
   let openedFromTree = '';
   function trackPointer(event: PointerEvent) {
+    // Answering a dialog does not leave the note it asked about.
+    if ((event.target as Element).closest('dialog[open],.modal-container')) return;
     const row = (event.target as Element).closest<HTMLElement>('[data-node]');
     openedFromTree = row && host.contains(row) ? row.dataset.node! : '';
   }

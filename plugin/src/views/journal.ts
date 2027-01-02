@@ -1,6 +1,7 @@
 import { editorBookmark } from '../editor/LineEditor';
 import { focusedRow } from '../editor/selection';
 import { workspaceBlocked } from '../editor/keys';
+import { givenCaret } from '../editor/givenCaret';
 import { keyBlocker } from '../editor/newNoteFocus';
 import { listContext } from '../actions';
 import { Menu, setIcon } from 'obsidian';
@@ -434,8 +435,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
   // Alt+2, Alt+3 and back to Alt+1 is one trip. It ends at the line being written.
   let resume = false;
   let returnToText: (() => void) | undefined;
-  view.addEventListener('pointerdown', event => { resume = false; delete view.dataset.givenCaret; if (!eventTarget(event,'.jr-pane')) returnToText = undefined; }, { capture: true, signal });
-  view.addEventListener('beforeinput', () => { delete view.dataset.givenCaret; }, { capture: true, signal });
+  view.addEventListener('pointerdown', event => { resume = false; if (!eventTarget(event,'.jr-pane')) returnToText = undefined; }, { capture: true, signal });
+  const give = givenCaret(view, signal);
   root.addEventListener('focusout', event => { if (event.target === root) commands = false; }, { signal });
   /** Puts the caret in the day on screen, or keeps the keys until that day is open. */
   function write() {
@@ -448,7 +449,6 @@ export const renderJournal: Render = (host, ctx, ref) => {
   win.addEventListener('keydown', event => {
     const armed = commands;
     commands = false;
-    if (!['Control','Shift','Meta'].includes(event.key) && !((event.ctrlKey || event.metaKey) && event.shiftKey)) delete view.dataset.givenCaret;
     if (event.altKey) resume ||= typing(event);
     else resume = false;
     // An input method hides which key it is. It is somebody writing either way.
@@ -540,7 +540,7 @@ export const renderJournal: Render = (host, ctx, ref) => {
       return;
     }
     if (pressed || browsing || moving || desired !== place || place.view === 'month' || !raw.hidden || left?.closest(outside)) return;
-    if (days.enter(place.date)) view.dataset.givenCaret = '';
+    if (days.enter(place.date)) give();
   }, { signal });
 
   desired = place = visiblePlace(place);

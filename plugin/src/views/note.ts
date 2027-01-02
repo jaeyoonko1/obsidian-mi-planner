@@ -15,6 +15,7 @@ import { isFindKey } from '../editor/keys';
 import { fieldDraft } from '../data/plans';
 import { putFirstBody } from '../editor/newNoteRecovery';
 import { adoptTitle, bufferFirstInput, focusStart, keyBlocker, readyForFirstInput, takeEarlyKeys, titleFirst, titleWaiting } from '../editor/newNoteFocus';
+import { givenCaret } from '../editor/givenCaret';
 import { findShortcut } from '../editor/findBar';
 import { undoToast } from '../ui/undoToast';
 import { renameEntry, setBranchColor, watchNote } from '../data/folderNotes';
@@ -233,6 +234,49 @@ export const renderNote: Render = async (host, ctx, ref) => {
     else resumeNote(editor,savedPath,event);
   }
   if (!quick) input.disabled = false;
+  if (note && pane) {
+    const give = givenCaret(shell,abort.signal);
+    // Escape leaves the text on purpose, and a press on the page is already looking for its own place.
+    // The editor also parks the focus on the page while it rebuilds, so only a focus from elsewhere counts as coming back.
+    let away = false, pressed = false, inside = false;
+    const enter = () => {
+      if (away || pressed || editor.inert || !shell.isConnected || !shell.getClientRects().length || shell.ownerDocument.activeElement !== pane ||
+          shell.querySelector('[data-editor=raw][aria-pressed=true]') || shell.ownerDocument.querySelector(keyBlocker)) return;
+      const scroll = shell.querySelector<HTMLElement>('.pscroll')!;
+      const {scrollTop,scrollLeft} = scroll;
+      if (!resumeNote(editor,savedPath) || !editor.contains(shell.ownerDocument.activeElement)) return;
+      // Opening a note shows where it was being read, not where its caret is.
+      scroll.scrollTop = scrollTop;
+      scroll.scrollLeft = scrollLeft;
+      give();
+      // An editor that begins beside a table or picture shows its caret a frame later.
+      shell.ownerDocument.defaultView!.requestAnimationFrame(() => {
+        if (!('givenCaret' in shell.dataset)) return;
+        scroll.scrollTop = scrollTop;
+        scroll.scrollLeft = scrollLeft;
+      });
+    };
+    const win = shell.ownerDocument.defaultView!;
+    win.addEventListener('keydown',event => {
+      if (!editor.contains(event.target as Node)) return;
+      if (event.key === 'Escape') away = true;
+      // Paging reads on from what is on screen, not from a caret nobody placed.
+      if (!['PageUp','PageDown'].includes(event.key) || !('givenCaret' in shell.dataset) || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const scroll = shell.querySelector<HTMLElement>('.pscroll')!;
+      scroll.scrollBy({top:(event.key === 'PageDown' ? .9 : -.9) * scroll.clientHeight});
+    },{capture:true,signal:abort.signal});
+    pane.addEventListener('pointerdown',() => { pressed = true; win.setTimeout(() => { pressed = false; },0); },{capture:true,signal:abort.signal});
+    pane.addEventListener('click',() => { away = pressed = false; enter(); },{signal:abort.signal});
+    win.addEventListener('blur',event => { if (event.target === win) inside = false; },{signal:abort.signal});
+    win.addEventListener('focusin',event => {
+      const target = event.target as Node;
+      if (target === pane) { if (!inside) enter(); }
+      else if (!(inside = pane.contains(target))) away = false;
+    },{capture:true,signal:abort.signal});
+    enter();
+  }
   const observer = new MutationObserver(updateMeta);
   if (status) observer.observe(status, { childList: true });
   const follow = (changed:string) => {

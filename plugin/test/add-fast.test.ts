@@ -251,6 +251,8 @@ scenario('journal and new note keep the native IME buffer until delivery or reco
   await p.evaluate('void deliver(text=>{calls.push(text);return true})');
   assert.equal(await p.evaluate('calls.length'),0);
   await p.dispatchEvent(buffer,'compositionend');
+  // The next syllable may start right after this one, so the text is handed over a moment later.
+  await p.waitForFunction('calls.length');
   assert.deepEqual(await p.evaluate('calls'),['한']);
   await p.evaluate('window.first=api.bufferFirstInput(root.querySelector("input"),ctx.notify)');
   await p.keyboard.insertText('복구');

@@ -103,6 +103,21 @@ export function readyForFirstInput(host: HTMLElement, path: string) {
   if (request.path) request.deliver(host);
 }
 
+// One Korean key ends a syllable and starts the next. Only a moment later is it known that no other one follows,
+// and moving the focus between the two would cut off the letter just typed.
+export function watchComposing(field: HTMLElement, settled = () => {}) {
+  let composing = false, timer: ReturnType<typeof setTimeout> | undefined;
+  const pause = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(()=>{ timer = undefined; if (!composing) settled(); },ms);
+  };
+  field.addEventListener('compositionstart',()=>{ composing = true; });
+  field.addEventListener('compositionend',()=>{ composing = false; if (timer === undefined) pause(40); });
+  // A space ends a word, and the next one usually follows at once.
+  field.addEventListener('keydown',event=>{ if (event.isComposing || event.keyCode === 229) pause(160); });
+  return {active:() => composing || timer !== undefined, drop() { clearTimeout(timer); timer = undefined; composing = false; }};
+}
+
 export function protectFirstInput(field: HTMLTextAreaElement, discard:()=>void, resume:()=>void) {
   const doc = field.ownerDocument;
   let asking = false;
@@ -152,13 +167,13 @@ export function bufferTitle(doc: Document, notify: (message:string)=>void, draft
   const timer = setTimeout(()=>field.classList.add('mi-note-start','mi-note-opening'),400);
   field.setAttribute('aria-label','새 노트 제목');
   field.placeholder = '노트 제목을 입력하세요.';
-  let composing = false, input: HTMLInputElement | undefined;
-  field.addEventListener('compositionstart',()=>{ composing = true; });
-  field.addEventListener('compositionend',()=>{ composing = false; queueMicrotask(deliver); });
+  let input: HTMLInputElement | undefined;
+  const composing = watchComposing(field,deliver);
   field.addEventListener('input',()=>draft.update(field.value));
   field.addEventListener('focusout',settle);
   function deliver() {
-    if (!input?.isConnected || composing || !field.isConnected) return;
+    if (!input?.isConnected || !field.isConnected) return;
+    if (composing.active()) return cover(field,input);
     // Enter ends the name. The rest is already the body.
     const [title,...body] = field.value.split('\n');
     const [start,end] = fieldBounds(field);
@@ -209,7 +224,7 @@ export function bufferTitle(doc: Document, notify: (message:string)=>void, draft
   }
   function settle() {
     setTimeout(()=>{
-      if (field.isConnected && !input && !composing && !field.readOnly && doc.activeElement !== field) void hand().catch(()=>undefined);
+      if (field.isConnected && !input && !composing.active() && !field.readOnly && doc.activeElement !== field) void hand().catch(()=>undefined);
     },handoff);
   }
   function failed() {
@@ -252,6 +267,15 @@ export function bufferTitle(doc: Document, notify: (message:string)=>void, draft
     }};
 }
 
+/** The name keeps its place on screen while a word is still being composed in the waiting field. */
+function cover(field: HTMLElement, input: HTMLInputElement) {
+  const {left,top,width,height} = input.getBoundingClientRect();
+  const {fontFamily,fontSize,fontWeight,letterSpacing,paddingLeft,borderLeftWidth} = getComputedStyle(input);
+  field.classList.add('mi-note-start','mi-note-opening','mi-note-title');
+  Object.assign(field.style,{inset:top + 'px auto auto ' + left + 'px',width:width + 'px',height:height + 'px',
+    fontFamily,fontSize,fontWeight,letterSpacing,lineHeight:height + 'px',padding:'0 ' + paddingLeft,borderWidth:'0 ' + borderLeftWidth});
+}
+
 export const titleWaiting = (doc: Document) => titles.has(doc);
 export function adoptTitle(input: HTMLInputElement) { titles.get(input.ownerDocument)?.adopt(input); }
 
@@ -273,11 +297,16 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   });
   field.setAttribute('aria-label','새 노트 본문');
   const editor = input.closest('.mi-note')?.querySelector('[data-editor-host]');
+  const dialog = input.closest('dialog[open],.modal-container');
   if (editor) editor.before(field);
-  else (input.closest('label') ?? input).after(field);
+  // An open dialog keeps the keyboard inside. Callers close it first, so the field never moves while a syllable is being typed.
+  else if (dialog?.isConnected) (input.closest('label') ?? input).after(field);
+  else {
+    field.classList.add('mi-note-opening');
+    doc.body.append(field);
+  }
   field.focus({preventScroll:true});
   let done = false;
-  let composing = false;
   let destination: HTMLElement | undefined;
   field.addEventListener('focusout',event=>{
     const next = event.relatedTarget;
@@ -303,7 +332,7 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   if (write) unopenedInput.add(put);
   function settle() {
     if (write) setTimeout(()=>{
-      if (done || !request.path || composing || asking() || doc.activeElement === field ||
+      if (done || !request.path || composing.active() || asking() || doc.activeElement === field ||
           request.host?.isConnected && request.readyPath === request.path && !leave.left()) return;
       if (doc.activeElement === doc.body) field.focus({preventScroll:true});
       else void put().catch(()=>failed());
@@ -312,16 +341,16 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
   // Chromium may forget a field's caret when the field moves in the page.
   let movesLater = false;
   function toBody() {
-    if (!field.isConnected) composing = false;
+    if (!field.isConnected) composing.drop();
     // Moving the field would cut the syllable that is being composed.
-    movesLater = composing;
-    if (composing || field.parentNode === doc.body) return;
+    movesLater = composing.active();
+    if (movesLater || field.parentNode === doc.body) return;
     const bounds = fieldBounds(field);
     doc.body.append(field);
     selectField(field,...bounds);
   }
   const request: Request = {failed, replaced, deliver(host) {
-    if (done || writing || composing || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
+    if (done || writing || composing.active() || asking() || waiting.get(doc) !== request || request.readyPath !== request.path) return;
     const active = doc.activeElement as HTMLElement | null;
     if (active && active !== field && active !== doc.body && !host.contains(active) && active !== host.closest('.mi-root'))
       destination = active;
@@ -367,16 +396,23 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     done = true;
     leave.stop();
     unopenedInput.delete(put);
-    if (!field.value) return finish();
+    if (!field.value) {
+      finish();
+      // The name still has to be corrected.
+      if (takes && !destination && !input.disabled) input.focus({preventScroll:true});
+      return;
+    }
     if (waiting.get(doc) === request) waiting.delete(doc);
     clearTimeout(timer);
     field.className = 'mi-first-recovery mi-root';
     field.readOnly = true;
-    const dialog = field.closest('dialog[open]');
-    if (dialog) dialog.addEventListener('close',()=>{
-      if (field.parentNode) doc.body.append(field);
-    },{once:true});
-    else doc.body.append(field);
+    const dialog = input.closest('dialog[open]');
+    if (dialog) {
+      if (!dialog.contains(field)) (input.closest('label') ?? input).after(field);
+      dialog.addEventListener('close',()=>{
+        if (field.parentNode) doc.body.append(field);
+      },{once:true});
+    } else doc.body.append(field);
     if (takes) {
       field.focus();
       selectField(field);
@@ -389,11 +425,9 @@ export function bufferFirstInput(input: HTMLInputElement, notify: (message:strin
     if (!field.isConnected) toBody();
     notify('노트를 여는 중이에요. 입력한 글은 여기에 남아 있어요.');
   },1000);
-  field.addEventListener('compositionstart',()=>{ composing = true; });
-  field.addEventListener('compositionend',()=>{
-    composing = false;
+  const composing = watchComposing(field,()=>{
     if (movesLater) toBody();
-    queueMicrotask(resume);
+    resume();
   });
   return {
     failed,

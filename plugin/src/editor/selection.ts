@@ -108,8 +108,11 @@ function domPoint(root: HTMLElement, rows: readonly Row[], point: Point): [Node,
     }
     remaining -= length;
   }
-  return [text, text.childNodes.length];
+  return [text, lineEnd(text)];
 }
+
+/** The end of a line, before the br that keeps an empty one open. Chromium cuts off the first composition started behind it. */
+export const lineEnd = (node: Node) => node.childNodes.length - Number(node.lastChild?.nodeName === 'BR');
 
 export function placeSelection(root: HTMLElement, rows: readonly Row[], range: EditorSelection): void {
   if (range.whole) return selectAll(root);
@@ -188,14 +191,14 @@ export function clearCaret(root: Element) {
 }
 
 export function collapseAt(node: Element, end = false) {
-  node.ownerDocument.getSelection()?.collapse(node,end ? node.childNodes.length : 0);
+  node.ownerDocument.getSelection()?.collapse(node,end ? lineEnd(node) : 0);
 }
 
 export function selectAll(root: Element, textOnly = false) {
   const sel = root.ownerDocument.getSelection();
   if (!textOnly) return sel?.selectAllChildren(root);
   const lines = root.querySelectorAll(':scope > .le-l > .le-t'), last = lines[lines.length-1];
-  if (last) sel?.setBaseAndExtent(lines[0],0,last,last.childNodes.length);
+  if (last) sel?.setBaseAndExtent(lines[0],0,last,lineEnd(last));
 }
 
 export function focusedRow(root: Element) {

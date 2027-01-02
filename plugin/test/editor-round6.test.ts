@@ -27,7 +27,11 @@ scenario('slow creation, activation, registration and composition deliver only t
       if (stage === 'create') open();
       if (stage === 'register') register();
       if (stage === 'ready') ready();
-      if (stage === 'compose') field.dispatchEvent(new CompositionEvent('compositionend'));
+      if (stage === 'compose') {
+        field.dispatchEvent(new CompositionEvent('compositionend'));
+        // The next syllable may start right after this one. The text is handed over once none has.
+        await new Promise(resolve=>setTimeout(resolve,80));
+      }
       await Promise.resolve();
       traces.push(log);
       input.remove();host.remove();

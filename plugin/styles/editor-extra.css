@@ -23,6 +23,9 @@ textarea.mi-note-opening, textarea.mi-first-recovery {
   width: calc(100% - 2 * var(--mi-pad)); max-height: calc(100% - 2 * var(--mi-pad));
   box-shadow: var(--mi-shadow);
 }
+textarea.mi-note-title {
+  max-height: none; border-color: transparent; box-shadow: none; resize: none; overflow: hidden; white-space: nowrap;
+}
 .mi-root .mi-editor .le button.mbox::before { border-radius: var(--mi-px-3); }
 .mi-root .mi-editor .mbox.done {
   --mi-check-ink: var(--toggle-thumb-color);

@@ -58,6 +58,7 @@ import { editorMath } from './lineEditor/math';
 import { chooseIssueValue } from '../views/issueConflict';
 import { historyNotice } from '../ui/notice';
 import { inputWaiting } from './lineEditor/journalInput';
+import { pageCommand } from './givenCaret';
 import { rememberDetached, restoreDetached } from './lineEditor/detached';
 
 let popupSequence = 0;
@@ -78,9 +79,10 @@ interface ImageSelection { valid(): boolean; remove(): void; copy(cut: boolean):
 const selectedImages = new WeakMap<Context, ImageSelection>();
 const bookmarks = new WeakMap<HTMLElement, () => (() => void) | undefined>();
 const noteCarets = new WeakMap<Document,Map<string,{column:number;index:number;offset:number}>>();
-const resume = new WeakMap<HTMLElement,(event:KeyboardEvent)=>void>();
+const resume = new WeakMap<HTMLElement,(event?:KeyboardEvent)=>void>();
 
-export function resumeNote(host:HTMLElement,path:string,event:KeyboardEvent) {
+/** Puts the caret where this note was last written, or at its end. A key given with it is then applied there. */
+export function resumeNote(host:HTMLElement,path:string,event?:KeyboardEvent) {
   const columns = host.querySelectorAll<HTMLElement>('.le');
   const column = noteCarets.get(host.ownerDocument)?.get(path)?.column ?? columns.length-1;
   const start = resume.get(columns[column] ?? columns[columns.length-1]);
@@ -707,6 +709,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
         if (point && model.rows[point.index]) recoverCaret(point);
         else documentBoundary(true);
       }
+      if (!event) return;
       if (event.ctrlKey && (event.key === 'Home' || event.key === 'End')) documentBoundary(event.key === 'End');
       else if (event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End') moveCaret(event);
       else {
@@ -1767,6 +1770,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
       return false;
     });
     scope.register(null, null, event => {
+      if (pageCommand(root,event)) return false;
       if (!composing && !composingRelease && root.contains(root.ownerDocument.activeElement) && routePaletteKey(event, ctx)) return false;
       if (findShortcut(document,event)) return false;
       if (dndFix(event)?.closest('[data-excel-slot]')) {

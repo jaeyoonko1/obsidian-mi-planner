@@ -17,6 +17,7 @@ import { canLaunch, fileUrl } from './core/markdown/fileLink';
 import { undoFileDrop } from './views/fileDrop';
 import { openExternalLink } from './editor/links';
 import { selectedImageAction } from './editor/LineEditor';
+import { lineEnd } from './editor/selection';
 import { bodyShortcut, canRouteBodyKey, emptyWorkspace, routePaletteKey, trackComposition, workspaceBlocked } from './editor/keys';
 import { FileView, Modal, Scope, ItemView, TextFileView, WorkspaceLeaf, type FileSystemAdapter, type Menu, type Modifier, type Plugin, type TFile, type ViewState, type ViewStateResult } from 'obsidian';
 import { dismissUndo, undoToast } from './ui/undoToast';
@@ -136,7 +137,9 @@ class Mount {
     const scroll = areas.map(area=>({
       top:area.scrollTop, left:area.scrollLeft, day:area.closest<HTMLElement>('.jr-day')?.dataset.day,
     }));
-    const position: ViewPosition = {scroll,caret:this.caret() ?? this.lastCaret,card:this.lastCard,
+    // A caret the page placed is not a place to come back to. The page places it again.
+    const given = root.querySelector('.mi-note[data-given-caret]');
+    const position: ViewPosition = {scroll,caret:given ? undefined : this.caret() ?? this.lastCaret,card:this.lastCard,
       task:root.querySelector<HTMLElement>('.mi-jr[data-history=list] .jr-pane [aria-selected=true]')?.dataset.iss};
     root.querySelector('.mi-issues-scroll')?.dispatchEvent(new CustomEvent('mi-read-issue',{detail:position}));
     return position;
@@ -175,7 +178,7 @@ class Mount {
         let node = walker.nextNode();
         while (node && offset > node.textContent!.length) { offset -= node.textContent!.length; node = walker.nextNode(); }
         editor.focus({preventScroll:true});
-        root.ownerDocument.getSelection()?.collapse(node ?? line,node ? offset : line.childNodes.length);
+        root.ownerDocument.getSelection()?.collapse(node ?? line,node ? offset : lineEnd(line));
       }
       const scroll = () => areas.forEach((el,index)=>{
         const day = el.closest<HTMLElement>('.jr-day')?.dataset.day;
@@ -208,7 +211,7 @@ class Mount {
       if (target !== root) this.lastCard = target.closest<HTMLElement>('[data-kb-card]')?.dataset.kbCard;
     });
     if (this.kind === 'note' || isJournal(this.kind)) root.addEventListener('focusout',event=>{
-      if ((event.target as HTMLElement).matches('.le')) this.lastCaret = this.caret() ?? this.lastCaret;
+      if ((event.target as HTMLElement).matches('.le') && !root.querySelector('.mi-note[data-given-caret]')) this.lastCaret = this.caret() ?? this.lastCaret;
     });
     if (isJournal(this.kind)) root.addEventListener('mi-journal-place', event => {
       this.ref = (event as CustomEvent<string>).detail;
@@ -2088,6 +2091,12 @@ export class NativeHost {
         }).finally(() => { button.disabled = false; }));
         return;
       }
+      // The dialog holds the focus while it is open, and closing it later would cut the syllable being typed.
+      if (!page) {
+        modal.shouldRestoreSelection = false;
+        modal.close();
+        modal.shouldRestoreSelection = true;
+      }
       const buffer = !page ? bufferFirstInput(input,message=>this.context.notify(message),
         fieldDraft(doc,this.context,folder ?? 'MI/노트',input.value.trim(),'newNoteBody',''),
         (path,text)=>putFirstBody(this.context,path,text)) : undefined;
@@ -2102,10 +2111,15 @@ export class NativeHost {
           modal.close();
           return;
         }
-        modal.close();
         if (buffer.open(note.path)) await this.context.open('note', note.id);
         buffer.settled();
-      }).catch(error=>{ buffer?.failed(); throw error; }).finally(() => { button.disabled = false; }));
+      }).catch(error=>{
+        if (buffer) {
+          inOwnerWindow(doc,()=>modal.open());
+          buffer.failed();
+        }
+        throw error;
+      }).finally(() => { button.disabled = false; }));
     });
     inOwnerWindow(doc,()=>modal.open());
     input.focus();

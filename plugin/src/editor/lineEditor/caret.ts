@@ -104,7 +104,8 @@ export function followCaret(root: HTMLElement, signal: AbortSignal) {
   root.addEventListener('focusin',event=>{ if (event.target !== root) schedule(); },{capture:true,signal});
   // Holding Alt for native Back/Forward must not scroll a reading position back to the caret.
   root.addEventListener('keydown',event=>{
-    if (event.key !== 'Alt' && !(event.altKey && ['ArrowLeft','ArrowRight'].includes(event.key))) schedule();
+    // A caret the page put there says nothing about what the person is reading.
+    if (!root.closest('[data-given-caret]') && event.key !== 'Alt' && !(event.altKey && ['ArrowLeft','ArrowRight'].includes(event.key))) schedule();
   },{capture:true,signal});
   for (const event of ['input','beforeinput','compositionend']) {
     root.addEventListener(event,schedule,{capture:true,signal});

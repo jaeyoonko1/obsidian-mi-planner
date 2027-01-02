@@ -315,8 +315,12 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
           generated.push(dir);
         }
       }
-      if (!existing && state.kind === 'note') buffer = bufferFirstInput(input,message=>ctx.notify(message),
-        fieldDraft(doc,ctx,target,title,'newNoteBody',''),(path,text)=>putFirstBody(ctx,path,text));
+      // Closing it later would take the focus out of the syllable being typed.
+      if (!existing && state.kind === 'note') {
+        dialog.close();
+        buffer = bufferFirstInput(input,message=>ctx.notify(message),
+          fieldDraft(doc,ctx,target,title,'newNoteBody',''),(path,text)=>putFirstBody(ctx,path,text));
+      }
       if (data.tree?.kind(selected) === 'file') target = await ensureFolderNote(ctx, selected);
       let note: Note | undefined;
       if (presentation) {
@@ -333,7 +337,6 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
           state.kind === 'html' ? 'html' : undefined, state.kind === 'table' ? tableBody() : '');
       }
       if (buffer && note) {
-        dialog.close();
         if (buffer.open(note.path)) void Promise.resolve(ctx.open('note', note.id)).then(()=>buffer?.settled()).catch(error=>{ buffer?.failed(); pageError(ctx,error); });
       }
       if (generated.length) {
@@ -351,7 +354,11 @@ async function openSheet(ctx: Context, { issue, existing, task, folder = '', ppt
       }
       if (!existing) ctx.notify((note.issue ? note.issue + ' · ' : '') + '페이지를 만들었어요.');
     } catch (error) {
-      buffer?.failed();
+      if (buffer) {
+        host.append(dialog);
+        dialog.showModal();
+        buffer.failed();
+      }
       throw error;
     } finally { submitting = false; }
   }

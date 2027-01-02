@@ -1,0 +1,42 @@
+// An input method works only where text can be typed. A page therefore puts the caret in its text by itself,
+// and until the person types or clicks, the keys that belong to the page or the tree still do.
+export function givenCaret(view: HTMLElement, signal: AbortSignal): () => void {
+  const drop = (event: Event) => {
+    // Answering a dialog says nothing about the text underneath.
+    if (!(event.target as Element | null)?.closest?.('dialog[open],.modal-container')) delete view.dataset.givenCaret;
+  };
+  for (const type of ['pointerdown','beforeinput','paste','compositionstart'] as const) view.addEventListener(type,drop,{capture:true,signal});
+  view.ownerDocument.defaultView?.addEventListener('keydown',event => {
+    if (!['Control','Shift','Alt','Meta','PageUp','PageDown'].includes(event.key) && !((event.ctrlKey || event.metaKey) && event.shiftKey) &&
+        (!view.matches('.mi-note') || writes(event) && !switches(event))) drop(event);
+  },{capture:true,signal});
+  return () => { view.dataset.givenCaret = ''; };
+}
+
+// Switching between Korean and English is how most typing starts. Windows may send it as a key of the input method.
+const switches = (event: KeyboardEvent) => /^(Lang\d|AltRight|ControlRight|CapsLock)$/.test(event.code);
+
+const writes = (event: KeyboardEvent) => event.isComposing || event.keyCode === 229 || !event.altKey && (
+  event.ctrlKey || event.metaKey ? /^(Home|End|v)$/i.test(event.key) || event.code === 'KeyV' :
+    event.key.length === 1 || /^(Enter|Home|End|Arrow.*|Page(Up|Down)|Control|Shift|Meta)$/.test(event.key) || event.shiftKey && event.key === 'Insert');
+
+// Any other key, such as a lock or a volume key, leaves the focus where it is.
+const commands = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || event.altKey
+  ? event.key.length === 1 || /^(Arrow.*|Home|End|Page(Up|Down)|Enter|Backspace|Delete|Insert|Tab|Escape|F\d+)$/.test(event.key)
+  : /^(Backspace|Delete|Tab|Escape|F\d+)$/.test(event.key);
+
+/** In a note, a command key means the page until the person types or clicks. It is sent on as if the caret were not there. */
+export function pageCommand(root: HTMLElement, event: KeyboardEvent): boolean {
+  const shell = root.closest<HTMLElement>('.mi-note[data-given-caret]');
+  const pane = shell?.closest<HTMLElement>('.mi-root');
+  if (!shell || !pane || event.target !== root || switches(event) || writes(event) || !commands(event)) return false;
+  pane.focus({preventScroll:true});
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const key = new KeyboardEvent('keydown',event);
+  pane.dispatchEvent(key);
+  // Only a real key press moves the focus.
+  if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !key.defaultPrevented)
+    pane.querySelector<HTMLElement>('button:not(:disabled,[tabindex="-1"]),input:not(:disabled)')?.focus();
+  return true;
+}

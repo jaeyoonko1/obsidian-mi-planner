@@ -1,4 +1,4 @@
-import { mayTakeFocus, protectFirstInput } from '../newNoteFocus';
+import { mayTakeFocus, protectFirstInput, watchComposing } from '../newNoteFocus';
 
 /** Whether keys typed before a day opened are still waiting for it. After a second the field shows itself, and it still waits. */
 export const inputWaiting = (doc: Document) => !!doc.activeElement?.matches('.mi-first-input,.mi-first-recovery:not([readonly])');
@@ -12,7 +12,8 @@ export function journalInput(host: HTMLElement, notify: (message:string)=>void) 
   field.setAttribute('aria-label','일지 입력');
   host.append(field);
   field.focus({preventScroll:true});
-  let composing = false;
+  let settled = () => {};
+  const composing = watchComposing(field,()=>settled());
   let discarded = false;
   const timer = setTimeout(()=>{
     field.className = 'mi-first-recovery';
@@ -20,11 +21,9 @@ export function journalInput(host: HTMLElement, notify: (message:string)=>void) 
     notify('일지를 여는 중이에요. 입력한 글은 여기에 남아 있어요.');
   },1000);
   const asking = protectFirstInput(field,()=>{ discarded = true; clearTimeout(timer); field.remove(); },()=>{});
-  field.addEventListener('compositionstart',()=>{ composing = true; });
-  field.addEventListener('compositionend',()=>{ composing = false; });
   return async (deliver?: (text:string)=>boolean) => {
-    if (composing && doc.activeElement === field) await new Promise<void>(resolve => {
-      field.addEventListener('compositionend',()=>resolve(),{once:true});
+    if (composing.active() && doc.activeElement === field) await new Promise<void>(resolve => {
+      settled = resolve;
       field.addEventListener('blur',()=>resolve(),{once:true});
     });
     clearTimeout(timer);
