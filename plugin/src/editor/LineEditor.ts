@@ -57,6 +57,7 @@ import { bindBulletDrag } from './lineEditor/bulletDrag';
 import { editorMath } from './lineEditor/math';
 import { chooseIssueValue } from '../views/issueConflict';
 import { historyNotice } from '../ui/notice';
+import { inputWaiting } from './lineEditor/journalInput';
 import { rememberDetached, restoreDetached } from './lineEditor/detached';
 
 let popupSequence = 0;
@@ -2946,7 +2947,7 @@ export async function mountEditor(host: HTMLElement, ctx: Context, path: string,
   }
   registerStart(host,root,path,(text,bounds)=>startInput(text,true,bounds),abort.signal);
   if (date && root.querySelector('.tchip')) refreshTones();
-  if (date && host.closest('.mi-month-edit')) startInput('',false);
+  if (date && host.closest('.mi-month-edit') && !inputWaiting(document)) startInput('',false);
   void save.changedOutside();
   return () => {
     columnMoves.delete(host);

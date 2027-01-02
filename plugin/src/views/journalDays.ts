@@ -5,7 +5,7 @@ import { journalPath } from '../core/journal/link';
 import { formatJournalRef, parseJournalRef, type JournalPlace } from '../core/journal/view';
 import { JournalSaveFailure } from '../editor/conflictNotice';
 import { editorBookmark, flushEditor, focusStart, mountEditor } from '../editor/LineEditor';
-import { journalInput } from '../editor/lineEditor/journalInput';
+import { inputWaiting, journalInput } from '../editor/lineEditor/journalInput';
 import { workspaceBlocked } from '../editor/keys';
 import { drawDayTasks, journalRecord, stopDayTasks } from './journalDayTasks';
 import { selectWeekColumn } from './journalMotion';
@@ -344,7 +344,7 @@ export function mountJournalDays(options: {
   }
 
   /** Keys typed while a day is opening wait in a field of their own. It hands them over itself. */
-  const held = () => !!doc.activeElement?.classList.contains('mi-first-input');
+  const held = () => inputWaiting(doc);
   const usable = (day?: Day): day is Day => !!day && !signal.aborted && !day.section.hidden && !!day.section.getClientRects().length &&
     !workspaceBlocked(doc) && (!ctx.activeHtml || ctx.activeHtml(host));
 
@@ -361,14 +361,14 @@ export function mountJournalDays(options: {
   }
 
   /** Takes the key being pressed now, and the ones after it, into the day that is still opening. */
-  async function hold(opening: () => Promise<unknown>, date: () => string) {
+  async function hold(opening: () => Promise<unknown>, date: string) {
     const give = journalInput(host.closest<HTMLElement>('.mi-root')!, message => ctx.notify(message));
     try {
       await opening();
-      await mounted.get(date())?.ready;
+      await mounted.get(date)?.ready;
     } catch (error) { await give(); throw error; }
     await give(text => {
-      const day = mounted.get(date());
+      const day = mounted.get(date);
       if (!usable(day)) return false;
       focusEnd(day.section);
       return !text || focusStart(day.editor, text);

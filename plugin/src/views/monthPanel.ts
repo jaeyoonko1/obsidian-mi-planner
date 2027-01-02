@@ -6,7 +6,8 @@ import type { Issue } from '../contract';
 import { JournalSaveFailure } from '../editor/conflictNotice';
 import { journalPath } from '../core/journal/link';
 import type { JournalPreview } from '../core/journal/month';
-import { flushEditor, mountEditor } from '../editor/LineEditor';
+import { flushEditor, focusStart, mountEditor } from '../editor/LineEditor';
+import { inputWaiting, journalInput } from '../editor/lineEditor/journalInput';
 import { ring } from '../ui/ring';
 import { M, leave, motionOff, picture, play } from '../ui/spring';
 import { issueTone } from '../ui/tones';
@@ -23,6 +24,7 @@ interface DayPanel {
   controller: AbortController;
   inline: ReturnType<typeof bindInline>;
   ready?: Promise<void>;
+  opened?: boolean;
   cleanup?: () => void;
 }
 
@@ -115,6 +117,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
       const scroll = panel.querySelector('.mi-month-body')!.scrollTop;
       const ghost = picture(panel, host);
       ghost.removeAttribute('data-day-panel');
+      ghost.removeAttribute('role');
       if (scroll) ghost.querySelector('.mi-month-body')!.scrollTop = scroll;
       leave(ghost, [{ transform, opacity }, { transform: 'scale(.9)', opacity: 0 }], M.out);
     }
@@ -143,7 +146,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
   }
 
   function expand(date: string) {
-    void close(false).then(ok => { if (ok && !signal.aborted) openDay(date); }).catch(report);
+    openDay(date, close(false));
   }
 
   function create(date: string): DayPanel {
@@ -242,6 +245,7 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
       }).then(cleanup => {
         if (active !== current) { cleanup(); return; }
         current.cleanup = cleanup;
+        current.opened = true;
         position();
       }).catch(error => {
         if (active === current) { dispose(current); focusDate(date); }
@@ -252,7 +256,22 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     await current.ready;
     if (ticket !== request || current !== active) return;
     if (mode === 'add') current.inline.focusAdd();
-    else current.body.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
+    else if (!inputWaiting(doc)) current.body.querySelector<HTMLElement>('.le')?.focus({ preventScroll: true });
+  }
+
+  /** Letters typed right after a day is chosen wait for its text. They are not commands for the month. */
+  function hold(event: KeyboardEvent) {
+    const current = active;
+    if (!current || current.opened || event.target !== current.panel || event.ctrlKey || event.metaKey || event.altKey ||
+        event.key.length !== 1 && event.keyCode !== 229) return false;
+    const give = journalInput(current.panel, message => ctx.notify(message));
+    void (current.ready ?? Promise.resolve()).catch(() => {}).then(() => give(text => {
+      const editor = active === current && current.body.querySelector<HTMLElement>('.le');
+      if (!editor) return false;
+      editor.focus({ preventScroll: true });
+      return !text || focusStart(current.body, text);
+    })).catch(report);
+    return true;
   }
 
   function open(date: string, mode: 'edit' | 'add') {
@@ -274,5 +293,5 @@ export function monthPanel(options: JournalMonthOptions, cells: Map<string, HTML
     void close().catch(report);
   }, { signal, capture: true });
   signal.addEventListener('abort', () => { if (active) dispose(active); }, { once: true });
-  return { open, expand, draw, close, flush, position, get date() { return active?.date; } };
+  return { open, hold, expand, draw, close, flush, position, get date() { return active?.date; } };
 }

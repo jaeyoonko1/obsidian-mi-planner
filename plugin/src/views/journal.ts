@@ -1,6 +1,7 @@
 import { editorBookmark } from '../editor/LineEditor';
 import { focusedRow } from '../editor/selection';
 import { workspaceBlocked } from '../editor/keys';
+import { keyBlocker } from '../editor/newNoteFocus';
 import { listContext } from '../actions';
 import { Menu, setIcon } from 'obsidian';
 import type { Render } from '../contract';
@@ -94,6 +95,8 @@ export const renderJournal: Render = (host, ctx, ref) => {
   let overlay = false;
   let month: JournalMonth | undefined;
   let moving = false;
+  /** A day chosen in the month view that the month has not let go of yet. */
+  let arriving: { date: string; done: Promise<void> } | undefined;
   let returnDate: string | undefined;
   let monthSelection: string | undefined;
   let desired = place;
@@ -199,7 +202,12 @@ export const renderJournal: Render = (host, ctx, ref) => {
           if (moving) monthSelection = key;
           else if (place.view === 'month') select(key);
         },
-        openDay: key => go({ view: 'day', date: key }, 'edit'),
+        openDay(key, closed) {
+          // The chosen cell is about to be hidden, and keys would then go to the page behind the journal.
+          root.focus({ preventScroll: true });
+          const going = arriving = { date: key, done: closed.then(ok => { if (ok && !signal.aborted) go({ view: 'day', date: key }, 'edit'); })
+            .catch(report).finally(() => { if (arriving === going) arriving = undefined; }) };
+        },
       };
       month = mountMonth(options);
     }
@@ -428,15 +436,31 @@ export const renderJournal: Render = (host, ctx, ref) => {
   let returnToText: (() => void) | undefined;
   view.addEventListener('pointerdown', event => { resume = false; delete view.dataset.givenCaret; if (!eventTarget(event,'.jr-pane')) returnToText = undefined; }, { capture: true, signal });
   view.addEventListener('beforeinput', () => { delete view.dataset.givenCaret; }, { capture: true, signal });
+  root.addEventListener('focusout', event => { if (event.target === root) commands = false; }, { signal });
+  /** Puts the caret in the day on screen, or keeps the keys until that day is open. */
+  function write() {
+    const going = arriving;
+    if (going || desired !== place || moving || !days.enter(place.date))
+      void days.hold(async () => { await going?.done; await queue; }, going?.date ?? desired.date).catch(report);
+  }
+  // The closing day panel of the month is a dialog too, but it is the one being written from.
+  const writable = () => raw.hidden && (arriving ? !doc.querySelector(keyBlocker) : desired.view !== 'month' && !workspaceBlocked(doc));
   win.addEventListener('keydown', event => {
+    const armed = commands;
+    commands = false;
     if (!['Control','Shift','Meta'].includes(event.key) && !((event.ctrlKey || event.metaKey) && event.shiftKey)) delete view.dataset.givenCaret;
     if (event.altKey) resume ||= typing(event);
     else resume = false;
     // An input method hides which key it is. It is somebody writing either way.
-    if (event.keyCode === 229 && !event.isComposing && !event.defaultPrevented && !release && event.target === root &&
-        raw.hidden && desired.view !== 'month' && !workspaceBlocked(doc)) {
-      commands = false;
-      if (desired !== place || moving || !days.enter(place.date)) void days.hold(() => queue, () => place.date).catch(report);
+    if (event.keyCode === 229 && !event.isComposing && !event.defaultPrevented && !release && event.target === root && writable()) {
+      write();
+      return;
+    }
+    // Paste goes wherever the caret is, and without one it used to go nowhere.
+    if (!event.defaultPrevented && !event.isComposing && !release && !event.altKey && event.target === root && writable() &&
+        ((event.ctrlKey || event.metaKey) && !event.shiftKey && (event.code === 'KeyV' || event.key.toLowerCase() === 'v') ||
+         event.shiftKey && !event.ctrlKey && !event.metaKey && event.key === 'Insert')) {
+      write();
       return;
     }
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || release ||
@@ -450,14 +474,12 @@ export const renderJournal: Render = (host, ctx, ref) => {
     }
     const digit = code.match(/^Digit([123])$/)?.[1] ?? key;
     const letter = !altKey && !typing(event) && key.length === 1 && !'/?'.includes(key) &&
-      (key !== ' ' || event.target === root && !browsing) && !eventTarget(event,outside) && raw.hidden &&
-      desired.view !== 'month' && !workspaceBlocked(doc);
+      (key !== ' ' || event.target === root && !browsing) && (!!arriving || !eventTarget(event,outside)) && writable();
     const single = !event.shiftKey && (code === 'KeyT' || code === 'KeyN' || /^[tn]$/i.test(key));
-    const command = commands && single;
-    if (key !== 'Escape') commands = false;
+    const command = armed && single && !arriving;
     if (letter && !command) {
       // The key itself lands in the text, because the caret is there before the browser inserts it.
-      if (desired !== place || moving || !days.enter(place.date)) void days.hold(() => queue, () => place.date).catch(report);
+      write();
       event.stopImmediatePropagation();
       return;
     }

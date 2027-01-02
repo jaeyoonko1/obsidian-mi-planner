@@ -40,8 +40,8 @@ export interface JournalMonthOptions {
   report: Report;
   /** The selected cell changed. */
   select(date: string): void;
-  /** Open a date in the day view. */
-  openDay(date: string): void;
+  /** Open a date in the day view once the month has let go of its panel. */
+  openDay(date: string, closed: Promise<boolean>): void;
   /** PageUp, PageDown or T asked the shell to move. */
   navigate(to: 'prev' | 'today' | 'next'): void;
 }

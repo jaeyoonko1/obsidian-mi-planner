@@ -374,6 +374,7 @@ export function mountMonth(options: JournalMonthOptions): JournalMonth {
         !(isNode(event.target) && (view.contains(event.target) || event.target === root)) ||
         eventTarget(event, '.jr-list, .jr-list-head') ||
         !(view.contains(doc.activeElement) || doc.activeElement === root)) return;
+    if (panel.hold(event)) { event.stopPropagation(); return; }
     const cell = eventTarget(event, '.mog [data-day]');
     if (typing(event) || eventTarget(event, '.jr-editor, .jr-tools, [data-inline-editor]')) {
       if (cell && event.key === 'F2') event.stopPropagation();

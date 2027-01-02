@@ -1,5 +1,8 @@
 import { mayTakeFocus, protectFirstInput } from '../newNoteFocus';
 
+/** Whether keys typed before a day opened are still waiting for it. After a second the field shows itself, and it still waits. */
+export const inputWaiting = (doc: Document) => !!doc.activeElement?.matches('.mi-first-input,.mi-first-recovery:not([readonly])');
+
 // A native field keeps the first keystrokes, paste and IME together until
 // the journal can accept them. Never replay into a different day or panel.
 export function journalInput(host: HTMLElement, notify: (message:string)=>void) {
