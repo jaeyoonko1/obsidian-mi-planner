@@ -2340,6 +2340,8 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
   font: inherit;
 }
 .mi-root .mi-inline-editor > [data-quick-preview],
+/* Beside the field it would squeeze a deep row's title to a few pixels. */
+.mi-root .mi-inline-editor > [data-field-state],
 .mi-root .mi-inline-problem {
   position: absolute;
   inset-block-start: var(--mi-pct-100);
@@ -2353,6 +2355,8 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
   box-shadow: var(--mi-segment-shadow);
   white-space: normal;
 }
+.mi-root .mi-inline-editor > [data-quick-preview]:not([hidden]) ~ [data-field-state] { inset-block: auto var(--mi-pct-100); }
+.mi-root .mi-kanban .mi-inline-editor > [data-field-state] { box-sizing: border-box; inline-size: var(--mi-pct-100); }
 .mi-root .mi-inline-feedback { color: var(--mi-text-2); font-size: var(--mi-t-sm); }
 .mi-root .mi-inline-add > .mi-inline-feedback { flex-basis: var(--mi-pct-100); }
 .mi-root .mi-inline-problem > .mi-inline-feedback { display: block; }
@@ -2460,6 +2464,7 @@ body:is(.mi-dragging,.is-grabbing,:has(.kb-lift)) .mi-root.mi-guide-mark { displ
 .mi-root .mi-inline-editor[popover]:has([type=date]) { inline-size: var(--mi-px-152); }
 .mi-root .mi-inline-editor[popover]:has([data-inline-input=assignee]) { inline-size: calc(2 * var(--mi-px-88)); }
 .mi-root .mi-inline-editor[popover]:has(.mi-inline-problem:not([hidden])) { inline-size: var(--mi-px-240); }
+.mi-root .mi-inline-editor[popover] > [data-field-state],
 .mi-root .mi-inline-editor[popover] .mi-inline-problem { position: static; box-sizing: border-box; }
 .mi-root .mi-inline-editor[popover] > :is(input,select) { box-sizing: border-box; width: 100%; }
 .mi-root .mi-issues [data-inline-field=due][data-overdue] { color: var(--mi-error-fg); }
@@ -7413,6 +7418,7 @@ body:has(.menu.mi-overlay) .mi-root .toast:popover-open { visibility: hidden; }
 }
 .mi-root .mi-report-items time { color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
 .mi-root .mi-report-items [data-host-icon] { color: var(--mi-meta-fg); margin-top: var(--mi-px-2); }
+.mi-root .mi-report-items small { display: block; color: var(--mi-meta-fg); font-size: var(--mi-t-sm); }
 .mi-root .mi-report-items button:is(:hover,:focus-visible) { background: var(--mi-hover); }
 .mi-root .mi-report-items button:is(:hover,:focus-visible) [data-host-icon] { color: var(--mi-accent); }
 .mi-root .mi-week-note .col-stack[hidden] + .mi-report-side,
